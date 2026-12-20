@@ -10,7 +10,9 @@ from hub.application.interfaces.infrastructure import (
     AwsConnectionVerificationError,
     AwsConnectionVerifier,
 )
-from hub.domain.infrastructure.terraform_stack import AwsCustomerConnection
+from hub.domain.infrastructure.aws_connection import (
+    AwsCustomerConnection,
+)
 
 _AWS_CALL_CONFIG = Config(
     connect_timeout=5,

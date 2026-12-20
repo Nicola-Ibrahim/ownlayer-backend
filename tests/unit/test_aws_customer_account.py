@@ -5,7 +5,9 @@ from uuid import uuid4
 import pytest
 
 from hub.application.interfaces.infrastructure import AwsConnectionVerificationError
-from hub.domain.infrastructure.terraform_stack import AwsCustomerConnection
+from hub.domain.infrastructure.aws_connection import (
+    AwsCustomerConnection,
+)
 from hub.infra.infrastructure.aws_connection import AwsCustomerAccountVerifier
 
 

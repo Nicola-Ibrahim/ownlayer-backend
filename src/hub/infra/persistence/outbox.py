@@ -19,7 +19,9 @@ from hub.application.interfaces.source_preparation import SourcePreparationSched
 from hub.application.shared.errors import ledger_unavailable
 from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
-from hub.domain.infrastructure.terraform_stack import TerraformRunStage
+from hub.domain.infrastructure.terraform_run import (
+    TerraformRunStage,
+)
 from hub.infra.persistence.models.build import BuildRow
 from hub.infra.task_topics import (
     BUILD_EXECUTION,

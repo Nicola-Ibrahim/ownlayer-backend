@@ -19,7 +19,7 @@ from hub.infra.persistence.outbox import (
     SqlAlchemyServerConfigurationScheduler,
     SqlAlchemyServerVerificationScheduler,
 )
-from hub.infra.persistence.repositories.infrastructure import (
+from hub.infra.persistence.repositories.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
     SQLAlchemyServerVerificationRepository,

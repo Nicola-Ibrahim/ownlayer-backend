@@ -18,7 +18,7 @@ from hub.domain.infrastructure.server_verification import (
 from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
 from hub.infra.persistence.models.infrastructure import ServerVerificationOperationRow
 from hub.infra.persistence.outbox import enqueue_server_verification
-from hub.infra.persistence.repositories.infrastructure import (
+from hub.infra.persistence.repositories.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerVerificationRepository,
 )

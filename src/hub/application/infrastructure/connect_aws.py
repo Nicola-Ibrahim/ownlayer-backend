@@ -14,7 +14,9 @@ from hub.application.interfaces.infrastructure import (
 from hub.application.shared.errors import HubApplicationError
 from hub.application.shared.external_execution import ExternalCall
 from hub.domain.errors import DomainError
-from hub.domain.infrastructure.terraform_stack import AwsCustomerConnection
+from hub.domain.infrastructure.aws_connection import (
+    AwsCustomerConnection,
+)
 from shared.mediator import AuthorizationMetadata, Command, external_command_handler
 
 

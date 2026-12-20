@@ -10,11 +10,15 @@ from hub.application.infrastructure.terraform.disconnect import (
     DisconnectTerraformStackHandler,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.domain.infrastructure.terraform_stack import (
+from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
-    AwsVpsStackConfiguration,
+)
+from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
     TerraformRunStatus,
+)
+from hub.domain.infrastructure.terraform_stack import (
+    AwsVpsStackConfiguration,
     TerraformStack,
     TerraformStackStatus,
 )

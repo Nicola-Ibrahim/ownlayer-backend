@@ -22,6 +22,8 @@ from hub.application.resources.delete_resource import DeleteResourceCommand, Del
 from hub.application.resources.provisioning import ResourceWorkerHandler
 from hub.domain.resources.operation import OperationRetryPolicy
 from hub.domain.resources.resource import ResourceEndpoint
+from hub.infra.persistence.execution.effect_guards import PostgresResourceEffectGuard
+from hub.infra.persistence.execution.provisioning import SqlAlchemyProvisioningQueue
 from hub.infra.persistence.models.environments import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
@@ -38,10 +40,6 @@ from hub.infra.persistence.models.resources import (
 from hub.infra.persistence.outbox import SqlAlchemyResourceOperationScheduler
 from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
-)
-from hub.infra.persistence.repositories.worker_queue import (
-    PostgresResourceEffectGuard,
-    SqlAlchemyProvisioningQueue,
 )
 from hub.infra.security.credentials import (
     FernetResourceCredentialCipher,

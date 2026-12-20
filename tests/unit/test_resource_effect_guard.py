@@ -6,9 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from hub.infra.persistence.repositories.worker_queue import (
-    PostgresResourceEffectGuard,
-)
+from hub.infra.persistence.execution.effect_guards import PostgresResourceEffectGuard
 
 
 class Connection:

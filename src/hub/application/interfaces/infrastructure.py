@@ -6,13 +6,17 @@ from datetime import datetime
 from uuid import UUID
 
 from hub.domain.errors import DomainError
+from hub.domain.infrastructure.aws_connection import (
+    AwsCustomerConnection,
+)
 from hub.domain.infrastructure.server import CustomerVps, VpsInspection
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
-from hub.domain.infrastructure.terraform_stack import (
-    AwsCustomerConnection,
+from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
     TerraformRunStage,
+)
+from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
 )
 

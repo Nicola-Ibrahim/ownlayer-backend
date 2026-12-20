@@ -23,16 +23,14 @@ from hub.application.resources.provisioning import (
     ResourceWorkerHandler,
 )
 from hub.domain.resources.operation import OperationRetryPolicy
+from hub.infra.persistence.execution.effect_guards import PostgresResourceEffectGuard
+from hub.infra.persistence.execution.provisioning import SqlAlchemyProvisioningQueue
 from hub.infra.persistence.models.resources import (
     Operation,
     QuotaBudget,
     Reservation,
     Resource,
     ResourceSecret,
-)
-from hub.infra.persistence.repositories.worker_queue import (
-    PostgresResourceEffectGuard,
-    SqlAlchemyProvisioningQueue,
 )
 from hub.infra.provisioning.adapters.docker_postgres import (
     DockerPostgresProvider,

@@ -27,7 +27,9 @@ from hub.application.interfaces.provisioning import ProvisioningQueue
 from hub.application.resources.provisioning import ResourceWorkerHandler
 from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
-from hub.domain.infrastructure.terraform_stack import TerraformRunStage
+from hub.domain.infrastructure.terraform_run import (
+    TerraformRunStage,
+)
 from hub.infra.infrastructure import tasks as _infrastructure_tasks  # noqa: F401
 from hub.infra.infrastructure.taskiq_broker import broker as infrastructure_broker
 from hub.infra.persistence.outbox import (

@@ -60,17 +60,19 @@ from hub.infra.delivery.registry_auth import (
     aws_ecr_registry_identity,
 )
 from hub.infra.delivery.runtime_environment import SQLAlchemyDeploymentRuntimeEnvironmentReader
-from hub.infra.persistence.repositories.build_queue import SQLAlchemyBuildExecutionQueue
-from hub.infra.persistence.repositories.deployment_queue import (
+from hub.infra.persistence.execution.builds import SQLAlchemyBuildExecutionQueue
+from hub.infra.persistence.execution.deployments import (
     SQLAlchemyDeploymentExecutionQueue,
+)
+from hub.infra.persistence.execution.effect_guards import (
+    PostgresDeploymentEffectGuard,
+    PostgresResourceEffectGuard,
+)
+from hub.infra.persistence.execution.provisioning import (
+    SqlAlchemyProvisioningQueue,
 )
 from hub.infra.persistence.repositories.source_preparations import (
     SQLAlchemySourcePreparationExecutionQueue,
-)
-from hub.infra.persistence.repositories.worker_queue import (
-    PostgresDeploymentEffectGuard,
-    PostgresResourceEffectGuard,
-    SqlAlchemyProvisioningQueue,
 )
 from hub.infra.provisioning.adapters.aws_ec2_vm import AwsEc2VirtualMachineProvider
 from hub.infra.provisioning.adapters.aws_rds_postgres import AwsRdsPostgresProvider

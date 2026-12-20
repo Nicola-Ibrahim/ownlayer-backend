@@ -40,7 +40,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from hub.infra.persistence.repositories.build_queue import SQLAlchemyBuildExecutionQueue
+from hub.infra.persistence.execution.builds import SQLAlchemyBuildExecutionQueue
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 

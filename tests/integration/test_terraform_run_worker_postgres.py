@@ -14,19 +14,25 @@ from hub.application.infrastructure.terraform.disconnect import (
     DisconnectTerraformStackCommand,
 )
 from hub.application.interfaces.infrastructure import TerraformPlanArtifact
-from hub.domain.infrastructure.terraform_stack import (
+from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
-    AwsVpsStackConfiguration,
+)
+from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
     TerraformRunStage,
     TerraformRunStatus,
+)
+from hub.domain.infrastructure.terraform_stack import (
+    AwsVpsStackConfiguration,
     TerraformStack,
     TerraformStackStatus,
 )
 from hub.infra.infrastructure.terraform_worker import TerraformRunProcessor
 from hub.infra.persistence.authorization_facts import SQLAlchemyAuthorizationFactsReader
-from hub.infra.persistence.repositories.infrastructure import (
+from hub.infra.persistence.repositories.infrastructure.aws_connection import (
     SQLAlchemyAwsCustomerConnectionRepository,
+)
+from hub.infra.persistence.repositories.infrastructure.terraform import (
     SQLAlchemyTerraformRunRepository,
     SQLAlchemyTerraformStackRepository,
 )

@@ -106,11 +106,15 @@ from hub.infra.persistence.repositories.connected_repository import (
 )
 from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
-from hub.infra.persistence.repositories.infrastructure import (
+from hub.infra.persistence.repositories.infrastructure.aws_connection import (
     SQLAlchemyAwsCustomerConnectionRepository,
+)
+from hub.infra.persistence.repositories.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
     SQLAlchemyServerVerificationRepository,
+)
+from hub.infra.persistence.repositories.infrastructure.terraform import (
     SQLAlchemyTerraformRunRepository,
     SQLAlchemyTerraformStackRepository,
 )

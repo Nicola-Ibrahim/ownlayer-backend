@@ -19,7 +19,7 @@ from hub.domain.infrastructure.server_configuration import (
 )
 from hub.infra.persistence.models.infrastructure import ServerConfigurationOperationRow
 from hub.infra.persistence.outbox import enqueue_server_configuration
-from hub.infra.persistence.repositories.infrastructure import (
+from hub.infra.persistence.repositories.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
 )

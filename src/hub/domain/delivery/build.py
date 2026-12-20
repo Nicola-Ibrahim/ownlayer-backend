@@ -9,6 +9,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from hub.domain.delivery.artifact import OciImageArtifact
+from hub.domain.delivery.execution_policy import exponential_retry_delay, require_current_generation
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import DeploymentSpecification
 from hub.domain.errors import DomainError, ResourceQuotaExceeded, TransitionViolation
@@ -138,12 +139,11 @@ class BuildRetryPolicy:
     def delay_after(self, *, attempts: int) -> timedelta:
         if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 1:
             raise DomainError("Build retry attempt number is invalid.")
-        delay = self.initial_delay
-        for _ in range(attempts - 1):
-            delay = min(delay * 2, self.maximum_delay)
-            if delay == self.maximum_delay:
-                break
-        return delay
+        return exponential_retry_delay(
+            attempts=attempts,
+            initial_delay=self.initial_delay,
+            maximum_delay=self.maximum_delay,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -682,12 +682,7 @@ class Build:
         )
 
     def _require_generation(self, generation: int) -> None:
-        if (
-            isinstance(generation, bool)
-            or not isinstance(generation, int)
-            or generation != self.generation
-        ):
-            raise TransitionViolation("Build result belongs to a stale generation.")
+        require_current_generation(actual=self.generation, expected=generation, execution="Build")
 
     def _require_claim(self, generation: int, claim_token: UUID, now: datetime) -> None:
         self._require_generation(generation)

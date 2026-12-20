@@ -6,10 +6,14 @@ from uuid import uuid4
 import pytest
 
 from hub.application.interfaces.infrastructure import TerraformExecutorError
-from hub.domain.infrastructure.terraform_stack import (
+from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
-    AwsVpsStackConfiguration,
+)
+from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
+)
+from hub.domain.infrastructure.terraform_stack import (
+    AwsVpsStackConfiguration,
     TerraformStack,
 )
 from hub.infra.infrastructure.terraform_executor import (

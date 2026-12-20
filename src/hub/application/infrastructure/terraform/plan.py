@@ -14,7 +14,7 @@ from hub.application.interfaces.infrastructure import (
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
-from hub.domain.infrastructure.terraform_stack import (
+from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
     TerraformRunStage,
     TerraformRunStatus,

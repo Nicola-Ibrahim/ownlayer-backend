@@ -6,6 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
+from hub.domain.delivery.execution_policy import require_current_generation
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import DatabaseDependency, DeploymentSpecification
 from hub.domain.errors import DomainError, TransitionViolation
@@ -682,12 +683,9 @@ class EnvironmentInstance:
             raise TransitionViolation("Environment cleanup observation is outside its scope.")
 
     def _require_generation(self, generation: int) -> None:
-        if (
-            isinstance(generation, bool)
-            or not isinstance(generation, int)
-            or generation != self.generation
-        ):
-            raise TransitionViolation("Environment result belongs to a stale generation.")
+        require_current_generation(
+            actual=self.generation, expected=generation, execution="Environment"
+        )
 
     def _validate_lifecycle(self) -> None:
         all_ready = (

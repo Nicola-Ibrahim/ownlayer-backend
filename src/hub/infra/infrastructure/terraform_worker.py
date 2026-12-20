@@ -11,16 +11,20 @@ from hub.application.interfaces.infrastructure import (
     TerraformExecutorError,
 )
 from hub.domain.errors import DomainError
-from hub.domain.infrastructure.terraform_stack import (
+from hub.domain.infrastructure.aws_connection import (
     AwsConnectionStatus,
+)
+from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
     TerraformRunStage,
     TerraformRunStatus,
 )
 from hub.infra.persistence.models.infrastructure import TerraformRunRow
 from hub.infra.persistence.outbox import enqueue_terraform_run
-from hub.infra.persistence.repositories.infrastructure import (
+from hub.infra.persistence.repositories.infrastructure.aws_connection import (
     SQLAlchemyAwsCustomerConnectionRepository,
+)
+from hub.infra.persistence.repositories.infrastructure.terraform import (
     SQLAlchemyTerraformRunRepository,
     SQLAlchemyTerraformStackRepository,
 )

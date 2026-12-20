@@ -4,7 +4,9 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.domain.infrastructure.terraform_stack import TerraformRunStage
+from hub.domain.infrastructure.terraform_run import (
+    TerraformRunStage,
+)
 from hub.infra.infrastructure.configuration_worker import CustomerVpsConfigurationProcessor
 from hub.infra.infrastructure.taskiq_broker import broker
 from hub.infra.infrastructure.terraform_worker import TerraformRunProcessor

@@ -16,7 +16,9 @@ from hub.application.interfaces.infrastructure import (
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
-from hub.domain.infrastructure.terraform_stack import TerraformRunStatus
+from hub.domain.infrastructure.terraform_run import (
+    TerraformRunStatus,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

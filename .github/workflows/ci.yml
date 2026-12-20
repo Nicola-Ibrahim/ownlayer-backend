@@ -46,7 +46,9 @@ jobs:
       BACKEND_POSTGRES_IMAGE: postgres:16
       BACKEND_ADVERTISED_HOST: 127.0.0.1
       BACKEND_LOCAL_PROVIDER_ENABLED: "false"
-      BACKEND_OPA_URL: http://opa:8181
+      # The policy server is started as a host-published container below, so
+      # backend tests running on the GitHub Actions host must use localhost.
+      BACKEND_OPA_URL: http://127.0.0.1:8181
       BACKEND_GITHUB_API_URL: https://api.github.com
       API_TITLE: Ownlayer API
       API_VERSION: 0.1.0

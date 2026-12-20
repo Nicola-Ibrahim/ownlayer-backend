@@ -10,6 +10,7 @@ from uuid import UUID
 
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.build import Build, BuildExecutionStrategy
+from hub.domain.delivery.execution_policy import exponential_retry_delay, require_current_generation
 from hub.domain.delivery.specification import ApplicationResources, DeploymentSpecification
 from hub.domain.errors import DomainError, ResourceQuotaExceeded, TransitionViolation
 from hub.domain.projects.environment import Environment, EnvironmentLifetime
@@ -102,8 +103,11 @@ class DeploymentRetryPolicy:
     def delay_after(self, *, attempts: int) -> timedelta:
         if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 1:
             raise DomainError("Deployment retry attempt count is invalid.")
-        seconds = min(self.base_delay_seconds * (2 ** (attempts - 1)), self.maximum_delay_seconds)
-        return timedelta(seconds=seconds)
+        return exponential_retry_delay(
+            attempts=attempts,
+            initial_delay=timedelta(seconds=self.base_delay_seconds),
+            maximum_delay=timedelta(seconds=self.maximum_delay_seconds),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -870,12 +874,9 @@ class Deployment:
         return replace(self, version=self.version + 1, claim_token=None, claim_expires_at=None)
 
     def _require_generation(self, generation: int) -> None:
-        if (
-            isinstance(generation, bool)
-            or not isinstance(generation, int)
-            or generation != self.generation
-        ):
-            raise TransitionViolation("Deployment result belongs to a stale generation.")
+        require_current_generation(
+            actual=self.generation, expected=generation, execution="Deployment"
+        )
 
     def _require_status(self, generation: int, status: DeploymentStatus) -> None:
         self._require_generation(generation)
