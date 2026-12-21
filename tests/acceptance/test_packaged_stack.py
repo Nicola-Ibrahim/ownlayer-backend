@@ -76,7 +76,7 @@ def test_packaged_stack():
             {
                 "POSTGRES_DB": "platform",
                 "POSTGRES_USER": "platform",
-                "COMPOSE_PROFILES": "local-services,local-workers",
+                "COMPOSE_PROFILES": "infrastructure",
                 "POSTGRES_PASSWORD": password,
                 "DATABASE_URL": values["platform_database_url"],
                 "BACKEND_ENVIRONMENT": "local",
@@ -94,8 +94,8 @@ def test_packaged_stack():
                 "BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES": "10737418240",
                 "BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES": "107374182400",
                 "BACKEND_OPA_URL": "http://opa:8181",
-                # The project .env may contain a callback placeholder without
-                # OAuth credentials; this stack exercises local auth only.
+                # This packaged stack exercises local authentication without
+                # enabling the optional GitHub OAuth integration.
                 "BACKEND_GITHUB_CALLBACK_URL": "",
                 "BACKEND_GITHUB_API_URL": "https://api.github.com",
                 "API_TITLE": "Ownlayer API",
@@ -128,8 +128,9 @@ def test_packaged_stack():
                 "TASKIQ_RETRY_DELAY_SECONDS": "5",
                 "TASKIQ_RETRY_MAX_DELAY_SECONDS": "120",
                 "API_PORT": "8000",
-                "API_IMAGE": "devops-hub-api:local",
-                "OPA_IMAGE": "devops-hub-opa:local",
+                "BACKEND_IMAGE": "ownlayer/backend:local",
+                "INFRASTRUCTURE_WORKER_IMAGE": "ownlayer/infrastructure-worker:local",
+                "OPA_IMAGE": "ownlayer/opa:local",
                 "POSTGRES_IMAGE": "postgres:16.6",
                 "REDIS_IMAGE": "redis:7.4-alpine",
                 "TASKIQ_REDIS_MAX_MEMORY": "256mb",
@@ -145,6 +146,8 @@ def test_packaged_stack():
                 project,
                 "--project-directory",
                 str(path),
+                "--env-file",
+                "/dev/null",
                 "-f",
                 str(root / "compose.yaml"),
                 "config",
@@ -165,22 +168,47 @@ def test_packaged_stack():
         model = json.loads(rendered.stdout)
         # Use the packaged Taskiq worker with the explicitly selected Docker
         # socket; Redis remains private to this isolated Compose project.
-        model["services"]["task-worker"]["volumes"] = [
+        model["services"]["worker"]["volumes"] = [
             {
                 "type": "bind",
                 "source": docker_url.removeprefix("unix://"),
                 "target": "/var/run/docker.sock",
             }
         ]
-        model["services"]["task-worker"]["group_add"] = [docker_socket_group]
-        assert model["services"]["task-worker"]["group_add"] == [docker_socket_group]
+        model["services"]["worker"]["group_add"] = [docker_socket_group]
+        assert model["services"]["worker"]["group_add"] == [docker_socket_group]
+        backend_image = os.environ.get("PLATFORM_TEST_BACKEND_IMAGE", "ownlayer/backend:local")
+        infrastructure_image = os.environ.get(
+            "PLATFORM_TEST_INFRASTRUCTURE_IMAGE", "ownlayer/infrastructure-worker:local"
+        )
+        opa_image = os.environ.get("PLATFORM_TEST_OPA_IMAGE", "ownlayer/opa:local")
         for name, service in model["services"].items():
             service.pop("build", None)
             service["pull_policy"] = "missing"
-            if name in {"migrate", "api", "task-worker", "task-scheduler"}:
-                service["image"] = os.environ.get("PLATFORM_TEST_API_IMAGE", "devops-hub-api:local")
+            if name in {
+                "migrate",
+                "api",
+                "worker",
+                "scheduler",
+                "outbox-relay",
+                "infrastructure-scheduler",
+            }:
+                service["image"] = backend_image
+            if name == "infrastructure-worker":
+                service["image"] = infrastructure_image
             if name == "opa":
-                service["image"] = os.environ.get("PLATFORM_TEST_OPA_IMAGE", "devops-hub-opa:local")
+                service["image"] = opa_image
+        for name in (
+            "migrate",
+            "api",
+            "worker",
+            "scheduler",
+            "outbox-relay",
+            "infrastructure-scheduler",
+        ):
+            assert model["services"][name]["image"] == backend_image
+        assert model["services"]["infrastructure-worker"]["image"] == infrastructure_image
+        assert model["services"]["opa"]["image"] == opa_image
         override = path / "compose.json"
         override.write_text(json.dumps(model))
         override.chmod(0o600)
@@ -202,6 +230,27 @@ def test_packaged_stack():
             if check and result.returncode:
                 # Commands carry no credential values; provider/SQL response bodies stay private.
                 detail = result.stderr[-3000:]
+                if "up" in args:
+                    migration_logs = subprocess.run(
+                        compose + ["logs", "--no-color", "migrate"],
+                        cwd=path,
+                        env=env,
+                        text=True,
+                        capture_output=True,
+                        check=False,
+                    )
+                    detail += "\n" + migration_logs.stdout[-3000:]
+                    for migration in daemon.containers.list(
+                        all=True,
+                        filters={
+                            "label": [
+                                "com.docker.compose.project=" + project,
+                                "com.docker.compose.service=migrate",
+                            ]
+                        },
+                    ):
+                        detail += "\n" + f"{migration.name}: {migration.status}"
+                        detail += "\n" + migration.logs(tail=80).decode(errors="replace")
                 for private_value in [*values.values(), login_password]:
                     detail = detail.replace(private_value, "[REDACTED]")
                 print(detail)
@@ -222,11 +271,58 @@ def test_packaged_stack():
                     "postgres",
                     "redis",
                     "api",
-                    "task-worker",
-                    "task-scheduler",
+                    "worker",
+                    "scheduler",
                     "outbox-relay",
+                    "infrastructure-worker",
+                    "infrastructure-scheduler",
                 ]
             )
+            image_assets = subprocess.run(
+                [
+                    *docker_cli,
+                    "run",
+                    "--rm",
+                    "--entrypoint",
+                    "python",
+                    infrastructure_image,
+                    "-c",
+                    "from pathlib import Path; assert all(Path(path).is_file() for path in ("
+                    "'/app/worker/templates/terraform/aws-customer-vps/1.0.0/main.tf', "
+                    "'/app/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml'))",
+                ],
+                cwd=path,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if image_assets.returncode:
+                raise RuntimeError(
+                    "The packaged infrastructure image is missing customer templates"
+                )
+            backend_assets = subprocess.run(
+                [
+                    *docker_cli,
+                    "run",
+                    "--rm",
+                    "--entrypoint",
+                    "python",
+                    backend_image,
+                    "-c",
+                    "from pathlib import Path; import worker; root = Path(worker.__file__).parent; "
+                    "assert all(not (root / path).exists() for path in ("
+                    "'templates/terraform/aws-customer-vps/1.0.0/main.tf', "
+                    "'templates/ansible/customer-vps/1.0.0/configure_docker.yml'))",
+                ],
+                cwd=path,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if backend_assets.returncode:
+                raise RuntimeError("The backend image unexpectedly contains customer templates")
             api = run(compose + ["ps", "-q", "api"])
             written = subprocess.run(
                 [
@@ -425,10 +521,12 @@ asyncio.run(probe())
                 compose
                 + [
                     "run",
+                    "--env",
+                    "BACKEND_TOKEN_PEPPER=" + values["platform_token_pepper"],
                     "--rm",
                     "--no-deps",
                     "-T",
-                    "task-worker",
+                    "worker",
                     "python",
                     "-",
                 ],
@@ -491,7 +589,7 @@ asyncio.run(probe())
                     print(
                         "Packaged sanitized worker events:",
                         run(
-                            compose + ["logs", "--tail", "20", "task-worker", "outbox-relay"],
+                            compose + ["logs", "--tail", "20", "worker", "outbox-relay"],
                             check=False,
                         ),
                     )

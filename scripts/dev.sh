@@ -12,15 +12,16 @@ usage() {
 Usage:
   scripts/dev.sh [menu]
   scripts/dev.sh help
-  scripts/dev.sh up [--api-only]
+  scripts/dev.sh up [--infrastructure]
   scripts/dev.sh down | status | logs SERVICE
   scripts/dev.sh db [ACTION]
   scripts/db.sh [menu]
   scripts/dev.sh clean [--apply]
 
 With no arguments, the interactive menu starts when stdin is a TTY; otherwise
-help is shown. Application services, PostgreSQL access and migrations run through
-local Docker Engine/Desktop and Docker Compose. No host-native backend mode is provided.
+help is shown. Application services, PostgreSQL access and migrations run through Doppler,
+the local Docker Engine/Desktop and the repository's single development Compose file. AWS
+deployment does not use this Compose stack.
 USAGE
 }
 

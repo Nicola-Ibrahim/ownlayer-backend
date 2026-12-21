@@ -1,7 +1,7 @@
 """Minimal Taskiq process composition root."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from dishka import AsyncContainer, Provider, make_async_container
 from dishka.integrations.taskiq import TaskiqProvider
@@ -37,12 +37,35 @@ def make_worker_container(
         TaskiqSettings: taskiq_settings or TaskiqSettings(),  # type: ignore[call-arg]
         ExternalDatabase: ExternalDatabase(engine),
     }
+    return make_execution_container(
+        (
+            ResourceCredentialProvider(),
+            ApplicationWorkerProvider(),
+            WorkerExecutionProvider(),
+        ),
+        context,
+        overrides=overrides,
+    )
+
+
+def make_execution_container(
+    providers: Sequence[Provider],
+    process_context: Mapping[type[object], object],
+    *,
+    overrides: Sequence[Provider] = (),
+) -> AsyncContainer:
+    """Share database and Taskiq wiring across independently configured worker pools."""
+    context = dict(process_context)
+    if DatabaseSettings not in context:
+        context[DatabaseSettings] = DatabaseSettings()  # type: ignore[call-arg]
+    if TaskiqSettings not in context:
+        context[TaskiqSettings] = TaskiqSettings()  # type: ignore[call-arg]
+    if ExternalDatabase not in context:
+        context[ExternalDatabase] = ExternalDatabase()
     return make_async_container(
         RuntimeContext(),
         DatabaseProvider(),
-        ResourceCredentialProvider(),
-        ApplicationWorkerProvider(),
-        WorkerExecutionProvider(),
+        *providers,
         TaskiqProvider(),
         *overrides,
         context=context,

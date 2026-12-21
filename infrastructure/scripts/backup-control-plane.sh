@@ -26,7 +26,7 @@ trap cleanup EXIT
 
 # pg_dump uses the container-local Unix socket. The control-plane password is
 # neither read by this script nor placed in arguments, environment or output.
-docker compose --profile local-services exec -T postgres \
+docker compose exec -T postgres \
   pg_dump --username=platform --dbname=platform --format=custom >"${plain_file}"
 chmod 600 "${plain_file}"
 age --recipient "${recipient}" --output "${encrypted_file}" "${plain_file}"

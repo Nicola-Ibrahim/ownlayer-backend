@@ -13,7 +13,7 @@ from hub.application.messages.resources import (
 )
 from hub.application.resources.provisioning import ResourceWorkerHandler
 from hub.application.resources.recovery import RecoverResourceOperationsHandler
-from worker.broker import broker
+from worker.brokers import application_broker as broker
 from worker.settings import TaskiqSettings
 
 

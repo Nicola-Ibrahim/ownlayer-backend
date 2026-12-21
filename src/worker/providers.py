@@ -329,13 +329,6 @@ class ApplicationWorkerProvider(Provider):
                 if settings.github_app_private_key is not None
                 else None
             ),
-            oauth_client_id=settings.github_client_id,
-            oauth_client_secret=(
-                settings.github_client_secret.get_secret_value()
-                if settings.github_client_secret is not None
-                else None
-            ),
-            oauth_callback_url=settings.github_callback_url,
         )
 
     github_source = provide(GitHubSource, provides=GitHubSourceProvider, scope=Scope.APP)

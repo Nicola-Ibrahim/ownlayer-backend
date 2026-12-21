@@ -51,9 +51,6 @@ jobs:
       - uses: docker/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a # v2.4.0
         with:
           version: v5.8.1
-      - uses: oras-project/setup-oras@1d808f7d7f6995cc68b7bf507bfe5c5446e1dc9d # v2.0.1
-        with:
-          version: 1.3.3
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -67,32 +64,32 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          prefix="ghcr.io/${OWNER,,}/developers-hub"
+          prefix="ghcr.io/${OWNER,,}"
           {
-            echo "api=$prefix-api"
-            echo "infrastructure=$prefix-infrastructure"
-            echo "opa=$prefix-opa"
-            echo "stack=$prefix-stack"
+            echo "backend=$prefix/ownlayer-backend"
+            echo "infrastructure=$prefix/ownlayer-infrastructure-worker"
+            echo "opa=$prefix/ownlayer-opa"
             echo "candidate=candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           } >> "$GITHUB_OUTPUT"
-      - name: Build multi-architecture API image
-        id: api
+      - name: Build multi-architecture backend image
+        id: backend
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile
+          target: backend-runtime
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.names.outputs.api }}:${{ steps.names.outputs.candidate }}
-          cache-from: type=gha,scope=release-api
-          cache-to: type=gha,mode=max,scope=release-api
+          tags: ${{ steps.names.outputs.backend }}:${{ steps.names.outputs.candidate }}
+          cache-from: type=gha,scope=release-backend
+          cache-to: type=gha,mode=max,scope=release-backend
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
       - name: Build multi-architecture customer infrastructure image
         id: infrastructure
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: Dockerfile.infrastructure-worker
+          file: Dockerfile
           target: infrastructure-runtime
           platforms: linux/amd64,linux/arm64
           push: true
@@ -106,7 +103,7 @@ jobs:
         with:
           context: .
           file: Dockerfile
-          target: opa
+          target: opa-runtime
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.names.outputs.opa }}:${{ steps.names.outputs.candidate }}
@@ -118,12 +115,12 @@ jobs:
           version: v0.77.0
       - name: Scan both architectures for vulnerabilities and secrets
         env:
-          API: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}
+          BACKEND: ${{ steps.names.outputs.backend }}@${{ steps.backend.outputs.digest }}
           INFRASTRUCTURE: ${{ steps.names.outputs.infrastructure }}@${{ steps.infrastructure.outputs.digest }}
           OPA: ${{ steps.names.outputs.opa }}@${{ steps.opa.outputs.digest }}
         run: |
           set -euo pipefail
-          for image in "$API" "$INFRASTRUCTURE" "$OPA"; do
+          for image in "$BACKEND" "$INFRASTRUCTURE" "$OPA"; do
             for platform in linux/amd64 linux/arm64; do
               trivy image --image-src remote --platform "$platform" \
                 --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
@@ -139,122 +136,17 @@ jobs:
         env:
           PLATFORM_RUN_PACKAGED_ACCEPTANCE: "1"
           PLATFORM_TEST_DOCKER_URL: unix:///var/run/docker.sock
-          PLATFORM_TEST_API_IMAGE: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}
+          PLATFORM_TEST_BACKEND_IMAGE: ${{ steps.names.outputs.backend }}@${{ steps.backend.outputs.digest }}
+          PLATFORM_TEST_INFRASTRUCTURE_IMAGE: ${{ steps.names.outputs.infrastructure }}@${{ steps.infrastructure.outputs.digest }}
           PLATFORM_TEST_OPA_IMAGE: ${{ steps.names.outputs.opa }}@${{ steps.opa.outputs.digest }}
         run: uv run --frozen pytest -q tests/acceptance
-      - name: Publish candidate Compose OCI artifact
-        env:
-          API_IMAGE: ${{ steps.names.outputs.api }}:${{ steps.names.outputs.candidate }}
-          INFRASTRUCTURE_IMAGE: ${{ steps.names.outputs.infrastructure }}:${{ steps.names.outputs.candidate }}
-          OPA_IMAGE: ${{ steps.names.outputs.opa }}:${{ steps.names.outputs.candidate }}
-          STACK: ${{ steps.names.outputs.stack }}
-          CANDIDATE: ${{ steps.names.outputs.candidate }}
-          POSTGRES_DB: platform
-          POSTGRES_USER: platform
-          COMPOSE_PROFILES: local-services,local-workers,aws-workers
-        run: docker compose publish --resolve-image-digests --yes "$STACK:$CANDIDATE"
-      - name: Check candidate OCI portability and credential handling
-        env:
-          STACK: ${{ steps.names.outputs.stack }}
-          CANDIDATE: ${{ steps.names.outputs.candidate }}
-          COMPOSE_PROFILES: local-services,local-workers,aws-workers
-        run: |
-          set -euo pipefail
-          docker compose -f "oci://$STACK:$CANDIDATE" config --format json > "$RUNNER_TEMP/compose-candidate.json"
-          jq -e '
-            ([.services[].image] | all(test("@sha256:[a-f0-9]{64}$"))) and
-            .services.api.build.dockerfile == "Dockerfile" and
-            (.services.infrastructure-worker.image | test("@sha256:[a-f0-9]{64}$")) and
-            .services.infrastructure-worker.build.target == "infrastructure-runtime" and
-            .services["task-worker-aws"].network_mode != "host" and
-            .services["infrastructure-worker-aws"].network_mode == "host" and
-            .services["task-worker-aws"].profiles == ["aws-workers"] and
-            .services["infrastructure-worker-aws"].profiles == ["aws-workers"] and
-            .services.opa.build.target == "opa" and
-            ([.services[].environment // {} | to_entries[] | select(.key | IN(
-              "DATABASE_URL", "POSTGRES_PASSWORD", "BACKEND_TOKEN_PEPPER",
-              "BACKEND_RESOURCE_KEY", "API_METRICS_TOKEN"
-            )) | select(.value != null)] | length == 0) and
-            ([.services[] | .volumes[]? | select(.type == "bind" or .target == "/var/run/docker.sock")] | length == 0)
-          ' "$RUNNER_TEMP/compose-candidate.json" >/dev/null
-      - name: Start candidate only from its published OCI artifact
-        env:
-          STACK: ${{ steps.names.outputs.stack }}
-          CANDIDATE: ${{ steps.names.outputs.candidate }}
-          POSTGRES_DB: platform
-          POSTGRES_USER: platform
-          POSTGRES_PASSWORD: candidate-test-password
-          COMPOSE_PROFILES: local-services,local-workers
-          DATABASE_URL: postgresql+psycopg://platform:candidate-test-password@postgres:5432/platform
-          BACKEND_TOKEN_PEPPER: candidate-test-token-pepper-at-least-32-characters
-          BACKEND_ENVIRONMENT: local
-          BACKEND_RESOURCE_KEY_ID: candidate
-          BACKEND_DOCKER_URL: unix:///var/run/docker.sock
-          BACKEND_POSTGRES_IMAGE: postgres:16
-          BACKEND_ADVERTISED_HOST: 127.0.0.1
-          BACKEND_LOCAL_PROVIDER_ENABLED: "false"
-          BACKEND_OPA_URL: http://opa:8181
-          BACKEND_GITHUB_API_URL: https://api.github.com
-          API_TITLE: Ownlayer API
-          API_VERSION: 0.1.0
-          API_DESCRIPTION: Ownlayer customer-owned hosting API
-          API_OPENAPI_URL: /openapi.json
-          API_DOCS_URL: /docs
-          API_REDOC_URL: /redoc
-          API_ALLOWED_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
-          API_TRUSTED_HOSTS: "[]"
-          API_COOKIE_SECURE: "true"
-          DATABASE_CONNECT_TIMEOUT: "3"
-          DATABASE_POOL_SIZE: "5"
-          DATABASE_MAX_OVERFLOW: "5"
-          DATABASE_POOL_TIMEOUT: "30"
-          DATABASE_POOL_RECYCLE_SECONDS: "1800"
-          TASKIQ_REDIS_URL: redis://redis:6379/0
-          TASKIQ_QUEUE_NAME: devops-hub:tasks
-          TASKIQ_CONSUMER_GROUP: devops-hub-workers
-          TASKIQ_MAX_CONNECTIONS: "20"
-          TASKIQ_STREAM_MAX_LENGTH: "100000"
-          TASKIQ_IDLE_TIMEOUT_MS: "3600000"
-          TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS: "30"
-          TASKIQ_OUTBOX_BATCH_SIZE: "100"
-          TASKIQ_OUTBOX_LEASE_SECONDS: "60"
-          TASKIQ_OUTBOX_RETRY_DELAY_SECONDS: "5"
-          TASKIQ_RECOVERY_REARM_SECONDS: "300"
-          TASKIQ_RETRY_COUNT: "5"
-          TASKIQ_RETRY_DELAY_SECONDS: "5"
-          TASKIQ_RETRY_MAX_DELAY_SECONDS: "120"
-          API_PORT: "8000"
-        run: |
-          set -euo pipefail
-          workdir="$(mktemp -d)"
-          chmod 700 "$workdir"
-          cd "$workdir"
-          compose=(docker compose --project-directory "$workdir" --project-name "candidate-${GITHUB_RUN_ID}" -f "oci://$STACK:$CANDIDATE")
-          cleanup() { "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true; rm -rf "$workdir"; }
-          trap cleanup EXIT
-          "${compose[@]}" up --detach --wait --wait-timeout 180 --pull always --no-build --yes
-          curl --retry 30 --retry-connrefused --retry-delay 2 --fail --silent \
-            http://127.0.0.1:8000/health/ready
-          curl --retry 10 --retry-connrefused --retry-delay 2 --fail --silent \
-            http://127.0.0.1:8000/health/authorization
       - name: Promote verified image digests to the release version
         env:
-          API: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}
+          BACKEND: ${{ steps.names.outputs.backend }}@${{ steps.backend.outputs.digest }}
           INFRASTRUCTURE: ${{ steps.names.outputs.infrastructure }}@${{ steps.infrastructure.outputs.digest }}
           OPA: ${{ steps.names.outputs.opa }}@${{ steps.opa.outputs.digest }}
         run: |
           set -euo pipefail
-          docker buildx imagetools create --tag "${API%@*}:$GITHUB_REF_NAME" "$API"
+          docker buildx imagetools create --tag "${BACKEND%@*}:$GITHUB_REF_NAME" "$BACKEND"
           docker buildx imagetools create --tag "${INFRASTRUCTURE%@*}:$GITHUB_REF_NAME" "$INFRASTRUCTURE"
           docker buildx imagetools create --tag "${OPA%@*}:$GITHUB_REF_NAME" "$OPA"
-      - name: Promote the exact tested Compose OCI artifact
-        env:
-          STACK: ${{ steps.names.outputs.stack }}
-          CANDIDATE: ${{ steps.names.outputs.candidate }}
-        run: |
-          set -euo pipefail
-          candidate_digest="$(oras resolve "$STACK:$CANDIDATE")"
-          oras cp "$STACK:$CANDIDATE" "$STACK:$GITHUB_REF_NAME"
-          release_digest="$(oras resolve "$STACK:$GITHUB_REF_NAME")"
-          [[ "$candidate_digest" == "$release_digest" ]]
-          printf 'Compose OCI reference: `oci://%s:%s`\n' "$STACK" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"

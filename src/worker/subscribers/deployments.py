@@ -21,7 +21,7 @@ from hub.application.messages.delivery import (
     PREVIEW_DEPLOYMENT_RECOVERY,
 )
 from hub.application.messages.environments import PREVIEW_DEPLOYMENT
-from worker.broker import broker
+from worker.brokers import application_broker as broker
 from worker.settings import TaskiqSettings
 
 

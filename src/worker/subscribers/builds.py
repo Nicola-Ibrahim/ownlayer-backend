@@ -14,7 +14,7 @@ from hub.application.messages.delivery import (
     CUSTOMER_BUILD_CANCELLATION,
     CUSTOMER_BUILD_EXECUTION,
 )
-from worker.broker import broker
+from worker.brokers import application_broker as broker
 from worker.settings import TaskiqSettings
 
 

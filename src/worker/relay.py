@@ -18,8 +18,7 @@ from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
 from shared.outbox import OutboxRelay
-from worker.broker import broker
-from worker.infrastructure_broker import broker as infrastructure_broker
+from worker.brokers import application_broker, infrastructure_broker
 from worker.outbox_publisher import TaskiqOutboxPublisher
 from worker.settings import TaskiqSettings
 
@@ -57,7 +56,7 @@ async def make_outbox_relay() -> tuple[AsyncContainer, OutboxRelay, TaskiqSettin
         lambda topic: (
             infrastructure_broker.find_task(topic)
             if topic in infrastructure_topics
-            else broker.find_task(topic)
+            else application_broker.find_task(topic)
         )
     )
 
@@ -110,7 +109,7 @@ async def serve() -> None:
         from sqlalchemy.ext.asyncio import AsyncEngine
 
         await container.get(AsyncEngine)
-        for task_broker in (broker, infrastructure_broker):
+        for task_broker in (application_broker, infrastructure_broker):
             await task_broker.startup()
             started_brokers.append(task_broker)
         await run_relay(

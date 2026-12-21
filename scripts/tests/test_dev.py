@@ -37,8 +37,8 @@ class DeveloperCommandTests(unittest.TestCase):
             'if [ "$1" = info ]; then exit "${DOCKER_TEST_INFO:-0}"; fi\n'
             'if [ "$1" = volume ]; then exit 0; fi\n'
             'case " $* " in *" config --format json "*) '
-            'printf \'{"services":{"api":{"image":"devops-hub-api:local"},'
-            '"opa":{"image":"devops-hub-opa:local"}}}\\n\';; esac\n'
+            'printf \'{"services":{"api":{"image":"ownlayer/backend:local"},'
+            '"opa":{"image":"ownlayer/opa:local"}}}\\n\';; esac\n'
             "exit 0\n"
         )
         mock.chmod(0o755)
@@ -56,6 +56,8 @@ class DeveloperCommandTests(unittest.TestCase):
             "fi\n"
             'if [ "$1" = me ]; then exit "${DOPPLER_TEST_AUTH:-0}"; fi\n'
             'if [ "$1" = run ]; then\n'
+            '  printf "COMPOSE_DISABLE_ENV_FILE=%s\\n" "$COMPOSE_DISABLE_ENV_FILE" '
+            '>> "$DOPPLER_TEST_LOG"\n'
             '  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done\n'
             '  [ "$#" -gt 0 ] && shift\n'
             '  exec "$@"\n'
@@ -129,17 +131,18 @@ class DeveloperCommandTests(unittest.TestCase):
         result = self.run_command("up")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.log.read_text()
-        self.assertIn(" build api opa infrastructure-worker", calls)
         self.assertIn(
-            "--project-name devops-hub --profile local-services --profile local-workers "
-            "up -d --wait --remove-orphans",
+            "--project-name devops-hub up --build",
             calls,
         )
+        self.assertIn("--env-file /dev/null", calls)
         self.assertNotIn("build --tag", calls)
+        doppler_calls = (self.root / "doppler.calls").read_text()
+        self.assertIn("run --config dev --preserve-env=false --", doppler_calls)
+        self.assertIn("COMPOSE_DISABLE_ENV_FILE=true", doppler_calls)
         self.assertEqual(self.run_command("down").returncode, 0)
         self.assertIn(
-            "--project-name devops-hub --profile local-services --profile local-workers "
-            "down --remove-orphans",
+            "--project-name devops-hub --profile infrastructure down --remove-orphans",
             self.log.read_text(),
         )
         self.assertNotIn("--volumes", self.log.read_text())
@@ -154,24 +157,20 @@ class DeveloperCommandTests(unittest.TestCase):
         dockerfile = (SOURCE.parent / "Dockerfile").read_text()
         package_config = (SOURCE.parent / "pyproject.toml").read_text()
         self.assertIn("USER 10001:10001", dockerfile)
+        self.assertIn("FROM python-base AS backend-runtime", dockerfile)
+        self.assertIn("FROM backend-runtime AS infrastructure-runtime", dockerfile)
+        self.assertIn("FROM openpolicyagent/opa:1.0.1-static AS opa-runtime", dockerfile)
         self.assertIn('CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]', dockerfile)
         self.assertNotIn("ENTRYPOINT", dockerfile)
         self.assertNotIn("util-linux", dockerfile)
         self.assertNotIn("setpriv", dockerfile)
         self.assertIn('"src/worker"', package_config)
 
-    def test_api_only_mode_does_not_start_task_execution(self):
-        result = self.run_command("up", "--api-only")
+    def test_infrastructure_execution_is_an_optional_compose_profile(self):
+        result = self.run_command("up", "--infrastructure")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.log.read_text()
-        self.assertIn("up -d --wait --remove-orphans postgres opa migrate api", calls)
-        self.assertIn(
-            "stop task-worker task-scheduler infrastructure-worker infrastructure-scheduler redis",
-            calls,
-        )
-        self.assertIn(" build api opa\n", calls)
-        self.assertNotIn("build api opa infrastructure-worker", calls)
-        self.assertNotIn("up -d --wait --remove-orphans\n", calls)
+        self.assertIn("--profile infrastructure up --build", calls)
 
     def test_clean_is_preview_first_and_refuses_symlink(self):
         cache = self.root / ".pytest_cache"
@@ -276,12 +275,11 @@ class DeveloperCommandTests(unittest.TestCase):
             + str(self.root / "compose.yaml")
             + " --project-directory "
             + str(self.root)
-            + " --project-name devops-hub --profile local-services --profile local-workers "
-            + "up -d --wait --remove-orphans",
+            + " --project-name devops-hub up --build",
             self.log.read_text(),
             (self.command_log.read_text() if self.command_log.exists() else "") + result.stderr,
         )
-        self.assertIn(" build api opa infrastructure-worker", self.log.read_text())
+        self.assertIn("up --build", self.log.read_text())
         self.assertNotIn("profile", result.stderr.lower())
         self.assertNotIn("worker startup", result.stdout.lower())
 
@@ -296,7 +294,7 @@ class DeveloperCommandTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("up -d --wait --remove-orphans", self.log.read_text())
+        self.assertIn("up --build", self.log.read_text())
         self.log.unlink()
         result = subprocess.run(
             ["bash", str(self.root / "scripts/dev.sh"), "menu"],

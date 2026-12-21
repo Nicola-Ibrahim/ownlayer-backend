@@ -1,5 +1,11 @@
 name: devops-hub
 
+x-application-security: &application-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 x-database-settings: &database-settings
   DATABASE_URL:
   DATABASE_CONNECT_TIMEOUT:
@@ -8,9 +14,20 @@ x-database-settings: &database-settings
   DATABASE_POOL_TIMEOUT:
   DATABASE_POOL_RECYCLE_SECONDS:
 
+x-broker-settings: &broker-settings
+  TASKIQ_REDIS_URL:
+  TASKIQ_QUEUE_NAME:
+  TASKIQ_CONSUMER_GROUP:
+  TASKIQ_MAX_CONNECTIONS:
+  TASKIQ_STREAM_MAX_LENGTH:
+  TASKIQ_IDLE_TIMEOUT_MS:
+  TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS:
+  TASKIQ_RETRY_COUNT:
+  TASKIQ_RETRY_DELAY_SECONDS:
+  TASKIQ_RETRY_MAX_DELAY_SECONDS:
+
 x-backend-settings: &backend-settings
   BACKEND_ENVIRONMENT:
-  BACKEND_TOKEN_PEPPER:
   BACKEND_INSTALLATION_ID:
   BACKEND_RESOURCE_KEY:
   BACKEND_RESOURCE_KEY_ID:
@@ -84,46 +101,11 @@ x-backend-settings: &backend-settings
   BACKEND_DEPLOYMENT_TARGET_MAX_RESOURCES:
   BACKEND_DEPLOYMENT_TARGET_MAX_CPU_MILLIS:
   BACKEND_DEPLOYMENT_TARGET_MAX_MEMORY_BYTES:
+  BACKEND_TERRAFORM_EXECUTION_ENABLED:
   BACKEND_OPA_URL:
   BACKEND_GITHUB_API_URL:
-  BACKEND_TERRAFORM_EXECUTION_ENABLED:
   BACKEND_GITHUB_APP_ID:
   BACKEND_GITHUB_APP_PRIVATE_KEY:
-  BACKEND_GITHUB_APP_SLUG:
-
-x-worker-backend-settings: &worker-backend-settings
-  BACKEND_RDS_CA_CERTIFICATE_PEM:
-  BACKEND_DOCKER_TLS_CA_PEM:
-  BACKEND_DOCKER_TLS_CERTIFICATE_PEM:
-  BACKEND_DOCKER_TLS_PRIVATE_KEY_PEM:
-  BACKEND_GITHUB_APP_ID:
-  BACKEND_GITHUB_APP_PRIVATE_KEY:
-  BACKEND_BUILD_TLS_CA_PEM:
-  BACKEND_BUILD_TLS_CERTIFICATE_PEM:
-  BACKEND_BUILD_TLS_PRIVATE_KEY_PEM:
-  BACKEND_BUILD_REGISTRY_USERNAME:
-  BACKEND_BUILD_REGISTRY_PASSWORD:
-  BACKEND_DEPLOYMENT_DOCKER_URL:
-  BACKEND_DEPLOYMENT_TLS_CA_PEM:
-  BACKEND_DEPLOYMENT_TLS_CERTIFICATE_PEM:
-  BACKEND_DEPLOYMENT_TLS_PRIVATE_KEY_PEM:
-  BACKEND_DEPLOYMENT_REGISTRY_USERNAME:
-  BACKEND_DEPLOYMENT_REGISTRY_PASSWORD:
-  BACKEND_DEPLOYMENT_INGRESS_CONTAINER:
-  BACKEND_DEPLOYMENT_ROUTING_KEY:
-
-x-infrastructure-worker-settings: &infrastructure-worker-settings
-  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
-  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
-  BACKEND_TERRAFORM_EXECUTION_ENABLED:
-
-x-api-provider-settings: &api-provider-settings
-  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
-  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
-  BACKEND_GITHUB_WEBHOOK_SECRET:
-  BACKEND_GITHUB_CLIENT_ID:
-  BACKEND_GITHUB_CLIENT_SECRET:
-  BACKEND_GITHUB_CALLBACK_URL:
 
 x-api-settings: &api-settings
   API_TITLE:
@@ -138,87 +120,63 @@ x-api-settings: &api-settings
   API_ENVIRONMENT:
   API_FRONTEND_ORIGIN:
   API_METRICS_TOKEN:
+  BACKEND_TOKEN_PEPPER:
+  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
+  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+  BACKEND_GITHUB_APP_SLUG:
+  BACKEND_GITHUB_CLIENT_ID:
+  BACKEND_GITHUB_CLIENT_SECRET:
+  BACKEND_GITHUB_CALLBACK_URL:
+  BACKEND_GITHUB_WEBHOOK_SECRET:
 
-x-taskiq-settings: &taskiq-settings
-  TASKIQ_REDIS_URL:
-  TASKIQ_QUEUE_NAME:
-  TASKIQ_CONSUMER_GROUP:
-  TASKIQ_MAX_CONNECTIONS:
-  TASKIQ_STREAM_MAX_LENGTH:
-  TASKIQ_IDLE_TIMEOUT_MS:
-  TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS:
-  TASKIQ_OUTBOX_BATCH_SIZE:
-  TASKIQ_OUTBOX_LEASE_SECONDS:
-  TASKIQ_OUTBOX_RETRY_DELAY_SECONDS:
+x-worker-provider-settings: &worker-provider-settings
+  BACKEND_DOCKER_TLS_CA_PEM:
+  BACKEND_DOCKER_TLS_CERTIFICATE_PEM:
+  BACKEND_DOCKER_TLS_PRIVATE_KEY_PEM:
+  BACKEND_RDS_CA_CERTIFICATE_PEM:
+  BACKEND_BUILD_TLS_CA_PEM:
+  BACKEND_BUILD_TLS_CERTIFICATE_PEM:
+  BACKEND_BUILD_TLS_PRIVATE_KEY_PEM:
+  BACKEND_BUILD_REGISTRY_USERNAME:
+  BACKEND_BUILD_REGISTRY_PASSWORD:
+  BACKEND_DEPLOYMENT_DOCKER_URL:
+  BACKEND_DEPLOYMENT_TLS_CA_PEM:
+  BACKEND_DEPLOYMENT_TLS_CERTIFICATE_PEM:
+  BACKEND_DEPLOYMENT_TLS_PRIVATE_KEY_PEM:
+  BACKEND_DEPLOYMENT_REGISTRY_USERNAME:
+  BACKEND_DEPLOYMENT_REGISTRY_PASSWORD:
+  BACKEND_DEPLOYMENT_INGRESS_CONTAINER:
+  BACKEND_DEPLOYMENT_ROUTING_KEY:
+  AWS_ACCESS_KEY_ID:
+  AWS_SECRET_ACCESS_KEY:
+  AWS_SESSION_TOKEN:
+  AWS_REGION:
+  AWS_DEFAULT_REGION:
+
+x-application-worker-settings: &application-worker-settings
   TASKIQ_RECOVERY_REARM_SECONDS:
-  TASKIQ_RETRY_COUNT:
-  TASKIQ_RETRY_DELAY_SECONDS:
-  TASKIQ_RETRY_MAX_DELAY_SECONDS:
 
-x-app-security: &app-security
-  security_opt:
-    - no-new-privileges:true
-  cap_drop:
-    - ALL
+x-backend-image: &backend-image
+  image: ${BACKEND_IMAGE:-ownlayer/backend:local}
 
-x-task-worker: &task-worker
-  <<: *app-security
-  image: ${API_IMAGE:-devops-hub-api:local}
+x-process: &process-settings
+  <<: *application-security
   restart: unless-stopped
   init: true
-  stop_grace_period: 60s
-  healthcheck:
-    test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
-    interval: 30s
-    timeout: 3s
-    retries: 3
-    start_period: 30s
-  environment:
-    <<: [*database-settings, *backend-settings, *worker-backend-settings, *taskiq-settings]
-  command: ["taskiq", "worker", "worker.runtime:broker"]
-  depends_on:
-    opa:
-      condition: service_healthy
-    migrate:
-      condition: service_completed_successfully
-
-x-infrastructure-worker: &infrastructure-worker
-  <<: *app-security
-  image: ${INFRASTRUCTURE_IMAGE:-devops-hub-infrastructure:local}
-  build:
-    context: .
-    dockerfile: Dockerfile.infrastructure-worker
-    target: infrastructure-runtime
-  restart: unless-stopped
-  init: true
-  stop_grace_period: 60s
-  healthcheck:
-    test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
-    interval: 30s
-    timeout: 3s
-    retries: 3
-    start_period: 30s
-  environment:
-    <<: [*database-settings, *taskiq-settings, *infrastructure-worker-settings]
-  command: ["taskiq", "worker", "worker.infrastructure_runtime:broker"]
-  depends_on:
-    migrate:
-      condition: service_completed_successfully
 
 services:
   postgres:
-    profiles: [local-services]
     image: ${POSTGRES_IMAGE:-postgres:16.6}
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-platform}
-      POSTGRES_USER: ${POSTGRES_USER:-platform}
+      POSTGRES_DB:
+      POSTGRES_USER:
       POSTGRES_PASSWORD:
     volumes:
       - control_plane_data:/var/lib/postgresql/data
     ports:
       - target: 5432
-        published: "${POSTGRES_HOST_PORT:-5432}"
+        published: ${POSTGRES_HOST_PORT:-5432}
         host_ip: 127.0.0.1
     healthcheck:
       test:
@@ -232,15 +190,14 @@ services:
       retries: 10
 
   redis:
-    profiles: [local-services]
     image: ${REDIS_IMAGE:-redis:7.4-alpine}
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "${TASKIQ_REDIS_MAX_MEMORY:-256mb}", "--maxmemory-policy", "noeviction"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - task_queue_data:/data
     ports:
       - target: 6379
-        published: "${TASKIQ_REDIS_HOST_PORT:-6379}"
+        published: ${TASKIQ_REDIS_HOST_PORT:-6379}
         host_ip: 127.0.0.1
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -249,26 +206,50 @@ services:
       retries: 10
 
   migrate:
-    <<: *app-security
-    image: ${API_IMAGE:-devops-hub-api:local}
+    <<: [*process-settings, *backend-image]
+    restart: "no"
     environment:
       <<: *database-settings
     command: ["/usr/local/bin/ownlayer-migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
-  api:
-    <<: *app-security
-    image: ${API_IMAGE:-devops-hub-api:local}
+  opa:
+    <<: *application-security
+    image: ${OPA_IMAGE:-ownlayer/opa:local}
     build:
       context: .
       dockerfile: Dockerfile
+      target: opa-runtime
     restart: unless-stopped
-    init: true
+    healthcheck:
+      test:
+        - CMD
+        - /opa
+        - eval
+        - --fail
+        - --data
+        - /policies
+        - >-
+          http.send({"method": "get", "url": "http://127.0.0.1:8181/health", "timeout": "2s"}).status_code == 200;
+          data.devops.authorization.decision.policy_revision == "authorization-v1"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    <<: [*process-settings, *backend-image]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend-runtime
     stop_grace_period: 30s
     environment:
-      <<: [*database-settings, *backend-settings, *api-settings, *api-provider-settings]
+      <<: [*database-settings, *backend-settings, *api-settings]
     ports:
       - target: 8000
-        published: "${API_PORT:-8000}"
+        published: ${API_PORT:-8000}
         host_ip: 127.0.0.1
     depends_on:
       opa:
@@ -288,97 +269,114 @@ services:
       retries: 10
       start_period: 10s
 
-  opa:
-    <<: *app-security
-    image: ${OPA_IMAGE:-devops-hub-opa:local}
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: opa
-    restart: unless-stopped
+  worker:
+    <<: [*process-settings, *backend-image]
+    stop_grace_period: 60s
+    environment:
+      <<:
+        [
+          *database-settings,
+          *backend-settings,
+          *worker-provider-settings,
+          *application-worker-settings,
+          *broker-settings,
+        ]
+    command: ["taskiq", "worker", "worker.runtime:broker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     healthcheck:
-      test:
-        - CMD
-        - /opa
-        - eval
-        - --fail
-        - --data
-        - /policies
-        - >-
-          http.send({"method": "get", "url": "http://127.0.0.1:8181/health", "timeout": "2s"}).status_code == 200;
-          data.devops.authorization.decision.policy_revision == "authorization-v1"
-      interval: 10s
-      timeout: 3s
-      retries: 5
-
-  task-worker:
-    <<: *task-worker
-    profiles: [local-workers]
-
-  infrastructure-worker:
-    <<: *infrastructure-worker
-    profiles: [local-workers]
-
-  task-worker-aws:
-    <<: *task-worker
-    profiles: [aws-workers]
-
-  infrastructure-worker-aws:
-    <<: *infrastructure-worker
-    profiles: [aws-workers]
-    network_mode: host
-    extra_hosts:
-      - postgres:127.0.0.1
-      - redis:127.0.0.1
-
-  infrastructure-scheduler:
-    <<: *app-security
-    image: ${API_IMAGE:-devops-hub-api:local}
-    restart: unless-stopped
-    init: true
-    stop_grace_period: 30s
-    healthcheck:
-      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
       interval: 30s
       timeout: 3s
       retries: 3
       start_period: 30s
-    environment: *taskiq-settings
-    command: ["taskiq", "scheduler", "worker.infrastructure_scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
 
-  task-scheduler:
-    <<: *app-security
-    image: ${API_IMAGE:-devops-hub-api:local}
-    restart: unless-stopped
-    init: true
+  scheduler:
+    <<: [*process-settings, *backend-image]
     stop_grace_period: 30s
-    healthcheck:
-      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-      start_period: 30s
-    environment: *taskiq-settings
+    environment:
+      <<: *broker-settings
     command: ["taskiq", "scheduler", "worker.scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
 
   outbox-relay:
-    <<: *app-security
-    image: ${API_IMAGE:-devops-hub-api:local}
-    restart: unless-stopped
-    init: true
+    <<: [*process-settings, *backend-image]
     stop_grace_period: 30s
+    environment:
+      <<: [*database-settings, *broker-settings]
+      TASKIQ_OUTBOX_BATCH_SIZE:
+      TASKIQ_OUTBOX_LEASE_SECONDS:
+      TASKIQ_OUTBOX_RETRY_DELAY_SECONDS:
+      TASKIQ_OUTBOX_POLL_INTERVAL_SECONDS:
+    command: ["python", "-m", "worker.relay"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "worker.relay"]
       interval: 30s
       timeout: 3s
       retries: 3
       start_period: 10s
+
+  infrastructure-worker:
+    <<: *application-security
+    profiles: [infrastructure]
+    image: ${INFRASTRUCTURE_WORKER_IMAGE:-ownlayer/infrastructure-worker:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: infrastructure-runtime
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
     environment:
-      <<: [*database-settings, *taskiq-settings]
-    command: ["python", "-m", "worker.relay"]
+      <<: [*database-settings, *broker-settings]
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+      BACKEND_TERRAFORM_EXECUTION_ENABLED:
+    command: ["taskiq", "worker", "worker.infrastructure_runtime:broker"]
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+
+  infrastructure-scheduler:
+    <<: [*process-settings, *backend-image]
+    profiles: [infrastructure]
+    stop_grace_period: 30s
+    environment:
+      <<: *broker-settings
+    command: ["taskiq", "scheduler", "worker.infrastructure_scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
 
 volumes:
   control_plane_data:

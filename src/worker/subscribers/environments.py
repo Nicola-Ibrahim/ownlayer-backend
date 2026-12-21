@@ -12,7 +12,7 @@ from hub.application.messages.environments import (
     ENVIRONMENT_INSTANCE_EXPIRY,
     PULL_REQUEST_PREVIEW_CLEANUP,
 )
-from worker.broker import broker
+from worker.brokers import application_broker as broker
 
 
 @broker.task(

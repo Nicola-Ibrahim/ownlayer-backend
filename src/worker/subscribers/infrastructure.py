@@ -23,7 +23,7 @@ from hub.application.messages.infrastructure import (
 from hub.domain.infrastructure.terraform_run import (
     TerraformRunStage,
 )
-from worker.infrastructure_broker import broker
+from worker.brokers import infrastructure_broker as broker
 
 
 @broker.task(task_name=CUSTOMER_VPS_VERIFICATION)

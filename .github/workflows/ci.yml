@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       skip_packaged_stack:
-        description: Release workflow validates the scanned images and published Compose artifact.
+        description: Release workflow validates scanned immutable runtime image digests.
         type: boolean
         required: false
         default: false
@@ -108,6 +108,7 @@ jobs:
       TASKIQ_OUTBOX_BATCH_SIZE: "100"
       TASKIQ_OUTBOX_LEASE_SECONDS: "60"
       TASKIQ_OUTBOX_RETRY_DELAY_SECONDS: "5"
+      TASKIQ_OUTBOX_POLL_INTERVAL_SECONDS: "1"
       TASKIQ_RECOVERY_REARM_SECONDS: "300"
       TASKIQ_RETRY_COUNT: "5"
       TASKIQ_RETRY_DELAY_SECONDS: "5"
@@ -179,10 +180,10 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: Dockerfile.infrastructure-worker
+          file: Dockerfile
           target: infrastructure-runtime
           load: true
-          tags: devops-hub-infrastructure-worker:ci
+          tags: ownlayer/infrastructure-worker:local
           cache-from: type=gha,scope=ci-infrastructure
           cache-to: type=gha,mode=max,scope=ci-infrastructure
       - name: Build source images and run container acceptance
@@ -191,8 +192,9 @@ jobs:
         with:
           context: .
           file: Dockerfile
+          target: backend-runtime
           load: true
-          tags: devops-hub-api:local
+          tags: ownlayer/backend:local
           cache-from: type=gha,scope=ci-api
           cache-to: type=gha,mode=max,scope=ci-api
       - name: Build OPA image for container acceptance
@@ -201,17 +203,18 @@ jobs:
         with:
           context: .
           file: Dockerfile
-          target: opa
+          target: opa-runtime
           load: true
-          tags: devops-hub-opa:local
+          tags: ownlayer/opa:local
           cache-from: type=gha,scope=ci-opa
           cache-to: type=gha,mode=max,scope=ci-opa
       - name: Run packaged stack acceptance
         if: ${{ !inputs.skip_packaged_stack }}
         env:
           PLATFORM_RUN_PACKAGED_ACCEPTANCE: "1"
-          PLATFORM_TEST_API_IMAGE: devops-hub-api:local
-          PLATFORM_TEST_OPA_IMAGE: devops-hub-opa:local
+          PLATFORM_TEST_BACKEND_IMAGE: ownlayer/backend:local
+          PLATFORM_TEST_INFRASTRUCTURE_IMAGE: ownlayer/infrastructure-worker:local
+          PLATFORM_TEST_OPA_IMAGE: ownlayer/opa:local
         run: uv run --frozen pytest -q tests/acceptance
       - name: Start stack from a clean directory and verify worker execution
         if: ${{ !inputs.skip_packaged_stack }}
@@ -220,6 +223,11 @@ jobs:
           POSTGRES_USER: platform
           POSTGRES_PASSWORD: ci-test-password
           DATABASE_URL: postgresql+psycopg://platform:ci-test-password@postgres:5432/platform
+          BACKEND_POSTGRES_VERSION: "16"
+          BACKEND_LOCAL_TARGET_MAX_RESOURCES: "10"
+          BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS: "10000"
+          BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES: "10737418240"
+          BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES: "107374182400"
           API_ALLOWED_ORIGINS: '["http://127.0.0.1:8000"]'
         run: |
           bash scripts/smoke_stack.sh

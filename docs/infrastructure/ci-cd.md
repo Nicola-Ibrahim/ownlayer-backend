@@ -2,7 +2,7 @@
 
 [Architecture index](../README.md)
 
-GitHub Actions validates code and publishes immutable backend, OPA and Compose OCI artifacts. Artifact publishing and environment deployment are separate processes.
+GitHub Actions validates code and publishes immutable backend, infrastructure-worker and OPA images. AWS deployment is independent of the local Compose stack.
 
 ## Continuous integration
 
@@ -35,20 +35,19 @@ config:
 ---
 flowchart TD
     Tag["Semantic Version Tag"] --> Auth["Verify Release Authorization"]
-    Auth --> CI["Reusable CI Workflow"] --> Build["Build API and OPA Images<br/>AMD64 and ARM64"]
+    Auth --> CI["Reusable CI Workflow"] --> Build["Build Backend, Infrastructure Worker<br/>and OPA Images for AMD64 and ARM64"]
     Build --> Scan["Scan Immutable Image Digests"]
     Scan --> Test["Packaged Acceptance"]
-    Test --> Candidate["Publish Candidate Compose OCI"]
-    Candidate --> Verify["Verify Published Candidate"]
-    Verify --> Promote["Promote Verified Digests and OCI Artifact"]
+    Test --> Candidate["Verify Candidate Image Digests"]
+    Candidate --> Promote["Promote Verified Image Digests"]
     Promote --> GHCR[("GitHub Container Registry")]
     classDef success fill:#17342e,stroke:#4ade80,color:#f1f5f9
     class Promote,GHCR success
 ```
 
-Releases require authorized semantic tags on reviewed main history, `RELEASE_PUBLISH_ENABLED=true` and configured release-environment protections. The candidate stack is tested before promotion. Failed checks prevent downstream promotion.
+Releases require authorized semantic tags on reviewed main history, `RELEASE_PUBLISH_ENABLED=true` and configured release-environment protections. Candidate image digests are scanned and tested in the disposable local Compose acceptance stack before promotion. Failed checks prevent downstream promotion.
 
-## Published artifacts
+## Published images
 
 ```mermaid
 ---
@@ -60,15 +59,15 @@ flowchart LR
     subgraph Registry["GitHub Container Registry"]
         API["Backend Image"]
         OPA["OPA Image"]
-        Compose["Compose OCI Artifact"]
-        Compose -->|References pinned digest| API
-        Compose -->|References pinned digest| OPA
+        Infrastructure["Infrastructure Worker Image"]
     end
     Release --> API
     Release --> OPA
-    Release --> Compose
-    Host["Consumer Docker Host"] -->|Pull and start| Compose
-    Doppler["Doppler"] -.->|Runtime configuration| Host
+    Release --> Infrastructure
+    Deployment["AWS deployment process"] -->|Selects immutable images| API
+    Deployment --> OPA
+    Deployment --> Infrastructure
+    Doppler["Doppler"] -.->|Runtime configuration| Deployment
 ```
 
 Runtime secrets are not baked into published artifacts. AWS image mirroring is currently disabled.
@@ -97,9 +96,8 @@ the customer-owned GitHub environment protections for production approval. A wor
 attempts to restore the prior image, but database migrations and customer runtime configuration can
 prevent safe automatic rollback; the workflow reports the failure and does not mark the deployment
 healthy. The generated workflow rolls back the application image only; it does not reverse schema
-changes or restore a database. Apply migrations with the candidate image before starting the new
-application (for example, `docker compose -f compose.yaml -f compose.production.yaml run --rm
-application alembic upgrade head` when that image includes Alembic), and keep schema changes
+changes or restore a database. Apply migrations with the candidate image as a controlled one-off
+before starting the new application, and keep schema changes
 compatible with the active and candidate images through health verification. Take and verify a
 backup before destructive changes. Restore a backup only as a separate, explicitly confirmed
 recovery operation.

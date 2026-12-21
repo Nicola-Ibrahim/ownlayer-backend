@@ -64,14 +64,14 @@ from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
 from hub.infra.persistence.outbox import enqueue_hub_message
 from shared.db.settings import DatabaseSettings
-from worker.broker import broker
+from worker.brokers import application_broker as broker
+from worker.brokers import infrastructure_broker
 from worker.composition import (
     WorkerBackendSettings,
     close_worker,
     make_worker_container,
     start_worker,
 )
-from worker.infrastructure_broker import broker as infrastructure_broker
 from worker.outbox_publisher import TaskiqOutboxPublisher
 from worker.scheduler import scheduler
 from worker.settings import TaskiqSettings
@@ -291,22 +291,17 @@ def test_infrastructure_worker_starts_without_general_worker_or_customer_credent
     from hub.application.infrastructure.servers.process_verification import (
         ProcessServerVerificationHandler,
     )
-    from worker.infrastructure_composition import (
-        close_worker as close_infrastructure_worker,
-    )
+    from worker.composition import close_worker, start_worker
     from worker.infrastructure_composition import (
         make_infrastructure_worker_container,
-    )
-    from worker.infrastructure_composition import (
-        start_worker as start_infrastructure_worker,
     )
 
     async def cycle() -> None:
         container = make_infrastructure_worker_container()
-        await start_infrastructure_worker(container)
+        await start_worker(container)
         assert await container.get(ProcessServerVerificationHandler | None) is None
         assert await container.get(ProcessServerConfigurationHandler | None) is None
-        await close_infrastructure_worker(container)
+        await close_worker(container)
 
     asyncio.run(cycle())
 
@@ -472,8 +467,6 @@ def test_shared_stream_broker_and_scheduler_register_subdomain_tasks() -> None:
 
 
 def test_customer_vps_verification_uses_its_own_stream_and_registered_task() -> None:
-    from worker.infrastructure_broker import broker as infrastructure_broker
-
     _ = _infrastructure_subscribers
     assert infrastructure_broker.queue_name != broker.queue_name
     assert infrastructure_broker.consumer_group_name != broker.consumer_group_name

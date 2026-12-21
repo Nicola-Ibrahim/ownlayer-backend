@@ -1,10 +1,7 @@
 """Minimal composition root for customer VPS verification execution."""
 
-import asyncio
-
-from dishka import AsyncContainer, Provider, Scope, make_async_container, provide
-from dishka.integrations.taskiq import TaskiqProvider
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from dishka import AsyncContainer, Provider, Scope, provide
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.application.infrastructure.servers.process_configuration import (
     ProcessServerConfigurationHandler,
@@ -27,9 +24,9 @@ from hub.infra.persistence.execution.infrastructure import (
 )
 from hub.infra.security.server_credentials import FernetServerCredentialCipher
 from identity.infra.persistence.models import user as _identity_user_models
-from shared.backend.providers import RuntimeContext
-from shared.db.providers import DatabaseProvider, ExternalDatabase
+from shared.db.providers import ExternalDatabase
 from shared.db.settings import DatabaseSettings
+from worker.composition import make_execution_container
 from worker.infrastructure_settings import InfrastructureWorkerSettings
 
 
@@ -116,23 +113,11 @@ def make_infrastructure_worker_container() -> AsyncContainer:
         InfrastructureWorkerSettings: InfrastructureWorkerSettings(),
         ExternalDatabase: ExternalDatabase(),
     }
-    return make_async_container(
-        RuntimeContext(),
-        DatabaseProvider(),
-        TaskiqProvider(),
-        InfrastructureWorkerProvider(),
-        context=context,
-        lock_factory=asyncio.Lock,
-    )
+    return make_execution_container((InfrastructureWorkerProvider(),), context)
 
 
-async def start_worker(container: AsyncContainer) -> None:
-    await container.get(AsyncEngine)
+async def validate_infrastructure_worker(container: AsyncContainer) -> None:
     settings = await container.get(InfrastructureWorkerSettings)
     handler = await container.get(ProcessTerraformRunHandler | None)
     if settings.terraform_execution_enabled and handler is None:
         raise RuntimeError("Customer Terraform execution was enabled but has no handler")
-
-
-async def close_worker(container: AsyncContainer) -> None:
-    await container.close()

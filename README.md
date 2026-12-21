@@ -138,13 +138,14 @@ The developer CLI disables Compose `.env` loading and injects configuration thro
 Start the complete stack directly if preferred:
 
 ```sh
-doppler run -- docker compose --profile local-services --profile local-workers up -d --wait --build
+COMPOSE_DISABLE_ENV_FILE=true doppler run --config dev --preserve-env=false -- \
+  docker compose --env-file /dev/null --file compose.yaml up --build
 ```
 
 | Command | Purpose |
 | --- | --- |
 | `scripts/dev.sh up` | Start the workspace |
-| `scripts/dev.sh up --api-only` | Start without worker and scheduler |
+| `scripts/dev.sh up --infrastructure` | Start the local stack with customer infrastructure execution enabled |
 | `scripts/dev.sh down` | Stop services; preserve data volumes |
 | `scripts/db.sh psql` | PostgreSQL shell |
 | `scripts/db.sh history` | Migration history |
@@ -161,33 +162,21 @@ API documentation: <http://127.0.0.1:8000/docs> · Readiness: <http://127.0.0.1:
 | `postgres` | Durable control-plane state |
 | `redis` | Persistent task broker |
 | `outbox-relay` | Continuously publishes committed PostgreSQL outbox messages to Redis Streams |
-| `task-worker` | Recovery and resource, build, deployment, environment and source-control execution |
+| `worker` | Recovery and resource, build, deployment, environment and source-control execution |
 | `infrastructure-worker` | Isolated customer VPS and Terraform execution |
-| `task-scheduler` | Periodic task scheduling |
+| `scheduler` | Periodic task scheduling |
 | `infrastructure-scheduler` | Periodic recovery for isolated customer infrastructure operations |
 | `migrate` | Alembic schema upgrades |
 
-The API, relay, workers, schedulers and migration services use the same backend image. PostgreSQL and Redis use persistent volumes. The relay has database and broker configuration only; customer-provider credentials are available only to the infrastructure worker that needs them.
+The API, relay, workers, schedulers and migration job use the `backend-runtime` target of the root Dockerfile. The optional `infrastructure-worker` uses the `infrastructure-runtime` target, which alone contains Terraform, Ansible, SSH tooling and customer provisioning assets. The relay receives database and broker configuration only. PostgreSQL and Redis volumes retain the `devops-hub` project name so existing local data remains attached.
 
 Local provisioning requires `BACKEND_LOCAL_PROVIDER_ENABLED=true`, an installation ID, resource encryption configuration, suitable Docker access, and positive local target limits: `BACKEND_LOCAL_TARGET_MAX_RESOURCES`, `BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS`, `BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES`, and `BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES`. The target quota row is initialized on the first valid resource request; an existing quota row remains authoritative and is never overwritten by application startup. Configure `BACKEND_GITHUB_WEBHOOK_SECRET` with the GitHub App webhook secret to enable signed pull request close events; verified events commit a deduplicated cleanup message to the transactional outbox, while the scheduled poller remains a recovery path. Restrict Docker daemon access to trusted operators: container environment variables may contain secrets.
 
 Ownlayer login remains password and invitation based. GitHub is used only for repository authorization. Project administrators start the connection from the project; GitHub handles App installation and authorization, and Ownlayer verifies the callback before it records the installation. Customers never submit tokens or installation IDs. See [local GitHub App setup](docs/infrastructure/github-app-local-development.md).
 
-## Published stack
+## Runtime images
 
-Use an available release tag and authenticate to GHCR if needed. Supply `POSTGRES_PASSWORD`, `DATABASE_URL` and `BACKEND_TOKEN_PEPPER` through Doppler, keeping database credentials consistent.
-
-```sh
-version=v1.0.0
-project=devops-hub
-doppler run -- docker compose --profile local-services --profile local-workers \
-  --project-name "$project" \
-  --project-directory "$PWD" \
-  -f "oci://ghcr.io/nicola-ibrahim/developers-hub-stack:${version}" \
-  up --detach --wait --pull always --no-build --yes
-```
-
-The published OCI artifact uses immutable image digests and contains no Docker socket mounts. Its existing `developers-hub` GHCR package path and `devops-hub` Compose project name are retained for compatibility with published releases and existing installations; the product, API metadata, and current generated customer configuration use Ownlayer branding. Provider execution requires operator-supplied host configuration. Stop an existing workspace or use a distinct project and port configuration to avoid conflicts.
+Release builds publish separate immutable Ownlayer backend, infrastructure-worker and OPA images for `linux/amd64` and `linux/arm64`. Compose is a local development and integration-test stack only. AWS deployment uses independently deployed AWS services and does not consume this Compose file or a Compose OCI artifact. Runtime configuration remains in Doppler and is never baked into an image.
 
 ## Code quality
 

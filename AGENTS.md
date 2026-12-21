@@ -36,8 +36,8 @@
 - Dependencies: `uv sync --frozen`
 - Authentication: `doppler login`
 - Configuration: `doppler setup --config dev`
-- Start: `doppler run -- docker compose up -d --wait --build`
-- Stop: `doppler run -- docker compose down`
+- Start: `scripts/dev.sh up` (or use the explicit Doppler command documented in `README.md`)
+- Stop: `scripts/dev.sh down`
 - Database shell: `scripts/db.sh psql`
 - Migrations: `scripts/db.sh upgrade --yes`
 
@@ -52,7 +52,7 @@
 ## Configuration & Delivery
 
 - Docker for shipping; Docker Compose for local orchestration.
-- Keep `compose.yaml` as the single source for local and OCI stacks.
+- Keep `compose.yaml` as the single source for local development and integration testing; do not use it as AWS deployment configuration.
 - Preserve local build targets; use immutable image digests and `--no-build` for OCI consumers.
 - Route developer Compose and database operations through authenticated Doppler workflows.
 - Use Pydantic settings and runtime environment variables exclusively.
@@ -62,7 +62,7 @@
 - No custom configuration loaders, environment generators or secret mounts.
 - PostgreSQL owns initialization settings; applications receive `DATABASE_URL` at runtime.
 - Never commit secrets or resolve confidential values into release artifacts.
-- Validate the candidate OCI artifact independently; promote the identical artifact.
+- Validate candidate runtime image digests independently; promote the identical verified images.
 - Keep the Compose version aligned across documentation, CI and release validation.
 
 ## Agent Workflow

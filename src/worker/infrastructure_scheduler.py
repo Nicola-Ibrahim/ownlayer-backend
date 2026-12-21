@@ -1,10 +1,8 @@
 """Scheduler for isolated customer infrastructure subscribers."""
 
-from taskiq import TaskiqScheduler
-from taskiq.schedule_sources import LabelScheduleSource
-
-from worker.infrastructure_broker import broker
+from worker.brokers import infrastructure_broker as broker
+from worker.schedulers import make_scheduler
 from worker.subscribers import infrastructure
 
 _ = infrastructure
-scheduler = TaskiqScheduler(broker=broker, sources=[LabelScheduleSource(broker)])
+scheduler = make_scheduler(broker)

@@ -1,7 +1,6 @@
-# Keep the backend and its runtime-owned assets available to both image builds.
+# Keep source inputs available to the backend and infrastructure runtime targets.
 *
 !Dockerfile
-!Dockerfile.infrastructure-worker
 !pyproject.toml
 !uv.lock
 !README.md

@@ -111,7 +111,7 @@ def test_relay_starts_and_shuts_down_both_taskiq_brokers(monkeypatch) -> None:
 
     monkeypatch.setattr(relay_runtime, "make_outbox_relay", compose)
     monkeypatch.setattr(relay_runtime, "run_relay", relay_loop)
-    monkeypatch.setattr(relay_runtime, "broker", Broker("application"))
+    monkeypatch.setattr(relay_runtime, "application_broker", Broker("application"))
     monkeypatch.setattr(relay_runtime, "infrastructure_broker", Broker("infrastructure"))
 
     asyncio.run(relay_runtime.serve())

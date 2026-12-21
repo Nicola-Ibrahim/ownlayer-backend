@@ -1,12 +1,9 @@
 """Scheduler for non-infrastructure application subscribers."""
 
-from taskiq import TaskiqScheduler
-from taskiq.schedule_sources import LabelScheduleSource
-
-from worker.broker import broker, retry_schedule_source
+from worker.brokers import application_broker as broker
+from worker.brokers import application_retry_schedule_source
+from worker.schedulers import make_scheduler
 from worker.subscribers import builds, deployments, environments, resources, source_control
 
 _ = builds, deployments, environments, resources, source_control
-scheduler = TaskiqScheduler(
-    broker=broker, sources=[retry_schedule_source, LabelScheduleSource(broker)]
-)
+scheduler = make_scheduler(broker, (application_retry_schedule_source,))

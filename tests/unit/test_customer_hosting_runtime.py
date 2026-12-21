@@ -158,23 +158,27 @@ def test_rootless_subordinate_id_ranges_skip_ranges_assigned_to_other_users(
 
 def test_only_the_infrastructure_worker_gets_ansible_and_ssh_tools() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text()
-    infrastructure_dockerfile = (ROOT / "Dockerfile.infrastructure-worker").read_text()
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
     worker = compose["services"]["infrastructure-worker"]
     scheduler = compose["services"]["infrastructure-scheduler"]
 
     assert worker["build"]["target"] == "infrastructure-runtime"
-    assert worker["build"]["dockerfile"] == "Dockerfile.infrastructure-worker"
-    assert "INFRASTRUCTURE_IMAGE" in worker["image"]
-    assert scheduler["image"].startswith("${API_IMAGE")
-    assert "ansible" not in dockerfile.lower()
-    assert "terraform" not in dockerfile.lower()
-    assert "openssh-client" not in dockerfile
-    assert "--extra customer-infrastructure" in infrastructure_dockerfile
-    assert "openssh-client" in infrastructure_dockerfile
-    assert "terraform_1.10.5" in infrastructure_dockerfile
-    assert "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local" in infrastructure_dockerfile
+    assert worker["build"]["dockerfile"] == "Dockerfile"
+    assert "INFRASTRUCTURE_WORKER_IMAGE" in worker["image"]
+    assert scheduler["image"].startswith("${BACKEND_IMAGE")
+    backend_runtime, infrastructure_stage = dockerfile.split(
+        "FROM backend-runtime AS infrastructure-runtime", 1
+    )
+    backend_runtime = backend_runtime.split("FROM python-base AS backend-runtime", 1)[1]
+    assert "ansible" not in backend_runtime.lower()
+    assert "terraform" not in backend_runtime.lower()
+    assert "openssh-client" not in backend_runtime
+    assert "--extra customer-infrastructure" in dockerfile
+    assert "openssh-client" in infrastructure_stage
+    assert "terraform_1.10.5" in infrastructure_stage
+    assert "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local" in dockerfile
+    assert "FROM openpolicyagent/opa:1.0.1-static AS opa-runtime" in dockerfile
     assert "--extra customer-infrastructure" in ci["jobs"]["backend"]["steps"][2]["run"]
     syntax_check = next(
         step
@@ -194,3 +198,82 @@ def test_migration_service_has_no_legacy_organization_backfill_settings() -> Non
 
     assert "DATABASE_URL" in migrate_environment
     assert not any(name.startswith("LEGACY_ORGANIZATION_") for name in migrate_environment)
+
+
+def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
+    compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
+    services = compose["services"]
+    assert set(services) == {
+        "api",
+        "worker",
+        "scheduler",
+        "outbox-relay",
+        "infrastructure-worker",
+        "infrastructure-scheduler",
+        "migrate",
+        "opa",
+        "postgres",
+        "redis",
+    }
+    assert compose["name"] == "devops-hub"
+    assert set(compose["volumes"]) == {"control_plane_data", "task_queue_data"}
+    assert services["postgres"]["volumes"] == ["control_plane_data:/var/lib/postgresql/data"]
+    assert services["redis"]["volumes"] == ["task_queue_data:/data"]
+    assert services["infrastructure-worker"]["profiles"] == ["infrastructure"]
+    assert services["infrastructure-scheduler"]["profiles"] == ["infrastructure"]
+    assert services["migrate"]["restart"] == "no"
+    assert services["migrate"]["image"].startswith("${BACKEND_IMAGE")
+    assert services["api"]["image"].startswith("${BACKEND_IMAGE")
+    assert services["worker"]["image"].startswith("${BACKEND_IMAGE")
+    assert services["scheduler"]["image"].startswith("${BACKEND_IMAGE")
+    assert services["outbox-relay"]["image"].startswith("${BACKEND_IMAGE")
+    assert services["infrastructure-scheduler"]["image"].startswith("${BACKEND_IMAGE")
+    assert "INFRASTRUCTURE_WORKER_IMAGE" in services["infrastructure-worker"]["image"]
+    assert "OPA_IMAGE" in services["opa"]["image"]
+    assert all(
+        "profiles" not in service
+        for name, service in services.items()
+        if not name.startswith("infrastructure-")
+    )
+    assert all("network_mode" not in service for service in services.values())
+    assert all("env_file" not in service for service in services.values())
+
+    api_environment = services["api"]["environment"]
+    worker_environment = services["worker"]["environment"]
+    infrastructure_environment = services["infrastructure-worker"]["environment"]
+    relay_environment = services["outbox-relay"]["environment"]
+    assert "BACKEND_GITHUB_CLIENT_SECRET" in api_environment
+    assert "BACKEND_GITHUB_WEBHOOK_SECRET" in api_environment
+    assert "BACKEND_TOKEN_PEPPER" in api_environment
+    assert "BACKEND_GITHUB_CLIENT_SECRET" not in worker_environment
+    assert "BACKEND_GITHUB_WEBHOOK_SECRET" not in worker_environment
+    assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY" not in worker_environment
+    assert "BACKEND_BUILD_REGISTRY_PASSWORD" in worker_environment
+    assert "AWS_SECRET_ACCESS_KEY" in worker_environment
+    assert "TASKIQ_RECOVERY_REARM_SECONDS" in worker_environment
+    assert "TASKIQ_OUTBOX_POLL_INTERVAL_SECONDS" in relay_environment
+    assert "TASKIQ_RECOVERY_REARM_SECONDS" not in relay_environment
+    assert not any(name.startswith(("BACKEND_", "AWS_", "API_")) for name in relay_environment)
+    assert set(infrastructure_environment) == {
+        "DATABASE_URL",
+        "DATABASE_CONNECT_TIMEOUT",
+        "DATABASE_POOL_SIZE",
+        "DATABASE_MAX_OVERFLOW",
+        "DATABASE_POOL_TIMEOUT",
+        "DATABASE_POOL_RECYCLE_SECONDS",
+        "TASKIQ_REDIS_URL",
+        "TASKIQ_QUEUE_NAME",
+        "TASKIQ_CONSUMER_GROUP",
+        "TASKIQ_MAX_CONNECTIONS",
+        "TASKIQ_STREAM_MAX_LENGTH",
+        "TASKIQ_IDLE_TIMEOUT_MS",
+        "TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS",
+        "TASKIQ_RETRY_COUNT",
+        "TASKIQ_RETRY_DELAY_SECONDS",
+        "TASKIQ_RETRY_MAX_DELAY_SECONDS",
+        "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY",
+        "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID",
+        "BACKEND_TERRAFORM_EXECUTION_ENABLED",
+    }
+    assert not any(key.startswith(("BACKEND_", "API_", "AWS_")) for key in relay_environment)
+    assert "TASKIQ_OUTBOX_POLL_INTERVAL_SECONDS" in relay_environment

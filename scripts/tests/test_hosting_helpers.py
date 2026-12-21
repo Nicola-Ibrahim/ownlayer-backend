@@ -65,7 +65,7 @@ class HostingHelperTests(unittest.TestCase):
 
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(
-                "compose --profile local-services exec -T postgres pg_dump",
+                "compose exec -T postgres pg_dump",
                 call_log.read_text(),
             )
             archives = list(destination.glob("control-plane-*.dump.age"))

@@ -47,6 +47,10 @@ only-include = [
     "src/shared",
     "src/worker",
 ]
+exclude = [
+    "src/worker/templates/ansible/**",
+    "src/worker/templates/terraform/**",
+]
 sources = ["src"]
 
 [tool.pytest.ini_options]
