@@ -12,7 +12,7 @@ from hub.application.shared.errors import ledger_unavailable
 from shared.outbox.repository import OutboxRepository
 
 
-class SqlAlchemyTransactionalOutbox(TransactionalOutbox):
+class SQLAlchemyTransactionalOutbox(TransactionalOutbox):
     """Use the action session so domain writes and delivery intents commit together."""
 
     def __init__(self, session: AsyncSession) -> None:

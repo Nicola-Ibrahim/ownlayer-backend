@@ -17,6 +17,7 @@ from hub.application.resources.list_resources import (
 from hub.application.resources.read_connection import (
     GetDatabaseConnectionHandler,
 )
+from hub.application.resources.reader import ResourceReader
 from hub.application.resources.renew_resource_lease import (
     RenewResourceLeaseHandler,
 )
@@ -56,13 +57,17 @@ def test_every_platform_handler_resolves_in_operation_scope_without_database_io(
                 ) as scope,
             ):
                 repository = await scope.get(ResourceRepository)
+                reader = await scope.get(ResourceReader)
                 for handler in (
                     RequestResourceHandler,
                     RenewResourceLeaseHandler,
                     GetDatabaseConnectionHandler,
-                    ListResourcesHandler,
                 ):
                     assert (await scope.get(handler)).repository is repository
+                assert isinstance(
+                    (await scope.get(ListResourcesHandler)).repository, ResourceReader
+                )
+                assert (await scope.get(GetDatabaseConnectionHandler)).reader is reader
                 handlers = (
                     *HUB_HANDLERS.commands.values(),
                     *HUB_HANDLERS.queries.values(),

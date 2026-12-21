@@ -54,13 +54,14 @@ from hub.infra.persistence.models.resources import (
 from hub.infra.persistence.models.resources import (
     Resource as ResourceRow,
 )
-from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.projects import (
     SQLAlchemyProjectRepository,
 )
 from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
 )
+from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from identity.infra.persistence.models.user import UserRow
 from shared.outbox.model import OutboxMessage
 
@@ -132,7 +133,7 @@ async def request(
     async with AsyncSession(database) as session, session.begin():
         return await accept_lifecycle(
             SQLAlchemyResourceRepository(session),
-            SqlAlchemyTransactionalOutbox(session),
+            SQLAlchemyTransactionalOutbox(session),
             user_id,
             project_id,
             lifecycle,
@@ -595,12 +596,12 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
 
         async def assert_project_scoping():
             async with AsyncSession(database) as session:
-                repository = SQLAlchemyResourceRepository(session)
-                resource = await repository.find_resource(accepted.resource_id)
-                operation = await repository.find_operation(accepted.id)
+                reader = SQLAlchemyResourceReader(session)
+                resource = await reader.find_resource(accepted.resource_id)
+                operation = await reader.find_operation(accepted.id)
                 assert resource is not None and resource.project_id == project_ids[0]
                 assert operation is not None and operation.resource_id == accepted.resource_id
-                empty_resources = await repository.list_resources(project_ids[1], None, 20)
+                empty_resources = await reader.list_resources(project_ids[1], None, 20)
                 assert empty_resources.items == ()
 
         asyncio.run(assert_project_scoping())
@@ -795,7 +796,7 @@ def test_lease_starts_after_quota_lock_wait(postgres_engine):
                             )
                             return await accept_lifecycle(
                                 SQLAlchemyResourceRepository(request_session),
-                                SqlAlchemyTransactionalOutbox(request_session),
+                                SQLAlchemyTransactionalOutbox(request_session),
                                 user_id,
                                 project_id,
                                 lifecycle_for(user_id, project_id, environment_id, accepted_at, 1),
@@ -871,7 +872,7 @@ def test_acceptance_rolls_back_all_ledger_rows_with_outer_transaction(postgres_e
                 async with session.begin():
                     await accept_lifecycle(
                         SQLAlchemyResourceRepository(session),
-                        SqlAlchemyTransactionalOutbox(session),
+                        SQLAlchemyTransactionalOutbox(session),
                         user_id,
                         project_id,
                         lifecycle_for(
@@ -936,7 +937,7 @@ def test_request_requires_registered_environment_and_target_quota(postgres_engin
                 async with AsyncSession(database) as session, session.begin():
                     await accept_lifecycle(
                         SQLAlchemyResourceRepository(session),
-                        SqlAlchemyTransactionalOutbox(session),
+                        SQLAlchemyTransactionalOutbox(session),
                         user_id,
                         project_id,
                         lifecycle_for(user_id, project_id, uuid4(), now),

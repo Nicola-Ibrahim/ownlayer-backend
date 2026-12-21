@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -194,10 +194,7 @@ class SQLAlchemyEnvironmentInstanceRepository(
                     statement.order_by(EnvironmentInstanceRow.id).limit(max(1, min(limit, 500)))
                 )
             )
-            instances = []
-            for row in rows:
-                instances.append(await self._reconstruct(row))
-            return tuple(instances)
+            return await reconstruct_environment_instances(self._session, rows)
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 
@@ -218,7 +215,7 @@ class SQLAlchemyEnvironmentInstanceRepository(
                     .order_by(EnvironmentInstanceRow.id)
                 )
             )
-            return tuple([await self._reconstruct(row) for row in rows])
+            return await reconstruct_environment_instances(self._session, rows)
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 
@@ -320,27 +317,7 @@ class SQLAlchemyEnvironmentInstanceRepository(
         )
 
     async def _reconstruct(self, row: EnvironmentInstanceRow) -> EnvironmentInstance:
-        resources = tuple(
-            await self._session.scalars(
-                select(EnvironmentInstanceResourceRow)
-                .where(
-                    EnvironmentInstanceResourceRow.project_id == row.project_id,
-                    EnvironmentInstanceResourceRow.environment_id == row.id,
-                )
-                .order_by(EnvironmentInstanceResourceRow.resource_id)
-            )
-        )
-        deployments = tuple(
-            await self._session.scalars(
-                select(EnvironmentInstanceDeploymentRow)
-                .where(
-                    EnvironmentInstanceDeploymentRow.project_id == row.project_id,
-                    EnvironmentInstanceDeploymentRow.environment_id == row.id,
-                )
-                .order_by(EnvironmentInstanceDeploymentRow.deployment_id)
-            )
-        )
-        return environment_instance_from_rows(row, resources, deployments)
+        return await reconstruct_environment_instance(self._session, row)
 
     async def _sync_resources(
         self,
@@ -404,3 +381,76 @@ class SQLAlchemyEnvironmentInstanceRepository(
         row.completed_at = instance.completed_at
         row.cleanup_requested_at = instance.cleanup_requested_at
         row.failure_code = instance.failure_code
+
+
+async def reconstruct_environment_instance(
+    session: AsyncSession, row: EnvironmentInstanceRow
+) -> EnvironmentInstance:
+    return (await reconstruct_environment_instances(session, (row,)))[0]
+
+
+async def reconstruct_environment_instances(
+    session: AsyncSession, rows: tuple[EnvironmentInstanceRow, ...]
+) -> tuple[EnvironmentInstance, ...]:
+    """Rebuild environment aggregates using batched association reads."""
+    if not rows:
+        return ()
+    by_id = {row.id: row for row in rows}
+    environment_keys = tuple((row.project_id, row.id) for row in rows)
+    resources = tuple(
+        await session.scalars(
+            select(EnvironmentInstanceResourceRow)
+            .where(
+                tuple_(
+                    EnvironmentInstanceResourceRow.project_id,
+                    EnvironmentInstanceResourceRow.environment_id,
+                ).in_(environment_keys)
+            )
+            .order_by(
+                EnvironmentInstanceResourceRow.environment_id,
+                EnvironmentInstanceResourceRow.resource_id,
+            )
+        )
+    )
+    deployments = tuple(
+        await session.scalars(
+            select(EnvironmentInstanceDeploymentRow)
+            .where(
+                tuple_(
+                    EnvironmentInstanceDeploymentRow.project_id,
+                    EnvironmentInstanceDeploymentRow.environment_id,
+                ).in_(environment_keys)
+            )
+            .order_by(
+                EnvironmentInstanceDeploymentRow.environment_id,
+                EnvironmentInstanceDeploymentRow.deployment_id,
+            )
+        )
+    )
+    resources_by_environment: dict[UUID, list[EnvironmentInstanceResourceRow]] = {
+        instance_id: [] for instance_id in by_id
+    }
+    deployments_by_environment: dict[UUID, list[EnvironmentInstanceDeploymentRow]] = {
+        instance_id: [] for instance_id in by_id
+    }
+    for resource_association in resources:
+        if resource_association.project_id == by_id[resource_association.environment_id].project_id:
+            resources_by_environment[resource_association.environment_id].append(
+                resource_association
+            )
+    for deployment_association in deployments:
+        if (
+            deployment_association.project_id
+            == by_id[deployment_association.environment_id].project_id
+        ):
+            deployments_by_environment[deployment_association.environment_id].append(
+                deployment_association
+            )
+    return tuple(
+        environment_instance_from_rows(
+            row,
+            tuple(resources_by_environment[row.id]),
+            tuple(deployments_by_environment[row.id]),
+        )
+        for row in rows
+    )

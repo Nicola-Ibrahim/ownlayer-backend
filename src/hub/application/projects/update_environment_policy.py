@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.projects import ProjectRepository
-from hub.application.interfaces.resources import ResourceRepository
+from hub.application.resources.reader import ResourceReader
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.projects.environment import EnvironmentLifetime
@@ -51,7 +51,7 @@ class UpdateEnvironmentPolicyHandler:
         self,
         repository: ProjectRepository,
         instances: EnvironmentInstanceRepository,
-        resources: ResourceRepository,
+        resources: ResourceReader,
     ) -> None:
         self.repository = repository
         self.instances = instances

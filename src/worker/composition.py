@@ -22,8 +22,8 @@ from hub.application.interfaces.outbox import OutboxRecovery
 from hub.application.interfaces.source_control import GitHubDeliveryProvider
 from hub.domain.resources.target import InfrastructureTarget
 from hub.infra.credentials_provider import ResourceCredentialProvider
-from hub.infra.persistence.execution.environments import SqlAlchemyPreviewCleanupExecution
-from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
+from hub.infra.persistence.execution.environments import SQLAlchemyPreviewCleanupExecution
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
@@ -50,7 +50,7 @@ class WorkerExecutionProvider(Provider):
                 builds=SQLAlchemyBuildRepository(session),
                 resources=SQLAlchemyResourceRepository(session),
                 deployments=SQLAlchemyDeploymentRepository(session),
-                outbox=SqlAlchemyTransactionalOutbox(session),
+                outbox=SQLAlchemyTransactionalOutbox(session),
             )
 
     @provide(scope=Scope.REQUEST)
@@ -58,14 +58,14 @@ class WorkerExecutionProvider(Provider):
         self,
         sessions: async_sessionmaker[AsyncSession],
     ) -> ExpireEnvironmentInstancesHandler:
-        return ExpireEnvironmentInstancesHandler(SqlAlchemyPreviewCleanupExecution(sessions))
+        return ExpireEnvironmentInstancesHandler(SQLAlchemyPreviewCleanupExecution(sessions))
 
     @provide(scope=Scope.REQUEST)
     def cleanup_pull_request_previews_handler(
         self,
         sessions: async_sessionmaker[AsyncSession],
     ) -> CleanupPullRequestPreviewsHandler:
-        return CleanupPullRequestPreviewsHandler(SqlAlchemyPreviewCleanupExecution(sessions))
+        return CleanupPullRequestPreviewsHandler(SQLAlchemyPreviewCleanupExecution(sessions))
 
     @provide(scope=Scope.REQUEST)
     def sweep_closed_pull_request_previews_handler(
@@ -74,7 +74,7 @@ class WorkerExecutionProvider(Provider):
         github: GitHubDeliveryProvider,
     ) -> SweepClosedPullRequestPreviewsHandler:
         return SweepClosedPullRequestPreviewsHandler(
-            SqlAlchemyPreviewCleanupExecution(sessions),
+            SQLAlchemyPreviewCleanupExecution(sessions),
             github,
         )
 
@@ -89,7 +89,7 @@ class WorkerExecutionProvider(Provider):
                 builds=SQLAlchemyBuildRepository(session),
                 deployments=SQLAlchemyDeploymentRepository(session),
                 environments=SQLAlchemyEnvironmentInstanceRepository(session),
-                outbox=SqlAlchemyTransactionalOutbox(session),
+                outbox=SQLAlchemyTransactionalOutbox(session),
                 target=target,
             )
 

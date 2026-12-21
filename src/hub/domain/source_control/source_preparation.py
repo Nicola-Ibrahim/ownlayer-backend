@@ -8,6 +8,8 @@ from uuid import UUID
 
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.errors import DomainError
+from hub.domain.execution.claim import claim_is_current, claim_is_expired
+from hub.domain.execution.policy import linear_retry_delay
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
@@ -236,10 +238,8 @@ class SourcePreparation:
 
     def claim(self, *, token: UUID, now: datetime, duration: timedelta) -> "SourcePreparation":
         _aware(now)
-        expired_claim = (
-            self.status is SourcePreparationStatus.RUNNING
-            and self.claim_expires_at is not None
-            and self.claim_expires_at <= now
+        expired_claim = self.status is SourcePreparationStatus.RUNNING and claim_is_expired(
+            claim_expires_at=self.claim_expires_at, now=now
         )
         if (
             not isinstance(token, UUID)
@@ -295,7 +295,11 @@ class SourcePreparation:
         self._require_claim(token, now)
         if not isinstance(error_code, str) or not _ERROR_CODE.fullmatch(error_code):
             raise DomainError("Source preparation failure code is invalid.")
-        retry_at = now + timedelta(seconds=min(30 * self.attempts, 300))
+        retry_at = now + linear_retry_delay(
+            attempts=self.attempts,
+            step=timedelta(seconds=30),
+            maximum_delay=timedelta(seconds=300),
+        )
         retry = retryable and self.attempts < 3 and retry_at < self.deadline_at
         return replace(
             self,
@@ -314,7 +318,7 @@ class SourcePreparation:
         if self.status.value in _TERMINAL:
             return self
         if self.status is SourcePreparationStatus.RUNNING and (
-            self.claim_expires_at is None or self.claim_expires_at > now
+            not claim_is_expired(claim_expires_at=self.claim_expires_at, now=now)
         ):
             raise DomainError("An active source preparation claim cannot expire yet.")
         if self.deadline_at > now and self.attempts < 3:
@@ -331,11 +335,11 @@ class SourcePreparation:
 
     def _require_claim(self, token: UUID, now: datetime) -> None:
         _aware(now)
-        if (
-            self.status is not SourcePreparationStatus.RUNNING
-            or self.claim_token != token
-            or self.claim_expires_at is None
-            or self.claim_expires_at <= now
+        if self.status is not SourcePreparationStatus.RUNNING or not claim_is_current(
+            claim_token=self.claim_token,
+            claim_expires_at=self.claim_expires_at,
+            token=token,
+            now=now,
         ):
             raise DomainError("Source preparation claim is no longer current.")
 

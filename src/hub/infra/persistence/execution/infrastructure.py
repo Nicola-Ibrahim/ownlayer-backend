@@ -26,6 +26,7 @@ from hub.domain.infrastructure.server_verification import (
 )
 from hub.domain.infrastructure.terraform_run import TerraformRun, TerraformRunStatus
 from hub.domain.infrastructure.terraform_stack import TerraformStack
+from hub.infra.persistence.database_time import database_now
 from hub.infra.persistence.models.infrastructure import (
     ServerConfigurationOperationRow,
     ServerVerificationOperationRow,
@@ -46,7 +47,7 @@ from hub.infra.persistence.repositories.infrastructure.terraform import (
 )
 
 
-class SqlAlchemyServerConfigurationExecution(ServerConfigurationExecution):
+class SQLAlchemyServerConfigurationExecution(ServerConfigurationExecution):
     """Lock, compare and persist configuration transitions in short transactions."""
 
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
@@ -54,9 +55,7 @@ class SqlAlchemyServerConfigurationExecution(ServerConfigurationExecution):
 
     async def current_time(self) -> datetime:
         async with self._sessions() as session:
-            value = await session.scalar(select(func.clock_timestamp()))
-            assert isinstance(value, datetime)
-            return value.astimezone(UTC)
+            return await database_now(session, clock="wall")
 
     async def load(self, operation_id: UUID) -> ServerConfigurationCandidate | None:
         async with self._sessions() as session, session.begin():
@@ -68,11 +67,9 @@ class SqlAlchemyServerConfigurationExecution(ServerConfigurationExecution):
                 organization_id=operation.organization_id,
                 server_id=operation.server_id,
             )
-            observed_at = await session.scalar(select(func.clock_timestamp()))
-            assert isinstance(observed_at, datetime)
             return ServerConfigurationCandidate(
                 operation=operation,
-                observed_at=observed_at.astimezone(UTC),
+                observed_at=await database_now(session, clock="wall"),
                 server=None if record is None else record[0],
                 credential_ciphertext=None if record is None else record[1],
                 credential_key_id=None if record is None else record[2],
@@ -132,7 +129,7 @@ class SqlAlchemyServerConfigurationExecution(ServerConfigurationExecution):
             return tuple(rows.all())
 
 
-class SqlAlchemyServerVerificationExecution(ServerVerificationExecution):
+class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
     """Lock, compare and persist execution transitions in independent transactions."""
 
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
@@ -140,9 +137,7 @@ class SqlAlchemyServerVerificationExecution(ServerVerificationExecution):
 
     async def current_time(self) -> datetime:
         async with self._sessions() as session:
-            value = await session.scalar(select(func.clock_timestamp()))
-            assert isinstance(value, datetime)
-            return value.astimezone(UTC)
+            return await database_now(session, clock="wall")
 
     async def load(self, operation_id: UUID) -> ServerVerificationCandidate | None:
         async with self._sessions() as session, session.begin():
@@ -157,7 +152,7 @@ class SqlAlchemyServerVerificationExecution(ServerVerificationExecution):
             )
             return ServerVerificationCandidate(
                 operation=operation,
-                observed_at=await self._database_now(session),
+                observed_at=await database_now(session, clock="wall"),
                 server=None if record is None else record[0],
                 credential_ciphertext=None if record is None else record[1],
                 credential_key_id=None if record is None else record[2],
@@ -226,14 +221,8 @@ class SqlAlchemyServerVerificationExecution(ServerVerificationExecution):
             )
             return tuple(rows.all())
 
-    @staticmethod
-    async def _database_now(session: AsyncSession) -> datetime:
-        value = await session.scalar(select(func.clock_timestamp()))
-        assert isinstance(value, datetime)
-        return value.astimezone(UTC)
 
-
-class SqlAlchemyTerraformExecution(TerraformExecution):
+class SQLAlchemyTerraformExecution(TerraformExecution):
     """Lock stack, connection and run in a stable order and persist atomically."""
 
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
@@ -268,13 +257,11 @@ class SqlAlchemyTerraformExecution(TerraformExecution):
                 or run.stack_id != stack.id
             ):
                 return None
-            observed_at = await session.scalar(select(func.clock_timestamp()))
-            assert isinstance(observed_at, datetime)
             return TerraformExecutionCandidate(
                 run=run,
                 stack=stack,
                 connection=connection,
-                observed_at=observed_at.astimezone(UTC),
+                observed_at=await database_now(session, clock="wall"),
             )
 
     async def persist(

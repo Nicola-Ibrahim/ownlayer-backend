@@ -20,7 +20,7 @@ from identity.application.interfaces.sessions import SessionRepository
 from identity.contracts import IdentityFacade
 from identity.infra.persistence.repositories.sessions import SQLAlchemySessionRepository
 from shared.db.settings import DatabaseSettings
-from shared.db.unit_of_work import DatabaseUnavailable, SqlAlchemyUnitOfWork
+from shared.db.unit_of_work import DatabaseUnavailable, SQLAlchemyUnitOfWork
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -76,7 +76,7 @@ def configured_app(*, engine=None, container=None):
 
 def test_uow_commits_and_returns_action_value_without_owning_session_cleanup():
     session = FakeSession()
-    unit = SqlAlchemyUnitOfWork(cast(AsyncSession, session))
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
     events = []
 
     async def action():
@@ -94,7 +94,7 @@ def test_uow_rolls_back_on_operation_failures(failure_point):
     session = FakeSession(
         fail_commit=RuntimeError("commit failed") if failure_point == "commit" else None
     )
-    unit = SqlAlchemyUnitOfWork(cast(AsyncSession, session))
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
 
     async def action():
         if failure_point == "action":
@@ -113,7 +113,7 @@ def test_uow_translates_sqlalchemy_failure_and_records_rollback_failure():
         fail_commit=failure,
         fail_rollback=RuntimeError("rollback detail"),
     )
-    unit = SqlAlchemyUnitOfWork(cast(AsyncSession, session))
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
 
     async def action():
         return "result"
@@ -131,7 +131,7 @@ def test_uow_translates_sqlalchemy_failure_and_records_rollback_failure():
 
 def test_uow_preserves_primary_application_error_when_rollback_fails():
     session = FakeSession(fail_rollback=RuntimeError("rollback detail"))
-    unit = SqlAlchemyUnitOfWork(cast(AsyncSession, session))
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
 
     async def action():
         raise ValueError("application failure")
@@ -146,7 +146,7 @@ def test_uow_preserves_primary_application_error_when_rollback_fails():
 
 def test_uow_rolls_back_on_cancellation():
     session = FakeSession()
-    unit = SqlAlchemyUnitOfWork(cast(AsyncSession, session))
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
 
     async def action():
         raise asyncio.CancelledError()
@@ -159,7 +159,7 @@ def test_uow_rolls_back_on_cancellation():
 
 def test_uow_does_not_own_session_cleanup_after_commit():
     session = FakeSession()
-    unit = SqlAlchemyUnitOfWork(cast(AsyncSession, session))
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
 
     async def action():
         return "committed result"
@@ -171,7 +171,7 @@ def test_uow_does_not_own_session_cleanup_after_commit():
 
 def test_uow_is_single_use_after_success_and_rejects_concurrent_reuse():
     session = FakeSession()
-    unit = SqlAlchemyUnitOfWork(cast(AsyncSession, session))
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
     first_path = Path("first")
     second_path = Path("second")
     calls: list[Path] = []
@@ -198,7 +198,7 @@ def test_uow_is_single_use_after_success_and_rejects_concurrent_reuse():
 
 def test_uow_rejects_concurrent_reuse_while_first_operation_is_active():
     session = FakeSession()
-    unit = SqlAlchemyUnitOfWork(cast(AsyncSession, session))
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
 
     async def run_both():
         entered = asyncio.Event()
@@ -251,7 +251,7 @@ def test_container_scopes_bind_fresh_sessions_and_ready_identity_query(scope_kin
             module = await scope.get(IdentityFacade)
             assert callable(module.query)
             async with scope(scope=Scope.ACTION) as action:
-                unit = await action.get(SqlAlchemyUnitOfWork)
+                unit = await action.get(SQLAlchemyUnitOfWork)
                 repository = await action.get(SessionRepository)
                 assert isinstance(repository, SQLAlchemySessionRepository)
                 assert repository._session is unit.session

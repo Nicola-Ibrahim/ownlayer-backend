@@ -31,11 +31,6 @@ class ResourceRepository(ABC):
     """Resource aggregate persistence used by application use cases and queries."""
 
     @abstractmethod
-    async def has_active_resources_for_environment(
-        self, *, project_id: UUID, environment_id: UUID
-    ) -> bool: ...
-
-    @abstractmethod
     async def initialize_project_quota(self, project_id: UUID, capacity: Capacity) -> None: ...
 
     @abstractmethod
@@ -93,6 +88,3 @@ class ResourceRepository(ABC):
 
     @abstractmethod
     async def save_deletion(self, resource: Resource, operation: ResourceOperation) -> None: ...
-
-    @abstractmethod
-    async def connection(self, *, resource_id: UUID) -> ResourceConnectionSecret | None: ...

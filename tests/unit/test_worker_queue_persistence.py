@@ -36,30 +36,54 @@ class _Session:
 
 
 def test_expired_resource_scan_excludes_persistent_environment_resources(monkeypatch):
-    statement = None
+    statements = []
 
     class CapturingSession(_Session):
         async def scalars(self, query):
-            nonlocal statement
-            statement = query
+            statements.append(query)
             return []
 
     session = CapturingSession(([],))
-    queue = worker_queue.SqlAlchemyProvisioningQueue(
+    queue = worker_queue.SQLAlchemyProvisioningQueue(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
         key_id="test",
     )
-    monkeypatch.setattr(worker_queue, "_database_now", AsyncMock(return_value=datetime.now(UTC)))
+    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
 
     asyncio.run(queue.find_expired_resources())
 
-    assert statement is not None
+    assert len(statements) == 2
+    compiled = str(
+        statements[0].compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+    )
+    assert "project_environments.lifetime = 'ephemeral'" in compiled
+
+
+def test_provider_orphans_are_upserted_in_one_scoped_statement(monkeypatch):
+    known_id, orphan_id = uuid4(), uuid4()
+    session = _Session(())
+    session.scalars = AsyncMock(return_value=(known_id,))
+    session.execute = AsyncMock()
+    queue = worker_queue.SQLAlchemyProvisioningQueue(
+        sessions=lambda: session,
+        installation_id=uuid4(),
+        cipher=None,
+        key_id="test",
+    )
+    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
+
+    asyncio.run(queue.record_provider_orphans((known_id, orphan_id, orphan_id)))
+
+    session.execute.assert_awaited_once()
+    statement = session.execute.await_args.args[0]
     compiled = str(
         statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
     )
-    assert "project_environments.lifetime = 'ephemeral'" in compiled
+    assert "ON CONFLICT (resource_id) DO UPDATE" in compiled
+    assert str(orphan_id) in compiled
+    assert str(known_id) not in compiled
 
 
 def test_stale_environment_candidate_is_rejected_before_any_persistence_mutation(monkeypatch):
@@ -80,7 +104,7 @@ def test_stale_environment_candidate_is_rejected_before_any_persistence_mutation
         id=environment_id, project_id=project_id, definition_id=definition_id
     )
     session = _Session(([environment_row], [], []))
-    queue = worker_queue.SqlAlchemyProvisioningQueue(
+    queue = worker_queue.SQLAlchemyProvisioningQueue(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
@@ -91,7 +115,7 @@ def test_stale_environment_candidate_is_rejected_before_any_persistence_mutation
         "_locked",
         AsyncMock(return_value=(resource_row, operation_row)),
     )
-    monkeypatch.setattr(worker_queue, "_database_now", AsyncMock(return_value=datetime.now(UTC)))
+    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
     monkeypatch.setattr(
         worker_queue,
         "resource_operation_from_row",
@@ -99,8 +123,8 @@ def test_stale_environment_candidate_is_rejected_before_any_persistence_mutation
     )
     monkeypatch.setattr(
         worker_queue,
-        "environment_instance_from_rows",
-        Mock(return_value=current_environment),
+        "reconstruct_environment_instances",
+        AsyncMock(return_value=(current_environment,)),
     )
     apply_resource_state = Mock()
     apply_resource_operation = Mock()
@@ -149,7 +173,12 @@ def test_ready_preview_environment_is_enqueued_from_domain_state(monkeypatch):
         preview_deployment_is_ready=True,
         ready_resource_ids=frozenset({resource_id}),
     )
-    association = SimpleNamespace(resource_id=resource_id, ready=False)
+    association = SimpleNamespace(
+        project_id=project_id,
+        environment_id=environment_id,
+        resource_id=resource_id,
+        ready=False,
+    )
     resource_row = SimpleNamespace(revision=4, environment_id=definition_id)
     environment_row = SimpleNamespace(
         id=environment_id,
@@ -158,7 +187,7 @@ def test_ready_preview_environment_is_enqueued_from_domain_state(monkeypatch):
     )
     session = _Session(([environment_row], [association], []))
     expected_operation = object()
-    queue = worker_queue.SqlAlchemyProvisioningQueue(
+    queue = worker_queue.SQLAlchemyProvisioningQueue(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
@@ -168,7 +197,7 @@ def test_ready_preview_environment_is_enqueued_from_domain_state(monkeypatch):
     monkeypatch.setattr(
         queue, "_locked", AsyncMock(return_value=(resource_row, expected_operation))
     )
-    monkeypatch.setattr(worker_queue, "_database_now", AsyncMock(return_value=now))
+    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=now))
     monkeypatch.setattr(
         worker_queue,
         "resource_operation_from_row",
@@ -176,8 +205,8 @@ def test_ready_preview_environment_is_enqueued_from_domain_state(monkeypatch):
     )
     monkeypatch.setattr(
         worker_queue,
-        "environment_instance_from_rows",
-        Mock(return_value=expected_environment),
+        "reconstruct_environment_instances",
+        AsyncMock(return_value=(expected_environment,)),
     )
     monkeypatch.setattr(worker_queue, "apply_resource_state", Mock())
     monkeypatch.setattr(worker_queue, "apply_resource_operation", Mock())
@@ -219,14 +248,19 @@ def test_invalid_environment_version_is_rejected_before_persistence_mutation(mon
         version=3,
         generation=2,
     )
-    association = SimpleNamespace(resource_id=resource_id, ready=False)
+    association = SimpleNamespace(
+        project_id=project_id,
+        environment_id=environment_id,
+        resource_id=resource_id,
+        ready=False,
+    )
     resource_row = SimpleNamespace(revision=4, environment_id=definition_id)
     operation_row = SimpleNamespace()
     environment_row = SimpleNamespace(
         id=environment_id, project_id=project_id, definition_id=definition_id
     )
     session = _Session(([environment_row], [association], []))
-    queue = worker_queue.SqlAlchemyProvisioningQueue(
+    queue = worker_queue.SQLAlchemyProvisioningQueue(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
@@ -237,7 +271,7 @@ def test_invalid_environment_version_is_rejected_before_persistence_mutation(mon
         "_locked",
         AsyncMock(return_value=(resource_row, operation_row)),
     )
-    monkeypatch.setattr(worker_queue, "_database_now", AsyncMock(return_value=datetime.now(UTC)))
+    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
     monkeypatch.setattr(
         worker_queue,
         "resource_operation_from_row",
@@ -245,8 +279,8 @@ def test_invalid_environment_version_is_rejected_before_persistence_mutation(mon
     )
     monkeypatch.setattr(
         worker_queue,
-        "environment_instance_from_rows",
-        Mock(return_value=environment),
+        "reconstruct_environment_instances",
+        AsyncMock(return_value=(environment,)),
     )
     apply_resource_state = Mock()
     apply_resource_operation = Mock()
@@ -314,7 +348,7 @@ def test_resource_readiness_rejects_environment_from_another_definition(monkeypa
         definition_id=instance_definition_id,
     )
     session = _Session(([environment_row], [], []))
-    queue = worker_queue.SqlAlchemyProvisioningQueue(
+    queue = worker_queue.SQLAlchemyProvisioningQueue(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
@@ -325,11 +359,16 @@ def test_resource_readiness_rejects_environment_from_another_definition(monkeypa
         "_locked",
         AsyncMock(return_value=(resource_row, operation_row)),
     )
-    monkeypatch.setattr(worker_queue, "_database_now", AsyncMock(return_value=datetime.now(UTC)))
+    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
     monkeypatch.setattr(
         worker_queue,
         "resource_operation_from_row",
         Mock(return_value=expected_operation),
+    )
+    monkeypatch.setattr(
+        worker_queue,
+        "reconstruct_environment_instances",
+        AsyncMock(return_value=(expected_environment,)),
     )
     apply_resource_state = Mock()
     apply_resource_operation = Mock()

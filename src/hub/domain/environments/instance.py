@@ -6,10 +6,10 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from hub.domain.delivery.execution_policy import require_current_generation
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import DatabaseDependency, DeploymentSpecification
 from hub.domain.errors import DomainError, TransitionViolation
+from hub.domain.execution.policy import require_current_generation
 from hub.domain.projects.environment import Environment
 
 _FAILURE_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")

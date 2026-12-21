@@ -13,7 +13,7 @@ from hub.application.environments.maintenance import (
 )
 from hub.application.interfaces.source_control import GitHubInstallation
 from hub.infra.persistence.execution import environments as cleanup_persistence
-from hub.infra.persistence.execution.environments import SqlAlchemyPreviewCleanupExecution
+from hub.infra.persistence.execution.environments import SQLAlchemyPreviewCleanupExecution
 
 
 def test_expiry_handler_delegates_each_scoped_cleanup_to_the_application_use_case() -> None:
@@ -160,11 +160,11 @@ def test_cleanup_execution_uses_one_transaction_per_environment_and_rolls_back_o
     monkeypatch.setattr(cleanup_persistence, "SQLAlchemyBuildRepository", Repository)
     monkeypatch.setattr(cleanup_persistence, "SQLAlchemyResourceRepository", Repository)
     monkeypatch.setattr(cleanup_persistence, "SQLAlchemyDeploymentRepository", Repository)
-    monkeypatch.setattr(cleanup_persistence, "SqlAlchemyTransactionalOutbox", Repository)
+    monkeypatch.setattr(cleanup_persistence, "SQLAlchemyTransactionalOutbox", Repository)
     monkeypatch.setattr(cleanup_persistence, "DeleteEnvironmentInstanceHandler", DeletionHandler)
 
     async def run() -> None:
-        execution = SqlAlchemyPreviewCleanupExecution(Sessions())
+        execution = SQLAlchemyPreviewCleanupExecution(Sessions())
         await execution.request_cleanup(project_id=uuid4(), environment_id=first_environment)
         try:
             await execution.request_cleanup(project_id=uuid4(), environment_id=failing_environment)

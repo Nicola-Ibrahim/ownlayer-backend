@@ -11,7 +11,7 @@ from hub.application.resources.request_resource import (  # noqa: E501
 )
 from identity.contracts import AuthenticatedPrincipal
 from shared.db.settings import DatabaseSettings
-from shared.db.unit_of_work import SqlAlchemyUnitOfWork
+from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 
 
 def test_platform_di_binds_both_context_repositories_to_one_operation_session():
@@ -36,7 +36,7 @@ def test_platform_di_binds_both_context_repositories_to_one_operation_session():
                     ) as action_scope:
                         request = await action_scope.get(RequestResourceHandler)
                         read = await action_scope.get(ListResourcesHandler)
-                        unit = await action_scope.get(SqlAlchemyUnitOfWork)
+                        unit = await action_scope.get(SQLAlchemyUnitOfWork)
                         assert request.repository._session is read.repository._session
                         assert read.repository._session is unit.session
                         snapshots.append((request.repository, read.repository, unit.session))

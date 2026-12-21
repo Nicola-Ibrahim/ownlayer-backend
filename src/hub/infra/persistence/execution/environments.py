@@ -18,7 +18,7 @@ from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
-from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
     SQLAlchemyConnectedRepositoryRepository,
@@ -33,7 +33,7 @@ from hub.infra.persistence.repositories.source_control_connection import (
 )
 
 
-class SqlAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
+class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
     """Load detached GitHub work and persist each cleanup request independently."""
 
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
@@ -110,7 +110,7 @@ class SqlAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                 builds=SQLAlchemyBuildRepository(session),
                 resources=SQLAlchemyResourceRepository(session),
                 deployments=SQLAlchemyDeploymentRepository(session),
-                outbox=SqlAlchemyTransactionalOutbox(session),
+                outbox=SQLAlchemyTransactionalOutbox(session),
             ).execute(
                 DeleteEnvironmentInstanceCommand(
                     project_id=project_id,

@@ -9,27 +9,20 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.resources import (
-    ResourceConnectionSecret,
     ResourceRepository,
     ResourceRequestReplay,
 )
-from hub.application.resources.get_operation import GetOperationResult
-from hub.application.resources.get_resource import GetResourceResult
-from hub.application.resources.list_resources import ListResourcesResult
-from hub.application.resources.reader import ResourceReader
 from hub.application.shared.errors import ledger_unavailable, resource_not_found
 from hub.domain.resources.capacity import Capacity, ResourceAdmission
 from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import Resource as DomainResource
-from hub.domain.resources.resource import ResourceStatus
 from hub.infra.persistence.models.project import ProjectEnvironmentRow, ProjectRow
 from hub.infra.persistence.models.resources import (
     IdempotencyRecord,
     Operation,
     QuotaBudget,
     Reservation,
-    ResourceSecret,
 )
 from hub.infra.persistence.models.resources import (
     Resource as ResourceRow,
@@ -44,28 +37,13 @@ from hub.infra.persistence.resource_mapping import (
 )
 
 
-class SQLAlchemyResourceRepository(ResourceRepository, ResourceReader):
-    """Persist resource aggregates and scoped resource read models."""
+class SQLAlchemyResourceRepository(ResourceRepository):
+    """Persist resource state and its coordinated admission records."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._locked_resources: dict[UUID, ResourceRow] = {}
         self._locked_operations: dict[UUID, Operation] = {}
-
-    async def has_active_resources_for_environment(
-        self, *, project_id: UUID, environment_id: UUID
-    ) -> bool:
-        try:
-            count = await self._session.scalar(
-                select(func.count(ResourceRow.id)).where(
-                    ResourceRow.project_id == project_id,
-                    ResourceRow.environment_id == environment_id,
-                    ResourceRow.status != "deleted",
-                )
-            )
-            return bool(count)
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
 
     async def initialize_project_quota(self, project_id: UUID, capacity: Capacity) -> None:
         budget = await self._session.get(QuotaBudget, ("project", str(project_id)))
@@ -183,91 +161,6 @@ class SQLAlchemyResourceRepository(ResourceRepository, ResourceReader):
         else:
             apply_resource_operation(operation, operation_state)
         await self._session.flush()
-
-    async def connection(self, *, resource_id: UUID) -> ResourceConnectionSecret | None:
-        resource = await self._session.scalar(
-            select(ResourceRow).where(ResourceRow.id == resource_id).with_for_update(read=True)
-        )
-        if resource is None:
-            raise resource_not_found()
-        secret = await self._session.get(ResourceSecret, resource.id)
-        if secret is None:
-            return None
-        return ResourceConnectionSecret(
-            resource_id=resource.id,
-            ciphertext=secret.ciphertext,
-            key_id=secret.key_id,
-        )
-
-    async def list_resources(
-        self,
-        project_id: UUID,
-        after: UUID | None,
-        limit: int,
-        *,
-        status: ResourceStatus | None = None,
-    ) -> ListResourcesResult:
-        try:
-            statement = select(ResourceRow).where(ResourceRow.project_id == project_id)
-            if after is not None:
-                statement = statement.where(ResourceRow.id > after)
-            if status is not None:
-                statement = statement.where(ResourceRow.status == status)
-            rows = await self._session.scalars(statement.order_by(ResourceRow.id).limit(limit))
-            return ListResourcesResult(items=tuple(self._get_resource_result(row) for row in rows))
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
-
-    async def find_resource(self, resource_id: UUID) -> GetResourceResult | None:
-        try:
-            row = await self._session.scalar(
-                select(ResourceRow).where(ResourceRow.id == resource_id)
-            )
-            return None if row is None else self._get_resource_result(row)
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
-
-    async def find_operation(self, operation_id: UUID) -> GetOperationResult | None:
-        try:
-            row = await self._session.execute(
-                select(Operation, ResourceRow)
-                .join(ResourceRow, ResourceRow.id == Operation.resource_id)
-                .where(Operation.id == operation_id)
-            )
-            found = row.first()
-            if found is None:
-                return None
-            operation, _resource = found
-            return GetOperationResult(
-                id=operation.id,
-                resource_id=operation.resource_id,
-                action=operation.action,
-                status=operation.status,
-                attempts=operation.attempts,
-                next_attempt_at=operation.next_attempt_at,
-                error_code=operation.error_code,
-            )
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
-
-    @staticmethod
-    def _get_resource_result(row: ResourceRow) -> GetResourceResult:
-        return GetResourceResult(
-            id=row.id,
-            project_id=row.project_id,
-            environment_id=row.environment_id,
-            owner_id=row.owner_id,
-            display_name=row.display_name,
-            template_id=row.template_id,
-            target_id=row.target_id,
-            size_id=row.size_id,
-            desired_state=row.desired_state,
-            status=row.status,
-            revision=row.revision,
-            created_at=row.created_at,
-            expires_at=row.expires_at,
-            failure_code=row.failure_code,
-        )
 
     async def add_resource(self, resource: DomainResource) -> None:
         try:

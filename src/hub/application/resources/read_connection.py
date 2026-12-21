@@ -10,6 +10,7 @@ from hub.application.interfaces.provisioning import (
 from hub.application.interfaces.resources import (
     ResourceRepository,
 )
+from hub.application.resources.reader import ResourceReader
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import ResourceNotReady
 from hub.domain.resources.specification import DatabaseSpecification
@@ -40,9 +41,12 @@ class GetDatabaseConnectionQuery(BaseModel, Query[DatabaseConnection]):
 @query_handler(GetDatabaseConnectionQuery)
 class GetDatabaseConnectionHandler:
     def __init__(
-        self, repository: ResourceRepository, cipher: ResourceCredentialCipher | None
+        self,
+        repository: ResourceRepository,
+        reader: ResourceReader,
+        cipher: ResourceCredentialCipher | None,
     ) -> None:
-        self.repository, self.cipher = repository, cipher
+        self.repository, self.reader, self.cipher = repository, reader, cipher
 
     async def execute(self, query: GetDatabaseConnectionQuery) -> DatabaseConnection:
         if self.cipher is None:
@@ -65,7 +69,7 @@ class GetDatabaseConnectionHandler:
             raise HubApplicationError(
                 "resource_not_ready", "Resource access is not available", kind="conflict"
             ) from error
-        secret = await self.repository.connection(resource_id=query.resource_id)
+        secret = await self.reader.connection(resource_id=query.resource_id)
         if secret is None:
             raise HubApplicationError(
                 "resource_not_ready", "Resource access is not available", kind="conflict"

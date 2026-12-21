@@ -15,7 +15,7 @@ from hub.application.messages.environments import (
     PullRequestPreviewCleanupRequested,
 )
 from hub.application.messages.resources import ResourceOperationRequested
-from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox, enqueue_hub_message
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox, enqueue_hub_message
 from shared.outbox.model import OutboxMessage, OutboxStatus
 from shared.outbox.relay import OutboxRelay
 from shared.outbox.repository import OutboxRepository
@@ -186,7 +186,7 @@ def test_transactional_outbox_writes_through_the_callers_session() -> None:
         session = _EnqueueSession()
         message = ResourceOperationRequested(uuid4(), attempt=2)
 
-        await SqlAlchemyTransactionalOutbox(cast(AsyncSession, session)).schedule(message)
+        await SQLAlchemyTransactionalOutbox(cast(AsyncSession, session)).schedule(message)
 
         assert len(session.statements) == 1
         parameters = (

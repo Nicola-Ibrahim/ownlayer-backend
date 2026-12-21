@@ -25,7 +25,7 @@ from hub.application.resources.provisioning import ResourceWorkerHandler
 from hub.domain.resources.operation import OperationRetryPolicy
 from hub.domain.resources.resource import ResourceEndpoint
 from hub.infra.persistence.execution.effect_guards import PostgresResourceEffectGuard
-from hub.infra.persistence.execution.provisioning import SqlAlchemyProvisioningQueue
+from hub.infra.persistence.execution.provisioning import SQLAlchemyProvisioningQueue
 from hub.infra.persistence.models.environments import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
@@ -39,7 +39,7 @@ from hub.infra.persistence.models.resources import (
     Resource,
     ResourceSecret,
 )
-from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
 )
@@ -76,7 +76,7 @@ def request_deletion(database, resource_id):
         async with AsyncSession(database) as session, session.begin():
             handler = DeleteResourceHandler(
                 SQLAlchemyResourceRepository(session),
-                SqlAlchemyTransactionalOutbox(session),
+                SQLAlchemyTransactionalOutbox(session),
             )
             return await handler.execute(DeleteResourceCommand(resource_id=resource_id))
 
@@ -263,7 +263,7 @@ def seed_resource(
 
 def queue_for(engine, installation_id):
     database = async_engine_for(engine)
-    queue = SqlAlchemyProvisioningQueue(
+    queue = SQLAlchemyProvisioningQueue(
         async_sessionmaker(database, expire_on_commit=False),
         installation_id,
         FernetResourceCredentialCipher(KEY, "test-key"),

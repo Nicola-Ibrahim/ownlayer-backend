@@ -29,7 +29,7 @@ from hub.domain.infrastructure.terraform_stack import (
     TerraformStackStatus,
 )
 from hub.infra.persistence.authorization_facts import SQLAlchemyAuthorizationFactsReader
-from hub.infra.persistence.execution.infrastructure import SqlAlchemyTerraformExecution
+from hub.infra.persistence.execution.infrastructure import SQLAlchemyTerraformExecution
 from hub.infra.persistence.repositories.infrastructure.aws_connection import (
     SQLAlchemyAwsCustomerConnectionRepository,
 )
@@ -99,7 +99,7 @@ def test_terraform_plan_and_approved_apply_are_persisted_around_external_executi
             return {"vpc_id": "vpc-12345678", "database_secret_arn": "arn:aws:secretsmanager"}
 
     processor = ProcessTerraformRunHandler(
-        SqlAlchemyTerraformExecution(sessions),
+        SQLAlchemyTerraformExecution(sessions),
         FakeTerraformExecutor(),
     )
 

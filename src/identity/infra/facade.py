@@ -50,7 +50,7 @@ from shared.authorization.interfaces import (
     AuthorizationUnavailable,
 )
 from shared.authorization.models import AuthorizationRequest
-from shared.db.unit_of_work import DatabaseUnavailable, SqlAlchemyUnitOfWork
+from shared.db.unit_of_work import DatabaseUnavailable, SQLAlchemyUnitOfWork
 from shared.mediator import Command, HandlerRegistry, Mediator, Query
 from shared.result import Result
 
@@ -110,7 +110,7 @@ class IdentityFacade(IdentityFacadeContract):
                 context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
             ) as action:
                 sessions = await action.get(SessionRepository)
-                unit = await action.get(SqlAlchemyUnitOfWork)
+                unit = await action.get(SQLAlchemyUnitOfWork)
                 hasher = await action.get(TokenHasher)
                 generator = cast(TokenGenerator, await action.get(TokenGenerator))
                 authorizer = await action.get(AuthorizationDecisionPort)
@@ -167,7 +167,7 @@ class IdentityFacade(IdentityFacadeContract):
                 raise AuthorizationDenied()
             async with self._container(scope=Scope.ACTION) as action:
                 authorizer = await action.get(AuthorizationDecisionPort)
-                unit = await action.get(SqlAlchemyUnitOfWork)
+                unit = await action.get(SQLAlchemyUnitOfWork)
                 mediator = Mediator(self._registry, action.get)
 
                 async def run() -> ResultT:
@@ -204,7 +204,7 @@ class IdentityFacade(IdentityFacadeContract):
             context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
         ) as action:
             sessions = await action.get(SessionRepository)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             authorizer = await action.get(AuthorizationDecisionPort)
             mediator = Mediator(self._registry, action.get)
 
@@ -243,7 +243,7 @@ class IdentityFacade(IdentityFacadeContract):
             context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
         ) as action:
             sessions = await action.get(SessionRepository)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             return await self._run_uow(
                 unit, lambda: self._validate_in_action(action, sessions, credentials)
             )
@@ -282,7 +282,7 @@ class IdentityFacade(IdentityFacadeContract):
             async with self._container(scope=Scope.ACTION) as action:
                 sessions = await action.get(SessionRepository)
                 hasher = await action.get(TokenHasher)
-                unit = await action.get(SqlAlchemyUnitOfWork)
+                unit = await action.get(SQLAlchemyUnitOfWork)
                 session_id = await self._run_uow(
                     unit,
                     lambda: sessions.session_id_for_token(hasher.digest(token), user_id),
@@ -294,13 +294,13 @@ class IdentityFacade(IdentityFacadeContract):
     async def _login(self, command: LoginCommand) -> LoginResult:
         async with self._container(scope=Scope.ACTION) as action:
             handler = await action.get(LoginHandler)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             username = Username(command.username)
             account = await self._run_uow(unit, lambda: handler.get_credentials(username))
             prepared = await handler.verify_credentials(command, account)
         async with self._container(scope=Scope.ACTION) as action:
             handler = await action.get(LoginHandler)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             outcome = await self._run_uow(
                 unit,
                 lambda: handler.persist_attempt(Username(command.username), account, *prepared),
@@ -317,7 +317,7 @@ class IdentityFacade(IdentityFacadeContract):
             context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
         ) as action:
             handler = await action.get(ChangePasswordHandler)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             sessions = await action.get(SessionRepository)
             authorizer = await action.get(AuthorizationDecisionPort)
 
@@ -332,7 +332,7 @@ class IdentityFacade(IdentityFacadeContract):
             context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
         ) as action:
             handler = await action.get(ChangePasswordHandler)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             sessions = await action.get(SessionRepository)
             authorizer = await action.get(AuthorizationDecisionPort)
 
@@ -370,7 +370,7 @@ class IdentityFacade(IdentityFacadeContract):
         async with self._container(scope=Scope.ACTION) as action:
             handler = await action.get(CompletePasswordSetupHandler)
             prepared = await handler.prepare(command)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             await self._run_uow(unit, lambda: handler.persist(command, prepared))
         return CompletePasswordSetupResult()
 
@@ -380,12 +380,12 @@ class IdentityFacade(IdentityFacadeContract):
         async with self._container(scope=Scope.ACTION) as action:
             handler = await action.get(AcceptBetaInvitationHandler)
             encoded = await handler.prepare(command)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             return await self._run_uow(unit, lambda: handler.persist(command, encoded))
 
     @staticmethod
     async def _run_uow(
-        unit: SqlAlchemyUnitOfWork, action: Callable[[], Awaitable[ActionResultT]]
+        unit: SQLAlchemyUnitOfWork, action: Callable[[], Awaitable[ActionResultT]]
     ) -> ActionResultT:
         try:
             return await unit.run(action)

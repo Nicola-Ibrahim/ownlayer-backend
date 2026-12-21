@@ -37,9 +37,9 @@ def test_connection_handler_requires_cipher_before_sensitive_read():
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            GetDatabaseConnectionHandler(ConnectedRepository(), None).execute(
-                GetDatabaseConnectionQuery(resource_id=resource_id)
-            )
+            GetDatabaseConnectionHandler(
+                ConnectedRepository(), ConnectedRepository(), None
+            ).execute(GetDatabaseConnectionQuery(resource_id=resource_id))
         )
     assert error.value.code == "credentials_unavailable"
 
@@ -86,9 +86,9 @@ def test_database_connection_rejects_virtual_machine_before_reading_credentials(
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            GetDatabaseConnectionHandler(ConnectedRepository(), Cipher()).execute(
-                GetDatabaseConnectionQuery(resource_id=lifecycle.id)
-            )
+            GetDatabaseConnectionHandler(
+                ConnectedRepository(), ConnectedRepository(), Cipher()
+            ).execute(GetDatabaseConnectionQuery(resource_id=lifecycle.id))
         )
     assert error.value.code == "resource_type_unsupported"
 
@@ -141,9 +141,9 @@ def test_connection_encodes_credential_components_without_exposing_repr():
             )
 
     result = asyncio.run(
-        GetDatabaseConnectionHandler(ConnectedRepository(), Cipher()).execute(
-            GetDatabaseConnectionQuery(resource_id=resource_id)
-        )
+        GetDatabaseConnectionHandler(
+            ConnectedRepository(), ConnectedRepository(), Cipher()
+        ).execute(GetDatabaseConnectionQuery(resource_id=resource_id))
     )
     assert result.connection_string == ("postgresql://user%40name:pass%3Aword@[::1]:5432/db%2Fname")
     assert "pass:word" not in repr(result)
@@ -186,8 +186,8 @@ def test_missing_connection_secret_is_translated_by_the_handler():
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            GetDatabaseConnectionHandler(ConnectedRepository(), Cipher()).execute(
-                GetDatabaseConnectionQuery(resource_id=resource_id)
-            )
+            GetDatabaseConnectionHandler(
+                ConnectedRepository(), ConnectedRepository(), Cipher()
+            ).execute(GetDatabaseConnectionQuery(resource_id=resource_id))
         )
     assert error.value.code == "resource_not_ready"

@@ -10,9 +10,9 @@ from uuid import UUID
 
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.build import Build, BuildExecutionStrategy
-from hub.domain.delivery.execution_policy import exponential_retry_delay, require_current_generation
 from hub.domain.delivery.specification import ApplicationResources, DeploymentSpecification
 from hub.domain.errors import DomainError, ResourceQuotaExceeded, TransitionViolation
+from hub.domain.execution.policy import exponential_retry_delay, require_current_generation
 from hub.domain.projects.environment import Environment, EnvironmentLifetime
 from hub.domain.resources.capacity import Capacity
 from hub.domain.resources.target import InfrastructureTarget, TargetCapability

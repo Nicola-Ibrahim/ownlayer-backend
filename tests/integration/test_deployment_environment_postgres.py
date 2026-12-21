@@ -51,7 +51,7 @@ from hub.infra.persistence.models.source_control import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
     SQLAlchemyConnectedRepositoryRepository,
@@ -207,7 +207,7 @@ def test_environment_cleanup_cancels_running_build_in_the_action_session(postgre
                 builds=builds,
                 resources=SQLAlchemyResourceRepository(session),
                 deployments=SQLAlchemyDeploymentRepository(session),
-                outbox=SqlAlchemyTransactionalOutbox(session),
+                outbox=SQLAlchemyTransactionalOutbox(session),
             )
             await handler.execute(
                 DeleteEnvironmentInstanceCommand(

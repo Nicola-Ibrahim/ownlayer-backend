@@ -10,7 +10,7 @@ from hub.application.messages import HubMessage
 from shared.outbox.repository import OutboxRepository
 
 
-class SqlAlchemyOutboxRecovery(OutboxRecovery):
+class SQLAlchemyOutboxRecovery(OutboxRecovery):
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
         self._repository = OutboxRepository()

@@ -16,7 +16,7 @@ class DatabaseUnavailable(Exception):
     """Sanitized technical failure, translated by the owning host adapter."""
 
 
-class SqlAlchemyUnitOfWork(UnitOfWork):
+class SQLAlchemyUnitOfWork(UnitOfWork):
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.committed = False

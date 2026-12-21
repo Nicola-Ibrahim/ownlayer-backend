@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from hub.application.interfaces.resources import ResourceConnectionSecret
 from hub.domain.resources.resource import ResourceStatus
 
 if TYPE_CHECKING:
@@ -15,6 +16,11 @@ if TYPE_CHECKING:
 
 
 class ResourceReader(ABC):
+    @abstractmethod
+    async def has_active_resources_for_environment(
+        self, *, project_id: UUID, environment_id: UUID
+    ) -> bool: ...
+
     @abstractmethod
     async def list_resources(
         self,
@@ -30,3 +36,6 @@ class ResourceReader(ABC):
 
     @abstractmethod
     async def find_operation(self, operation_id: UUID) -> GetOperationResult | None: ...
+
+    @abstractmethod
+    async def connection(self, *, resource_id: UUID) -> ResourceConnectionSecret | None: ...

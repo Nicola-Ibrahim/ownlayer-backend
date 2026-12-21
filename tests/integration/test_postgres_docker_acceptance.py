@@ -25,7 +25,7 @@ from hub.application.resources.provisioning import (
 )
 from hub.domain.resources.operation import OperationRetryPolicy
 from hub.infra.persistence.execution.effect_guards import PostgresResourceEffectGuard
-from hub.infra.persistence.execution.provisioning import SqlAlchemyProvisioningQueue
+from hub.infra.persistence.execution.provisioning import SQLAlchemyProvisioningQueue
 from hub.infra.persistence.models.resources import (
     Operation,
     QuotaBudget,
@@ -92,7 +92,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
     cipher = FernetResourceCredentialCipher(key, "acceptance")
     provider = DockerPostgresProvider(socket, "postgres:16", "16")
     daemon = docker.DockerClient(base_url=socket)
-    queue = SqlAlchemyProvisioningQueue(
+    queue = SQLAlchemyProvisioningQueue(
         async_sessionmaker(database, expire_on_commit=False),
         installation,
         cipher,
@@ -179,7 +179,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 session.get(Operation, operation_id).claim_expires_at = datetime.now(
                     UTC
                 ) - timedelta(seconds=1)
-            restarted_queue = SqlAlchemyProvisioningQueue(
+            restarted_queue = SQLAlchemyProvisioningQueue(
                 async_sessionmaker(database, expire_on_commit=False),
                 installation,
                 cipher,

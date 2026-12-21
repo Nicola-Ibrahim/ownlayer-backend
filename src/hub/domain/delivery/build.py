@@ -9,10 +9,10 @@ from enum import StrEnum
 from uuid import UUID
 
 from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.execution_policy import exponential_retry_delay, require_current_generation
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import DeploymentSpecification
 from hub.domain.errors import DomainError, ResourceQuotaExceeded, TransitionViolation
+from hub.domain.execution.policy import exponential_retry_delay, require_current_generation
 from hub.domain.resources.target import InfrastructureTarget, TargetCapability
 
 _CONFIGURATION_DIGEST = re.compile(r"[0-9a-f]{64}\Z")

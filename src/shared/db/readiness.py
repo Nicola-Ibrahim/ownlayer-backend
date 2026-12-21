@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from shared.application.interfaces.readiness import ReadinessProbe, ReadinessStatus
 
 
-class SqlAlchemyReadinessProbe(ReadinessProbe):
+class SQLAlchemyReadinessProbe(ReadinessProbe):
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
         alembic_config = Config(str(_find_alembic_config(Path(__file__), Path.cwd())))

@@ -21,7 +21,7 @@ from hub.domain.infrastructure.server import CustomerVps
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
 from hub.infra.persistence.models.infrastructure import CustomerVpsRow
-from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
@@ -69,7 +69,7 @@ def test_vps_verification_operation_and_outbox_share_one_transaction(postgres_en
                 credential_key_id="key-1",
             )
             assert await operations.add(operation)
-            await SqlAlchemyTransactionalOutbox(session).schedule(
+            await SQLAlchemyTransactionalOutbox(session).schedule(
                 ServerVerificationRequested(operation.id), available_at=operation.next_attempt_at
             )
 
@@ -147,7 +147,7 @@ def test_vps_configuration_operation_and_outbox_share_one_transaction(postgres_e
                     now=now,
                 )
             )
-            await SqlAlchemyTransactionalOutbox(session).schedule(
+            await SQLAlchemyTransactionalOutbox(session).schedule(
                 ServerConfigurationRequested(operation.id), available_at=operation.next_attempt_at
             )
 

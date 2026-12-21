@@ -1,9 +1,10 @@
 """Fresh, short transaction scopes for each durable worker phase."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, delete, exists, func, or_, select
+from sqlalchemy import and_, delete, exists, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.application.interfaces.provisioning import (
@@ -22,11 +23,10 @@ from hub.application.messages.resources import ResourceOperationRequested
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.resources.operation import OperationAction, ResourceOperation
 from hub.domain.resources.resource import Resource as DomainResource
+from hub.infra.persistence.database_time import database_now
 from hub.infra.persistence.environment_mapping import (
     apply_environment_instance_state,
-    environment_instance_from_rows,
 )
-from hub.infra.persistence.models.deployments import EnvironmentInstanceDeploymentRow
 from hub.infra.persistence.models.environments import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
@@ -40,6 +40,9 @@ from hub.infra.persistence.models.resources import (
     ResourceSecret,
 )
 from hub.infra.persistence.outbox import enqueue_hub_message
+from hub.infra.persistence.repositories.environments import (
+    reconstruct_environment_instances,
+)
 from hub.infra.persistence.resource_mapping import (
     apply_resource_operation,
     apply_resource_state,
@@ -49,13 +52,22 @@ from hub.infra.persistence.resource_mapping import (
 )
 
 
-async def _database_now(session: AsyncSession) -> datetime:
-    now = await session.scalar(select(func.clock_timestamp()))
-    assert isinstance(now, datetime)
-    return now.astimezone(UTC)
+def _save_operation(
+    session: AsyncSession,
+    row: Operation | None,
+    operation: ResourceOperation,
+    *,
+    created_at: datetime,
+) -> Operation:
+    if row is None:
+        row = operation_row_from_state(operation, created_at=created_at)
+        session.add(row)
+    else:
+        apply_resource_operation(row, operation)
+    return row
 
 
-class SqlAlchemyProvisioningQueue(ProvisioningQueue):
+class SQLAlchemyProvisioningQueue(ProvisioningQueue):
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
@@ -75,7 +87,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
         action: OperationAction | None = None,
     ) -> ResourceClaimCandidate | None:
         async with self.sessions() as session, session.begin():
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             due = and_(
                 Operation.next_attempt_at <= now,
                 *(() if operation_id is None else (Operation.id == operation_id,)),
@@ -109,7 +121,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
             # Candidate selection cannot wait on locked rows. Return a timestamp
             # observed after both locks so the application can evaluate lifecycle
             # eligibility against fresh facts.
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             operation_state = resource_operation_from_row(operation)
             state = resource_from_row(resource)
             deletion_row = await session.scalar(
@@ -173,7 +185,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                 or operation.claim_expires_at is None
             ):
                 return False
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             if (
                 (expected.operation.action != "delete" and now >= expected.operation.deadline_at)
                 or operation.id != expected.operation.id
@@ -250,14 +262,12 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
             if resource != expected.resource:
                 apply_resource_state(resource_row, resource)
             if deletion_operation_update is not None:
-                if deletion_row is None:
-                    deletion_row = operation_row_from_state(
-                        deletion_operation_update,
-                        created_at=deletion_operation_update.next_attempt_at,
-                    )
-                    session.add(deletion_row)
-                else:
-                    apply_resource_operation(deletion_row, deletion_operation_update)
+                deletion_row = _save_operation(
+                    session,
+                    deletion_row,
+                    deletion_operation_update,
+                    created_at=deletion_operation_update.next_attempt_at,
+                )
                 if deletion_enqueue_at is not None:
                     await session.flush()
                     await enqueue_hub_message(
@@ -279,7 +289,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
         """Return bounded due or lease-expired operations and their attempt count."""
         batch_size = min(max(limit, 1), 500)
         async with self.sessions() as session:
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             due = and_(
                 Operation.next_attempt_at <= now,
                 or_(
@@ -315,7 +325,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
             or operation.status != "running"
         ):
             return None, None
-        now = await _database_now(session)
+        now = await database_now(session, clock="wall")
         if operation.claim_expires_at is None or operation.claim_expires_at <= now:
             return None, None
         return resource, operation
@@ -340,7 +350,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                 or resource_operation_from_row(operation_row) != expected.operation
             ):
                 return False
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             environment_rows = tuple(
                 await session.scalars(
                     select(EnvironmentInstanceRow)
@@ -365,6 +375,12 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
             )
             if len(environment_rows) != len(expected_environments):
                 return False
+            current_environments = await reconstruct_environment_instances(
+                session, environment_rows
+            )
+            environment_by_id = {
+                environment.id: environment for environment in current_environments
+            }
             expected_by_id = {environment.id: environment for environment in expected_environments}
             updated_by_id = {environment.id: environment for environment in environments}
             if len(expected_by_id) != len(expected_environments) or len(updated_by_id) != len(
@@ -381,33 +397,25 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                 staged_preview_handoffs
             ):
                 return False
+            environment_keys = tuple(
+                (row.project_id, row.id) for row in environment_rows if row.id in updated_by_id
+            )
+            associations = tuple(
+                await session.scalars(
+                    select(EnvironmentInstanceResourceRow).where(
+                        tuple_(
+                            EnvironmentInstanceResourceRow.project_id,
+                            EnvironmentInstanceResourceRow.environment_id,
+                        ).in_(environment_keys),
+                        EnvironmentInstanceResourceRow.resource_id == resource.id,
+                    )
+                )
+            )
+            association_by_environment = {row.environment_id: row for row in associations}
             for environment_row in environment_rows:
                 if resource_row.environment_id != environment_row.definition_id:
                     return False
-                resource_associations = tuple(
-                    await session.scalars(
-                        select(EnvironmentInstanceResourceRow)
-                        .where(
-                            EnvironmentInstanceResourceRow.project_id == environment_row.project_id,
-                            EnvironmentInstanceResourceRow.environment_id == environment_row.id,
-                        )
-                        .order_by(EnvironmentInstanceResourceRow.resource_id)
-                    )
-                )
-                deployment_associations = tuple(
-                    await session.scalars(
-                        select(EnvironmentInstanceDeploymentRow)
-                        .where(
-                            EnvironmentInstanceDeploymentRow.project_id
-                            == environment_row.project_id,
-                            EnvironmentInstanceDeploymentRow.environment_id == environment_row.id,
-                        )
-                        .order_by(EnvironmentInstanceDeploymentRow.deployment_id)
-                    )
-                )
-                environment = environment_instance_from_rows(
-                    environment_row, resource_associations, deployment_associations
-                )
+                environment = environment_by_id[environment_row.id]
                 if expected_by_id.get(environment.id) != environment:
                     return False
                 updated_environment = updated_by_id.get(environment.id)
@@ -420,10 +428,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     or updated_environment.generation != environment.generation
                 ):
                     return False
-                association = next(
-                    (item for item in resource_associations if item.resource_id == resource.id),
-                    None,
-                )
+                association = association_by_environment.get(environment.id)
                 if association is None:
                     return False
                 staged_environment_updates.append(
@@ -464,7 +469,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
             if resource is None:
                 return None
             assert operation is not None
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             provisioning = tuple(
                 await session.scalars(
                     select(Operation)
@@ -497,28 +502,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     .with_for_update(of=EnvironmentInstanceRow)
                 )
             )
-            environment_states = []
-            for row in environment_rows:
-                resources = tuple(
-                    await session.scalars(
-                        select(EnvironmentInstanceResourceRow).where(
-                            EnvironmentInstanceResourceRow.project_id == row.project_id,
-                            EnvironmentInstanceResourceRow.environment_id == row.id,
-                        )
-                    )
-                )
-                deployments = tuple(
-                    await session.scalars(
-                        select(EnvironmentInstanceDeploymentRow).where(
-                            EnvironmentInstanceDeploymentRow.project_id == row.project_id,
-                            EnvironmentInstanceDeploymentRow.environment_id == row.id,
-                        )
-                    )
-                )
-                environment_states.append(
-                    environment_instance_from_rows(row, resources, deployments)
-                )
-            environments = tuple(environment_states)
+            environments = await reconstruct_environment_instances(session, environment_rows)
             return ResourceDeletionCandidate(
                 resource=resource_from_row(resource),
                 operation=resource_operation_from_row(operation),
@@ -569,42 +553,52 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                 return False
 
             expected_environments = {item.id: item for item in expected.environments}
-            environment_rows: dict[UUID, EnvironmentInstanceRow] = {}
-            environment_association_rows: dict[UUID, EnvironmentInstanceResourceRow] = {}
+            environment_keys = tuple(
+                (environment.project_id, environment.id) for environment in environments
+            )
+            if len(set(environment_keys)) != len(environments):
+                return False
+            locked_environment_rows = tuple(
+                await session.scalars(
+                    select(EnvironmentInstanceRow)
+                    .where(
+                        tuple_(EnvironmentInstanceRow.project_id, EnvironmentInstanceRow.id).in_(
+                            environment_keys
+                        )
+                    )
+                    .order_by(EnvironmentInstanceRow.id)
+                    .with_for_update()
+                )
+            )
+            if len(locked_environment_rows) != len(environments):
+                return False
+            current_environments = await reconstruct_environment_instances(
+                session, locked_environment_rows
+            )
+            current_by_id = {environment.id: environment for environment in current_environments}
+            environment_rows = {row.id: row for row in locked_environment_rows}
+            associations = tuple(
+                await session.scalars(
+                    select(EnvironmentInstanceResourceRow)
+                    .where(
+                        tuple_(
+                            EnvironmentInstanceResourceRow.project_id,
+                            EnvironmentInstanceResourceRow.environment_id,
+                        ).in_(environment_keys),
+                        EnvironmentInstanceResourceRow.resource_id == resource.id,
+                    )
+                    .with_for_update()
+                )
+            )
+            environment_association_rows = {row.environment_id: row for row in associations}
+            if len(environment_association_rows) != len(environments):
+                return False
             for updated_environment in environments:
                 expected_environment = expected_environments.get(updated_environment.id)
                 if expected_environment is None:
                     return False
-                environment_row = await session.scalar(
-                    select(EnvironmentInstanceRow)
-                    .where(
-                        EnvironmentInstanceRow.project_id == updated_environment.project_id,
-                        EnvironmentInstanceRow.id == updated_environment.id,
-                    )
-                    .with_for_update()
-                )
-                if environment_row is None:
-                    return False
-                resource_associations = tuple(
-                    await session.scalars(
-                        select(EnvironmentInstanceResourceRow).where(
-                            EnvironmentInstanceResourceRow.project_id == environment_row.project_id,
-                            EnvironmentInstanceResourceRow.environment_id == environment_row.id,
-                        )
-                    )
-                )
-                deployment_associations = tuple(
-                    await session.scalars(
-                        select(EnvironmentInstanceDeploymentRow).where(
-                            EnvironmentInstanceDeploymentRow.project_id
-                            == environment_row.project_id,
-                            EnvironmentInstanceDeploymentRow.environment_id == environment_row.id,
-                        )
-                    )
-                )
-                current_environment = environment_instance_from_rows(
-                    environment_row, resource_associations, deployment_associations
-                )
+                environment_row = environment_rows[updated_environment.id]
+                current_environment = current_by_id[updated_environment.id]
                 if (
                     current_environment != expected_environment
                     or resource_row.environment_id != current_environment.definition_id
@@ -613,17 +607,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     or resource.id in updated_environment.pending_resource_cleanup_ids
                 ):
                     return False
-                association = await session.scalar(
-                    select(EnvironmentInstanceResourceRow)
-                    .where(
-                        EnvironmentInstanceResourceRow.project_id == updated_environment.project_id,
-                        EnvironmentInstanceResourceRow.environment_id == updated_environment.id,
-                        EnvironmentInstanceResourceRow.resource_id == resource.id,
-                    )
-                    .with_for_update()
-                )
-                if association is None:
-                    return False
+                association = environment_association_rows[updated_environment.id]
                 environment_rows[updated_environment.id] = environment_row
                 environment_association_rows[updated_environment.id] = association
 
@@ -664,7 +648,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
             if resource is None:
                 return None
             assert operation is not None
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             state = resource_from_row(resource)
             deletion = await session.scalar(
                 select(Operation).where(
@@ -704,7 +688,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                 or operation.claim_expires_at is None
             ):
                 return False
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             if operation.claim_expires_at <= now:
                 return False
             apply_resource_operation(operation_row, operation)
@@ -735,35 +719,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     .order_by(EnvironmentInstanceRow.id)
                 )
             )
-            candidates = []
-            for environment_row in environment_rows:
-                resource_associations = tuple(
-                    await session.scalars(
-                        select(EnvironmentInstanceResourceRow)
-                        .where(
-                            EnvironmentInstanceResourceRow.project_id == environment_row.project_id,
-                            EnvironmentInstanceResourceRow.environment_id == environment_row.id,
-                        )
-                        .order_by(EnvironmentInstanceResourceRow.resource_id)
-                    )
-                )
-                deployment_associations = tuple(
-                    await session.scalars(
-                        select(EnvironmentInstanceDeploymentRow)
-                        .where(
-                            EnvironmentInstanceDeploymentRow.project_id
-                            == environment_row.project_id,
-                            EnvironmentInstanceDeploymentRow.environment_id == environment_row.id,
-                        )
-                        .order_by(EnvironmentInstanceDeploymentRow.deployment_id)
-                    )
-                )
-                candidates.append(
-                    environment_instance_from_rows(
-                        environment_row, resource_associations, deployment_associations
-                    )
-                )
-            return tuple(candidates)
+            return await reconstruct_environment_instances(session, environment_rows)
 
     async def persist_failure(
         self,
@@ -811,14 +767,12 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     available_at=retry_at,
                 )
             if deletion_operation_update is not None:
-                if deletion_row is None:
-                    deletion_row = operation_row_from_state(
-                        deletion_operation_update,
-                        created_at=deletion_operation_update.next_attempt_at,
-                    )
-                    session.add(deletion_row)
-                else:
-                    apply_resource_operation(deletion_row, deletion_operation_update)
+                deletion_row = _save_operation(
+                    session,
+                    deletion_row,
+                    deletion_operation_update,
+                    created_at=deletion_operation_update.next_attempt_at,
+                )
                 if deletion_enqueue_at is not None:
                     await session.flush()
                     await enqueue_hub_message(
@@ -867,14 +821,12 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
             apply_resource_operation(operation_row, operation)
             if resource != expected.resource:
                 apply_resource_state(resource_row, resource)
-            if deletion_row is None:
-                deletion_row = operation_row_from_state(
-                    deletion_operation_update,
-                    created_at=deletion_operation_update.next_attempt_at,
-                )
-                session.add(deletion_row)
-            else:
-                apply_resource_operation(deletion_row, deletion_operation_update)
+            _save_operation(
+                session,
+                deletion_row,
+                deletion_operation_update,
+                created_at=deletion_operation_update.next_attempt_at,
+            )
             if enqueue_at is not None:
                 await session.flush()
                 await enqueue_hub_message(
@@ -888,7 +840,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
 
     async def find_expired_resources(self) -> tuple[ExpiredResourceCandidate, ...]:
         async with self.sessions() as session, session.begin():
-            candidate_time = await _database_now(session)
+            candidate_time = await database_now(session, clock="wall")
             resources = list(
                 await session.scalars(
                     select(Resource)
@@ -913,24 +865,33 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     .limit(100)
                 )
             )
-            now = await _database_now(session)
-            candidates = []
-            for resource in resources:
-                state = resource_from_row(resource)
-                operation_row = await session.scalar(
+            now = await database_now(session, clock="wall")
+            resource_states = {row.id: resource_from_row(row) for row in resources}
+            operation_keys = tuple(
+                (state.id, state.deletion_generation) for state in resource_states.values()
+            )
+            operation_rows = tuple(
+                await session.scalars(
                     select(Operation).where(
-                        Operation.resource_id == resource.id,
-                        Operation.resource_generation == state.deletion_generation,
+                        tuple_(Operation.resource_id, Operation.resource_generation).in_(
+                            operation_keys
+                        ),
                         Operation.action == "delete",
                     )
                 )
+            )
+            deletion_by_key = {
+                (row.resource_id, row.resource_generation): resource_operation_from_row(row)
+                for row in operation_rows
+            }
+            candidates = []
+            for resource in resources:
+                state = resource_states[resource.id]
                 candidates.append(
                     ExpiredResourceCandidate(
                         resource=state,
-                        deletion_operation=(
-                            None
-                            if operation_row is None
-                            else resource_operation_from_row(operation_row)
+                        deletion_operation=deletion_by_key.get(
+                            (resource.id, state.deletion_generation)
                         ),
                         observed_at=now,
                     )
@@ -975,13 +936,9 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                 return False
 
             apply_resource_state(resource_row, resource)
-            if current_operation is None:
-                current_operation = operation_row_from_state(
-                    operation, created_at=operation.next_attempt_at
-                )
-                session.add(current_operation)
-            else:
-                apply_resource_operation(current_operation, operation)
+            _save_operation(
+                session, current_operation, operation, created_at=operation.next_attempt_at
+            )
             if enqueue:
                 await session.flush()
                 await enqueue_hub_message(
@@ -1005,7 +962,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     .order_by(Resource.id)
                 )
             )
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             provider_ids = set(resource_ids)
             resource_states = {row.id: resource_from_row(row) for row in resources}
             operation_rows = tuple(
@@ -1046,25 +1003,40 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
             return tuple(candidates)
 
     async def record_provider_orphans(self, resource_ids: tuple[UUID, ...]) -> None:
+        provider_ids = tuple(sorted(set(resource_ids)))
+        if not provider_ids:
+            return
         async with self.sessions() as session, session.begin():
-            now = await _database_now(session)
+            now = await database_now(session, clock="wall")
             known_ids = set(
                 await session.scalars(
-                    select(Resource.id).where(Resource.installation_id == self.installation_id)
+                    select(Resource.id).where(
+                        Resource.installation_id == self.installation_id,
+                        Resource.id.in_(provider_ids),
+                    )
                 )
             )
-            for resource_id in set(resource_ids) - known_ids:
-                orphan = await session.get(ProviderOrphanRow, resource_id, with_for_update=True)
-                if orphan is None:
-                    session.add(
-                        ProviderOrphanRow(
-                            resource_id=resource_id,
-                            installation_id=self.installation_id,
-                            last_seen_at=now,
-                        )
-                    )
-                else:
-                    orphan.last_seen_at = now
+            orphan_ids = tuple(
+                resource_id for resource_id in provider_ids if resource_id not in known_ids
+            )
+            if not orphan_ids:
+                return
+            statement = insert(ProviderOrphanRow).values(
+                tuple(
+                    {
+                        "resource_id": resource_id,
+                        "installation_id": self.installation_id,
+                        "last_seen_at": now,
+                    }
+                    for resource_id in orphan_ids
+                )
+            )
+            await session.execute(
+                statement.on_conflict_do_update(
+                    index_elements=[ProviderOrphanRow.resource_id],
+                    set_={"last_seen_at": now},
+                )
+            )
 
     async def persist_reconciliation(
         self,
@@ -1132,11 +1104,7 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     continue
                 if row is not None and row.id != update.id:
                     row = None
-                if row is None:
-                    row = operation_row_from_state(update, created_at=expected.observed_at)
-                    session.add(row)
-                else:
-                    apply_resource_operation(row, update)
+                _save_operation(session, row, update, created_at=expected.observed_at)
                 if enqueue:
                     await session.flush()
                     await enqueue_hub_message(

@@ -34,7 +34,7 @@ from shared.authorization.interfaces import (
     AuthorizationUnavailable,
 )
 from shared.authorization.models import AuthorizationRequest
-from shared.db.unit_of_work import DatabaseUnavailable, SqlAlchemyUnitOfWork
+from shared.db.unit_of_work import DatabaseUnavailable, SQLAlchemyUnitOfWork
 from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.mediator.registry import ExternalOperationRegistration
 from shared.result import Result
@@ -79,7 +79,7 @@ class HubFacade(HubFacadeContract):
                 raise AuthorizationDenied()
             async with self._container(scope=Scope.ACTION) as action:
                 authorizer = await action.get(AuthorizationDecisionPort)
-                unit = await action.get(SqlAlchemyUnitOfWork)
+                unit = await action.get(SQLAlchemyUnitOfWork)
                 mediator = Mediator(self._registry, action.get)
 
                 async def run() -> ResultT:
@@ -148,7 +148,7 @@ class HubFacade(HubFacadeContract):
             ) as action:
                 facts_reader = await action.get(AuthorizationFactsReader)
                 authorizer = await action.get(AuthorizationDecisionPort)
-                unit = await action.get(SqlAlchemyUnitOfWork)
+                unit = await action.get(SQLAlchemyUnitOfWork)
                 mediator = Mediator(self._registry, action.get)
 
                 async def run() -> ResultT:
@@ -193,7 +193,7 @@ class HubFacade(HubFacadeContract):
         ) as action:
             facts_reader = await action.get(AuthorizationFactsReader)
             authorizer = await action.get(AuthorizationDecisionPort)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             handler = cast(ExternalProviderOperation[Any, Any], await action.get(handler_type))
 
             async def prepare() -> tuple[Command[ResultT] | Query[ResultT], ExternalCall[Any]]:
@@ -228,7 +228,7 @@ class HubFacade(HubFacadeContract):
         ) as action:
             facts_reader = await action.get(AuthorizationFactsReader)
             authorizer = await action.get(AuthorizationDecisionPort)
-            unit = await action.get(SqlAlchemyUnitOfWork)
+            unit = await action.get(SQLAlchemyUnitOfWork)
             persistence_handler = cast(
                 ExternalResultPersistence[Any, Any, ResultT], await action.get(handler_type)
             )
@@ -341,7 +341,7 @@ class HubFacade(HubFacadeContract):
 
     @staticmethod
     async def _run_uow(
-        unit: SqlAlchemyUnitOfWork, action: Callable[[], Awaitable[ActionResultT]]
+        unit: SQLAlchemyUnitOfWork, action: Callable[[], Awaitable[ActionResultT]]
     ) -> ActionResultT:
         try:
             return await unit.run(action)

@@ -29,7 +29,7 @@ from identity.contracts import (
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
 from shared.authorization.interfaces import AuthenticationRequired, AuthorizationDecisionPort
 from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
-from shared.db.unit_of_work import SqlAlchemyUnitOfWork
+from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.mediator import HandlerRegistry
 from shared.result import Result
 
@@ -81,7 +81,7 @@ class _Container:
                     assert container.action_open and container.in_transaction
 
             return SessionAuthority()
-        if dependency is SqlAlchemyUnitOfWork:
+        if dependency is SQLAlchemyUnitOfWork:
             container = self
 
             class Unit:

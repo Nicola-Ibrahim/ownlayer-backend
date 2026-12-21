@@ -7,6 +7,8 @@ from enum import StrEnum
 from uuid import UUID
 
 from hub.domain.errors import DomainError
+from hub.domain.execution.claim import claim_is_current, claim_is_expired
+from hub.domain.execution.policy import linear_retry_delay
 
 _ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
 _ED25519_PUBLIC_KEY = re.compile(r"ssh-ed25519 [A-Za-z0-9+/]+={0,2}(?: [^\r\n]{1,100})?\Z")
@@ -119,10 +121,8 @@ class ServerConfigurationOperation:
         self, *, token: UUID, now: datetime, duration: timedelta
     ) -> "ServerConfigurationOperation":
         _aware(now)
-        reclaimable = (
-            self.status is ServerConfigurationStatus.RUNNING
-            and self.claim_expires_at is not None
-            and self.claim_expires_at <= now
+        reclaimable = self.status is ServerConfigurationStatus.RUNNING and claim_is_expired(
+            claim_expires_at=self.claim_expires_at, now=now
         )
         if (
             not isinstance(token, UUID)
@@ -160,7 +160,11 @@ class ServerConfigurationOperation:
         self._require_claim(token, now)
         if not isinstance(error_code, str) or not _ERROR_CODE.fullmatch(error_code):
             raise DomainError("Server configuration error code is invalid.")
-        retry_at = now + timedelta(seconds=min(30 * self.attempts, 120))
+        retry_at = now + linear_retry_delay(
+            attempts=self.attempts,
+            step=timedelta(seconds=30),
+            maximum_delay=timedelta(seconds=120),
+        )
         can_retry = retryable and self.attempts < 3 and retry_at < self.deadline_at
         return replace(
             self,
@@ -192,7 +196,7 @@ class ServerConfigurationOperation:
         if self.status.value in _TERMINAL:
             return self
         if self.status is ServerConfigurationStatus.RUNNING and (
-            self.claim_expires_at is None or self.claim_expires_at > now
+            not claim_is_expired(claim_expires_at=self.claim_expires_at, now=now)
         ):
             raise DomainError("An active server configuration claim cannot expire yet.")
         if self.deadline_at > now and self.attempts < 3:
@@ -209,7 +213,7 @@ class ServerConfigurationOperation:
     def rearm(self, *, now: datetime) -> "ServerConfigurationOperation":
         _aware(now)
         if self.status is ServerConfigurationStatus.RUNNING and (
-            self.claim_expires_at is None or self.claim_expires_at > now
+            not claim_is_expired(claim_expires_at=self.claim_expires_at, now=now)
         ):
             raise DomainError("An active server configuration claim cannot be rearmed.")
         if (
@@ -230,11 +234,11 @@ class ServerConfigurationOperation:
 
     def _require_claim(self, token: UUID, now: datetime) -> None:
         _aware(now)
-        if (
-            self.status is not ServerConfigurationStatus.RUNNING
-            or self.claim_token != token
-            or self.claim_expires_at is None
-            or self.claim_expires_at <= now
+        if self.status is not ServerConfigurationStatus.RUNNING or not claim_is_current(
+            claim_token=self.claim_token,
+            claim_expires_at=self.claim_expires_at,
+            token=token,
+            now=now,
         ):
             raise DomainError("Server configuration claim is no longer current.")
 

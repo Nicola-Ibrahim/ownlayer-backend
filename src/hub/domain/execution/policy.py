@@ -19,3 +19,11 @@ def exponential_retry_delay(
         if delay == maximum_delay:
             break
     return delay
+
+
+def linear_retry_delay(*, attempts: int, step: timedelta, maximum_delay: timedelta) -> timedelta:
+    """Return the capped linear delay shared by infrastructure operations."""
+    return min(step * attempts, maximum_delay)
+
+
+"""Small execution rules shared by independently modeled domain aggregates."""

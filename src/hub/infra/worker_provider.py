@@ -73,11 +73,11 @@ from hub.infra.persistence.execution.effect_guards import (
     PostgresDeploymentEffectGuard,
     PostgresResourceEffectGuard,
 )
-from hub.infra.persistence.execution.outbox_recovery import SqlAlchemyOutboxRecovery
+from hub.infra.persistence.execution.outbox_recovery import SQLAlchemyOutboxRecovery
 from hub.infra.persistence.execution.provisioning import (
-    SqlAlchemyProvisioningQueue,
+    SQLAlchemyProvisioningQueue,
 )
-from hub.infra.persistence.repositories.source_preparations import (
+from hub.infra.persistence.execution.source_preparation import (
     SQLAlchemySourcePreparationExecutionQueue,
 )
 from hub.infra.provisioning.adapters.aws_ec2_vm import AwsEc2VirtualMachineProvider
@@ -110,7 +110,7 @@ def _registry_authenticator(
 class ResourceWorkerProvider(Provider):
     @provide(scope=Scope.APP, provides=OutboxRecovery)
     def outbox_recovery(self, sessions: async_sessionmaker[AsyncSession]) -> OutboxRecovery:
-        return SqlAlchemyOutboxRecovery(sessions)
+        return SQLAlchemyOutboxRecovery(sessions)
 
     @provide(scope=Scope.REQUEST)
     def recover_resource_operations(
@@ -182,7 +182,7 @@ class ResourceWorkerProvider(Provider):
             raise RuntimeError("Enabled resource provisioning requires a platform installation ID")
         if (settings.local_provider_enabled or settings.rds_provider_enabled) and cipher is None:
             raise RuntimeError("PostgreSQL provisioning requires resource encryption")
-        return SqlAlchemyProvisioningQueue(
+        return SQLAlchemyProvisioningQueue(
             sessions,
             settings.installation_id,
             cipher,

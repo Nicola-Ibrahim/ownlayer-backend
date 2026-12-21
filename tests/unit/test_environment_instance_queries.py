@@ -19,7 +19,13 @@ from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.domain.projects.environment import Environment, EnvironmentName
-from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
+from hub.infra.persistence.environment_mapping import environment_instance_row_from_state
+from hub.infra.persistence.models.deployments import EnvironmentInstanceDeploymentRow
+from hub.infra.persistence.models.environments import EnvironmentInstanceResourceRow
+from hub.infra.persistence.repositories.environments import (
+    SQLAlchemyEnvironmentInstanceRepository,
+    reconstruct_environment_instances,
+)
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -182,3 +188,43 @@ def test_environment_lifetime_transition_ignores_fully_deleted_preview_history()
         statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
     )
     assert "environment_instances.status != 'deleted'" in compiled
+
+
+def test_environment_reconstruction_batches_association_queries() -> None:
+    instances = (_instance(), _instance())
+    rows = tuple(environment_instance_row_from_state(instance) for instance in instances)
+    session = AsyncMock()
+
+    async def associations(statement):
+        entity = statement.column_descriptions[0]["entity"]
+        if entity in (EnvironmentInstanceResourceRow, EnvironmentInstanceDeploymentRow):
+            return []
+        raise AssertionError(f"Unexpected environment reconstruction query: {entity}")
+
+    session.scalars.side_effect = associations
+
+    reconstructed = asyncio.run(reconstruct_environment_instances(session, rows))
+
+    assert reconstructed == instances
+    assert session.scalars.await_count == 2
+
+
+@pytest.mark.parametrize("lookup", ("all", "pull_request"))
+def test_environment_preview_collections_batch_association_queries(lookup: str) -> None:
+    instances = (_instance(), _instance(), _instance())
+    rows = tuple(environment_instance_row_from_state(instance) for instance in instances)
+    session = AsyncMock()
+    session.scalars.side_effect = (rows, (), ())
+    repository = SQLAlchemyEnvironmentInstanceRepository(session)
+
+    if lookup == "all":
+        reconstructed = asyncio.run(repository.preview_instances(after=None, limit=20))
+    else:
+        reconstructed = asyncio.run(
+            repository.preview_instances_for_pull_request(
+                repository_id=uuid4(), pull_request_number=123
+            )
+        )
+
+    assert reconstructed == instances
+    assert session.scalars.await_count == 3

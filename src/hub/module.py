@@ -80,7 +80,7 @@ from hub.infra.persistence.authorization_facts import (
     SQLAlchemyAuthorizationFactsReader,
 )
 from hub.infra.persistence.outbox import (
-    SqlAlchemyTransactionalOutbox,
+    SQLAlchemyTransactionalOutbox,
 )
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
@@ -111,9 +111,10 @@ from hub.infra.persistence.repositories.source_control_connection import (
     SQLAlchemySourceControlConnectionRepository,
     SQLAlchemySourceControlQueries,
 )
-from hub.infra.persistence.repositories.source_preparations import (
+from hub.infra.persistence.repositories.source_preparation import (
     SQLAlchemySourcePreparationRepository,
 )
+from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from hub.infra.security.server_credentials import (
     Ed25519DeploymentKeyGenerator,
     FernetServerCredentialCipher,
@@ -467,7 +468,7 @@ class HubModule(Provider):
 
     @provide(scope=Scope.ACTION, provides=TransactionalOutbox)
     def transactional_outbox(self, session: AsyncSession) -> TransactionalOutbox:
-        return SqlAlchemyTransactionalOutbox(session)
+        return SQLAlchemyTransactionalOutbox(session)
 
     build_repository = provide(SQLAlchemyBuildRepository, scope=Scope.ACTION)
     deployment_repository = provide(SQLAlchemyDeploymentRepository, scope=Scope.ACTION)
@@ -637,5 +638,5 @@ class HubModule(Provider):
         return repository
 
     @provide(scope=Scope.ACTION, provides=ResourceReader)
-    def resource_reader(self, repository: SQLAlchemyResourceRepository) -> ResourceReader:
-        return repository
+    def resource_reader(self, session: AsyncSession) -> ResourceReader:
+        return SQLAlchemyResourceReader(session)

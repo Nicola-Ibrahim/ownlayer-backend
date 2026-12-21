@@ -21,9 +21,9 @@ from hub.application.interfaces.infrastructure import (
 from hub.infra.infrastructure.openssh import AnsibleCustomerVpsConfigurator, OpenSshVpsVerifier
 from hub.infra.infrastructure.terraform_executor import AwsTerraformExecutor
 from hub.infra.persistence.execution.infrastructure import (
-    SqlAlchemyServerConfigurationExecution,
-    SqlAlchemyServerVerificationExecution,
-    SqlAlchemyTerraformExecution,
+    SQLAlchemyServerConfigurationExecution,
+    SQLAlchemyServerVerificationExecution,
+    SQLAlchemyTerraformExecution,
 )
 from hub.infra.security.server_credentials import FernetServerCredentialCipher
 from identity.infra.persistence.models import user as _identity_user_models
@@ -58,7 +58,7 @@ class InfrastructureWorkerProvider(Provider):
             settings.customer_server_credential_key_id,
         )
         return ProcessServerVerificationHandler(
-            SqlAlchemyServerVerificationExecution(sessions),
+            SQLAlchemyServerVerificationExecution(sessions),
             cipher,
             verifier,
         )
@@ -84,7 +84,7 @@ class InfrastructureWorkerProvider(Provider):
             settings.customer_server_credential_key_id,
         )
         return ProcessServerConfigurationHandler(
-            SqlAlchemyServerConfigurationExecution(sessions),
+            SQLAlchemyServerConfigurationExecution(sessions),
             cipher,
             configurator,
         )
@@ -105,7 +105,7 @@ class InfrastructureWorkerProvider(Provider):
     ) -> ProcessTerraformRunHandler | None:
         if not settings.terraform_execution_enabled:
             return None
-        return ProcessTerraformRunHandler(SqlAlchemyTerraformExecution(sessions), executor)
+        return ProcessTerraformRunHandler(SQLAlchemyTerraformExecution(sessions), executor)
 
 
 def make_infrastructure_worker_container() -> AsyncContainer:

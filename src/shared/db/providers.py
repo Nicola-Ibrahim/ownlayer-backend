@@ -8,9 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from shared.application.interfaces.readiness import ReadinessProbe
 from shared.db.engine import create_async_database_engine
-from shared.db.readiness import SqlAlchemyReadinessProbe
+from shared.db.readiness import SQLAlchemyReadinessProbe
 from shared.db.settings import DatabaseSettings
-from shared.db.unit_of_work import SqlAlchemyUnitOfWork
+from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 
 
 @dataclass(frozen=True)
@@ -50,8 +50,8 @@ class DatabaseProvider(Provider):
         async with sessions() as session:
             yield session
 
-    unit = provide(SqlAlchemyUnitOfWork, scope=Scope.ACTION)
+    unit = provide(SQLAlchemyUnitOfWork, scope=Scope.ACTION)
 
     @provide(scope=Scope.APP)
     def readiness(self, engine: AsyncEngine) -> ReadinessProbe:
-        return SqlAlchemyReadinessProbe(engine)
+        return SQLAlchemyReadinessProbe(engine)

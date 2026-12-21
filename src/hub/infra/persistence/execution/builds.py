@@ -1,10 +1,10 @@
 """Short-transaction build claims, completion and recovery for Taskiq workers."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -21,17 +21,14 @@ from hub.application.shared.errors import ledger_unavailable
 from hub.domain.delivery.build import Build, BuildExecutionStrategy, BuildStatus
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.infra.persistence.build_mapping import apply_build_lifecycle, build_from_row
+from hub.infra.persistence.database_time import database_now
 from hub.infra.persistence.environment_mapping import (
     apply_environment_instance_state,
-    environment_instance_from_rows,
 )
 from hub.infra.persistence.models.build import BuildExecutionLogRow, BuildRow
-from hub.infra.persistence.models.deployments import EnvironmentInstanceDeploymentRow
-from hub.infra.persistence.models.environments import (
-    EnvironmentInstanceResourceRow,
-    EnvironmentInstanceRow,
-)
+from hub.infra.persistence.models.environments import EnvironmentInstanceRow
 from hub.infra.persistence.outbox import enqueue_hub_message
+from hub.infra.persistence.repositories.environments import reconstruct_environment_instance
 
 
 class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
@@ -46,7 +43,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
     ) -> BuildClaimCandidate | None:
         try:
             async with self._sessions() as session, session.begin():
-                now = await self._database_now(session)
+                now = await database_now(session)
                 row = await session.scalar(
                     select(BuildRow)
                     .where(
@@ -65,7 +62,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 )
                 if row is None:
                     return None
-                now = await self._database_now(session)
+                now = await database_now(session)
                 build = build_from_row(row)
                 if build.status is BuildStatus.RUNNING and (
                     build.claim_expires_at is None or build.claim_expires_at > now
@@ -75,7 +72,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 environment = (
                     None
                     if environment_row is None
-                    else await self._environment(session, environment_row)
+                    else await reconstruct_environment_instance(session, environment_row)
                 )
                 return BuildClaimCandidate(build, now, environment)
         except SQLAlchemyError as error:
@@ -101,7 +98,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 )
                 if row is None or build_from_row(row) != expected.build:
                     return None
-                now = await self._database_now(session)
+                now = await database_now(session)
                 if build.status is not BuildStatus.RUNNING or build.claim_expires_at is None:
                     return None
                 if expected.build.status is BuildStatus.QUEUED:
@@ -142,7 +139,9 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                     )
                     if environment_row is None:
                         return None
-                    current_environment = await self._environment(session, environment_row)
+                    current_environment = await reconstruct_environment_instance(
+                        session, environment_row
+                    )
                     if (
                         current_environment != expected.environment
                         or environment.version != current_environment.version + 1
@@ -162,12 +161,12 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 row = await self._locked_claim(session, claim)
                 if row is None:
                     return None
-                now = await self._database_now(session)
+                now = await database_now(session)
                 environment_row = await self._environment_row(session, row, lock=True)
                 environment = (
                     None
                     if environment_row is None
-                    else await self._environment(session, environment_row)
+                    else await reconstruct_environment_instance(session, environment_row)
                 )
                 return BuildTransitionCandidate(build_from_row(row), now, environment)
         except SQLAlchemyError as error:
@@ -205,7 +204,9 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                     )
                     if environment_row is None:
                         return False
-                    current_environment = await self._environment(session, environment_row)
+                    current_environment = await reconstruct_environment_instance(
+                        session, environment_row
+                    )
                     if (
                         current_environment != expected.environment
                         or environment.version != current_environment.version + 1
@@ -259,7 +260,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
         batch_size = min(max(limit, 1), 500)
         try:
             async with self._sessions() as session:
-                now = await self._database_now(session)
+                now = await database_now(session)
                 rows = await session.execute(
                     select(BuildRow.id, BuildRow.generation)
                     .where(
@@ -297,7 +298,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 )
                 if row is None:
                     return None
-                now = await self._database_now(session)
+                now = await database_now(session)
                 return BuildTransitionCandidate(build_from_row(row), now)
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
@@ -392,9 +393,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 )
                 if row is None:
                     return None
-                return BuildTransitionCandidate(
-                    build_from_row(row), await self._database_now(session)
-                )
+                return BuildTransitionCandidate(build_from_row(row), await database_now(session))
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 
@@ -466,7 +465,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
         )
         if row is None:
             return None
-        now = await self._database_now(session)
+        now = await database_now(session)
         if row.claim_expires_at is None or row.claim_expires_at <= now:
             return None
         return row
@@ -481,31 +480,3 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
         if lock:
             statement = statement.with_for_update()
         return cast(EnvironmentInstanceRow | None, await session.scalar(statement))
-
-    async def _environment(
-        self, session: AsyncSession, row: EnvironmentInstanceRow
-    ) -> EnvironmentInstance:
-        resources = tuple(
-            await session.scalars(
-                select(EnvironmentInstanceResourceRow).where(
-                    EnvironmentInstanceResourceRow.project_id == row.project_id,
-                    EnvironmentInstanceResourceRow.environment_id == row.id,
-                )
-            )
-        )
-        deployments = tuple(
-            await session.scalars(
-                select(EnvironmentInstanceDeploymentRow).where(
-                    EnvironmentInstanceDeploymentRow.project_id == row.project_id,
-                    EnvironmentInstanceDeploymentRow.environment_id == row.id,
-                )
-            )
-        )
-        return environment_instance_from_rows(row, resources, deployments)
-
-    @staticmethod
-    async def _database_now(session: AsyncSession) -> datetime:
-        value = await session.scalar(select(func.now()))
-        if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-            raise RuntimeError("Database clock returned an invalid timestamp")
-        return value.astimezone(UTC)

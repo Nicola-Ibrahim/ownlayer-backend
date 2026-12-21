@@ -1,9 +1,9 @@
 """Short-transaction worker claims and recovery for Hub-managed deployments."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -24,13 +24,13 @@ from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.services.active_release import ActiveServiceRelease
+from hub.infra.persistence.database_time import database_now
 from hub.infra.persistence.deployment_mapping import (
     deployment_from_row,
     deployment_row_from_state,
 )
 from hub.infra.persistence.environment_mapping import (
     apply_environment_instance_state,
-    environment_instance_from_rows,
 )
 from hub.infra.persistence.models.build import BuildRow
 from hub.infra.persistence.models.deployments import (
@@ -38,14 +38,12 @@ from hub.infra.persistence.models.deployments import (
     DeploymentRow,
     EnvironmentInstanceDeploymentRow,
 )
-from hub.infra.persistence.models.environments import (
-    EnvironmentInstanceResourceRow,
-    EnvironmentInstanceRow,
-)
+from hub.infra.persistence.models.environments import EnvironmentInstanceRow
 from hub.infra.persistence.models.onboarding import ProjectOnboardingRow
 from hub.infra.persistence.models.services import ActiveServiceReleaseRow
 from hub.infra.persistence.onboarding_mapping import onboarding_from_row
 from hub.infra.persistence.outbox import enqueue_hub_message
+from hub.infra.persistence.repositories.environments import reconstruct_environment_instance
 
 
 class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
@@ -57,7 +55,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
     ) -> DeploymentClaimCandidate | None:
         try:
             async with self._sessions() as session, session.begin():
-                now = await self._database_now(session)
+                now = await database_now(session)
                 row = await session.scalar(
                     select(DeploymentRow)
                     .where(
@@ -89,7 +87,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
                 )
                 if row is None:
                     return None
-                now = await self._database_now(session)
+                now = await database_now(session)
                 deployment = deployment_from_row(row)
                 if deployment.claim_expires_at is not None and deployment.claim_expires_at > now:
                     return None
@@ -113,7 +111,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
                 )
                 if row is None or deployment_from_row(row) != expected.deployment:
                     return None
-                now = await self._database_now(session)
+                now = await database_now(session)
                 if (
                     deployment.generation != expected.deployment.generation
                     or deployment.version != expected.deployment.version + 1
@@ -144,7 +142,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
                 row = await self._locked_claim(session, claim)
                 if row is None:
                     return None
-                now = await self._database_now(session)
+                now = await database_now(session)
                 environment_row = await session.scalar(
                     select(EnvironmentInstanceRow)
                     .where(
@@ -155,7 +153,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
                 )
                 if environment_row is None:
                     return None
-                environment = await self._environment(session, environment_row)
+                environment = await reconstruct_environment_instance(session, environment_row)
                 return DeploymentTransitionCandidate(deployment_from_row(row), now, environment)
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
@@ -188,7 +186,9 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
                     )
                     if environment_row is None:
                         return False
-                    current_environment = await self._environment(session, environment_row)
+                    current_environment = await reconstruct_environment_instance(
+                        session, environment_row
+                    )
                     if (
                         current_environment != expected.environment
                         or environment.version != current_environment.version + 1
@@ -264,7 +264,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
         batch_size = min(max(limit, 1), 500)
         try:
             async with self._sessions() as session:
-                now = await self._database_now(session)
+                now = await database_now(session)
                 rows = await session.execute(
                     select(DeploymentRow.id, DeploymentRow.generation)
                     .where(
@@ -335,7 +335,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
                 )
                 return DeploymentTransitionCandidate(
                     deployment_from_row(row),
-                    await self._database_now(session),
+                    await database_now(session),
                     service_id=build_service_id,
                     onboarding=(
                         None if onboarding_row is None else onboarding_from_row(onboarding_row)
@@ -542,31 +542,10 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
         )
         if row is None:
             return None
-        now = await self._database_now(session)
+        now = await database_now(session)
         if row.claim_expires_at is None or row.claim_expires_at <= now:
             return None
         return row
-
-    async def _environment(
-        self, session: AsyncSession, row: EnvironmentInstanceRow
-    ) -> EnvironmentInstance:
-        resources = tuple(
-            await session.scalars(
-                select(EnvironmentInstanceResourceRow).where(
-                    EnvironmentInstanceResourceRow.project_id == row.project_id,
-                    EnvironmentInstanceResourceRow.environment_id == row.id,
-                )
-            )
-        )
-        deployments = tuple(
-            await session.scalars(
-                select(EnvironmentInstanceDeploymentRow).where(
-                    EnvironmentInstanceDeploymentRow.project_id == row.project_id,
-                    EnvironmentInstanceDeploymentRow.environment_id == row.id,
-                )
-            )
-        )
-        return environment_instance_from_rows(row, resources, deployments)
 
     @staticmethod
     async def _active_release(
@@ -612,10 +591,3 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
             "failure_code",
         ):
             setattr(row, field, getattr(updated, field))
-
-    @staticmethod
-    async def _database_now(session: AsyncSession) -> datetime:
-        value = await session.scalar(select(func.now()))
-        if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-            raise RuntimeError("Database clock returned an invalid timestamp")
-        return value.astimezone(UTC)
