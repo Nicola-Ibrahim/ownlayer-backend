@@ -27,7 +27,11 @@ from identity.contracts import (
     IdentitySessionAuthority,
 )
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
-from shared.authorization.interfaces import AuthenticationRequired, AuthorizationDecisionPort
+from shared.authorization.interfaces import (
+    AuthenticationRequired,
+    AuthorizationDecisionPort,
+    AuthorizationUnavailable,
+)
 from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.mediator import HandlerRegistry
@@ -208,6 +212,23 @@ def test_opa_denial_prevents_handler_and_transaction_commit():
     )
     result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
     assert result.is_fail
+    assert calls == []
+    assert container.commits == 0
+
+
+def test_opa_unavailable_prevents_handler_and_transaction_commit():
+    facade, _, _, authorizer, calls, container, _, project_id = _facade(
+        Result.ok(AuthenticatedPrincipal(uuid4(), uuid4()))
+    )
+
+    async def unavailable(request):
+        authorizer.requests.append(request)
+        raise AuthorizationUnavailable("OPA is unavailable")
+
+    authorizer.evaluate = unavailable
+    result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
+    assert result.is_fail
+    assert isinstance(result.failure.error, AuthorizationUnavailable)
     assert calls == []
     assert container.commits == 0
 

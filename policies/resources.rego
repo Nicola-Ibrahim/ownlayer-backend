@@ -65,8 +65,7 @@ allow if {
 }
 
 project_member if {
-	common.authenticated_user
-	input.subject.project_role in {"developer", "admin"}
+	common.project_member
 }
 
 owner_allowed if input.resource.owner_id == input.subject.id

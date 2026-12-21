@@ -10,8 +10,7 @@ allow if {
 		"onboarding.get",
 		"onboarding.configuration.status",
 	}
-	common.authenticated_user
-	input.subject.project_role in {"admin", "developer"}
+	common.project_member
 	common.project_matches
 }
 

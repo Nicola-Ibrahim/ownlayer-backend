@@ -44,3 +44,13 @@ test_cross_project_service_target_denied if {
 		"requested_project_id": "p1",
 	}
 }
+
+test_service_listing_visibility_is_owned_by_services_policy if {
+	admin := data.devops.authorization.decision with input as {"subject": {"id": "u1", "type": "user", "project_role": "admin"}, "action": "services.list", "requested_project_id": "p1", "resource": {"project_id": "p1"}}
+	admin.visibility == "all"
+	developer := data.devops.authorization.decision with input as {"subject": {"id": "u1", "type": "user", "project_role": "developer"}, "action": "services.list", "requested_project_id": "p1", "resource": {"project_id": "p1"}}
+	developer.visibility == "assigned"
+	unauthenticated := data.devops.authorization.decision with input as {"subject": {"id": "u1", "type": "user"}, "action": "services.list", "requested_project_id": "p1", "resource": {"project_id": "p1"}}
+	unauthenticated.allow == false
+	unauthenticated.visibility == null
+}

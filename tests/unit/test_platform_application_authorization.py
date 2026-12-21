@@ -3,11 +3,19 @@
 import asyncio
 from uuid import uuid4
 
+from hub.application.delivery.deployments.request import RequestDeploymentCommand
+from hub.application.delivery.deployments.request_persistent import (
+    RequestPersistentDeploymentCommand,
+)
+from hub.application.projects.create_environment import CreateProjectEnvironmentCommand
+from hub.application.projects.update_environment_policy import UpdateEnvironmentPolicyCommand
+from hub.application.projects.update_project import UpdateProjectCommand
 from hub.application.resources.catalog import (
     ApprovedResourceCatalog,
     ListCatalogHandler,
     ListCatalogQuery,
 )
+from shared.authorization.dispatch import authorization_action_for
 
 
 def test_catalog_handler_returns_catalog_without_rechecking_transport_scope() -> None:
@@ -21,3 +29,15 @@ def test_catalog_handler_returns_catalog_without_rechecking_transport_scope() ->
 
     assert result.project_id == project_id
     assert result.templates
+
+
+def test_equivalent_project_and_deployment_commands_reuse_business_authorization_actions() -> None:
+    assert {
+        authorization_action_for(UpdateProjectCommand),
+        authorization_action_for(CreateProjectEnvironmentCommand),
+        authorization_action_for(UpdateEnvironmentPolicyCommand),
+    } == {"projects.update"}
+    assert {
+        authorization_action_for(RequestDeploymentCommand),
+        authorization_action_for(RequestPersistentDeploymentCommand),
+    } == {"delivery.deployments.request"}

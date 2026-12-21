@@ -19,42 +19,8 @@ allow if {
 
 allow if {
 	input.action == "projects.get"
-	common.authenticated_user
-	input.subject.project_role in {"developer", "admin"}
+	common.project_member
 	common.project_matches
-}
-
-allow if {
-	input.action in {"environments.instances.get", "environments.instances.list"}
-	common.authenticated_user
-	input.subject.project_role in {"developer", "admin"}
-	common.project_matches
-}
-
-allow if {
-	input.action == "environments.instances.delete"
-	common.authenticated_user
-	input.subject.project_role in {"developer", "admin"}
-	common.project_matches
-	input.resource.exists == true
-	input.subject.project_role == "admin"
-}
-
-allow if {
-	input.action == "environments.instances.delete"
-	common.authenticated_user
-	input.subject.project_role == "developer"
-	common.project_matches
-	input.resource.exists == true
-	input.resource.owner_id == input.subject.id
-}
-
-target_not_found if {
-	input.action == "environments.instances.delete"
-	common.authenticated_user
-	input.subject.project_role in {"developer", "admin"}
-	common.project_matches
-	input.resource.exists == false
 }
 
 allow if {

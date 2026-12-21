@@ -1,6 +1,6 @@
 package devops.authorization
 
-decision := {"allow": allowed, "policy_revision": "authorization-v1", "reason": reason, "visibility": data.devops.source_control.repository_visibility} if {
+decision := {"allow": allowed, "policy_revision": "authorization-v1", "reason": reason, "visibility": visibility} if {
 	results := [
 		data.devops.identity.allow,
 		data.devops.organizations.allow,
@@ -18,6 +18,12 @@ decision := {"allow": allowed, "policy_revision": "authorization-v1", "reason": 
 	}
 	allowed := true in results
 }
+
+default visibility := null
+
+visibility := data.devops.source_control.repository_visibility if input.action == "source_control.repositories.list"
+
+visibility := data.devops.services.service_visibility if input.action == "services.list"
 
 default reason := null
 
@@ -40,6 +46,10 @@ has_target_not_found if {
 
 has_target_not_found if {
 	data.devops.delivery.target_not_found
+}
+
+has_target_not_found if {
+	data.devops.environments.target_not_found
 }
 
 has_target_not_found if {

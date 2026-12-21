@@ -4,100 +4,66 @@ import data.devops.common
 
 default allow := false
 
-allow if {
-	input.action == "infrastructure.servers.register"
-	common.authenticated_user
-	is_string(input.organization_id)
-	input.resource.organization_id == input.organization_id
-	input.resource.exists == true
-	input.subject.organization_role in {"owner", "admin"}
+default target_not_found := false
+
+organization_scoped_actions := {
+	"infrastructure.servers.register",
+	"infrastructure.servers.verify",
+	"infrastructure.servers.configure",
+	"infrastructure.servers.read",
+	"infrastructure.servers.disconnect",
+	"infrastructure.servers.list",
+	"infrastructure.aws.connect",
+	"infrastructure.terraform.create",
+	"infrastructure.terraform.plan",
+	"infrastructure.terraform.approve",
+	"infrastructure.terraform.read",
+	"infrastructure.terraform.list",
+	"infrastructure.terraform.run.list",
+	"infrastructure.terraform.disconnect",
+	"infrastructure.terraform.run.read",
 }
 
-allow if {
-	input.action in {
-		"infrastructure.servers.verify",
-		"infrastructure.servers.configure",
-		"infrastructure.servers.read",
-		"infrastructure.servers.disconnect",
-	}
-	common.authenticated_user
+server_id_actions := {
+	"infrastructure.servers.verify",
+	"infrastructure.servers.configure",
+	"infrastructure.servers.read",
+	"infrastructure.servers.disconnect",
+}
+
+target_not_found_actions := {
+	"infrastructure.servers.verify",
+	"infrastructure.servers.configure",
+	"infrastructure.servers.read",
+	"infrastructure.servers.disconnect",
+	"infrastructure.terraform.plan",
+	"infrastructure.terraform.approve",
+	"infrastructure.terraform.read",
+	"infrastructure.terraform.disconnect",
+	"infrastructure.terraform.run.list",
+	"infrastructure.terraform.run.read",
+}
+
+valid_server_target if {
+	input.action in server_id_actions
 	is_string(input.resource.id)
-	is_string(input.organization_id)
-	input.resource.organization_id == input.organization_id
-	input.resource.exists == true
-	input.subject.organization_role in {"owner", "admin"}
+}
+
+valid_server_target if {
+	not input.action in server_id_actions
 }
 
 allow if {
-	input.action == "infrastructure.servers.list"
-	common.authenticated_user
-	is_string(input.organization_id)
-	input.resource.organization_id == input.organization_id
+	input.action in organization_scoped_actions
+	common.organization_admin
+	common.organization_matches
 	input.resource.exists == true
-	input.subject.organization_role in {"owner", "admin"}
-}
-
-allow if {
-	input.action == "infrastructure.aws.connect"
-	common.authenticated_user
-	is_string(input.organization_id)
-	input.resource.organization_id == input.organization_id
-	input.resource.exists == true
-	input.subject.organization_role in {"owner", "admin"}
-}
-
-allow if {
-	input.action == "infrastructure.terraform.create"
-	common.authenticated_user
-	is_string(input.organization_id)
-	input.resource.organization_id == input.organization_id
-	input.resource.exists == true
-	input.subject.organization_role in {"owner", "admin"}
-}
-
-allow if {
-	input.action in {
-		"infrastructure.terraform.plan",
-		"infrastructure.terraform.approve",
-		"infrastructure.terraform.read",
-		"infrastructure.terraform.list",
-		"infrastructure.terraform.run.list",
-		"infrastructure.terraform.disconnect",
-	}
-	common.authenticated_user
-	is_string(input.organization_id)
-	input.resource.organization_id == input.organization_id
-	input.resource.exists == true
-	input.subject.organization_role in {"owner", "admin"}
-}
-
-allow if {
-	input.action == "infrastructure.terraform.run.read"
-	common.authenticated_user
-	is_string(input.organization_id)
-	input.resource.organization_id == input.organization_id
-	input.resource.exists == true
-	input.subject.organization_role in {"owner", "admin"}
+	valid_server_target
 }
 
 target_not_found if {
-	input.action in {
-		"infrastructure.servers.verify",
-		"infrastructure.servers.configure",
-		"infrastructure.servers.read",
-		"infrastructure.servers.disconnect",
-	}
-	input.resource.exists == false
-}
-
-target_not_found if {
-	input.action in {
-		"infrastructure.terraform.plan",
-		"infrastructure.terraform.approve",
-		"infrastructure.terraform.read",
-		"infrastructure.terraform.disconnect",
-		"infrastructure.terraform.run.list",
-		"infrastructure.terraform.run.read",
-	}
+	input.action in target_not_found_actions
+	common.organization_admin
+	common.organization_matches
 	input.resource.exists == false
 }

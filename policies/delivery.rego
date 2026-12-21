@@ -6,7 +6,7 @@ default allow := false
 
 default target_not_found := false
 
-list_actions := {
+project_read_actions := {
 	"delivery.workflows.list",
 	"delivery.workflow_runs.list",
 	"delivery.provider_deployments.list",
@@ -16,9 +16,6 @@ list_actions := {
 	"delivery.source_archives.get",
 	"delivery.builds.list",
 	"delivery.deployments.list",
-}
-
-target_read_actions := {
 	"delivery.source_preparations.get",
 	"delivery.pull_requests.get",
 	"delivery.workflow_runs.get",
@@ -36,14 +33,13 @@ write_actions := {
 	"delivery.deployments.delete",
 	"delivery.deployments.request",
 	"delivery.deployments.promote",
-	"environments.previews.request",
 	"delivery.workflows.trigger",
 	"delivery.workflow_runs.retry",
 	"delivery.workflow_runs.cancel",
 }
 
 allow if {
-	input.action in list_actions
+	input.action in project_read_actions
 	common.authenticated_user
 	input.subject.project_role == "admin"
 	common.project_matches
@@ -51,24 +47,7 @@ allow if {
 }
 
 allow if {
-	input.action in list_actions
-	common.authenticated_user
-	input.subject.project_role == "developer"
-	input.resource.repository_role in {"editor", "viewer"}
-	common.project_matches
-	input.resource.exists == true
-}
-
-allow if {
-	input.action in target_read_actions
-	common.authenticated_user
-	input.subject.project_role == "admin"
-	common.project_matches
-	input.resource.exists == true
-}
-
-allow if {
-	input.action in target_read_actions
+	input.action in project_read_actions
 	common.authenticated_user
 	input.subject.project_role == "developer"
 	input.resource.repository_role in {"editor", "viewer"}
@@ -94,7 +73,7 @@ allow if {
 }
 
 target_not_found if {
-	input.action in ((list_actions | target_read_actions) | write_actions)
+	input.action in (project_read_actions | write_actions)
 	common.authenticated_user
 	input.subject.project_role in {"developer", "admin"}
 	common.project_matches

@@ -13,18 +13,8 @@ repository_visibility := "all" if {
 	input.subject.project_role == "admin"
 }
 
-repository_visibility := "all" if {
-	input.action == "services.list"
-	input.subject.project_role == "admin"
-}
-
 repository_visibility := "assigned" if {
 	input.action == "source_control.repositories.list"
-	input.subject.project_role == "developer"
-}
-
-repository_visibility := "assigned" if {
-	input.action == "services.list"
 	input.subject.project_role == "developer"
 }
 
@@ -50,8 +40,7 @@ targeted_actions := (connector_admin_actions | repository_admin_actions) | {"sou
 
 allow if {
 	input.action in {"source_control.connections.list", "source_control.repositories.list"}
-	common.authenticated_user
-	input.subject.project_role in {"developer", "admin"}
+	common.project_member
 	common.project_matches
 }
 

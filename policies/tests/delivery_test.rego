@@ -232,24 +232,6 @@ test_managed_deployment_request_rejects_cross_project_repository if {
 	not result
 }
 
-test_admin_can_request_preview_for_connected_repository if {
-	allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "admin"}, "action": "environments.previews.request", "requested_project_id": "p1", "resource": {"kind": "repository", "project_id": "p1", "exists": true}}
-}
-
-test_repository_editor_can_request_preview if {
-	allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "developer"}, "action": "environments.previews.request", "requested_project_id": "p1", "resource": {"kind": "repository", "project_id": "p1", "exists": true, "repository_role": "editor"}}
-}
-
-test_repository_viewer_cannot_request_preview if {
-	result := allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "developer"}, "action": "environments.previews.request", "requested_project_id": "p1", "resource": {"kind": "repository", "project_id": "p1", "exists": true, "repository_role": "viewer"}}
-	not result
-}
-
-test_preview_request_requires_project_membership_and_repository_fact if {
-	result := allow with input as {"subject": {"id": "u1", "type": "user"}, "action": "environments.previews.request", "requested_project_id": "p1", "resource": {"kind": "repository", "project_id": "p1", "exists": true, "repository_role": "editor"}}
-	not result
-}
-
 test_project_admin_can_list_managed_deployments if {
 	allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "admin"}, "action": "delivery.deployments.list", "requested_project_id": "p1", "resource": {"kind": "repository", "project_id": "p1", "exists": true}}
 }
