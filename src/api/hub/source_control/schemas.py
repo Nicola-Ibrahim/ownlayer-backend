@@ -10,6 +10,27 @@ from pydantic import Field, field_validator
 from api.core.schemas import Contract
 
 
+class PullRequestView(Contract):
+    number: int
+    title: str
+    state: Literal["open", "closed"]
+    head_branch: str
+    head_commit_sha: str
+    web_url: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class BranchView(Contract):
+    name: str
+    commit_sha: str
+
+
+class SourceRevisionView(Contract):
+    requested_ref: str
+    commit_sha: str
+
+
 class ConnectRepositoryRequest(Contract):
     connector_id: UUID
     provider_repository_id: str = Field(min_length=1, max_length=255)

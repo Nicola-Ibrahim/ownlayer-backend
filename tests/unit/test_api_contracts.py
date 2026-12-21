@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -62,6 +63,13 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         assert "/api/v1/me" not in spec["paths"]
         assert "/api/v1/me/tokens" not in spec["paths"]
         assert "HTTPBearer" not in spec["components"].get("securitySchemes", {})
+        assert spec["components"]["securitySchemes"]["BrowserSession"] == {
+            "type": "apiKey",
+            "in": "cookie",
+            "name": "devops_session",
+        }
+        assert spec["paths"]["/api/v1/me/profile"]["get"]["security"] == [{"BrowserSession": []}]
+        assert spec["paths"]["/api/v1/webhooks/github"]["post"].get("security") is None
         server_registration = spec["paths"]["/api/v1/organizations/{organization_id}/servers"][
             "post"
         ]
@@ -256,6 +264,20 @@ def test_github_manual_credential_submission_contract_is_removed():
     from api.hub import source_control
 
     assert not hasattr(source_control.schemas, "ConnectProviderRequest")
+
+
+def test_nginx_sends_github_webhooks_directly_to_the_backend():
+    template = (
+        Path(__file__).parents[2]
+        / "infrastructure/ansible/hosting/roles/nginx/templates/app_nginx.conf.j2"
+    ).read_text()
+
+    webhook_location = template.split("location = /api/v1/webhooks/github {", 1)[1].split(
+        "\n    }\n    location /", 1
+    )[0]
+    assert "proxy_pass http://127.0.0.1:{{ backend_api_port | default(8000) }};" in webhook_location
+    assert "client_max_body_size 1m;" in webhook_location
+    assert "proxy_pass http://127.0.0.1:3000;" not in webhook_location
 
 
 def test_api_settings_load_prefixed_environment_and_configure_fastapi(monkeypatch):

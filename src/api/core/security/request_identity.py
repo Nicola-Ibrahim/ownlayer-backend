@@ -1,9 +1,11 @@
 """Private per-request credentials; never included in responses or logs."""
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import Request
+from fastapi import Request, Security
+from fastapi.security import APIKeyCookie
 
 from api.identity.authentication.credentials import (
+    SESSION_COOKIE,
     BrowserCredentials,
     browser_credentials,
     require_browser_mutation,
@@ -15,12 +17,19 @@ from shared.authorization.credentials import RequestCredentials
 
 type RequestIdentity = BrowserCredentials
 
+_browser_session_security = APIKeyCookie(
+    name=SESSION_COOKIE,
+    scheme_name="BrowserSession",
+    auto_error=False,
+)
+
 
 @inject
 async def request_identity(
     request: Request,
     cookie_policy: FromDishka[BrowserCookiePolicy],
     request_credentials: FromDishka[RequestCredentials],
+    _session_cookie: str | None = Security(_browser_session_security),
 ) -> RequestIdentity:
     browser = browser_credentials(request)
     if browser.csrf_required:
@@ -34,6 +43,7 @@ async def browser_request_identity(
     request: Request,
     cookie_policy: FromDishka[BrowserCookiePolicy],
     request_credentials: FromDishka[RequestCredentials],
+    _session_cookie: str | None = Security(_browser_session_security),
 ) -> BrowserCredentials:
     """Cookie-only authentication for browser routes with no bearer security scheme."""
     credentials = browser_credentials(request)

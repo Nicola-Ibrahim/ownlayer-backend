@@ -5397,6 +5397,13 @@
         "title": "WorkflowView",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "BrowserSession": {
+        "in": "cookie",
+        "name": "devops_session",
+        "type": "apiKey"
+      }
     }
   },
   "info": {
@@ -5637,6 +5644,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Logout",
         "tags": [
           "identity"
@@ -5719,6 +5731,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Logout All",
         "tags": [
           "identity"
@@ -5780,6 +5797,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Browser Me",
         "tags": [
           "identity"
@@ -5841,6 +5863,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Rotate Browser Csrf",
         "tags": [
           "identity"
@@ -5926,6 +5953,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Change Password",
         "tags": [
           "identity"
@@ -5987,6 +6019,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Profile",
         "tags": [
           "identity"
@@ -6077,6 +6114,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Patch Profile",
         "tags": [
           "identity"
@@ -6194,6 +6236,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Sessions",
         "tags": [
           "identity"
@@ -6279,6 +6326,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Revoke Session",
         "tags": [
           "identity"
@@ -6382,6 +6434,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Operation",
         "tags": [
           "operations"
@@ -6508,6 +6565,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Stream committed operation status snapshots",
         "tags": [
           "operations"
@@ -6563,6 +6625,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "My Organization Invitations",
         "tags": [
           "organizations"
@@ -6666,6 +6733,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Accept Organization Invitation",
         "tags": [
           "organizations"
@@ -6721,6 +6793,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Organizations",
         "tags": [
           "organizations"
@@ -6810,6 +6887,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Create Organization",
         "tags": [
           "organizations"
@@ -6913,6 +6995,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Update Organization Admission Limits",
         "tags": [
           "organizations"
@@ -7026,6 +7113,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Invite Organization Member",
         "tags": [
           "organizations"
@@ -7113,6 +7205,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Organization Members",
         "tags": [
           "organizations"
@@ -7216,6 +7313,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Transfer Organization Ownership",
         "tags": [
           "organizations"
@@ -7329,6 +7431,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Create Project",
         "tags": [
           "projects"
@@ -7416,6 +7523,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Servers",
         "tags": [
           "infrastructure"
@@ -7517,6 +7629,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Register Server",
         "tags": [
           "infrastructure"
@@ -7620,6 +7737,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Disconnect Server",
         "tags": [
           "infrastructure"
@@ -7711,6 +7833,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Server",
         "tags": [
           "infrastructure"
@@ -7804,6 +7931,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Server Configuration",
         "tags": [
           "infrastructure"
@@ -7907,6 +8039,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Configure Server",
         "tags": [
           "infrastructure"
@@ -8000,6 +8137,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Server Verification",
         "tags": [
           "infrastructure"
@@ -8103,6 +8245,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Verify Server",
         "tags": [
           "infrastructure"
@@ -8168,6 +8315,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Projects",
         "tags": [
           "projects"
@@ -8271,6 +8423,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Project",
         "tags": [
           "projects"
@@ -8382,6 +8539,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Update Project",
         "tags": [
           "projects"
@@ -8475,6 +8637,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Catalog",
         "tags": [
           "catalog"
@@ -8522,6 +8689,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Connectors",
         "tags": [
           "source control"
@@ -8593,6 +8765,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Start Github Connection",
         "tags": [
           "source control"
@@ -8679,6 +8856,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Disconnect Github",
         "tags": [
           "source control"
@@ -8736,6 +8918,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Available Repositories",
         "tags": [
           "source control"
@@ -8945,6 +9132,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Publish Source Import",
         "tags": [
           "source control"
@@ -9059,6 +9251,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Review Source Import",
         "tags": [
           "source control"
@@ -9162,6 +9359,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Delete Managed Deployment",
         "tags": [
           "delivery"
@@ -9275,6 +9477,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Promote Deployment",
         "tags": [
           "delivery"
@@ -9412,6 +9619,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Environment Instances",
         "tags": [
           "environments"
@@ -9515,6 +9727,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Delete Environment Instance",
         "tags": [
           "environments"
@@ -9606,6 +9823,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Environment Instance",
         "tags": [
           "environments"
@@ -9719,6 +9941,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Create Project Environment",
         "tags": [
           "projects"
@@ -9832,6 +10059,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Update Environment Policy",
         "tags": [
           "projects"
@@ -9909,6 +10141,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Hosting Blueprints",
         "tags": [
           "onboarding"
@@ -10006,6 +10243,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Project Members",
         "tags": [
           "identity"
@@ -10112,6 +10354,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Remove Project Member",
         "tags": [
           "identity"
@@ -10226,6 +10473,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Set Project Member",
         "tags": [
           "identity"
@@ -10309,6 +10561,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Project Onboarding",
         "tags": [
           "onboarding"
@@ -10422,6 +10679,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Select Hosting Blueprint",
         "tags": [
           "onboarding"
@@ -10515,6 +10777,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Configuration Pull Request Status",
         "tags": [
           "onboarding"
@@ -10616,6 +10883,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Propose Hosting Configuration",
         "tags": [
           "onboarding"
@@ -10719,6 +10991,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Accept Merged Configuration",
         "tags": [
           "onboarding"
@@ -10812,6 +11089,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Disconnect Delivery Management",
         "tags": [
           "onboarding"
@@ -10923,6 +11205,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Configure Deployment Environments",
         "tags": [
           "onboarding"
@@ -10970,6 +11257,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Repositories",
         "tags": [
           "source control"
@@ -11071,6 +11363,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Connect Repository",
         "tags": [
           "source control"
@@ -11174,6 +11471,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Create Private Repository",
         "tags": [
           "source control"
@@ -11260,6 +11562,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Disconnect Repository",
         "tags": [
           "source control"
@@ -11311,6 +11618,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Repository",
         "tags": [
           "source control"
@@ -11408,9 +11720,14 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Branches",
         "tags": [
-          "delivery"
+          "source control"
         ]
       }
     },
@@ -11517,6 +11834,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Builds",
         "tags": [
           "delivery"
@@ -11618,6 +11940,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Request Build",
         "tags": [
           "delivery"
@@ -11721,6 +12048,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Build",
         "tags": [
           "delivery"
@@ -11834,6 +12166,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Cancel Build",
         "tags": [
           "delivery"
@@ -11957,6 +12294,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Request Managed Deployment",
         "tags": [
           "delivery"
@@ -12077,6 +12419,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Stream build progress",
         "tags": [
           "delivery"
@@ -12180,6 +12527,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Build Logs",
         "tags": [
           "delivery"
@@ -12293,6 +12645,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Retry Build",
         "tags": [
           "delivery"
@@ -12390,6 +12747,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Deployments",
         "tags": [
           "delivery"
@@ -12492,6 +12854,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Deployment",
         "tags": [
           "delivery"
@@ -12601,6 +12968,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Managed Deployments",
         "tags": [
           "delivery"
@@ -12704,6 +13076,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Managed Deployment",
         "tags": [
           "delivery"
@@ -12824,6 +13201,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Stream managed deployment progress",
         "tags": [
           "delivery"
@@ -12927,6 +13309,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Managed Deployment Logs",
         "tags": [
           "delivery"
@@ -12984,6 +13371,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Repository Members",
         "tags": [
           "source control"
@@ -13080,6 +13472,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Revoke Repository Access",
         "tags": [
           "source control"
@@ -13194,6 +13591,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Grant Repository Access",
         "tags": [
           "source control"
@@ -13307,6 +13709,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Request Preview Environment",
         "tags": [
           "environments"
@@ -13419,9 +13826,14 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Pull Requests",
         "tags": [
-          "delivery"
+          "source control"
         ]
       }
     },
@@ -13521,9 +13933,14 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Pull Request",
         "tags": [
-          "delivery"
+          "source control"
         ]
       }
     },
@@ -13654,6 +14071,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Request Persistent Deployment",
         "tags": [
           "delivery"
@@ -13767,6 +14189,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Request Source Preparation",
         "tags": [
           "source control"
@@ -13871,9 +14298,14 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Resolve Source Revision",
         "tags": [
-          "delivery"
+          "source control"
         ]
       }
     },
@@ -13986,6 +14418,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Workflow Runs",
         "tags": [
           "delivery"
@@ -14088,6 +14525,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Workflow Run",
         "tags": [
           "delivery"
@@ -14190,6 +14632,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Cancel Workflow",
         "tags": [
           "delivery"
@@ -14306,6 +14753,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Workflow Logs",
         "tags": [
           "delivery"
@@ -14408,6 +14860,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Retry Workflow",
         "tags": [
           "delivery"
@@ -14505,6 +14962,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Workflows",
         "tags": [
           "delivery"
@@ -14617,6 +15079,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Trigger Workflow",
         "tags": [
           "delivery"
@@ -14764,6 +15231,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Resources",
         "tags": [
           "resources"
@@ -14894,6 +15366,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Request Resource",
         "tags": [
           "resources"
@@ -15007,6 +15484,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Virtual Machine Endpoint",
         "tags": [
           "resources"
@@ -15054,6 +15536,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "List Services",
         "tags": [
           "services"
@@ -15165,6 +15652,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Create Service",
         "tags": [
           "services"
@@ -15258,6 +15750,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Service",
         "tags": [
           "services"
@@ -15379,6 +15876,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Update Service",
         "tags": [
           "services"
@@ -15472,6 +15974,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Get Source Preparation",
         "tags": [
           "source control"
@@ -15565,6 +16072,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Project Summary",
         "tags": [
           "projects"
@@ -15675,6 +16187,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Delete Resource",
         "tags": [
           "resources"
@@ -15776,6 +16293,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Resource",
         "tags": [
           "resources"
@@ -15879,6 +16401,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Connection",
         "tags": [
           "resources"
@@ -15992,6 +16519,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Renew",
         "tags": [
           "resources"
@@ -16121,6 +16653,11 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
         "summary": "Complete Github Connection",
         "tags": [
           "source control"

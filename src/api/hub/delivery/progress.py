@@ -1,17 +1,125 @@
-"""Bounded, authorized delivery status streams for HTTP consumers."""
+"""Project-scoped workflow and deployment routes backed by GitHub Actions."""
 
 import asyncio
 import hashlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
+from uuid import UUID
 
-from fastapi import Request
+from dishka.integrations.fastapi import FromDishka, inject
+from fastapi import APIRouter, Header, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-_POLL_INTERVAL_SECONDS = 1.0
+from api.core.dependencies import ProjectCredentials
+from api.core.errors import error_responses, raise_application_error
+from api.hub.delivery.schemas import (
+    BuildView,
+    ManagedDeploymentView,
+)
+from hub.application.delivery.builds.queries import (
+    GetBuildQuery,
+)
+from hub.application.delivery.deployments.queries import (
+    GetManagedDeploymentQuery,
+)
+from hub.contracts import HubFacade
+
+router = APIRouter()
+
 _MAX_STREAM_SECONDS = 15 * 60
+_POLL_INTERVAL_SECONDS = 1.0
+
+
+@router.get(
+    "/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}/events",
+    response_class=StreamingResponse,
+    response_model=None,
+    responses={
+        200: {
+            "description": "Server-sent managed deployment status snapshots",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        **error_responses(401, 403, 404, 422, 503),
+    },
+    summary="Stream managed deployment progress",
+    description=(
+        "Streams committed snapshots from the project and repository scoped Get query. "
+        "Access is rechecked on every poll; reconnects may skip intermediate states."
+    ),
+)
+@inject
+async def managed_deployment_events(
+    project_id: UUID,
+    repository_id: UUID,
+    deployment_id: UUID,
+    request: Request,
+    _credentials: ProjectCredentials,
+    module: FromDishka[HubFacade],
+    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+) -> StreamingResponse:
+    query = GetManagedDeploymentQuery(
+        project_id=project_id,
+        repository_id=repository_id,
+        deployment_id=deployment_id,
+    )
+
+    async def fetch_snapshot() -> ManagedDeploymentView:
+        result = await module.query(query)
+        value = result.on_match(lambda item: item, raise_application_error)
+        return ManagedDeploymentView.model_validate(value.model_dump())
+
+    return await stream_delivery_progress(
+        request=request,
+        fetch_snapshot=fetch_snapshot,
+        terminal_statuses=frozenset({"ready", "failed", "cancelled", "deleted"}),
+        last_event_id=last_event_id,
+        resource_name="deployment",
+    )
+
+
+@router.get(
+    "/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/events",
+    response_class=StreamingResponse,
+    response_model=None,
+    responses={
+        200: {
+            "description": "Server-sent build status snapshots",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        **error_responses(401, 403, 404, 422, 503),
+    },
+    summary="Stream build progress",
+    description=(
+        "Streams committed snapshots from the project and repository scoped Get query. "
+        "Access is rechecked on every poll; reconnects may skip intermediate states."
+    ),
+)
+@inject
+async def build_events(
+    project_id: UUID,
+    repository_id: UUID,
+    build_id: UUID,
+    request: Request,
+    _credentials: ProjectCredentials,
+    module: FromDishka[HubFacade],
+    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+) -> StreamingResponse:
+    query = GetBuildQuery(project_id=project_id, repository_id=repository_id, build_id=build_id)
+
+    async def fetch_snapshot() -> BuildView:
+        result = await module.query(query)
+        value = result.on_match(lambda item: item, raise_application_error)
+        return BuildView.model_validate(value.model_dump())
+
+    return await stream_delivery_progress(
+        request=request,
+        fetch_snapshot=fetch_snapshot,
+        terminal_statuses=frozenset({"succeeded", "failed", "cancelled"}),
+        last_event_id=last_event_id,
+        resource_name="build",
+    )
 
 
 async def stream_delivery_progress(
