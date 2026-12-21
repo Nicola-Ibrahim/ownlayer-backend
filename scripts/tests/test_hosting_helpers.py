@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +19,60 @@ def load(name):
 
 
 class HostingHelperTests(unittest.TestCase):
+    def test_control_plane_backup_uses_the_compose_postgres_profile(self):
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            binary_dir = directory / "bin"
+            binary_dir.mkdir()
+            call_log = directory / "docker-args"
+            docker = binary_dir / "docker"
+            docker.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "$*" >> "$DOCKER_CALL_LOG"\nprintf \'test-dump\'\n'
+            )
+            age = binary_dir / "age"
+            age.write_text(
+                "#!/bin/sh\n"
+                "output= input=\n"
+                "while [ $# -gt 0 ]; do\n"
+                '  case "$1" in\n'
+                "    --recipient) shift 2 ;;\n"
+                "    --output) output=$2; shift 2 ;;\n"
+                "    *) input=$1; shift ;;\n"
+                "  esac\n"
+                "done\n"
+                'cp "$input" "$output"\n'
+            )
+            docker.chmod(0o755)
+            age.chmod(0o755)
+            destination = directory / "backup"
+            environment = os.environ.copy()
+            environment.update(
+                {
+                    "PATH": f"{binary_dir}:{environment['PATH']}",
+                    "AGE_RECIPIENT": "age1" + "a" * 20,
+                    "DOCKER_CALL_LOG": str(call_log),
+                }
+            )
+
+            result = subprocess.run(
+                [str(root / "infrastructure/scripts/backup-control-plane.sh"), str(destination)],
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(
+                "compose --profile local-services exec -T postgres pg_dump",
+                call_log.read_text(),
+            )
+            archives = list(destination.glob("control-plane-*.dump.age"))
+            self.assertEqual(len(archives), 1)
+            self.assertTrue(Path(str(archives[0]) + ".sha256").is_file())
+            self.assertFalse(list(destination.glob(".control-plane-*.dump")))
+
     def test_storage_preserves_other_settings(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "daemon.json"

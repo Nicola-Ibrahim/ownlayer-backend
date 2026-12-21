@@ -28,7 +28,7 @@ class OpaAuthorizationClient(AuthorizationDecisionPort):
             "organization_id": str(request.organization_id) if request.organization_id else None,
         }
         if request.target_exists is not None:
-            resource["exists"] = request.target_exists
+            resource["target_exists"] = request.target_exists
         if request.repository_role is not None:
             resource["repository_role"] = request.repository_role
         if request.invited_user_id is not None:

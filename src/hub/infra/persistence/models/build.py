@@ -151,7 +151,9 @@ class BuildRow(Base):
     )
     service_id: Mapped[UUID | None] = mapped_column()
     service_configuration_revision: Mapped[int | None] = mapped_column(Integer)
-    service_configuration: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    service_configuration: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
     target_id: Mapped[str] = mapped_column(String(100))
     execution_strategy: Mapped[str] = mapped_column(
         String(32), default="hub_managed", server_default="hub_managed"

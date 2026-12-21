@@ -10,6 +10,22 @@ It does not open PostgreSQL ports to the Internet. Ansible configures Nginx/TLS
 and the host; the platform worker owns per-developer databases. Local environment
 secrets remain local and are not synchronized to the server by Ansible.
 
+The `aws-platform` root keeps this host in one Terraform state. Its definitions
+are grouped by responsibility: `network.tf`, `compute.tf`, `storage.tf`, and
+`iam.tf` retain the existing resource addresses from the former `main.tf`;
+`database.tf`, `redis.tf`, and `monitoring.tf` define optional managed services
+and host monitoring. Set `enable_managed_services = true` explicitly to request
+private RDS PostgreSQL and encrypted, TLS-enabled ElastiCache Redis. The default
+false value preserves the existing Compose database and broker. Do not copy
+credentials into Terraform variables: RDS manages the master password in
+Secrets Manager, and application URLs belong in Doppler.
+
+`terraform fmt -check -recursive infrastructure/terraform` and a backend-free
+`terraform init` plus `terraform validate` are run by CI for all four roots.
+These are static/provider-schema checks and do not replace an account-specific
+review of quotas, engine availability, network reachability, IAM trust, cost,
+backup restoration, or a reviewed Terraform plan. No CI job applies Terraform.
+
 ## Protected state bootstrap
 
 Use an operator account with the required S3 permissions to provision the state
@@ -26,7 +42,7 @@ terraform plan -var='state_bucket_name=<globally-unique-name>'
 
 The bucket has public access blocked, versioning, server-side encryption, a TLS
 only policy, incomplete multipart cleanup, and `prevent_destroy`. S3 native state
-locking is enabled by Terraform 1.10+ with `use_lockfile=true`.
+locking is enabled by the pinned Terraform 1.10.5 runtime with `use_lockfile=true`.
 
 ## Host plan inputs
 
@@ -105,6 +121,49 @@ public-access blocks, a TLS-only policy, a 90-day current-object lifecycle and
 `control-plane/`; it cannot list or delete backup objects. Supply the public age
 recipient and bucket output to Ansible with `backup_enabled=true` to install a
 daily systemd timer. The private age identity remains outside the host and bucket.
+Enable that `pg_dump` timer only for the single-host Compose PostgreSQL runtime,
+not when `enable_managed_services` selects RDS; use RDS automated backups and
+snapshots for managed PostgreSQL.
+
+For single-host recovery, the scheduled backup encrypts the PostgreSQL dump with
+the operator's age public recipient before upload. The
+`infrastructure/scripts/restore-control-plane.sh` utility requires the separately
+held age identity, verifies decryption and archive readability, and restores into
+a disposable isolated PostgreSQL container; it does not overwrite the live
+database. A real recovery still requires an operator-reviewed cutover to a
+restored database and validation before traffic resumes. For RDS, restore an AWS
+automated backup or snapshot to a new instance, validate it, update Doppler, and
+perform a separately reviewed application cutover. These restore paths have not
+been exercised against a live staging host or AWS account.
+
+To validate an uploaded single-host backup, use an operator AWS identity with
+`s3:GetObject` limited to the exact `control-plane/*` prefix. The EC2 backup role
+remains write-only. Download the encrypted dump and its checksum sidecar to a
+private directory, verify the checksum, then run the isolated restore validator
+with the age identity stored separately from the dump:
+
+```sh
+restore_dir="$(mktemp -d)"
+chmod 700 "$restore_dir"
+backup_bucket="<backup-bucket-name>"
+backup_name="control-plane-<UTC-timestamp>.dump.age"
+aws s3 cp "s3://${backup_bucket}/control-plane/${backup_name}" "$restore_dir/"
+aws s3 cp "s3://${backup_bucket}/control-plane/${backup_name}.sha256" "$restore_dir/"
+(cd "$restore_dir" && sha256sum --check "${backup_name}.sha256")
+AGE_IDENTITY_FILE="/secure/operator/ownlayer-age-identity" \
+  infrastructure/scripts/restore-control-plane.sh "$restore_dir/$backup_name"
+rm -rf "$restore_dir"
+```
+
+The validator reports the restored Alembic revision and removes its network-isolated
+temporary PostgreSQL container. It is a backup-integrity and schema check, not a
+production cutover. For an actual single-host recovery, create a separate target
+PostgreSQL volume and restore the verified dump there; do not restore over the
+current database. Validate the candidate application against that target, then
+switch the protected `DATABASE_URL` setting in Doppler during a reviewed cutover.
+Keep the old database and the previous immutable image available until the new
+deployment and a fresh backup are confirmed. For RDS, restore a snapshot to a new
+instance and follow the same validate-before-cutover rule.
 
 ## Safe teardown
 

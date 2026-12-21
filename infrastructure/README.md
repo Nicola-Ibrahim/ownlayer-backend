@@ -2,9 +2,9 @@
 
 **Optional Terraform infrastructure for a Docker-based platform host.**
 
-`Terraform 1.10+` · `AWS` · `EC2` · `EBS` · `ECR` · `S3` · `IAM / OIDC`
+`Terraform 1.10.5` · `AWS` · `EC2` · `EBS` · `ECR` · `S3` · `IAM / OIDC`
 
-[Project overview](../README.md) · [C4 architecture](../docs/architecture.md)
+[Project overview](../README.md) · [Documentation index](../docs/README.md)
 
 ---
 
@@ -53,7 +53,7 @@ flowchart LR
 
 ## Plan the infrastructure
 
-**Prerequisites:** Terraform 1.10+, appropriately scoped AWS access, and a reviewed cost estimate. Run commands from this README's directory.
+**Prerequisites:** Terraform 1.10.5, appropriately scoped AWS access, and a reviewed cost estimate. Run commands from this README's directory.
 
 ### 1. Create protected Terraform state storage
 

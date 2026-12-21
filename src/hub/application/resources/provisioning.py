@@ -492,9 +492,17 @@ class ResourceWorkerHandler:
                         False if observation.observed_owned_object else None
                     ),
                 )
+                if operation.status == "pending" or operation.status == "running"
+                else operation.resolve_provider_uncertainty(now)
                 for operation in candidate.provisioning_operations
                 if operation.status == "pending"
-                or (observation.observed_owned_object and operation.status == "running")
+                or operation.status == "running"
+                or (
+                    observation.absent
+                    and observation.observed_owned_object
+                    and operation.provider_outcome_uncertain
+                    and operation.status in {"failed", "cancelled"}
+                )
             )
             cancelled_by_id = {operation.id: operation for operation in cancelled}
             uncertain = any(

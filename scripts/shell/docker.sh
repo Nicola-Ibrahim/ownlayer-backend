@@ -71,5 +71,6 @@ local_compose() (
   require_doppler_ready || exit $?
   COMPOSE_DISABLE_ENV_FILE=true doppler run --config dev --preserve-env=false -- \
     docker compose --env-file /dev/null --file "$REPO_ROOT/compose.yaml" \
-      --project-directory "$REPO_ROOT" --project-name "${DEVOPS_HUB_PROJECT:-devops-hub}" "$@"
+      --project-directory "$REPO_ROOT" --project-name "${DEVOPS_HUB_PROJECT:-devops-hub}" \
+      --profile local-services --profile local-workers "$@"
 )

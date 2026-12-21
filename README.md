@@ -138,7 +138,7 @@ The developer CLI disables Compose `.env` loading and injects configuration thro
 Start the complete stack directly if preferred:
 
 ```sh
-doppler run -- docker compose up -d --wait --build
+doppler run -- docker compose --profile local-services --profile local-workers up -d --wait --build
 ```
 
 | Command | Purpose |
@@ -180,7 +180,7 @@ Use an available release tag and authenticate to GHCR if needed. Supply `POSTGRE
 ```sh
 version=v1.0.0
 project=devops-hub
-doppler run -- docker compose \
+doppler run -- docker compose --profile local-services --profile local-workers \
   --project-name "$project" \
   --project-directory "$PWD" \
   -f "oci://ghcr.io/nicola-ibrahim/developers-hub-stack:${version}" \

@@ -130,7 +130,57 @@ flowchart TB
 
 Terraform defines one public subnet and EC2 host, internet routing, security groups, IAM, ECR, encrypted EBS and S3 backup infrastructure. Security groups allow HTTP/HTTPS and optional restricted SSH, not database ingress. ECR availability does not imply image mirroring by the current release workflow.
 
-The AWS target does not currently provision ALB, NAT Gateway, managed RDS or a multi-AZ deployment. Provisioning and deploying the application remain separate operational steps.
+The AWS target does not provision an ALB or NAT Gateway. Managed RDS and ElastiCache are optional through `enable_managed_services`; the default remains the existing single EC2 host with Compose PostgreSQL and Redis. Provisioning AWS and deploying the application remain separate operational steps.
+
+### Runtime profiles and managed services
+
+The root `Dockerfile` is the only image used by the API, general Taskiq worker, outbox relay, schedulers, and Alembic job. `infrastructure/Dockerfile` is reserved for the infrastructure worker and contains Terraform, Ansible, and SSH tooling. Each long-running Compose process has its own restart policy, init process, health check, and shutdown grace period. Worker and scheduler checks confirm the expected process is still present; Docker exposes unhealthy status for operator monitoring, while `unless-stopped` restarts a process that exits. Application containers drop Linux capabilities and disallow privilege gain. The migration job must succeed before application and worker services start; it checks the configured PostgreSQL URL and fails without applying a partial migration if the database stays unavailable.
+
+Select Compose profiles deliberately:
+
+| Runtime | Compose profiles | Database and broker |
+| --- | --- | --- |
+| Local development on macOS/Linux | `local-services` and `local-workers` | Compose PostgreSQL and Redis; bridge-network workers |
+| EC2 single-host staging with Compose data services | `local-services` and `aws-workers` | Compose PostgreSQL and Redis; only the infrastructure worker uses host networking for EC2 instance-profile credentials |
+| EC2 with managed data services | `aws-workers` | External RDS and TLS Redis/Valkey; no Compose PostgreSQL or Redis; only the infrastructure worker can reach EC2 metadata |
+
+For local development, the repository scripts select the first profile pair. For single-host AWS staging, operate Docker from the release operator's workstation through an SSH Docker context and inject runtime settings with that operator's approved Doppler staging config. The EC2 host does not install or authenticate to Doppler. Configure `ssh_ingress_cidrs` and `ssh_key_name` for the operator's restricted SSH path, and use the `ubuntu` account installed by the host bootstrap. Do not activate both `local-workers` and `aws-workers`, which would start duplicate consumers. Only the specialized infrastructure worker uses host networking to obtain credentials from the instance profile with the existing IMDS hop limit of one. The general Taskiq worker and the API, OPA, relay, and schedulers remain bridged and cannot reach EC2 metadata. Bridge networking still permits access to VPC-private RDS and ElastiCache through the EC2 host's routing. Keep the optional AWS RDS and EC2 resource providers disabled unless a separate, least-privilege credential path is approved for the general worker. Compose does not mount Docker's socket into application services. An SSM-only rollout still needs a separately reviewed deployment workflow; the Terraform root creates an SSM-capable role but this repository has no active SSM release runner.
+
+After the host data volume and Docker runtime are initialized, create a Docker context that reaches EC2 over the restricted SSH path. Load the SSH identity into the workstation's SSH agent. Configure immutable API, infrastructure-worker, and OPA image references and required runtime values in an operator-approved Doppler staging config; the repository's `dev` config remains intended for local development. The example uses `staging` as the config name; replace it if the approved Doppler config has another name.
+
+```sh
+docker context create ownlayer-staging --docker 'host=ssh://ubuntu@<ec2-public-ip>'
+staging_doppler_config=staging
+doppler run --config "$staging_doppler_config" -- \
+  docker --context ownlayer-staging compose --env-file /dev/null \
+  --profile local-services --profile aws-workers pull
+doppler run --config "$staging_doppler_config" -- \
+  docker --context ownlayer-staging compose --env-file /dev/null \
+  --profile local-services --profile aws-workers up -d --wait --no-build
+```
+
+With managed RDS and ElastiCache enabled and reachable, omit the Compose data services:
+
+```sh
+doppler run --config "$staging_doppler_config" -- \
+  docker --context ownlayer-staging compose --env-file /dev/null \
+  --profile aws-workers pull
+doppler run --config "$staging_doppler_config" -- \
+  docker --context ownlayer-staging compose --env-file /dev/null \
+  --profile aws-workers up -d --wait --no-build
+```
+
+The migration service runs once as part of startup and must complete successfully before API and worker containers are started. Set `API_IMAGE`, `INFRASTRUCTURE_IMAGE`, and `OPA_IMAGE` to the reviewed immutable release references; do not build release images on the staging host.
+
+If the selected GHCR packages are private, authenticate the workstation's Docker client to GHCR using its credential helper before `pull`. Docker sends the registry authorization to the remote engine over the SSH transport for the image pull; do not place registry passwords in Compose environment variables or in Doppler runtime settings.
+
+Set `enable_managed_services = true` only when intentionally switching the platform root to private RDS PostgreSQL and ElastiCache Redis. Those resources are in private subnets with no internet route, and their security groups accept traffic only from the platform host security group. RDS has encryption, deletion protection, automated backups, and a final snapshot; Redis has at-rest and in-transit encryption, replicas, automatic failover, and snapshots. No database or broker ports are opened to the Internet. Terraform outputs only non-secret endpoints and the RDS-managed Secrets Manager ARN. Resolve the RDS secret through an approved operator workflow and put the resulting `DATABASE_URL` in Doppler; URL-encode the password and do not copy credentials into Terraform outputs or tfvars. Configure `TASKIQ_REDIS_URL` in Doppler with the output `rediss://` endpoint. The root image includes CA certificates and the database URL must retain `sslmode=verify-full` and system CA verification. Validate TLS and credentials from the deployed EC2 host before enabling traffic.
+
+Only the infrastructure worker can reach the EC2 instance profile. The default role has no customer role-assumption permissions; set `customer_aws_role_arns` to exact approved IAM role ARNs only when customer infrastructure execution is enabled and each target role's trust policy has been reviewed. The role also has ECR pull access limited to the Ownlayer repository, write-only access to the configured encrypted backup prefix, and SSM/CloudWatch permissions. Optional CloudWatch Agent SSM associations install the agent, collect Docker/syslog logs and host memory/disk metrics, and configure EC2/RDS/Redis alarms. Attach an SNS topic with `alarm_sns_topic_arn` if alerts must page an operator.
+
+Run the Alembic job as a controlled release step before starting the new application version. Compose enforces this ordering for a single-host rollout; external orchestration should run the same image's migration command once, wait for success, then update API and worker processes. Back up PostgreSQL and verify a restore before a schema rollout, keep the previous immutable image available for rollback, and account for forward-only migrations when rolling code back. The transactional outbox remains in PostgreSQL and publication resumes after relay restart; Redis Streams consumer claims and recovery continue through the existing Taskiq schedulers. Do not remove PostgreSQL/Redis volumes during routine rollback.
+
+The platform Terraform root remains one state. Existing resources retain their Terraform addresses while the former `main.tf` definitions are split into `network.tf`, `compute.tf`, `storage.tf`, and `iam.tf`; managed database, Redis, and monitoring resources use new addresses behind an explicit feature flag. No state move or migration is required for the existing host resources. CI formats, initializes without a backend, and validates all four Terraform roots with the pinned Terraform and provider lockfiles. This checks configuration only; it does not plan against, apply to, or verify a live AWS account.
 
 ### Managed database and container-provider evaluation
 
@@ -174,7 +224,7 @@ access from organization membership is enabled.
 
 The `outbox-relay` process continuously publishes committed PostgreSQL outbox messages to Redis Streams. It receives database and Taskiq broker settings only and does not receive customer-provider credentials. The Taskiq schedulers handle recovery and maintenance; they do not publish outbox rows.
 
-The optional `infrastructure-worker` and `infrastructure-scheduler` services use a separate Taskiq stream for customer VPS verification and Terraform execution. The worker image is built from `infrastructure/Dockerfile`; it alone contains `openssh-client`, Terraform, and the optional `ansible-core` dependency. These are tools for Hub's internal infrastructure worker and are not part of the customer deployment template. The API, general worker, and scheduler images do not contain those tools. Set `BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY` and `BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID` in the runtime secret source to enable server registration and verification. Compose forwards only these names; it does not define values. The dedicated worker receives no AWS credentials, Docker endpoints, registry credentials, or general resource provisioning settings.
+The optional `infrastructure-worker` and `infrastructure-scheduler` services use a separate Taskiq stream for customer VPS verification and Terraform execution. The worker image is built from `infrastructure/Dockerfile`; it alone contains `openssh-client`, Terraform, and the optional `ansible-core` dependency. These are tools for Hub's internal infrastructure worker and are not part of the customer deployment template. The API, general worker, and scheduler images do not contain those tools. Set `BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY` and `BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID` in the runtime secret source to enable server registration and verification. Compose forwards only these names; it does not define values. On an EC2 host, select the `aws-workers` profile to let this worker use the attached instance profile; local worker profiles do not receive AWS credentials. The worker receives no Docker endpoints, registry credentials, or general resource provisioning settings. AWS role permissions remain limited to the configured ECR/backup/SSM actions and exact customer role ARNs when explicitly configured.
 
 For a verified server, an organization administrator can request the approved Docker Engine and Compose v2 runtime at `/api/v1/organizations/{organization_id}/servers/{server_id}/configure` and read its durable operation at `/configuration`. Acceptance stores the operation, encrypted deployment key, and outbox message atomically. The operation has a two-hour deadline, three bounded attempts, expiring claims, recovery, and a generation-fenced result. The isolated infrastructure worker resolves the organization-bound management SSH key in a short transaction, then runs the packaged `hub/infra/infrastructure/customer_hosting/configure_docker.yml` outside the transaction with a 30-minute subprocess timeout and bounded, non-persisted output. The playbook supports Debian 12+ and Ubuntu 22.04+, pins host identity using the registered fingerprint, and requires the existing root-owned, mode-0600 Developers-Hub ownership marker before managing a previously configured host. The old marker value is retained as a persisted customer-server identifier so existing installations remain recognizable. It refuses to adopt existing Docker/Podman packages, daemon files, or data without that marker. It creates a separate `developers-hub-deploy` account, installs a generated SSH key, and runs an independent rootless Docker daemon for customer GitHub Actions. The account receives no sudo or rootful Docker-group membership; its Docker socket and containers remain under the account UID. The playbook sets `net.ipv4.ip_unprivileged_port_start=0` so this daemon can bind the blueprint HTTP and HTTPS ports. Existing markers from the earlier rootful runtime are rejected for manual, data-preserving migration rather than switched automatically. Ansible errors are reduced to safe error codes. The release workflow publishes and scans this infrastructure image separately, then includes its digest in the tested Compose OCI artifact.
 

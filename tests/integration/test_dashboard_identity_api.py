@@ -84,7 +84,7 @@ def test_session_controls_password_change_and_logout_all(postgres_engine):
         assert [item["session_id"] for item in filtered.json()["items"]] == [target]
         assert (
             current.delete(f"/api/v1/me/sessions/{target}", headers={"Origin": ORIGIN}).status_code
-            == 422
+            == 401
         )
         assert (
             current.delete(
@@ -126,13 +126,17 @@ def test_session_controls_password_change_and_logout_all(postgres_engine):
 def test_membership_administration_enforces_role_project_and_admin_retention(postgres_engine):
     admin_id, project_a, admin_name = seed_user(postgres_engine)
     member_id, project_b, member_name = seed_user(postgres_engine, role="developer")
+    with Session(postgres_engine) as session, session.begin():
+        project = session.get(ProjectRow, project_a)
+        assert project is not None
+        add_test_organization_member(session, project.organization_id, member_id)
     with (
         client_for(postgres_engine, config()) as admin,
         client_for(postgres_engine, config()) as member,
     ):
         headers = login(admin, admin_name, project_a)
         route = f"/api/v1/projects/{project_a}/members"
-        assert admin.get(f"/api/v1/projects/{project_b}/members").status_code == 401
+        assert admin.get(f"/api/v1/projects/{project_b}/members").status_code == 403
         assert (
             admin.put(
                 f"{route}/{member_id}", headers=headers, json={"role": "developer"}
@@ -149,12 +153,12 @@ def test_membership_administration_enforces_role_project_and_admin_retention(pos
         assert denied_write.status_code == 403
         assert denied_write.json()["code"] == "forbidden"
         assert member.get("/api/v1/me/sessions").status_code == 200
-        assert admin.delete(f"{route}/{admin_id}", headers=headers).status_code == 422
+        assert admin.delete(f"{route}/{admin_id}", headers=headers).status_code == 409
         assert (
             admin.put(
                 f"{route}/{admin_id}", headers=headers, json={"role": "developer"}
             ).status_code
-            == 422
+            == 409
         )
         assert (
             admin.put(f"{route}/{member_id}", headers=headers, json={"role": "admin"}).status_code
@@ -165,7 +169,7 @@ def test_membership_administration_enforces_role_project_and_admin_retention(pos
         assert "no-store" in members.headers["cache-control"]
         assert {item["user_id"] for item in members.json()} == {str(admin_id), str(member_id)}
         assert admin.delete(f"{route}/{member_id}", headers=headers).status_code == 204
-        assert member.get(route).status_code == 401
+        assert member.get(route).status_code == 403
         assert len(admin.get(route).json()) == 1
 
 
@@ -176,7 +180,6 @@ def test_concurrent_admin_demotion_retains_one_active_project_admin(postgres_eng
     with Session(postgres_engine) as session, session.begin():
         project = session.get(ProjectRow, project_id)
         assert project is not None
-        add_test_organization_member(session, project.organization_id, second_admin_id, "admin")
         session.add(
             UserRow(
                 id=second_admin_id,
@@ -186,6 +189,8 @@ def test_concurrent_admin_demotion_retains_one_active_project_admin(postgres_eng
                 security_version=1,
             )
         )
+        session.flush()
+        add_test_organization_member(session, project.organization_id, second_admin_id, "admin")
         session.add(
             ProjectMembershipRow(
                 user_id=second_admin_id,
@@ -215,13 +220,13 @@ def test_concurrent_admin_demotion_retains_one_active_project_admin(postgres_eng
                 workers.map(
                     lambda args: demote(*args),
                     [
-                        (first, first_headers, first_admin_id),
-                        (second, second_headers, second_admin_id),
+                        (first, first_headers, second_admin_id),
+                        (second, second_headers, first_admin_id),
                     ],
                 )
             )
 
-    assert sorted(outcomes) == [204, 422]
+    assert sorted(outcomes) == [204, 403]
     with Session(postgres_engine) as session:
         active_admins = session.scalars(
             select(ProjectMembershipRow.user_id)

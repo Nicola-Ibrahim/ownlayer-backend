@@ -1,6 +1,7 @@
 """PostgreSQL coverage for the Identity browser boundary."""
 
 import hashlib
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -30,7 +31,6 @@ def seed_user(engine, role="admin"):
     organization_id = uuid.uuid4()
     name = f"operator-{user_id}"
     with Session(engine) as session, session.begin():
-        add_test_organization(session, user_id, organization_id)
         session.add(
             UserRow(
                 id=user_id,
@@ -40,6 +40,7 @@ def seed_user(engine, role="admin"):
                 security_version=1,
             )
         )
+        add_test_organization(session, user_id, organization_id)
         session.add(
             ProjectRow(
                 id=project_id,
@@ -94,7 +95,7 @@ def test_login_session_profile_csrf_recovery_and_revocation(postgres_engine):
         assert denied.status_code == 401
 
         recovery = client.post("/api/v1/me/browser/csrf", headers={"Origin": ORIGIN})
-        assert recovery.status_code == 200
+        assert recovery.status_code == 200, recovery.text
         csrf = recovery.json()["csrf_token"]
         changed = client.patch(
             "/api/v1/me/profile",
@@ -205,7 +206,9 @@ def test_session_expiry_and_account_deactivation_reject_existing_session(postgre
         with Session(postgres_engine) as session, session.begin():
             stored = session.get(SessionRow, uuid.UUID(login.json()["principal"]["session_id"]))
             assert stored is not None
-            stored.idle_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            stored.idle_expires_at = datetime.now(UTC) + timedelta(seconds=1)
+
+        time.sleep(1.05)
 
         assert client.get("/api/v1/me/browser").status_code == 401
 

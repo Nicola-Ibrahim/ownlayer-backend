@@ -79,6 +79,9 @@ def add_test_organization(session, owner_id, organization_id=None):
 
     organization_id = organization_id or uuid4()
     session.add(OrganizationRow(id=organization_id, name=f"test-{organization_id}"))
+    # Membership has no ORM relationship to order inserts through the unit of
+    # work, so persist its tenant row first to satisfy the database foreign key.
+    session.flush()
     session.add(
         OrganizationMembershipRow(
             organization_id=organization_id,

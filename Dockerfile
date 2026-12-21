@@ -20,10 +20,16 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH"
 RUN groupadd --gid 10001 platform \
     && useradd --no-log-init --uid 10001 --gid 10001 --home-dir /app platform
+RUN apt-get update \
+    && apt-get install --no-install-recommends --yes ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /app/alembic.ini /app/alembic.ini
 COPY --from=build /app/migrations /app/migrations
+COPY scripts/docker/migrate.sh /usr/local/bin/ownlayer-migrate
+COPY scripts/docker/process-healthcheck.py /usr/local/bin/ownlayer-process-healthcheck
+RUN chmod 0755 /usr/local/bin/ownlayer-migrate /usr/local/bin/ownlayer-process-healthcheck
 USER 10001:10001
 EXPOSE 8000
 CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]

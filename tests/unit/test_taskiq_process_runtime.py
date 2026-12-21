@@ -52,6 +52,7 @@ from hub.application.messages.resources import (
 )
 from hub.application.messages.source_control import SOURCE_PREPARATION_RECOVERY
 from hub.application.resources.provisioning import ResourceWorkerHandler
+from hub.application.resources.recovery import RecoverResourceOperationsHandler
 from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
 from hub.infra.persistence.outbox import enqueue_hub_message
@@ -66,6 +67,7 @@ from worker.composition import (
 )
 from worker.infrastructure_broker import broker as infrastructure_broker
 from worker.scheduler import scheduler
+from worker.settings import TaskiqSettings
 from worker.subscribers import builds as _build_subscribers
 from worker.subscribers import deployments as _deployment_subscribers
 from worker.subscribers import infrastructure as _infrastructure_subscribers
@@ -209,6 +211,22 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
         container = make_worker_container(
             WorkerBackendSettings(),
             database_settings=DatabaseSettings(database_url=DATABASE_URL),
+            taskiq_settings=TaskiqSettings(
+                redis_url="redis://127.0.0.1:6379/0",
+                queue_name="test",
+                consumer_group="test",
+                max_connections=4,
+                stream_max_length=1_000,
+                idle_timeout_ms=1_000,
+                reclaim_lock_timeout_seconds=10,
+                outbox_batch_size=10,
+                outbox_lease_seconds=30,
+                outbox_retry_delay_seconds=1,
+                recovery_rearm_seconds=30,
+                retry_count=1,
+                retry_delay_seconds=1,
+                retry_max_delay_seconds=10,
+            ),
         )
         await start_worker(container)
         assert isinstance(await container.get(AsyncEngine), AsyncEngine)
@@ -216,6 +234,11 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
         assert isinstance(await container.get(DeploymentExecutionQueue), DeploymentExecutionQueue)
         assert isinstance(await container.get(BuildSourceProvider), BuildSourceProvider)
         async with container(scope=Scope.REQUEST) as request_container:
+            assert isinstance(await request_container.get(TaskiqSettings), TaskiqSettings)
+            assert isinstance(
+                await request_container.get(RecoverResourceOperationsHandler),
+                RecoverResourceOperationsHandler,
+            )
             assert isinstance(await request_container.get(BuildWorkerHandler), BuildWorkerHandler)
             assert isinstance(
                 await request_container.get(CustomerWorkflowBuildWorker),

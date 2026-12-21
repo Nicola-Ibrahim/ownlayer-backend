@@ -155,8 +155,59 @@ x-taskiq-settings: &taskiq-settings
   TASKIQ_RETRY_DELAY_SECONDS:
   TASKIQ_RETRY_MAX_DELAY_SECONDS:
 
+x-app-security: &app-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-task-worker: &task-worker
+  <<: *app-security
+  image: ${API_IMAGE:-devops-hub-api:local}
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 60s
+  healthcheck:
+    test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
+    interval: 30s
+    timeout: 3s
+    retries: 3
+    start_period: 30s
+  environment:
+    <<: [*database-settings, *backend-settings, *worker-backend-settings, *taskiq-settings]
+  command: ["taskiq", "worker", "worker.runtime:broker"]
+  depends_on:
+    opa:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
+x-infrastructure-worker: &infrastructure-worker
+  <<: *app-security
+  image: ${INFRASTRUCTURE_IMAGE:-devops-hub-infrastructure:local}
+  build:
+    context: .
+    dockerfile: infrastructure/Dockerfile
+    target: infrastructure-runtime
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 60s
+  healthcheck:
+    test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
+    interval: 30s
+    timeout: 3s
+    retries: 3
+    start_period: 30s
+  environment:
+    <<: [*database-settings, *taskiq-settings, *infrastructure-worker-settings]
+  command: ["taskiq", "worker", "worker.infrastructure_runtime:broker"]
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
 services:
   postgres:
+    profiles: [local-services]
     image: ${POSTGRES_IMAGE:-postgres:16.6}
     restart: unless-stopped
     environment:
@@ -165,6 +216,10 @@ services:
       POSTGRES_PASSWORD:
     volumes:
       - control_plane_data:/var/lib/postgresql/data
+    ports:
+      - target: 5432
+        published: "${POSTGRES_HOST_PORT:-5432}"
+        host_ip: 127.0.0.1
     healthcheck:
       test:
         - CMD-SHELL
@@ -177,11 +232,16 @@ services:
       retries: 10
 
   redis:
+    profiles: [local-services]
     image: ${REDIS_IMAGE:-redis:7.4-alpine}
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "${TASKIQ_REDIS_MAX_MEMORY:-256mb}", "--maxmemory-policy", "noeviction"]
     volumes:
       - task_queue_data:/data
+    ports:
+      - target: 6379
+        published: "${TASKIQ_REDIS_HOST_PORT:-6379}"
+        host_ip: 127.0.0.1
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -189,20 +249,21 @@ services:
       retries: 10
 
   migrate:
+    <<: *app-security
     image: ${API_IMAGE:-devops-hub-api:local}
     environment:
       <<: *database-settings
-    command: ["alembic", "upgrade", "head"]
-    depends_on:
-      postgres:
-        condition: service_healthy
+    command: ["/usr/local/bin/ownlayer-migrate"]
 
   api:
+    <<: *app-security
     image: ${API_IMAGE:-devops-hub-api:local}
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
     environment:
       <<: [*database-settings, *backend-settings, *api-settings, *api-provider-settings]
     ports:
@@ -228,6 +289,7 @@ services:
       start_period: 10s
 
   opa:
+    <<: *app-security
     image: ${OPA_IMAGE:-devops-hub-opa:local}
     build:
       context: .
@@ -250,67 +312,71 @@ services:
       retries: 5
 
   task-worker:
-    image: ${API_IMAGE:-devops-hub-api:local}
-    restart: unless-stopped
-    init: true
-    environment:
-      <<: [*database-settings, *backend-settings, *worker-backend-settings, *taskiq-settings]
-    command: ["taskiq", "worker", "worker.runtime:broker"]
-    depends_on:
-      redis:
-        condition: service_healthy
-      opa:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
+    <<: *task-worker
+    profiles: [local-workers]
 
   infrastructure-worker:
-    image: ${INFRASTRUCTURE_IMAGE:-devops-hub-infrastructure:local}
-    build:
-      context: .
-      dockerfile: infrastructure/Dockerfile
-      target: infrastructure-runtime
-    restart: unless-stopped
-    init: true
-    environment:
-      <<: [*database-settings, *taskiq-settings, *infrastructure-worker-settings]
-    command: ["taskiq", "worker", "worker.infrastructure_runtime:broker"]
-    depends_on:
-      redis:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
+    <<: *infrastructure-worker
+    profiles: [local-workers]
+
+  task-worker-aws:
+    <<: *task-worker
+    profiles: [aws-workers]
+
+  infrastructure-worker-aws:
+    <<: *infrastructure-worker
+    profiles: [aws-workers]
+    network_mode: host
+    extra_hosts:
+      - postgres:127.0.0.1
+      - redis:127.0.0.1
 
   infrastructure-scheduler:
-    image: ${API_IMAGE:-devops-hub-api:local}
-    restart: unless-stopped
-    environment: *taskiq-settings
-    command: ["taskiq", "scheduler", "worker.infrastructure_scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
-    depends_on:
-      redis:
-        condition: service_healthy
-
-  task-scheduler:
-    image: ${API_IMAGE:-devops-hub-api:local}
-    restart: unless-stopped
-    environment: *taskiq-settings
-    command: ["taskiq", "scheduler", "worker.scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
-    depends_on:
-      redis:
-        condition: service_healthy
-
-  outbox-relay:
+    <<: *app-security
     image: ${API_IMAGE:-devops-hub-api:local}
     restart: unless-stopped
     init: true
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    environment: *taskiq-settings
+    command: ["taskiq", "scheduler", "worker.infrastructure_scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
+
+  task-scheduler:
+    <<: *app-security
+    image: ${API_IMAGE:-devops-hub-api:local}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    environment: *taskiq-settings
+    command: ["taskiq", "scheduler", "worker.scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
+
+  outbox-relay:
+    <<: *app-security
+    image: ${API_IMAGE:-devops-hub-api:local}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "worker.relay"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
     environment:
       <<: [*database-settings, *taskiq-settings]
     command: ["python", "-m", "worker.relay"]
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
       migrate:
         condition: service_completed_successfully
 

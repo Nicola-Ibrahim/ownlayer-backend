@@ -31,6 +31,7 @@ from hub.domain.errors import (
     LeaseViolation,
     ResourceQuotaExceeded,
     ResourceQuotaUnconfigured,
+    ResourceScopeMismatch,
 )
 from hub.domain.projects.environment import (
     EnvironmentDomain,
@@ -67,20 +68,11 @@ pytestmark = pytest.mark.postgres
 
 
 def seed_identity(engine, *, user_id=None, project_id=None, project_name="demo"):
-    user_id, project_id = user_id or uuid4(), project_id or uuid4()
+    user_id, organization_id = user_id or uuid4(), project_id or uuid4()
     with Session(engine) as session, session.begin():
-        organization_id = add_test_organization(session, user_id, project_id)
-        session.add_all(
-            [
-                UserRow(id=user_id, username=f"user-{user_id}"),
-                ProjectRow(
-                    id=project_id,
-                    organization_id=organization_id,
-                    name=project_name,
-                ),
-            ]
-        )
-    return user_id, project_id
+        session.add(UserRow(id=user_id, username=f"user-{user_id}"))
+        add_test_organization(session, user_id, organization_id)
+    return user_id, organization_id
 
 
 def access(user_id, project_id):
@@ -258,7 +250,7 @@ def test_registration_is_idempotent_and_creates_only_project_quota(postgres_engi
             )
         assert conflict.value.kind == "conflict"
         with Session(postgres_engine) as session:
-            budget = session.get(QuotaBudget, ("project", str(project_id)))
+            budget = session.get(QuotaBudget, ("project", str(first.project_id)))
             assert (budget.max_resources, budget.max_cpu_millis) == (3, 2000)
             assert session.get(QuotaBudget, ("target", "local")) is None
     finally:
@@ -397,6 +389,7 @@ def test_resource_admission_applies_project_environment_lifetime(postgres_engine
             ),
         )
     )
+    project_id = registration.project_id
     environment_id = registration.environments[0].id
     now = datetime.now(UTC)
 
@@ -491,6 +484,7 @@ def test_duplicate_requests_replay_and_concurrent_duplicates_allocate_once(postg
                 ),
             )
         )
+        project_id = registration.project_id
         environment_id = registration.environments[0].id
 
         async def concurrent():
@@ -509,7 +503,7 @@ def test_duplicate_requests_replay_and_concurrent_duplicates_allocate_once(postg
             outbox_message = session.scalar(select(OutboxMessage))
             assert outbox_message is not None
             assert outbox_message.topic == "devops_platform.resources.process_operation"
-            assert outbox_message.payload == {"operation_id": str(first.operation_id)}
+            assert outbox_message.payload == {"operation_id": str(first.id)}
         with pytest.raises(HubApplicationError) as conflict:
             asyncio.run(request(database, user_id, project_id, environment_id, digest="b" * 64))
         assert conflict.value.code == "idempotency_conflict"
@@ -536,17 +530,6 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
     user_id, project_id = seed_identity(postgres_engine)
     _other_user, other_project_id = seed_identity(postgres_engine, project_name="other")
     with Session(postgres_engine) as session, session.begin():
-        for project in (project_id, other_project_id):
-            session.add(
-                QuotaBudget(
-                    scope="project",
-                    scope_id=str(project),
-                    max_resources=1,
-                    max_cpu_millis=500,
-                    max_memory_bytes=512 * 1024 * 1024,
-                    max_storage_bytes=2**30,
-                )
-            )
         session.add(
             QuotaBudget(
                 scope="target",
@@ -575,15 +558,24 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
                 ("other", other_project_id),
             )
         ]
+        project_ids = [registration.project_id for registration in registrations]
+        with Session(postgres_engine) as session, session.begin():
+            for project_id in project_ids:
+                budget = session.get(QuotaBudget, ("project", str(project_id)))
+                assert budget is not None
+                budget.max_resources = 1
+                budget.max_cpu_millis = 500
+                budget.max_memory_bytes = 512 * 1024 * 1024
+                budget.max_storage_bytes = 2**30
         accepted = asyncio.run(
-            request(database, user_id, project_id, registrations[0].environments[0].id)
+            request(database, user_id, project_ids[0], registrations[0].environments[0].id)
         )
         with pytest.raises(HubApplicationError) as over:
             asyncio.run(
                 request(
                     database,
                     user_id,
-                    project_id,
+                    project_ids[0],
                     registrations[0].environments[0].id,
                     key="second",
                 )
@@ -594,7 +586,7 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
                 request(
                     database,
                     user_id,
-                    other_project_id,
+                    project_ids[1],
                     registrations[1].environments[0].id,
                     key="other-project",
                 )
@@ -605,10 +597,11 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
             async with AsyncSession(database) as session:
                 repository = SQLAlchemyResourceRepository(session)
                 resource = await repository.find_resource(accepted.resource_id)
-                operation = await repository.find_operation(accepted.operation_id)
-                assert resource is not None and resource.project_id == project_id
+                operation = await repository.find_operation(accepted.id)
+                assert resource is not None and resource.project_id == project_ids[0]
                 assert operation is not None and operation.resource_id == accepted.resource_id
-                assert await repository.list_resources(other_project_id, None, 20) == ()
+                empty_resources = await repository.list_resources(project_ids[1], None, 20)
+                assert empty_resources.items == ()
 
         asyncio.run(assert_project_scoping())
     finally:
@@ -640,6 +633,7 @@ def test_concurrent_distinct_keys_respect_project_quota(postgres_engine):
                 ),
             )
         )
+        project_id = registration.project_id
         with Session(postgres_engine) as session, session.begin():
             budget = session.get(QuotaBudget, ("project", str(project_id)))
             budget.max_resources = 1
@@ -709,13 +703,14 @@ def test_concurrent_projects_respect_shared_target_quota(postgres_engine):
                 ("other", second_project),
             )
         ]
+        project_ids = [registration.project_id for registration in registrations]
 
         async def concurrent():
             return await asyncio.gather(
                 request(
                     database,
                     first_user,
-                    first_project,
+                    project_ids[0],
                     registrations[0].environments[0].id,
                     key="target-capacity-a",
                     digest="a" * 64,
@@ -723,7 +718,7 @@ def test_concurrent_projects_respect_shared_target_quota(postgres_engine):
                 request(
                     database,
                     second_user,
-                    second_project,
+                    project_ids[1],
                     registrations[1].environments[0].id,
                     key="target-capacity-b",
                     digest="b" * 64,
@@ -768,6 +763,7 @@ def test_lease_starts_after_quota_lock_wait(postgres_engine):
                 ),
             )
         )
+        project_id = registration.project_id
         environment_id = registration.environments[0].id
         app_name = "ledger-lease-lock-test"
 
@@ -868,6 +864,7 @@ def test_acceptance_rolls_back_all_ledger_rows_with_outer_transaction(postgres_e
                 ),
             )
         )
+        project_id = registration.project_id
 
         async def rolled_back():
             async with AsyncSession(database) as session:
@@ -917,6 +914,7 @@ def test_request_requires_registered_environment_and_target_quota(postgres_engin
                 ),
             )
         )
+        project_id = registration.project_id
         now = datetime.now(UTC)
         with pytest.raises(HubApplicationError) as missing_target:
             asyncio.run(request(database, user_id, project_id, registration.environments[0].id))
@@ -932,7 +930,7 @@ def test_request_requires_registered_environment_and_target_quota(postgres_engin
                     max_storage_bytes=2**40,
                 )
             )
-        with pytest.raises(HubApplicationError) as wrong_environment:
+        with pytest.raises(ResourceScopeMismatch):
 
             async def invalid_environment():
                 async with AsyncSession(database) as session, session.begin():
@@ -947,7 +945,6 @@ def test_request_requires_registered_environment_and_target_quota(postgres_engin
                     )
 
             asyncio.run(invalid_environment())
-        assert wrong_environment.value.kind == "not_found"
     finally:
         asyncio.run(database.dispose())
 

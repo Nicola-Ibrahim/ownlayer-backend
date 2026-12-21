@@ -1,6 +1,7 @@
 """PostgreSQL persistence checks for durable resource-worker recovery semantics."""
 
 import asyncio
+import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -132,10 +133,10 @@ def seed_resource(
     operation_id, now = uuid4(), datetime.now(UTC)
     created_at = now + timedelta(seconds=expires_in - 10) if expires_in <= 0 else now
     with Session(engine) as session, session.begin():
+        session.add(UserRow(id=user_id, username=f"worker-user-{user_id}"))
         add_test_organization(session, user_id, organization_id)
         session.add_all(
             [
-                UserRow(id=user_id, username=f"worker-user-{user_id}"),
                 ProjectRow(
                     id=project_id,
                     organization_id=organization_id,
@@ -163,6 +164,7 @@ def seed_resource(
             target_id="local",
             size_id="small",
             configuration={
+                "version": "16",
                 "cpu_millis": 500,
                 "memory_bytes": 536870912,
                 "max_lifetime_seconds": 7200,
@@ -278,7 +280,10 @@ def test_expired_worker_claim_is_recovered_with_same_encrypted_credentials(postg
         assert first is not None
         with Session(postgres_engine) as session, session.begin():
             operation = session.get(Operation, operation_id)
-            operation.claim_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            now = datetime.now(UTC)
+            operation.next_attempt_at = now - timedelta(seconds=3)
+            operation.heartbeat_at = now - timedelta(seconds=2)
+            operation.claim_expires_at = now - timedelta(seconds=1)
         second = claim(queue)
         assert second is not None
         assert second.claim_token != first.claim_token
@@ -323,7 +328,8 @@ def test_expired_pending_provision_is_failed_and_scheduled_for_cleanup(postgres_
     )
     database, queue = queue_for(postgres_engine, installation_id)
     try:
-        assert claim(queue) is None
+        cleanup_job = claim(queue)
+        assert cleanup_job is not None and cleanup_job.action == "delete"
         with Session(postgres_engine) as session:
             resource = session.get(Resource, resource_id)
             operation = session.get(Operation, operation_id)
@@ -337,7 +343,7 @@ def test_expired_pending_provision_is_failed_and_scheduled_for_cleanup(postgres_
             assert operation.error_code == "deadline_exceeded"
             assert resource.status == "deleting"
             assert resource.desired_state == "deleted"
-            assert cleanup is not None and cleanup.status == "pending"
+            assert cleanup is not None and cleanup.status == "running"
     finally:
         asyncio.run(database.dispose())
 
@@ -557,6 +563,7 @@ def test_expiry_after_claim_is_cancelled_by_worker_application_before_provider_e
             resource = session.get(Resource, resource_id)
             resource.expires_at = created_at + timedelta(seconds=1)
             resource.revision += 1
+        time.sleep(1.05)
         worker = ResourceWorkerHandler(
             queue,
             {},

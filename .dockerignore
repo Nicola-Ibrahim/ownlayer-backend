@@ -9,6 +9,12 @@
 !src/**
 !migrations/
 !migrations/**
+!scripts/
+scripts/*
+!scripts/docker/
+scripts/docker/*
+!scripts/docker/migrate.sh
+!scripts/docker/process-healthcheck.py
 !infrastructure/
 infrastructure/*
 !infrastructure/Dockerfile
@@ -33,6 +39,9 @@ infrastructure/terraform/aws-customer-vps/*
 **/.env
 **/.env.*
 **/.local
+**/.terraform
+**/.terraform/**
+**/terraform.tfstate*
 **/*.pem
 **/*.key
 **/secrets

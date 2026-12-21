@@ -9,6 +9,8 @@ from shared.mediator.messages import Command, Query
 
 
 def authorization_action_for(command_or_query: object) -> str:
+    if isinstance(command_or_query, str) and command_or_query:
+        return command_or_query
     if isinstance(command_or_query, type):
         if not issubclass(command_or_query, Command | Query):
             raise ValueError(

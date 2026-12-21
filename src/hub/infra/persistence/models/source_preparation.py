@@ -78,7 +78,9 @@ class SourcePreparationRow(Base):
         DateTime(timezone=True), nullable=True
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    inspection: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    inspection: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     failure_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     application_module: Mapped[str | None] = mapped_column(String(255), nullable=True)
     dependency_manifest_path: Mapped[str | None] = mapped_column(String(255), nullable=True)

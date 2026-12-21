@@ -33,7 +33,10 @@ async def request_identity(
 ) -> RequestIdentity:
     browser = browser_credentials(request)
     if browser.csrf_required:
-        require_browser_mutation(request, cookie_policy.allowed_origins)
+        if request.url.path == "/api/v1/me/browser/csrf":
+            require_browser_origin(request, cookie_policy.allowed_origins)
+        else:
+            require_browser_mutation(request, cookie_policy.allowed_origins)
     request_credentials.identity = browser
     return browser
 

@@ -48,6 +48,7 @@ def test_identity_discovery_contains_only_business_cqrs_types() -> None:
 
 def test_business_action_ids_and_public_classification_are_explicit() -> None:
     assert authorization_action_for(RevokeSessionCommand) == "identity.sessions.revoke"
+    assert authorization_action_for("identity.csrf.recover") == "identity.csrf.recover"
     assert LoginCommand.authorization.mode == "public"
     assert GetProfileQuery.authorization.action == "identity.profile.get"
     with pytest.raises(ValueError, match="No stable authorization action"):

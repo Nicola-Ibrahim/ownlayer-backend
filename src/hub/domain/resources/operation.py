@@ -394,6 +394,19 @@ class ResourceOperation:
             completed_at=now,
         )
 
+    def resolve_provider_uncertainty(self, now: datetime) -> "ResourceOperation":
+        """Clear a completed provision's uncertainty after owned absence is confirmed."""
+        _require_aware(now, "provider resolution time")
+        if (
+            self.action != "provision"
+            or self.status not in {"failed", "cancelled"}
+            or not self.provider_outcome_uncertain
+            or self.completed_at is None
+            or now < self.completed_at
+        ):
+            raise TransitionViolation("Operation has no resolvable provider uncertainty.")
+        return replace(self, provider_outcome_uncertain=False)
+
     def requeue(self, now: datetime) -> "ResourceOperation":
         _require_aware(now, "requeue time")
         if self.status not in {"failed", "cancelled"}:

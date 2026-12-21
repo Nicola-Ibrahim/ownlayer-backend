@@ -72,6 +72,7 @@ def test_packaged_stack():
             {
                 "POSTGRES_DB": "platform",
                 "POSTGRES_USER": "platform",
+                "COMPOSE_PROFILES": "local-services,local-workers",
                 "POSTGRES_PASSWORD": password,
                 "DATABASE_URL": values["platform_database_url"],
                 "BACKEND_ENVIRONMENT": "local",
@@ -89,6 +90,9 @@ def test_packaged_stack():
                 "BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES": "10737418240",
                 "BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES": "107374182400",
                 "BACKEND_OPA_URL": "http://opa:8181",
+                # The project .env may contain a callback placeholder without
+                # OAuth credentials; this stack exercises local auth only.
+                "BACKEND_GITHUB_CALLBACK_URL": "",
                 "BACKEND_GITHUB_API_URL": "https://api.github.com",
                 "API_TITLE": "Ownlayer API",
                 "API_VERSION": "0.1.0",
@@ -211,6 +215,8 @@ def test_packaged_stack():
                     "--wait",
                     "--wait-timeout",
                     "90",
+                    "postgres",
+                    "redis",
                     "api",
                     "task-worker",
                     "task-scheduler",
@@ -249,42 +255,62 @@ def test_packaged_stack():
 import asyncio, json
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 from api.composition import make_api_container
+from hub.application.projects.bootstrap_project_admin import BootstrapProjectAdminCommand
+from hub.application.projects.register_project import RegisterProjectCommand
 from hub.contracts import HubFacade
-from hub.application.projects.bootstrap_project_admin import (
-    BootstrapProjectAdminCommand,
-)
+from hub.infra.persistence.models.organizations import OrganizationMembershipRow, OrganizationRow
 from identity.application.users.create_user import CreateUserCommand
-from identity.application.users.create_user import CreateUserHandler
-from hub.application.projects.register_project import (
-    RegisterProjectCommand,
-)
+from identity.contracts import IdentityFacade
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 async def seed():
     container = make_api_container(BackendSettings(), DatabaseSettings())
     try:
         async with container() as request_scope:
-            module = await request_scope.get(HubFacade)
-            result = await module.execute(
-                RegisterProjectCommand(
-                    name="demo",
-                )
-            )
-            project = result.value
-            create_user = await request_scope.get(CreateUserHandler)
             password = (
                 Path("/tmp/acceptance_password").read_text().strip()
             )
-            created_user = await create_user.execute(
+            identity = await request_scope.get(IdentityFacade)
+            created_user = await identity.execute_internal(
                 CreateUserCommand(username="demo", password=password)
             )
-            user_id = created_user.user_id
-            bootstrap = await module.execute(
+            if created_user.is_fail:
+                raise created_user.failure.error
+            user_id = created_user.value.user_id
+            organization_id = uuid4()
+            sessions = await request_scope.get(async_sessionmaker[AsyncSession])
+            async with sessions() as session, session.begin():
+                session.add(OrganizationRow(id=organization_id, name="demo"))
+                await session.flush()
+                session.add(
+                    OrganizationMembershipRow(
+                        organization_id=organization_id,
+                        user_id=user_id,
+                        role="owner",
+                        active=True,
+                    )
+                )
+            hub = await request_scope.get(HubFacade)
+            project_result = await hub.execute_internal(
+                RegisterProjectCommand(
+                    organization_id=organization_id,
+                    name="demo",
+                    environments=("dev",),
+                )
+            )
+            if project_result.is_fail:
+                raise project_result.failure.error
+            project = project_result.value
+            bootstrap = await hub.execute_internal(
                 BootstrapProjectAdminCommand(
-                    user_id=user_id, project_id=project.project_id, now=datetime.now(UTC)
+                    user_id=user_id,
+                    project_id=project.project_id,
+                    now=datetime.now(UTC),
                 )
             )
             if bootstrap.is_fail:
@@ -318,7 +344,7 @@ asyncio.run(seed())
 import asyncio, secrets
 from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
-from hub.application.interfaces.resources import (
+from hub.application.interfaces.provisioning import (
     DatabaseCredentials,
     ProvisioningJob,
 )

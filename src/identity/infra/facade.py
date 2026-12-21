@@ -119,7 +119,7 @@ class IdentityFacade(IdentityFacadeContract):
                     principal = await self._validate_in_action(action, sessions, credentials)
                     await require_authorized(
                         authorizer,
-                        _CsrfRecoveryAction,
+                        "identity.csrf.recover",
                         AuthorizationRequest(
                             subject_id=principal.user_id,
                             action="",
@@ -403,7 +403,3 @@ class IdentityFacade(IdentityFacadeContract):
     ) -> None:
         if type(command_or_query) not in registry:
             raise TypeError("Unsupported command or query")
-
-
-class _CsrfRecoveryAction:
-    authorization_action = "identity.csrf.recover"

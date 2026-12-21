@@ -87,3 +87,103 @@ variable "docker_data_disk_gib" {
     error_message = "docker_data_disk_gib must be between 40 and 2000 GiB."
   }
 }
+
+variable "enable_managed_services" {
+  description = "Create private RDS PostgreSQL and TLS-enabled ElastiCache Redis instead of relying only on Compose services."
+  type        = bool
+  default     = false
+}
+
+variable "managed_database_name" {
+  description = "Database name for the optional platform RDS instance."
+  type        = string
+  default     = "ownlayer"
+
+  validation {
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9_]{0,62}$", var.managed_database_name))
+    error_message = "managed_database_name must be a PostgreSQL identifier of at most 63 characters."
+  }
+}
+
+variable "managed_database_username" {
+  description = "RDS master username; RDS stores the managed password in Secrets Manager."
+  type        = string
+  default     = "ownlayer_admin"
+
+  validation {
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9_]{0,62}$", var.managed_database_username))
+    error_message = "managed_database_username must be a PostgreSQL identifier of at most 63 characters."
+  }
+}
+
+variable "managed_database_instance_class" {
+  description = "RDS instance class for the optional staging database."
+  type        = string
+  default     = "db.t4g.medium"
+}
+
+variable "managed_database_engine_version" {
+  description = "PostgreSQL major version. AWS selects a recent minor release and automatic minor upgrades stay enabled."
+  type        = string
+  default     = "16"
+}
+
+variable "managed_database_storage_gib" {
+  description = "Initial encrypted gp3 RDS storage capacity."
+  type        = number
+  default     = 50
+
+  validation {
+    condition     = var.managed_database_storage_gib >= 20 && var.managed_database_storage_gib <= 16384
+    error_message = "managed_database_storage_gib must be between 20 and 16384 GiB."
+  }
+}
+
+variable "managed_database_backup_retention_days" {
+  description = "RDS automated backup retention, in days."
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.managed_database_backup_retention_days >= 1 && var.managed_database_backup_retention_days <= 35
+    error_message = "managed_database_backup_retention_days must be between 1 and 35."
+  }
+}
+
+variable "managed_redis_node_type" {
+  description = "ElastiCache node type for the optional staging broker."
+  type        = string
+  default     = "cache.t4g.small"
+}
+
+variable "managed_redis_version" {
+  description = "Redis OSS engine version for the optional staging broker."
+  type        = string
+  default     = "7.1"
+}
+
+variable "customer_aws_role_arns" {
+  description = "Exact customer IAM role ARNs this EC2 host may assume for the isolated infrastructure worker. Empty denies customer role assumption."
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for arn in var.customer_aws_role_arns : can(regex("^arn:aws:iam::[0-9]{12}:role/.+$", arn))
+    ])
+    error_message = "customer_aws_role_arns must contain exact commercial AWS IAM role ARNs."
+  }
+}
+
+variable "alarm_sns_topic_arn" {
+  description = "Optional SNS topic ARN for EC2 CloudWatch alarms."
+  type        = string
+  default     = null
+  nullable    = true
+}
+
+variable "cloudwatch_agent_version" {
+  description = "AWS Systems Manager Distributor version for AmazonCloudWatchAgent. Use latest to follow the vendor's current package release."
+  type        = string
+  default     = "latest"
+}

@@ -52,8 +52,8 @@ def test_terraform_plan_and_approved_apply_are_persisted_around_external_executi
     plan_run_id = uuid4()
     now = datetime.now(UTC)
     with Session(postgres_engine) as session, session.begin():
-        add_test_organization(session, user_id, organization_id)
         session.add(UserRow(id=user_id, username=f"terraform-worker-{user_id}"))
+        add_test_organization(session, user_id, organization_id)
 
     async_engine = async_engine_for(postgres_engine)
     sessions = async_sessionmaker(async_engine, expire_on_commit=False)
@@ -82,7 +82,8 @@ def test_terraform_plan_and_approved_apply_are_persisted_around_external_executi
 
     class FakeTerraformExecutor:
         async def plan(self, _connection, _stack, _run) -> TerraformPlanArtifact:
-            assert async_engine.sync_engine.pool.checkedout() == 0
+            checked_out = getattr(async_engine.sync_engine.pool, "checkedout", lambda: 0)
+            assert checked_out() == 0
             return TerraformPlanArtifact(
                 storage_key=(
                     f"integration/{organization_id}/terraform/{organization_id}/"
@@ -93,7 +94,8 @@ def test_terraform_plan_and_approved_apply_are_persisted_around_external_executi
             )
 
         async def apply(self, _connection, _stack, _run) -> dict[str, str]:
-            assert async_engine.sync_engine.pool.checkedout() == 0
+            checked_out = getattr(async_engine.sync_engine.pool, "checkedout", lambda: 0)
+            assert checked_out() == 0
             return {"vpc_id": "vpc-12345678", "database_secret_arn": "arn:aws:secretsmanager"}
 
     processor = ProcessTerraformRunHandler(

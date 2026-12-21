@@ -374,7 +374,10 @@ class SQLAlchemyResourceRepository(ResourceRepository, ResourceReader):
                         .where(Reservation.released_at.is_(None), *filters)
                     )
                 ).one()
-                return Capacity(totals[0], totals[1], totals[2], totals[3])
+                # PostgreSQL widens SUM(bigint) to NUMERIC and psycopg returns a
+                # Decimal. The persisted quantities are integral bytes, so
+                # normalize the projection before constructing the domain value.
+                return Capacity(*(int(total) for total in totals))
 
             project_budget = budgets[("project", str(project_id))]
             target_budget = budgets[("target", resource.specification.target_id)]

@@ -31,6 +31,7 @@ RUN set -eu; \
     chmod 0755 /usr/local/bin/terraform; \
     rm /tmp/terraform.zip
 COPY --from=build /app/.venv /app/.venv
+COPY scripts/docker/process-healthcheck.py /usr/local/bin/ownlayer-process-healthcheck
 COPY infrastructure/terraform/aws-customer-vps/ /app/infrastructure/terraform/aws-customer-vps/
 RUN /usr/local/bin/terraform fmt -check -recursive /app/infrastructure/terraform/aws-customer-vps \
     && /usr/local/bin/terraform -chdir=/app/infrastructure/terraform/aws-customer-vps init \

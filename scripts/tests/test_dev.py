@@ -131,13 +131,15 @@ class DeveloperCommandTests(unittest.TestCase):
         calls = self.log.read_text()
         self.assertIn(" build api opa infrastructure-worker", calls)
         self.assertIn(
-            "--project-name devops-hub up -d --wait --remove-orphans",
+            "--project-name devops-hub --profile local-services --profile local-workers "
+            "up -d --wait --remove-orphans",
             calls,
         )
         self.assertNotIn("build --tag", calls)
         self.assertEqual(self.run_command("down").returncode, 0)
         self.assertIn(
-            "--project-name devops-hub down --remove-orphans",
+            "--project-name devops-hub --profile local-services --profile local-workers "
+            "down --remove-orphans",
             self.log.read_text(),
         )
         self.assertNotIn("--volumes", self.log.read_text())
@@ -274,7 +276,8 @@ class DeveloperCommandTests(unittest.TestCase):
             + str(self.root / "compose.yaml")
             + " --project-directory "
             + str(self.root)
-            + " --project-name devops-hub up -d --wait --remove-orphans",
+            + " --project-name devops-hub --profile local-services --profile local-workers "
+            + "up -d --wait --remove-orphans",
             self.log.read_text(),
             (self.command_log.read_text() if self.command_log.exists() else "") + result.stderr,
         )

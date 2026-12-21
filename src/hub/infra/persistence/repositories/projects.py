@@ -133,6 +133,7 @@ class SQLAlchemyProjectRepository(ProjectRepository, GetProjectReader, ListProje
     async def add(self, project: Project) -> None:
         try:
             self._session.add(self._project_row(project))
+            await self._session.flush()
             self._session.add_all(self._environment_rows(project))
             await self._session.flush()
         except SQLAlchemyError as error:

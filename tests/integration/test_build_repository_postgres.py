@@ -49,10 +49,10 @@ pytestmark = pytest.mark.postgres
 def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgres_engine):
     user_id, project_id, connector_id, repository_id = (uuid4() for _ in range(4))
     with Session(postgres_engine) as session, session.begin():
+        session.add(UserRow(id=user_id, username=f"build-owner-{user_id}"))
         organization_id = add_test_organization(session, user_id)
         session.add_all(
             [
-                UserRow(id=user_id, username=f"build-owner-{user_id}"),
                 ProjectRow(
                     id=project_id,
                     organization_id=organization_id,
@@ -74,6 +74,7 @@ def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgre
                 connected_by=user_id,
             )
         )
+        session.flush()
         session.add(
             RepositoryRow(
                 id=repository_id,
@@ -304,10 +305,10 @@ def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgre
 def test_disconnect_source_control_disables_its_repositories_and_revokes_access(postgres_engine):
     user_id, project_id, connector_id, repository_id = (uuid4() for _ in range(4))
     with Session(postgres_engine) as session, session.begin():
+        session.add(UserRow(id=user_id, username=f"connector-owner-{user_id}"))
         organization_id = add_test_organization(session, user_id)
         session.add_all(
             [
-                UserRow(id=user_id, username=f"connector-owner-{user_id}"),
                 ProjectRow(
                     id=project_id,
                     organization_id=organization_id,
@@ -323,8 +324,8 @@ def test_disconnect_source_control_disables_its_repositories_and_revokes_access(
                     project_id=project_id,
                     provider="github",
                     account_login="disconnect-test-account",
-                    credential_ciphertext=b"encrypted-credential",
-                    credential_key_id="test",
+                    installation_id=457,
+                    account_id=790,
                     connected_by=user_id,
                 ),
                 ProjectMembershipRow(
@@ -333,23 +334,29 @@ def test_disconnect_source_control_disables_its_repositories_and_revokes_access(
                     organization_id=organization_id,
                     role="developer",
                 ),
-                RepositoryRow(
-                    id=repository_id,
-                    project_id=project_id,
-                    connector_id=connector_id,
-                    provider="github",
-                    provider_repository_id=str(uuid4().int),
-                    slug="disconnect-test/repository",
-                    web_url="https://github.com/disconnect-test/repository",
-                    default_branch="main",
-                ),
-                RepositoryAccessRow(
-                    project_id=project_id,
-                    repository_id=repository_id,
-                    user_id=user_id,
-                    role="editor",
-                ),
             ]
+        )
+        session.flush()
+        session.add(
+            RepositoryRow(
+                id=repository_id,
+                project_id=project_id,
+                connector_id=connector_id,
+                provider="github",
+                provider_repository_id=str(uuid4().int),
+                slug="disconnect-test/repository",
+                web_url="https://github.com/disconnect-test/repository",
+                default_branch="main",
+            )
+        )
+        session.flush()
+        session.add(
+            RepositoryAccessRow(
+                project_id=project_id,
+                repository_id=repository_id,
+                user_id=user_id,
+                role="editor",
+            )
         )
 
     database = async_engine_for(postgres_engine)
@@ -379,8 +386,8 @@ def test_disconnect_source_control_disables_its_repositories_and_revokes_access(
             assert await session.get(RepositoryAccessRow, (repository_id, user_id)) is None
             row = await session.get(SourceControlConnectionRow, connector_id)
             assert row is not None
-            assert row.credential_ciphertext == b""
-            assert row.credential_key_id == ""
+            assert row.installation_id is None
+            assert not row.connected
 
     try:
         asyncio.run(disconnect())
@@ -391,10 +398,10 @@ def test_disconnect_source_control_disables_its_repositories_and_revokes_access(
 def test_project_membership_deletion_cascades_repository_access(postgres_engine):
     user_id, project_id, connector_id, repository_id = (uuid4() for _ in range(4))
     with Session(postgres_engine) as session, session.begin():
+        session.add(UserRow(id=user_id, username=f"membership-cascade-{user_id}"))
         organization_id = add_test_organization(session, user_id)
         session.add_all(
             [
-                UserRow(id=user_id, username=f"membership-cascade-{user_id}"),
                 ProjectRow(
                     id=project_id,
                     organization_id=organization_id,
@@ -417,8 +424,8 @@ def test_project_membership_deletion_cascades_repository_access(postgres_engine)
                 project_id=project_id,
                 provider="github",
                 account_login=f"account-{connector_id}",
-                credential_ciphertext=b"test-ciphertext",
-                credential_key_id="test",
+                installation_id=458,
+                account_id=791,
                 connected_by=user_id,
             )
         )

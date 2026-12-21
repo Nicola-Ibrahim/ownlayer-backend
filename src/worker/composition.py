@@ -35,7 +35,7 @@ from hub.infra.worker_provider import ResourceWorkerProvider
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
-from worker.settings import WorkerBackendSettings
+from worker.settings import TaskiqSettings, WorkerBackendSettings
 
 
 class WorkerExecutionProvider(Provider):
@@ -134,6 +134,7 @@ def make_worker_container(
     backend_settings: BackendSettings | None = None,
     *,
     database_settings: DatabaseSettings | None = None,
+    taskiq_settings: TaskiqSettings | None = None,
     engine: AsyncEngine | None = None,
     overrides: Sequence[Provider] = (),
 ) -> AsyncContainer:
@@ -143,6 +144,7 @@ def make_worker_container(
     context: dict[type[object], object] = {
         BackendSettings: settings,
         DatabaseSettings: database_config,
+        TaskiqSettings: taskiq_settings or TaskiqSettings(),  # type: ignore[call-arg]
         ExternalDatabase: ExternalDatabase(engine),
     }
     return make_async_container(

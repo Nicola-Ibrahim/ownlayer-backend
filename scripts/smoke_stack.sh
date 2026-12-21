@@ -3,6 +3,10 @@
 set -euo pipefail
 [[ $# -eq 0 ]] || { echo 'Usage: scripts/smoke_stack.sh' >&2; exit 2; }
 unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES
+# The repository .env contains the local callback URL but deliberately omits
+# OAuth credentials. Keep this infrastructure-only smoke stack independent of
+# GitHub authorization while leaving runtime validation strict.
+export BACKEND_GITHUB_CALLBACK_URL=
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 workspace="$(mktemp -d)"
@@ -13,6 +17,8 @@ compose=(
   --project-name "$project"
   --file "$root/compose.yaml"
   --project-directory "$root"
+  --profile local-services
+  --profile local-workers
 )
 cleanup() {
   "${compose[@]}" down --volumes --remove-orphans || true

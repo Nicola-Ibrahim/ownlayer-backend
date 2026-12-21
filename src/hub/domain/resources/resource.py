@@ -568,7 +568,7 @@ _ALLOWED_TRANSITIONS: dict[ResourceStatus, frozenset[ResourceStatus]] = {
     ResourceStatus.READY: frozenset({ResourceStatus.FAILED, ResourceStatus.DELETING}),
     ResourceStatus.FAILED: frozenset({ResourceStatus.DELETING}),
     ResourceStatus.DELETING: frozenset({ResourceStatus.CLEANUP_FAILED, ResourceStatus.DELETED}),
-    ResourceStatus.CLEANUP_FAILED: frozenset({ResourceStatus.DELETING}),
+    ResourceStatus.CLEANUP_FAILED: frozenset({ResourceStatus.DELETING, ResourceStatus.DELETED}),
     ResourceStatus.DELETED: frozenset({ResourceStatus.DELETING}),
 }
 

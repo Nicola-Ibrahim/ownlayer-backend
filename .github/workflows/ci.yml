@@ -20,6 +20,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Terraform 1.10.5
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            https://releases.hashicorp.com/terraform/1.10.5/terraform_1.10.5_linux_amd64.zip \
+            --output "$RUNNER_TEMP/terraform.zip"
+          echo '0566a24f5332098b15716ebc394be503f4094acba5ba529bf5eb0698ed5e2a90  '"$RUNNER_TEMP/terraform.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/terraform.zip" -d "$RUNNER_TEMP/terraform"
+          echo "$RUNNER_TEMP/terraform" >> "$GITHUB_PATH"
+      - name: Format, initialize and validate every Terraform root without AWS
+        shell: bash
+        run: |
+          set -euo pipefail
+          terraform fmt -check -recursive infrastructure/terraform
+          for root in state-bootstrap aws-platform aws-customer-vps local; do
+            echo "Validating infrastructure/terraform/$root"
+            terraform -chdir="infrastructure/terraform/$root" init \
+              -backend=false -input=false -lockfile=readonly
+            terraform -chdir="infrastructure/terraform/$root" validate
+          done
+
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 45

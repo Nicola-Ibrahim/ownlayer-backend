@@ -151,11 +151,13 @@ jobs:
           CANDIDATE: ${{ steps.names.outputs.candidate }}
           POSTGRES_DB: platform
           POSTGRES_USER: platform
+          COMPOSE_PROFILES: local-services,local-workers,aws-workers
         run: docker compose publish --resolve-image-digests --yes "$STACK:$CANDIDATE"
       - name: Check candidate OCI portability and credential handling
         env:
           STACK: ${{ steps.names.outputs.stack }}
           CANDIDATE: ${{ steps.names.outputs.candidate }}
+          COMPOSE_PROFILES: local-services,local-workers,aws-workers
         run: |
           set -euo pipefail
           docker compose -f "oci://$STACK:$CANDIDATE" config --format json > "$RUNNER_TEMP/compose-candidate.json"
@@ -164,6 +166,10 @@ jobs:
             .services.api.build.dockerfile == "Dockerfile" and
             (.services.infrastructure-worker.image | test("@sha256:[a-f0-9]{64}$")) and
             .services.infrastructure-worker.build.target == "infrastructure-runtime" and
+            .services["task-worker-aws"].network_mode != "host" and
+            .services["infrastructure-worker-aws"].network_mode == "host" and
+            .services["task-worker-aws"].profiles == ["aws-workers"] and
+            .services["infrastructure-worker-aws"].profiles == ["aws-workers"] and
             .services.opa.build.target == "opa" and
             ([.services[].environment // {} | to_entries[] | select(.key | IN(
               "DATABASE_URL", "POSTGRES_PASSWORD", "BACKEND_TOKEN_PEPPER",
@@ -178,6 +184,7 @@ jobs:
           POSTGRES_DB: platform
           POSTGRES_USER: platform
           POSTGRES_PASSWORD: candidate-test-password
+          COMPOSE_PROFILES: local-services,local-workers
           DATABASE_URL: postgresql+psycopg://platform:candidate-test-password@postgres:5432/platform
           BACKEND_TOKEN_PEPPER: candidate-test-token-pepper-at-least-32-characters
           BACKEND_ENVIRONMENT: local

@@ -51,6 +51,7 @@ from hub.infra.persistence.models.source_control import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
+from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
     SQLAlchemyConnectedRepositoryRepository,
@@ -107,23 +108,13 @@ def test_preview_request_lock_serializes_duplicate_admission(postgres_engine):
     assert asyncio.run(verify_lock())
 
 
-class _UnusedDeploymentScheduler:
-    async def schedule(self, *_args, **_kwargs) -> None:
-        raise AssertionError("No deployment is associated with this environment")
-
-
-class _UnusedResourceScheduler:
-    async def schedule(self, *_args, **_kwargs) -> None:
-        raise AssertionError("No resource cleanup is associated with this environment")
-
-
 def test_environment_cleanup_cancels_running_build_in_the_action_session(postgres_engine):
     user_id, project_id, definition_id, connector_id, repository_id = (uuid4() for _ in range(5))
     with Session(postgres_engine) as session, session.begin():
+        session.add(UserRow(id=user_id, username=f"cleanup-owner-{user_id}"))
         organization_id = add_test_organization(session, user_id)
         session.add_all(
             [
-                UserRow(id=user_id, username=f"cleanup-owner-{user_id}"),
                 ProjectRow(
                     id=project_id,
                     organization_id=organization_id,
@@ -146,8 +137,8 @@ def test_environment_cleanup_cancels_running_build_in_the_action_session(postgre
                 project_id=project_id,
                 provider="github",
                 account_login=f"cleanup-account-{connector_id}",
-                credential_ciphertext=b"test-ciphertext",
-                credential_key_id="test",
+                installation_id=459,
+                account_id=792,
                 connected_by=user_id,
             )
         )
@@ -188,7 +179,7 @@ def test_environment_cleanup_cancels_running_build_in_the_action_session(postgre
         provider_reference="cleanup-build",
         claim_token=uuid4(),
         claim_expires_at=now + timedelta(minutes=1),
-        now=now + timedelta(seconds=1),
+        now=now,
     )
     environment = EnvironmentInstance.request(
         instance_id=uuid4(),
@@ -216,8 +207,7 @@ def test_environment_cleanup_cancels_running_build_in_the_action_session(postgre
                 builds=builds,
                 resources=SQLAlchemyResourceRepository(session),
                 deployments=SQLAlchemyDeploymentRepository(session),
-                resource_scheduler=_UnusedResourceScheduler(),
-                deployment_scheduler=_UnusedDeploymentScheduler(),
+                outbox=SqlAlchemyTransactionalOutbox(session),
             )
             await handler.execute(
                 DeleteEnvironmentInstanceCommand(
@@ -245,10 +235,10 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
     user_id, project_id, definition_id, connector_id, repository_id = (uuid4() for _ in range(5))
     provider_repository_id = str(uuid4().int)
     with Session(postgres_engine) as session, session.begin():
+        session.add(UserRow(id=user_id, username=f"deployment-owner-{user_id}"))
         organization_id = add_test_organization(session, user_id)
         session.add_all(
             [
-                UserRow(id=user_id, username=f"deployment-owner-{user_id}"),
                 ProjectRow(
                     id=project_id,
                     organization_id=organization_id,
@@ -271,8 +261,8 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
                 project_id=project_id,
                 provider="github",
                 account_login=f"account-{connector_id}",
-                credential_ciphertext=b"test-ciphertext",
-                credential_key_id="test",
+                installation_id=460,
+                account_id=793,
                 connected_by=user_id,
             )
         )
@@ -367,6 +357,11 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
         now=now + timedelta(seconds=4),
         expires_at=now + timedelta(hours=4),
     )
+    environment = environment.start_build(generation=1, now=now + timedelta(seconds=4))
+    environment = environment.confirm_build_ready(
+        build_id=build.id,
+        now=now + timedelta(seconds=5),
+    )
     execution_target = InfrastructureTarget(
         id="runtime",
         name="Runtime target",
@@ -458,11 +453,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
 
             environment_state = environment.include_deployment(
                 EnvironmentDependency(deployment_id, project_id, environment_id),
-                now=now + timedelta(seconds=5),
-            )
-            assert await environments.save(environment_state)
-            environment_state = environment_state.start_preparation(
-                generation=environment_state.generation, now=now + timedelta(seconds=6)
+                now=now + timedelta(seconds=6),
             )
             assert await environments.save(environment_state)
 
@@ -519,12 +510,14 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
                 deployment_id=deployment_id,
             )
             assert restored_environment == environment_state
-            assert await SQLAlchemyEnvironmentInstanceRepository(session).list(
+            listed_environments = await SQLAlchemyEnvironmentInstanceRepository(session).list(
                 project_id=project_id,
                 after=None,
                 limit=10,
-                status="ready",
-            ) == (environment_state,)
+                status=EnvironmentInstanceStatus.READY,
+            )
+            assert tuple(item.id for item in listed_environments) == (environment_state.id,)
+            assert listed_environments[0].build_ready
             assert (
                 await SQLAlchemyEnvironmentInstanceRepository(session).list(
                     project_id=uuid4(), after=None, limit=10, status=None

@@ -160,7 +160,9 @@ class ProjectOnboardingRow(Base):
     production_environment_id: Mapped[UUID | None] = mapped_column(nullable=True)
     development_server_id: Mapped[UUID | None] = mapped_column(nullable=True)
     production_server_id: Mapped[UUID | None] = mapped_column(nullable=True)
-    parameters: Mapped[dict[str, str] | None] = mapped_column(JSONB, nullable=True)
+    parameters: Mapped[dict[str, str] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     configuration_pull_request_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     configuration_branch: Mapped[str | None] = mapped_column(String(255), nullable=True)
     configuration_pull_request_url: Mapped[str | None] = mapped_column(String(500), nullable=True)

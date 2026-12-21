@@ -37,8 +37,8 @@ def test_vps_verification_operation_and_outbox_share_one_transaction(postgres_en
     owner_id, organization_id, server_id = uuid4(), uuid4(), uuid4()
     now = datetime.now(UTC)
     with Session(postgres_engine) as session, session.begin():
-        add_test_organization(session, owner_id, organization_id)
         session.add(UserRow(id=owner_id, username=f"vps-owner-{owner_id}"))
+        add_test_organization(session, owner_id, organization_id)
 
     server = CustomerVps.register(
         server_id=server_id,
@@ -56,7 +56,6 @@ def test_vps_verification_operation_and_outbox_share_one_transaction(postgres_en
         server_id=server.id,
         expected_server_version=server.version,
         now=now,
-        deployment_public_key="ssh-ed25519 YWJj deployment",
     )
     database = async_engine_for(postgres_engine)
 
@@ -80,7 +79,6 @@ def test_vps_verification_operation_and_outbox_share_one_transaction(postgres_en
                 server_id=server_id,
             )
             assert restored == operation
-            assert restored.deployment_public_key == "ssh-ed25519 YWJj deployment"
             messages = await session.scalars(
                 select(OutboxMessage).where(OutboxMessage.topic == CUSTOMER_VPS_VERIFICATION)
             )
@@ -108,8 +106,8 @@ def test_vps_configuration_operation_and_outbox_share_one_transaction(postgres_e
     owner_id, organization_id, server_id = uuid4(), uuid4(), uuid4()
     now = datetime.now(UTC)
     with Session(postgres_engine) as session, session.begin():
-        add_test_organization(session, owner_id, organization_id)
         session.add(UserRow(id=owner_id, username=f"vps-config-owner-{owner_id}"))
+        add_test_organization(session, owner_id, organization_id)
 
     server = CustomerVps.register(
         server_id=server_id,

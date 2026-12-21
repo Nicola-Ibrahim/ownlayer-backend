@@ -63,7 +63,9 @@ class CustomerVpsRow(Base):
     version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    inspection: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    inspection: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     credential_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     credential_key_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     deployment_credential_ciphertext: Mapped[bytes | None] = mapped_column(
@@ -372,6 +374,6 @@ class TerraformRunRow(Base):
     plan_summary: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     approved_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    outputs: Mapped[dict[str, str] | None] = mapped_column(JSONB, nullable=True)
+    outputs: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
