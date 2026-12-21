@@ -49,7 +49,7 @@ def _change(resource_type: str, address: str, actions: list[str]) -> dict[str, o
 
 
 def test_customer_terraform_blueprint_locks_provider_for_readonly_initialization() -> None:
-    blueprint = Path("infrastructure/terraform/aws-customer-vps")
+    blueprint = Path("src/worker/templates/terraform/aws-customer-vps/1.0.0")
     lock_file = blueprint / ".terraform.lock.hcl"
 
     assert lock_file.is_file()
@@ -67,22 +67,22 @@ def test_customer_terraform_blueprint_locks_provider_for_readonly_initialization
 
 def test_docker_build_context_includes_the_customer_terraform_blueprint() -> None:
     dockerignore = Path(".dockerignore").read_text().splitlines()
-    dockerfile = Path("infrastructure/Dockerfile").read_text()
+    dockerfile = Path("Dockerfile.infrastructure-worker").read_text()
 
-    assert "!infrastructure/" in dockerignore
-    assert "infrastructure/*" in dockerignore
-    assert "!infrastructure/Dockerfile" in dockerignore
-    assert "!infrastructure/policies/" in dockerignore
-    assert "infrastructure/policies/*" in dockerignore
-    assert "!infrastructure/policies/*.rego" in dockerignore
-    assert "!infrastructure/terraform/" in dockerignore
-    assert "infrastructure/terraform/*" in dockerignore
-    assert "!infrastructure/terraform/aws-customer-vps/" in dockerignore
-    assert "infrastructure/terraform/aws-customer-vps/*" in dockerignore
-    assert "!infrastructure/terraform/aws-customer-vps/**" in dockerignore
+    assert "!Dockerfile.infrastructure-worker" in dockerignore
+    assert "!policies/" in dockerignore
+    assert "!policies/*.rego" in dockerignore
+    assert "!src/" in dockerignore
+    assert "!src/**" in dockerignore
+    assert "!src/hub/infra/hosting/templates/delivery/github-actions/build/" in dockerignore
+    assert "!src/hub/infra/hosting/templates/delivery/github-actions/build/**" in dockerignore
     assert (
-        "COPY infrastructure/terraform/aws-customer-vps/ "
-        "/app/infrastructure/terraform/aws-customer-vps/"
+        "COPY src/worker/templates/terraform/aws-customer-vps/1.0.0/ "
+        "/app/worker/templates/terraform/aws-customer-vps/1.0.0/"
+    ) in dockerfile
+    assert (
+        "COPY src/worker/templates/ansible/customer-vps/1.0.0/ "
+        "/app/worker/templates/ansible/customer-vps/1.0.0/"
     ) in dockerfile
 
 

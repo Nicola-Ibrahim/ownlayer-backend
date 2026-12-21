@@ -13,6 +13,7 @@ from hub.application.messages.infrastructure import (
     TerraformRunRequested,
 )
 from hub.domain.errors import DomainError
+from hub.domain.execution.claim import claim_is_expired
 from hub.domain.infrastructure.aws_connection import AwsConnectionStatus
 from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
@@ -189,7 +190,7 @@ class ProcessTerraformRunHandler:
                 recovered += int(did_persist)
                 continue
             if run.status in {TerraformRunStatus.RUNNING, TerraformRunStatus.APPLYING}:
-                if run.claim_expires_at is None or run.claim_expires_at > now:
+                if not claim_is_expired(claim_expires_at=run.claim_expires_at, now=now):
                     continue
                 did_persist = await self._expire_claim(run, now)
                 recovered += int(did_persist)

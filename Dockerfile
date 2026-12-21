@@ -1,5 +1,5 @@
 FROM openpolicyagent/opa:1.0.1-static AS opa
-COPY infrastructure/policies/*.rego /policies/
+COPY policies/*.rego /policies/
 EXPOSE 8181
 CMD ["run", "--server", "--addr=0.0.0.0:8181", "/policies"]
 

@@ -1,6 +1,6 @@
-"""Bind resource worker dependencies at the worker process boundary."""
+"""Bind application worker dependencies at the worker process boundary."""
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 from dishka import Provider, Scope, provide
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -14,6 +14,16 @@ from hub.application.delivery.deployments.process_customer import (
     CustomerWorkflowDeploymentWorker,
 )
 from hub.application.delivery.deployments.recovery import RecoverDeploymentExecutionsHandler
+from hub.application.environments.maintenance import (
+    CleanupPullRequestPreviewsHandler,
+    ExpireEnvironmentInstancesHandler,
+    PreviewCleanupExecution,
+    SweepClosedPullRequestPreviewsHandler,
+)
+from hub.application.environments.process_preview_deployment import (
+    ProcessPreviewDeploymentHandler,
+    RecoverPreviewDeploymentsHandler,
+)
 from hub.application.interfaces.delivery import (
     BuildExecutionQueue,
     BuildSourceProvider,
@@ -73,6 +83,7 @@ from hub.infra.persistence.execution.effect_guards import (
     PostgresDeploymentEffectGuard,
     PostgresResourceEffectGuard,
 )
+from hub.infra.persistence.execution.environments import SQLAlchemyPreviewCleanupExecution
 from hub.infra.persistence.execution.outbox_recovery import SQLAlchemyOutboxRecovery
 from hub.infra.persistence.execution.provisioning import (
     SQLAlchemyProvisioningQueue,
@@ -80,6 +91,10 @@ from hub.infra.persistence.execution.provisioning import (
 from hub.infra.persistence.execution.source_preparation import (
     SQLAlchemySourcePreparationExecutionQueue,
 )
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
+from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
+from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
+from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
 from hub.infra.provisioning.adapters.aws_ec2_vm import AwsEc2VirtualMachineProvider
 from hub.infra.provisioning.adapters.aws_rds_postgres import AwsRdsPostgresProvider
 from hub.infra.provisioning.adapters.docker_postgres import DockerPostgresProvider
@@ -107,7 +122,7 @@ def _registry_authenticator(
     return StaticRegistryAuthenticator(username, password)
 
 
-class ResourceWorkerProvider(Provider):
+class ApplicationWorkerProvider(Provider):
     @provide(scope=Scope.APP, provides=OutboxRecovery)
     def outbox_recovery(self, sessions: async_sessionmaker[AsyncSession]) -> OutboxRecovery:
         return SQLAlchemyOutboxRecovery(sessions)
@@ -585,3 +600,59 @@ class ResourceWorkerProvider(Provider):
             retry_policy,
             credential_generator,
         )
+
+
+class WorkerExecutionProvider(Provider):
+    """Compose application use cases and short worker transaction boundaries."""
+
+    @provide(scope=Scope.APP, provides=PreviewCleanupExecution)
+    def preview_cleanup_execution(
+        self, sessions: async_sessionmaker[AsyncSession]
+    ) -> PreviewCleanupExecution:
+        return SQLAlchemyPreviewCleanupExecution(sessions)
+
+    @provide(scope=Scope.REQUEST)
+    def expire_environment_instances_handler(
+        self, execution: PreviewCleanupExecution
+    ) -> ExpireEnvironmentInstancesHandler:
+        return ExpireEnvironmentInstancesHandler(execution)
+
+    @provide(scope=Scope.REQUEST)
+    def cleanup_pull_request_previews_handler(
+        self, execution: PreviewCleanupExecution
+    ) -> CleanupPullRequestPreviewsHandler:
+        return CleanupPullRequestPreviewsHandler(execution)
+
+    @provide(scope=Scope.REQUEST)
+    def sweep_closed_pull_request_previews_handler(
+        self,
+        execution: PreviewCleanupExecution,
+        github: GitHubDeliveryProvider,
+    ) -> SweepClosedPullRequestPreviewsHandler:
+        return SweepClosedPullRequestPreviewsHandler(execution, github)
+
+    @provide(scope=Scope.REQUEST)
+    async def preview_deployment_handler(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        target: InfrastructureTarget,
+    ) -> AsyncIterator[ProcessPreviewDeploymentHandler]:
+        async with sessions() as session, session.begin():
+            yield ProcessPreviewDeploymentHandler(
+                builds=SQLAlchemyBuildRepository(session),
+                deployments=SQLAlchemyDeploymentRepository(session),
+                environments=SQLAlchemyEnvironmentInstanceRepository(session),
+                outbox=SQLAlchemyTransactionalOutbox(session),
+                target=target,
+            )
+
+    @provide(scope=Scope.REQUEST)
+    async def recover_preview_deployments_handler(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        recovery: OutboxRecovery,
+    ) -> AsyncIterator[RecoverPreviewDeploymentsHandler]:
+        async with sessions() as session, session.begin():
+            yield RecoverPreviewDeploymentsHandler(
+                SQLAlchemyEnvironmentInstanceRepository(session), recovery
+            )

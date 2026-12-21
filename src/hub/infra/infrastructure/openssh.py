@@ -37,7 +37,6 @@ _HOST_PROBE = (
     "\"$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')\" "
     '"$(docker --version 2>/dev/null || true)"'
 )
-_CUSTOMER_DOCKER_PLAYBOOK = Path(__file__).parent / "customer_hosting" / "configure_docker.yml"
 
 
 @dataclass(frozen=True, slots=True)
@@ -364,12 +363,14 @@ class AnsibleCustomerVpsConfigurator(ServerConfigurator):
 
     def __init__(
         self,
+        playbook_path: Path,
         runner: ProcessRunner = _process,
         resolver: AddressResolver = _resolve_public_addresses,
         timeout_seconds: float = 1800,
         ansible_runner: AnsibleProcessRunner = _bounded_process,
     ) -> None:
         self._runner = runner
+        self._playbook_path = playbook_path
         self._resolver = resolver
         self._timeout_seconds = timeout_seconds
         self._ansible_runner = ansible_runner
@@ -385,7 +386,7 @@ class AnsibleCustomerVpsConfigurator(ServerConfigurator):
         if (
             server.status.value != "verified"
             or server.inspection is None
-            or not _CUSTOMER_DOCKER_PLAYBOOK.is_file()
+            or not self._playbook_path.is_file()
         ):
             raise ServerConfigurationError("Verified customer server configuration is unavailable.")
         try:
@@ -465,7 +466,7 @@ class AnsibleCustomerVpsConfigurator(ServerConfigurator):
                 str(inventory_file),
                 "--limit",
                 alias,
-                str(_CUSTOMER_DOCKER_PLAYBOOK),
+                str(self._playbook_path),
                 "--extra-vars",
                 f"@{variables_file}",
             ]

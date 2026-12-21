@@ -42,12 +42,16 @@ jobs:
         run: |
           set -euo pipefail
           terraform fmt -check -recursive infrastructure/terraform
-          for root in state-bootstrap aws-platform aws-customer-vps local; do
+          for root in state-bootstrap aws-platform local; do
             echo "Validating infrastructure/terraform/$root"
             terraform -chdir="infrastructure/terraform/$root" init \
               -backend=false -input=false -lockfile=readonly
             terraform -chdir="infrastructure/terraform/$root" validate
           done
+          customer_blueprint="src/worker/templates/terraform/aws-customer-vps/1.0.0"
+          terraform fmt -check -recursive "$customer_blueprint"
+          terraform -chdir="$customer_blueprint" init -backend=false -input=false -lockfile=readonly
+          terraform -chdir="$customer_blueprint" validate
 
   backend:
     runs-on: ubuntu-latest
@@ -129,8 +133,8 @@ jobs:
       - name: Validate customer VPS Ansible playbook syntax
         run: >-
           uv run --frozen ansible-playbook --syntax-check
-          --inventory 'localhost,'
-          src/hub/infra/infrastructure/customer_hosting/configure_docker.yml
+          --inventory 'customer_vps,'
+          src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml
       - name: Test local development command routing
         run: uv run --frozen python -m unittest discover -s scripts/tests -v
       - name: Start OPA for integration tests
@@ -144,7 +148,7 @@ jobs:
           trap cleanup_opa EXIT
           docker run --detach --name platform-ci-opa \
             --publish 127.0.0.1:8181:8181 \
-            --volume "$GITHUB_WORKSPACE/infrastructure/policies:/policies:ro" \
+            --volume "$GITHUB_WORKSPACE/policies:/policies:ro" \
             openpolicyagent/opa:1.0.1-static run --server --addr=0.0.0.0:8181 /policies
           ready=false
           for attempt in $(seq 1 60); do
@@ -166,16 +170,16 @@ jobs:
             exit 1
           fi
           uv run --frozen pytest -q
-          docker run --rm --volume "$GITHUB_WORKSPACE/infrastructure/policies:/policies:ro" \
+          docker run --rm --volume "$GITHUB_WORKSPACE/policies:/policies:ro" \
             openpolicyagent/opa:1.0.1-static check --strict /policies
-          docker run --rm --volume "$GITHUB_WORKSPACE/infrastructure/policies:/policies:ro" \
+          docker run --rm --volume "$GITHUB_WORKSPACE/policies:/policies:ro" \
             openpolicyagent/opa:1.0.1-static test /policies
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build and validate customer infrastructure worker
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: infrastructure/Dockerfile
+          file: Dockerfile.infrastructure-worker
           target: infrastructure-runtime
           load: true
           tags: devops-hub-infrastructure-worker:ci

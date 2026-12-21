@@ -484,6 +484,8 @@ def test_ansible_configuration_uses_ephemeral_key_and_pinned_nonstandard_port():
         now=NOW,
     )
     configurator = AnsibleCustomerVpsConfigurator(
+        Path(__file__).parents[2]
+        / "src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml",
         runner=ssh_runner,
         resolver=resolve_public_host,
         ansible_runner=ansible_runner,

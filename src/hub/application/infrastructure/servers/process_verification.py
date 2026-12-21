@@ -12,6 +12,7 @@ from hub.application.interfaces.infrastructure import (
 )
 from hub.application.messages.infrastructure import ServerVerificationRequested
 from hub.domain.errors import DomainError
+from hub.domain.execution.claim import claim_is_expired
 from hub.domain.infrastructure.server_verification import (
     ServerVerificationStatus,
 )
@@ -43,10 +44,8 @@ class ProcessServerVerificationHandler:
             return
         operation = candidate.operation
         now = candidate.observed_at
-        reclaimable = (
-            operation.status is ServerVerificationStatus.RUNNING
-            and operation.claim_expires_at is not None
-            and operation.claim_expires_at <= now
+        reclaimable = operation.status is ServerVerificationStatus.RUNNING and claim_is_expired(
+            claim_expires_at=operation.claim_expires_at, now=now
         )
         if operation.status is ServerVerificationStatus.RUNNING and not reclaimable:
             return
@@ -136,7 +135,7 @@ class ProcessServerVerificationHandler:
                 continue
             operation = candidate.operation
             if operation.status is ServerVerificationStatus.RUNNING and (
-                operation.claim_expires_at is None or operation.claim_expires_at > now
+                not claim_is_expired(claim_expires_at=operation.claim_expires_at, now=now)
             ):
                 continue
             if operation.deadline_at <= now or operation.attempts >= 3:

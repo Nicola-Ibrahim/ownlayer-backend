@@ -306,16 +306,20 @@ def _github_deployment_workflow(service: Service, blueprint: HostingBlueprint) -
 
 
 def _render_workflow_template(filename: str, service: Service, blueprint: HostingBlueprint) -> str:
-    template = (
-        package_files(__package__)
-        .joinpath(
+    if filename == "build-workflow.yml":
+        version = "1.0.0" if blueprint.version == "1.0.0" else "1.1.0"
+        template_path = ("templates", "delivery", "github-actions", "build", f"{version}.yml")
+    elif filename == "deployment-workflow.yml":
+        template_path = (
             "templates",
-            "fastapi-vps-postgresql",
-            blueprint.version,
-            filename,
+            "delivery",
+            "github-actions",
+            "deployment",
+            f"{blueprint.version}.yml",
         )
-        .read_text(encoding="utf-8")
-    )
+    else:
+        raise ValueError(f"Unsupported hosting workflow template: {filename}")
+    template = package_files(__package__).joinpath(*template_path).read_text(encoding="utf-8")
     specification = service.specification
     replacements = {
         "@@SERVICE_ID@@": str(service.id),
@@ -421,12 +425,16 @@ def _render_static_template(
     blueprint: HostingBlueprint,
     replacements: dict[str, str] | None = None,
 ) -> str:
+    version = blueprint.version
+    if filename in {"backup-postgres.sh", "restore-postgres.sh"}:
+        version = "1.0.0"
     template = (
         package_files(__package__)
         .joinpath(
             "templates",
+            "blueprints",
             "fastapi-vps-postgresql",
-            blueprint.version,
+            version,
             filename,
         )
         .read_text(encoding="utf-8")

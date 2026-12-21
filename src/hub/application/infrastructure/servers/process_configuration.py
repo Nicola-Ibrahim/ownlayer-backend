@@ -12,6 +12,7 @@ from hub.application.interfaces.infrastructure import (
 )
 from hub.application.messages.infrastructure import ServerConfigurationRequested
 from hub.domain.errors import DomainError
+from hub.domain.execution.claim import claim_is_expired
 from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationStatus,
@@ -44,10 +45,8 @@ class ProcessServerConfigurationHandler:
             return
         operation = candidate.operation
         now = candidate.observed_at
-        reclaimable = (
-            operation.status is ServerConfigurationStatus.RUNNING
-            and operation.claim_expires_at is not None
-            and operation.claim_expires_at <= now
+        reclaimable = operation.status is ServerConfigurationStatus.RUNNING and claim_is_expired(
+            claim_expires_at=operation.claim_expires_at, now=now
         )
         if operation.status is ServerConfigurationStatus.RUNNING and not reclaimable:
             return
@@ -140,7 +139,7 @@ class ProcessServerConfigurationHandler:
                 continue
             operation = candidate.operation
             if operation.status is ServerConfigurationStatus.RUNNING and (
-                operation.claim_expires_at is None or operation.claim_expires_at > now
+                not claim_is_expired(claim_expires_at=operation.claim_expires_at, now=now)
             ):
                 continue
             try:

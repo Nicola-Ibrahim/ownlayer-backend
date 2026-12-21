@@ -1,6 +1,7 @@
-# The build context contains the backend, policy files, and approved Terraform blueprint.
+# Keep the backend and its runtime-owned assets available to both image builds.
 *
 !Dockerfile
+!Dockerfile.infrastructure-worker
 !pyproject.toml
 !uv.lock
 !README.md
@@ -10,22 +11,10 @@
 !migrations/
 !migrations/**
 !scripts/
-scripts/*
-!scripts/docker/
-scripts/docker/*
-!scripts/docker/migrate.sh
-!scripts/docker/process-healthcheck.py
-!infrastructure/
-infrastructure/*
-!infrastructure/Dockerfile
-!infrastructure/policies/
-infrastructure/policies/*
-!infrastructure/policies/*.rego
-!infrastructure/terraform/
-infrastructure/terraform/*
-!infrastructure/terraform/aws-customer-vps/
-infrastructure/terraform/aws-customer-vps/*
-!infrastructure/terraform/aws-customer-vps/**
+!scripts/**
+!policies/
+!policies/*.rego
+
 **/__pycache__
 **/.pytest_cache
 **/.ruff_cache
@@ -35,6 +24,8 @@ infrastructure/terraform/aws-customer-vps/*
 **/coverage
 **/dist
 **/build
+!src/hub/infra/hosting/templates/delivery/github-actions/build/
+!src/hub/infra/hosting/templates/delivery/github-actions/build/**
 **/.venv
 **/.env
 **/.env.*

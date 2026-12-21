@@ -15,7 +15,7 @@ terraform {
 
 locals {
   emulator_endpoint = "https://127.0.0.1:9297"
-  emulator_files    = "${path.module}/../../emulator/.local/9297"
+  emulator_files    = "${path.module}/../../../scripts/development/aws-emulator/.local/9297"
 
   # Nonempty fallback values let validate run offline and prevent ambient
   # credentials from being used when the emulator has not generated its keys.

@@ -64,8 +64,8 @@ class InfrastructureWorkerProvider(Provider):
         )
 
     @provide(scope=Scope.APP, provides=ServerConfigurator)
-    def server_configurator(self) -> ServerConfigurator:
-        return AnsibleCustomerVpsConfigurator()
+    def server_configurator(self, settings: InfrastructureWorkerSettings) -> ServerConfigurator:
+        return AnsibleCustomerVpsConfigurator(settings.customer_vps_playbook_path)
 
     @provide(scope=Scope.APP)
     def configuration_handler(

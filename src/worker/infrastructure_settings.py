@@ -23,7 +23,10 @@ class InfrastructureWorkerSettings(BaseSettings):
     )
     terraform_execution_enabled: bool = False
     terraform_binary_path: Path = Path("/usr/local/bin/terraform")
-    terraform_blueprint_path: Path = Path("/app/infrastructure/terraform/aws-customer-vps")
+    terraform_blueprint_path: Path = Path("/app/worker/templates/terraform/aws-customer-vps/1.0.0")
+    customer_vps_playbook_path: Path = Path(
+        "/app/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
+    )
 
     @model_validator(mode="after")
     def valid_configuration(self) -> "InfrastructureWorkerSettings":

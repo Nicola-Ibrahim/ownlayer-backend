@@ -511,6 +511,55 @@ def test_current_blueprint_uses_ownlayer_customer_configuration_names():
     assert any("developers-hub-deploy" in item.content for item in files)
 
 
+def test_versioned_templates_share_only_byte_identical_assets():
+    project_id, repository_id = uuid4(), uuid4()
+    service = _service(project_id, repository_id)
+    parameters = HostingBlueprintParameters(
+        service_id=service.id,
+        development_environment_id=uuid4(),
+        production_environment_id=uuid4(),
+        development_server_id=uuid4(),
+        production_server_id=uuid4(),
+        development_domain="dev.example.com",
+        production_domain="prod.example.com",
+        development_host_key_fingerprint=FINGERPRINT,
+        production_host_key_fingerprint=FINGERPRINT,
+    )
+    blueprints = (
+        FASTAPI_VPS_POSTGRESQL_V1_0,
+        FASTAPI_VPS_POSTGRESQL,
+        FASTAPI_VPS_POSTGRESQL_V1_2,
+    )
+    rendered = {
+        blueprint.version: {
+            item.path: item.content
+            for item in FastApiVpsHostingConfigurationRenderer().render(
+                blueprint=blueprint,
+                service=service,
+                parameters=parameters,
+                source_inspection=_source_inspection(),
+            )
+        }
+        for blueprint in blueprints
+    }
+
+    for path in (
+        "deployment/scripts/backup-postgres.sh",
+        "deployment/scripts/restore-postgres.sh",
+    ):
+        assert rendered["1.0.0"][path] == rendered["1.1.0"][path]
+        assert rendered["1.1.0"][path] == rendered["1.2.0"][path]
+    build_path = ".github/workflows/developers-hub-build.yml"
+    assert rendered["1.1.0"][build_path] == rendered["1.2.0"][build_path]
+    assert rendered["1.0.0"][build_path] != rendered["1.1.0"][build_path]
+    deploy_path = ".github/workflows/developers-hub-deploy.yml"
+    assert rendered["1.1.0"][deploy_path] != rendered["1.2.0"][deploy_path]
+    assert (
+        rendered["1.1.0"]["deployment/OPERATIONS.md"]
+        != rendered["1.2.0"]["deployment/OPERATIONS.md"]
+    )
+
+
 def test_previous_blueprint_keeps_legacy_paths_for_reproducibility():
     project_id, repository_id = uuid4(), uuid4()
     service = _service(project_id, repository_id)

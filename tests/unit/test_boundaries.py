@@ -159,11 +159,6 @@ def violation(module, target):
         layer_parts = module_parts[1:2]
         if module_context == "hub" and target.startswith("identity.contracts"):
             return False  # Identity's published authentication and account contract.
-        if (
-            module.startswith(module_context + ".infra.provisioning.workers.")
-            and other == "backend"
-        ):
-            return False
         if target in {
             "shared.application.interfaces.unit_of_work",
             "shared.application.interfaces.unit_of_work.UnitOfWork",
@@ -407,7 +402,7 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
         ),
         (
             "worker.composition",
-            "from hub.infra.worker_provider import ResourceWorkerProvider",
+            "from worker.providers import ApplicationWorkerProvider",
             False,
         ),
         (

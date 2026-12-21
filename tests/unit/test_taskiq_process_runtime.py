@@ -18,6 +18,13 @@ from taskiq_redis import ListRedisScheduleSource, RedisStreamBroker
 from hub.application.delivery.builds.process import BuildWorkerHandler
 from hub.application.delivery.builds.process_customer import CustomerWorkflowBuildWorker
 from hub.application.delivery.deployments.process import DeploymentWorkerHandler
+from hub.application.environments.maintenance import (
+    CleanupPullRequestPreviewsHandler,
+    ExpireEnvironmentInstancesHandler,
+    PreviewCleanupExecution,
+    SweepClosedPullRequestPreviewsHandler,
+)
+from hub.application.environments.process_preview_deployment import RecoverPreviewDeploymentsHandler
 from hub.application.interfaces.delivery import (
     BuildExecutionQueue,
     BuildSourceProvider,
@@ -57,7 +64,6 @@ from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
 from hub.infra.persistence.outbox import enqueue_hub_message
 from shared.db.settings import DatabaseSettings
-from shared.taskiq.publisher import TaskiqOutboxPublisher
 from worker.broker import broker
 from worker.composition import (
     WorkerBackendSettings,
@@ -66,6 +72,7 @@ from worker.composition import (
     start_worker,
 )
 from worker.infrastructure_broker import broker as infrastructure_broker
+from worker.outbox_publisher import TaskiqOutboxPublisher
 from worker.scheduler import scheduler
 from worker.settings import TaskiqSettings
 from worker.subscribers import builds as _build_subscribers
@@ -199,7 +206,8 @@ forbidden = [
     name for name in sys.modules
     if name == 'taskiq' or name.startswith('taskiq.')
     or name == 'taskiq_redis' or name.startswith('taskiq_redis.')
-    or name == 'shared.taskiq' or name.startswith('shared.taskiq.')
+    or name == 'worker.outbox_publisher'
+    or name.startswith('worker.outbox_publisher.')
     or name == 'dishka.integrations.taskiq'
 ]
 assert not forbidden, f'Taskiq modules loaded in API process: {forbidden}'
@@ -247,6 +255,25 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
             )
             assert isinstance(
                 await request_container.get(DeploymentWorkerHandler), DeploymentWorkerHandler
+            )
+            assert isinstance(
+                await request_container.get(PreviewCleanupExecution), PreviewCleanupExecution
+            )
+            assert isinstance(
+                await request_container.get(ExpireEnvironmentInstancesHandler),
+                ExpireEnvironmentInstancesHandler,
+            )
+            assert isinstance(
+                await request_container.get(CleanupPullRequestPreviewsHandler),
+                CleanupPullRequestPreviewsHandler,
+            )
+            assert isinstance(
+                await request_container.get(SweepClosedPullRequestPreviewsHandler),
+                SweepClosedPullRequestPreviewsHandler,
+            )
+            assert isinstance(
+                await request_container.get(RecoverPreviewDeploymentsHandler),
+                RecoverPreviewDeploymentsHandler,
             )
             assert await request_container.get(ResourceWorkerHandler | None) is None
         assert await container.get(ProvisioningQueue | None) is None

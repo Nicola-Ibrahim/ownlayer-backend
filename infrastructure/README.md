@@ -12,9 +12,13 @@
 
 This Terraform configuration describes an **optional AWS hosting target**. It is not required for the local demonstration and does not constitute an automated production deployment.
 
-Platform operations owns the hosting and local workspace configuration, backup
-and recovery tools, OPA deployment, and Prometheus configuration and alerts.
-Backend authorization owns the Rego decision rules and tests in [policies/](policies/).
+This directory contains Ownlayer platform deployment and operations assets only.
+Local development tooling is under `scripts/development/`; customer VPS
+provisioning blueprints are versioned under `src/worker/templates/`.
+
+Platform operations owns the hosting configuration, backup and recovery tools,
+and Prometheus configuration and alerts. Application authorization rules and
+tests live in the repository-level [policies/](../policies/) directory.
 Platform owns the execution of developer-requested resources through
 its [provisioning infrastructure](../src/hub/infra/provisioning/).
 

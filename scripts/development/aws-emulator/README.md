@@ -6,14 +6,14 @@ BuildKit selects the latest official AWS Emulator RPM for Apple Silicon
 [AWS Emulator Docker guide](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-docker.html).
 
 ```sh
-mkdir -p -m 700 infrastructure/emulator/.local
-docker compose -f infrastructure/emulator/compose.yaml build --pull --no-cache
-docker compose -f infrastructure/emulator/compose.yaml up -d
+mkdir -p -m 700 scripts/development/aws-emulator/.local
+docker compose -f scripts/development/aws-emulator/compose.yaml build --pull --no-cache
+docker compose -f scripts/development/aws-emulator/compose.yaml up -d
 ```
 
 Compose publishes HTTPS only at `127.0.0.1:9297`. Authentication remains
 enabled and telemetry is disabled. The bind mount stores the emulator's
-generated credentials and CA certificate in `infrastructure/emulator/.local/9297/`
+generated credentials and CA certificate in `scripts/development/aws-emulator/.local/9297/`
 outside the container. Git and the Docker build exclude the mounted directory.
 The emulator can remove these per-run files on clean shutdown and regenerate
 them on startup. Emulated resources are held in memory.
@@ -25,7 +25,7 @@ With AWS CLI installed, wait for the CA file to appear, then run:
 ```sh
 (
   set -eu
-  runtime="$PWD/infrastructure/emulator/.local/9297"
+  runtime="$PWD/scripts/development/aws-emulator/.local/9297"
   curl --noproxy '*' -fsS --cacert "$runtime/ca.pem" \
     https://127.0.0.1:9297/__admin/health
   account="$(env -i PATH="$PATH" \
@@ -66,4 +66,4 @@ This root keeps its state in a separate local backend.
 )
 ```
 
-Stop the emulator with `docker compose -f infrastructure/emulator/compose.yaml down`.
+Stop the emulator with `docker compose -f scripts/development/aws-emulator/compose.yaml down`.

@@ -63,4 +63,4 @@ Project roles are `admin` and `developer`. Repository roles are `editor` and `vi
 
 Identity self-service actions use the authenticated user as the subject and resource owner. Login and password setup completion are public use cases. Browser-session validation is a security operation at `IdentityFacade.authenticate()`, not a CQRS query. CSRF recovery uses the cookie-backed session plus validated origin and OPA ownership checks. Internal account operations use the trusted Facade entry point; browser dispatch rejects internal messages. OPA authorizes those internal actions using the fixed system identity. See [Identity use cases](identity-use-cases.md) for the full input, dependency, result, and authorization inventory.
 
-Sources: [HubFacade](../../src/hub/infra/facade.py) · [IdentityFacade contract](../../src/identity/contracts.py) · [Facts reader](../../src/hub/infra/persistence/authorization_facts.py) · [Policies](../../infrastructure/policies/)
+Sources: [HubFacade](../../src/hub/infra/facade.py) · [IdentityFacade contract](../../src/identity/contracts.py) · [Facts reader](../../src/hub/infra/persistence/authorization_facts.py) · [Policies](../../policies/)

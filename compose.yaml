@@ -187,7 +187,7 @@ x-infrastructure-worker: &infrastructure-worker
   image: ${INFRASTRUCTURE_IMAGE:-devops-hub-infrastructure:local}
   build:
     context: .
-    dockerfile: infrastructure/Dockerfile
+    dockerfile: Dockerfile.infrastructure-worker
     target: infrastructure-runtime
   restart: unless-stopped
   init: true

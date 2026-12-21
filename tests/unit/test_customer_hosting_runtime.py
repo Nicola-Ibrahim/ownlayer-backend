@@ -12,7 +12,7 @@ ROOT = Path(__file__).parents[2]
 
 
 def test_customer_docker_playbook_is_packaged_and_fails_closed_on_existing_installations() -> None:
-    playbook = ROOT / "src/hub/infra/infrastructure/customer_hosting/configure_docker.yml"
+    playbook = ROOT / "src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
     assert playbook.is_file()
     parsed = yaml.safe_load(playbook.read_text())
     assert len(parsed) == 1
@@ -75,7 +75,7 @@ def test_customer_docker_playbook_is_packaged_and_fails_closed_on_existing_insta
 def test_customer_firewall_preserves_existing_policy_and_allows_only_the_runtime_ports(
     monkeypatch, capsys
 ) -> None:
-    playbook = ROOT / "src/hub/infra/infrastructure/customer_hosting/configure_docker.yml"
+    playbook = ROOT / "src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
     parsed = yaml.safe_load(playbook.read_text())[0]
     pre_tasks = {task["name"]: task for task in parsed["pre_tasks"]}
     tasks = {task["name"]: task for task in parsed["tasks"]}
@@ -130,7 +130,7 @@ def test_customer_firewall_preserves_existing_policy_and_allows_only_the_runtime
 def test_rootless_subordinate_id_ranges_skip_ranges_assigned_to_other_users(
     monkeypatch, capsys
 ) -> None:
-    playbook = ROOT / "src/hub/infra/infrastructure/customer_hosting/configure_docker.yml"
+    playbook = ROOT / "src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
     parsed = yaml.safe_load(playbook.read_text())[0]
     task = next(
         task
@@ -158,14 +158,14 @@ def test_rootless_subordinate_id_ranges_skip_ranges_assigned_to_other_users(
 
 def test_only_the_infrastructure_worker_gets_ansible_and_ssh_tools() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text()
-    infrastructure_dockerfile = (ROOT / "infrastructure/Dockerfile").read_text()
+    infrastructure_dockerfile = (ROOT / "Dockerfile.infrastructure-worker").read_text()
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
     worker = compose["services"]["infrastructure-worker"]
     scheduler = compose["services"]["infrastructure-scheduler"]
 
     assert worker["build"]["target"] == "infrastructure-runtime"
-    assert worker["build"]["dockerfile"] == "infrastructure/Dockerfile"
+    assert worker["build"]["dockerfile"] == "Dockerfile.infrastructure-worker"
     assert "INFRASTRUCTURE_IMAGE" in worker["image"]
     assert scheduler["image"].startswith("${API_IMAGE")
     assert "ansible" not in dockerfile.lower()
@@ -183,7 +183,8 @@ def test_only_the_infrastructure_worker_gets_ansible_and_ssh_tools() -> None:
     )
     assert "ansible-playbook --syntax-check" in syntax_check["run"]
     assert (
-        "src/hub/infra/infrastructure/customer_hosting/configure_docker.yml" in syntax_check["run"]
+        "src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
+        in syntax_check["run"]
     )
 
 

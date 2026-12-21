@@ -10,7 +10,7 @@ from hub.infra.delivery.registry_auth import (
     RegistryAuthenticationError,
     StaticRegistryAuthenticator,
 )
-from hub.infra.worker_provider import _registry_authenticator
+from worker.providers import _registry_authenticator
 
 
 class EcrClientFake:

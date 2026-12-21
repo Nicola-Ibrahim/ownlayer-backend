@@ -18,9 +18,9 @@ from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
 from shared.outbox import OutboxRelay
-from shared.taskiq.publisher import TaskiqOutboxPublisher
 from worker.broker import broker
 from worker.infrastructure_broker import broker as infrastructure_broker
+from worker.outbox_publisher import TaskiqOutboxPublisher
 from worker.settings import TaskiqSettings
 
 _LOGGER = logging.getLogger(__name__)

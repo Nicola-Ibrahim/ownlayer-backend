@@ -1,108 +1,20 @@
 """Minimal Taskiq process composition root."""
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import Sequence
 
-from dishka import AsyncContainer, Provider, Scope, make_async_container, provide
+from dishka import AsyncContainer, Provider, make_async_container
 from dishka.integrations.taskiq import TaskiqProvider
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend_settings import BackendSettings
-from hub.application.environments.delete_instance import DeleteEnvironmentInstanceHandler
-from hub.application.environments.maintenance import (
-    CleanupPullRequestPreviewsHandler,
-    ExpireEnvironmentInstancesHandler,
-    SweepClosedPullRequestPreviewsHandler,
-)
-from hub.application.environments.process_preview_deployment import (
-    ProcessPreviewDeploymentHandler,
-    RecoverPreviewDeploymentsHandler,
-)
-from hub.application.interfaces.outbox import OutboxRecovery
-from hub.application.interfaces.source_control import GitHubDeliveryProvider
-from hub.domain.resources.target import InfrastructureTarget
 from hub.infra.credentials_provider import ResourceCredentialProvider
-from hub.infra.persistence.execution.environments import SQLAlchemyPreviewCleanupExecution
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
-from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
-from hub.infra.persistence.repositories.resource import SQLAlchemyResourceRepository
-from hub.infra.worker_provider import ResourceWorkerProvider
 from identity.infra.persistence.models import user as _identity_user_models
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
+from worker.providers import ApplicationWorkerProvider, WorkerExecutionProvider
 from worker.settings import TaskiqSettings, WorkerBackendSettings
-
-
-class WorkerExecutionProvider(Provider):
-    """Compose short transactional application handlers for worker messages."""
-
-    @provide(scope=Scope.REQUEST)
-    async def delete_environment_instance_handler(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-    ) -> AsyncIterator[DeleteEnvironmentInstanceHandler]:
-        async with sessions() as session, session.begin():
-            yield DeleteEnvironmentInstanceHandler(
-                environments=SQLAlchemyEnvironmentInstanceRepository(session),
-                builds=SQLAlchemyBuildRepository(session),
-                resources=SQLAlchemyResourceRepository(session),
-                deployments=SQLAlchemyDeploymentRepository(session),
-                outbox=SQLAlchemyTransactionalOutbox(session),
-            )
-
-    @provide(scope=Scope.REQUEST)
-    def expire_environment_instances_handler(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-    ) -> ExpireEnvironmentInstancesHandler:
-        return ExpireEnvironmentInstancesHandler(SQLAlchemyPreviewCleanupExecution(sessions))
-
-    @provide(scope=Scope.REQUEST)
-    def cleanup_pull_request_previews_handler(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-    ) -> CleanupPullRequestPreviewsHandler:
-        return CleanupPullRequestPreviewsHandler(SQLAlchemyPreviewCleanupExecution(sessions))
-
-    @provide(scope=Scope.REQUEST)
-    def sweep_closed_pull_request_previews_handler(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        github: GitHubDeliveryProvider,
-    ) -> SweepClosedPullRequestPreviewsHandler:
-        return SweepClosedPullRequestPreviewsHandler(
-            SQLAlchemyPreviewCleanupExecution(sessions),
-            github,
-        )
-
-    @provide(scope=Scope.REQUEST)
-    async def preview_deployment_handler(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        target: InfrastructureTarget,
-    ) -> AsyncIterator[ProcessPreviewDeploymentHandler]:
-        async with sessions() as session, session.begin():
-            yield ProcessPreviewDeploymentHandler(
-                builds=SQLAlchemyBuildRepository(session),
-                deployments=SQLAlchemyDeploymentRepository(session),
-                environments=SQLAlchemyEnvironmentInstanceRepository(session),
-                outbox=SQLAlchemyTransactionalOutbox(session),
-                target=target,
-            )
-
-    @provide(scope=Scope.REQUEST)
-    async def recover_preview_deployments_handler(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        recovery: OutboxRecovery,
-    ) -> AsyncIterator[RecoverPreviewDeploymentsHandler]:
-        async with sessions() as session, session.begin():
-            yield RecoverPreviewDeploymentsHandler(
-                SQLAlchemyEnvironmentInstanceRepository(session), recovery
-            )
 
 
 def make_worker_container(
@@ -129,7 +41,7 @@ def make_worker_container(
         RuntimeContext(),
         DatabaseProvider(),
         ResourceCredentialProvider(),
-        ResourceWorkerProvider(),
+        ApplicationWorkerProvider(),
         WorkerExecutionProvider(),
         TaskiqProvider(),
         *overrides,

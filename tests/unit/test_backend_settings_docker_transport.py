@@ -12,10 +12,10 @@ import hub.infra.provisioning.adapters.aws_rds_postgres as aws_rds_provider
 import hub.infra.provisioning.adapters.docker_postgres as docker_provider
 from backend_settings import BackendSettings
 from hub.domain.resources.target import TargetCapability
-from hub.infra.worker_provider import ResourceWorkerProvider
 from hub.module import HubModule
 from shared.mediator import HandlerRegistry
 from worker.composition import WorkerBackendSettings
+from worker.providers import ApplicationWorkerProvider
 
 
 def values(**overrides: object) -> dict[str, object]:
@@ -46,7 +46,7 @@ def test_docker_over_plaintext_tcp_is_rejected() -> None:
 
 def test_resource_worker_adapters_remain_inactive_until_a_provider_is_enabled() -> None:
     settings = BackendSettings(**values())
-    providers = ResourceWorkerProvider()
+    providers = ApplicationWorkerProvider()
 
     assert providers.provisioning_queue(None, settings, None) is None
     assert list(providers.resource_providers(settings)) == [{}]
@@ -198,7 +198,7 @@ def test_ec2_worker_passes_allowed_peer_groups_to_provider(monkeypatch) -> None:
         "from_aws_default_chain",
         lambda **kwargs: captured.update(kwargs) or FakeProvider(),
     )
-    providers = ResourceWorkerProvider().resource_providers(settings)
+    providers = ApplicationWorkerProvider().resource_providers(settings)
     configured = next(providers)
 
     assert tuple(configured) == (settings.ec2_vm_target_id,)
@@ -294,7 +294,7 @@ def test_rds_worker_adapter_is_constructed_from_configuration_without_live_aws(m
         "from_aws_default_chain",
         create_provider,
     )
-    providers = ResourceWorkerProvider().resource_providers(settings)
+    providers = ApplicationWorkerProvider().resource_providers(settings)
     configured = next(providers)
     assert tuple(configured) == ("aws-rds",)
     assert captured["region"] == "eu-central-1"
@@ -377,7 +377,7 @@ def test_worker_scope_closes_docker_client_and_removes_tls_material(monkeypatch)
         )
     )
 
-    provider_scope = ResourceWorkerProvider().resource_providers(settings)
+    provider_scope = ApplicationWorkerProvider().resource_providers(settings)
     providers = next(provider_scope)
     provider = providers[settings.docker_target_id]
     directory = provider._tls_directory.name
@@ -491,7 +491,7 @@ def test_worker_image_builder_owns_tls_files_and_client_lifecycle(monkeypatch) -
         def close(self):
             state["closed"] = True
 
-    monkeypatch.setattr("hub.infra.worker_provider.DockerImageBuilder", Builder)
+    monkeypatch.setattr("worker.providers.DockerImageBuilder", Builder)
     settings = WorkerBackendSettings(
         **build_values(
             build_tls_ca_pem="trusted-ca",
@@ -502,7 +502,7 @@ def test_worker_image_builder_owns_tls_files_and_client_lifecycle(monkeypatch) -
         )
     )
 
-    builder_scope = ResourceWorkerProvider().image_builder(settings)
+    builder_scope = ApplicationWorkerProvider().image_builder(settings)
     next(builder_scope)
     arguments = state["arguments"]
     assert arguments["docker_url"] == "https://builder.internal:2376"
