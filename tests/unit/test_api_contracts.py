@@ -269,7 +269,7 @@ def test_github_manual_credential_submission_contract_is_removed():
 def test_nginx_sends_github_webhooks_directly_to_the_backend():
     template = (
         Path(__file__).parents[2]
-        / "infrastructure/ansible/hosting/roles/nginx/templates/app_nginx.conf.j2"
+        / "deployment/ansible/hosting/roles/nginx/templates/app_nginx.conf.j2"
     ).read_text()
 
     webhook_location = template.split("location = /api/v1/webhooks/github {", 1)[1].split(

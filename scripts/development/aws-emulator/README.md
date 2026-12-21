@@ -59,7 +59,7 @@ This root keeps its state in a separate local backend.
     env -i PATH="$PATH" HOME="$HOME" \
       AWS_ENDPOINT_URL=https://127.0.0.1:9297 \
       AWS_EC2_METADATA_DISABLED=true \
-      terraform -chdir=infrastructure/terraform/local "$@"
+      terraform -chdir=deployment/terraform/local "$@"
   }
   local_terraform init
   local_terraform validate

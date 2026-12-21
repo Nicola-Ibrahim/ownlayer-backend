@@ -53,14 +53,21 @@ flowchart TB
         OPA["Policy Service<br/>OPA"]
         DB[("PostgreSQL<br/>Control-plane state")]
         Redis[("Redis<br/>Task broker")]
-        Worker["Taskiq Worker<br/>Relay, recovery and provisioning"]
+        Worker["Taskiq Worker<br/>Resource, delivery and source-control execution"]
+        InfrastructureWorker["Isolated Taskiq Worker<br/>Customer infrastructure execution"]
+        Relay["Outbox Relay"]
         Scheduler["Taskiq Scheduler"]
+        InfrastructureScheduler["Infrastructure Scheduler"]
         API -->|Evaluate policies| OPA
         API -->|SQL| DB
         Scheduler -->|Enqueue periodic tasks| Redis
+        InfrastructureScheduler -->|Enqueue recovery tasks| Redis
+        Relay -->|Read and claim outbox| DB
+        Relay -->|Publish committed messages| Redis
         Redis -->|Deliver tasks| Worker
-        Worker -->|Publish operation tasks| Redis
+        Redis -->|Deliver isolated tasks| InfrastructureWorker
         Worker -->|SQL| DB
+        InfrastructureWorker -->|SQL| DB
     end
     UI -->|HTTP / JSON| API
     API -->|REST| GitHub
@@ -176,7 +183,7 @@ Ownlayer login remains password and invitation based. GitHub is used only for re
 
 ## Runtime images
 
-Release builds publish separate immutable Ownlayer backend, infrastructure-worker and OPA images for `linux/amd64` and `linux/arm64`. Compose is a local development and integration-test stack only. AWS deployment uses independently deployed AWS services and does not consume this Compose file or a Compose OCI artifact. Runtime configuration remains in Doppler and is never baked into an image.
+Release builds publish separate immutable Ownlayer backend, infrastructure-worker and OPA images for `linux/amd64` and `linux/arm64`. Compose is a local development and integration-test stack only. Runtime configuration remains in Doppler and is never baked into an image. AWS deployment is a separate lifecycle; the existing EC2 host Terraform is transitional and is not the final runtime architecture.
 
 ## Code quality
 
@@ -216,12 +223,12 @@ Releases require a reviewed semantic version tag, configured release authorizati
 | `src/shared/` | Shared technical primitives |
 | `migrations/` | Database migrations |
 | `tests/` | Unit, integration and acceptance tests |
-| `infrastructure/` | Hosting, policy and operational configuration |
+| `deployment/` | Ownlayer platform deployment and operational configuration |
 | `scripts/` | Developer tooling |
 | `docs/` | Architecture documentation |
 
 ## Status
 
-The Hub includes project-scoped GitHub integrations, durable builds, container deployments, preview environments, database provisioning, and an optional AWS EC2 virtual-machine provider. Docker and EC2 adapters are configurable independently; EC2 is disabled by default. Resource operations, builds, and managed deployments expose bounded server-sent status streams; GitHub workflow runs remain available through scoped status and log queries. Unit and mocked-adapter tests pass, but remote Docker, registry, ingress, and AWS behavior have not been verified against live infrastructure. AWS Terraform describes an optional hosting target, not a confirmed live environment.
+The Hub includes project-scoped GitHub integrations, durable builds, container deployments, preview environments, database provisioning, and an optional AWS EC2 virtual-machine provider. Docker and EC2 adapters are configurable independently; EC2 is disabled by default. Resource operations, builds, and managed deployments expose bounded server-sent status streams; GitHub workflow runs remain available through scoped status and log queries. Unit and mocked-adapter tests pass, but remote Docker, registry, ingress, and AWS behavior have not been verified against live infrastructure. The existing EC2-host Terraform is a transitional single-host configuration, not the target AWS-native runtime architecture.
 
-[Architecture documentation](docs/README.md) · [Infrastructure guide](infrastructure/README.md)
+[Architecture documentation](docs/README.md) · [Platform deployment guide](deployment/README.md)

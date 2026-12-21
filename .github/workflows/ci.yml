@@ -41,12 +41,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          terraform fmt -check -recursive infrastructure/terraform
+          terraform fmt -check -recursive deployment/terraform
           for root in state-bootstrap aws-platform local; do
-            echo "Validating infrastructure/terraform/$root"
-            terraform -chdir="infrastructure/terraform/$root" init \
+            echo "Validating deployment/terraform/$root"
+            terraform -chdir="deployment/terraform/$root" init \
               -backend=false -input=false -lockfile=readonly
-            terraform -chdir="infrastructure/terraform/$root" validate
+            terraform -chdir="deployment/terraform/$root" validate
           done
           customer_blueprint="src/worker/templates/terraform/aws-customer-vps/1.0.0"
           terraform fmt -check -recursive "$customer_blueprint"

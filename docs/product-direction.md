@@ -699,9 +699,9 @@ Avoid proprietary deployment mechanisms that prevent customer independence.
 Reuse relevant patterns from:
 
 ```text
-infrastructure/ansible/hosting/
-infrastructure/ansible/requirements.yml
-infrastructure/scripts/
+deployment/ansible/hosting/
+deployment/ansible/requirements.yml
+deployment/scripts/
 ```
 
 The existing Ansible roles primarily configure Ownlayer's own hosting infrastructure.

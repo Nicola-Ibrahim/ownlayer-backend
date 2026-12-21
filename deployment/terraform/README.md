@@ -1,6 +1,9 @@
-# Optional AWS Docker host
+# Transitional AWS EC2 platform host
 
-The AWS target is optional. The local Docker demonstration has no AWS credential
+This Terraform root retains the existing single-host platform deployment for
+state continuity and operator-reviewed transition work. It is legacy/transitional,
+not the target AWS-native runtime architecture. CI validates this configuration;
+CI and release workflows do not apply it. The local Docker demonstration has no AWS credential
 dependency. Terraform creates one Ubuntu host, a VPC/public subnet, HTTPS/HTTP
 ingress, optional key-pair/CIDR-restricted SSH, an encrypted root disk, a separate
 encrypted persistent Docker data disk, one immutable ECR repository, instance ECR-pull/SSM roles, and narrowly trusted GitHub OIDC publish
@@ -16,11 +19,12 @@ are grouped by responsibility: `network.tf`, `compute.tf`, `storage.tf`, and
 `database.tf`, `redis.tf`, and `monitoring.tf` define optional managed services
 and host monitoring. Set `enable_managed_services = true` explicitly to request
 private RDS PostgreSQL and encrypted, TLS-enabled ElastiCache Redis. The default
-false value preserves the existing Compose database and broker. Do not copy
+false value preserves the legacy single-host PostgreSQL and Redis arrangement.
+Do not treat that deployment as the final AWS runtime. Do not copy
 credentials into Terraform variables: RDS manages the master password in
 Secrets Manager, and application URLs belong in Doppler.
 
-`terraform fmt -check -recursive infrastructure/terraform` and a backend-free
+`terraform fmt -check -recursive deployment/terraform` and a backend-free
 `terraform init` plus `terraform validate` are run by CI for all four roots.
 These are static/provider-schema checks and do not replace an account-specific
 review of quotas, engine availability, network reachability, IAM trust, cost,
@@ -34,7 +38,7 @@ back it up; this directory intentionally has no remote backend. Review cost and
 retention before applying either configuration.
 
 ```sh
-cd infrastructure/terraform/state-bootstrap
+cd deployment/terraform/state-bootstrap
 terraform init
 terraform plan -var='state_bucket_name=<globally-unique-name>'
 # Apply only after reviewing the plan and approving AWS access.
@@ -55,11 +59,26 @@ VPN /32 or another approved CIDR. SSM is the deploy path and database ports are
 never public.
 
 ```sh
-cd infrastructure/terraform/aws-platform
+cd deployment/terraform/aws-platform
 terraform init -backend-config=backend.hcl
 terraform fmt -check -recursive
-terraform plan -var-file=private.tfvars
+terraform plan -var-file=private.tfvars -out=platform.tfplan
 ```
+
+Review the exact saved plan, verify region, instance and storage cost, GitHub
+OIDC trust, SSH CIDRs and the persistent data-volume plan, and obtain the
+operator approval required for this environment. Only after approval, apply
+that reviewed plan from the same configured backend:
+
+```bash
+terraform apply platform.tfplan
+rm -f platform.tfplan
+```
+
+This is a manual infrastructure lifecycle. CI and image releases never run
+these commands. Keep plan files private because they may contain sensitive
+values; do not commit state, credentials, real private variables, plans or
+locally configured backend files.
 
 Configure GitHub repository variables from Terraform outputs:
 
@@ -127,7 +146,7 @@ snapshots for managed PostgreSQL.
 
 For single-host recovery, the scheduled backup encrypts the PostgreSQL dump with
 the operator's age public recipient before upload. The
-`infrastructure/scripts/restore-control-plane.sh` utility requires the separately
+`deployment/scripts/restore-control-plane.sh` utility requires the separately
 held age identity, verifies decryption and archive readability, and restores into
 a disposable isolated PostgreSQL container; it does not overwrite the live
 database. A real recovery still requires an operator-reviewed cutover to a
@@ -151,7 +170,7 @@ aws s3 cp "s3://${backup_bucket}/control-plane/${backup_name}" "$restore_dir/"
 aws s3 cp "s3://${backup_bucket}/control-plane/${backup_name}.sha256" "$restore_dir/"
 (cd "$restore_dir" && sha256sum --check "${backup_name}.sha256")
 AGE_IDENTITY_FILE="/secure/operator/ownlayer-age-identity" \
-  infrastructure/scripts/restore-control-plane.sh "$restore_dir/$backup_name"
+  deployment/scripts/restore-control-plane.sh "$restore_dir/$backup_name"
 rm -rf "$restore_dir"
 ```
 

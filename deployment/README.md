@@ -1,6 +1,6 @@
-# ☁️ Ownlayer Infrastructure Hosting
+# Ownlayer Platform Deployment and Operations
 
-**Optional Terraform infrastructure for a Docker-based platform host.**
+**Transitional configuration for the existing single-host platform deployment.**
 
 `Terraform 1.10.5` · `AWS` · `EC2` · `EBS` · `ECR` · `S3` · `IAM / OIDC`
 
@@ -10,7 +10,7 @@
 
 ## Scope
 
-This Terraform configuration describes an **optional AWS hosting target**. It is not required for the local demonstration and does not constitute an automated production deployment.
+This directory contains deployment and operations configuration for Ownlayer itself. The AWS EC2 Terraform root is a **legacy/transitional single-host target** retained for state and operational continuity. It is not the target AWS-native runtime architecture, and no active release or CI workflow deploys or applies it.
 
 This directory contains Ownlayer platform deployment and operations assets only.
 Local development tooling is under `scripts/development/`; customer VPS
@@ -107,4 +107,4 @@ The EBS data volume is **not formatted automatically**. Its initializer requires
 
 ---
 
-**Status:** Hosting infrastructure code is present, but this repository does not claim an active public deployment or automated production release process.
+**Status:** The existing single-host configuration is retained for operator-reviewed transition and recovery work. The AWS-native runtime deployment and its approved automation remain to be designed; no live deployment is claimed.

@@ -2,7 +2,7 @@
 
 [Architecture index](../README.md)
 
-GitHub Actions validates code and publishes immutable backend, infrastructure-worker and OPA images. AWS deployment is independent of the local Compose stack.
+GitHub Actions validates code and publishes immutable backend, infrastructure-worker and OPA images. Application deployment and platform infrastructure provisioning are separate lifecycles. Neither is performed by the current CI or release workflows.
 
 ## Continuous integration
 
@@ -24,7 +24,7 @@ flowchart TD
     class Fail failure
 ```
 
-This summarizes validation concerns, not exact step ordering. Terraform and Ansible validation are outside the application CI workflow.
+This summarizes validation concerns, not exact step ordering. CI also runs pinned Terraform formatting and backend-free validation for each Ownlayer Terraform root, checks the customer VPS Ansible playbook syntax, and runs OPA policy checks. Terraform validation is static: CI does not plan against or apply to AWS. Ansible validation checks syntax only; it does not configure a host.
 
 ## Release pipeline
 
@@ -45,7 +45,7 @@ flowchart TD
     class Promote,GHCR success
 ```
 
-Releases require authorized semantic tags on reviewed main history, `RELEASE_PUBLISH_ENABLED=true` and configured release-environment protections. Candidate image digests are scanned and tested in the disposable local Compose acceptance stack before promotion. Failed checks prevent downstream promotion.
+Releases require authorized semantic tags on reviewed main history, `RELEASE_PUBLISH_ENABLED=true` and configured release-environment protections. Candidate image digests are scanned and tested in the disposable local Compose acceptance stack before promotion. Failed checks prevent downstream promotion. The workflow does not run database migrations, deploy application processes, call AWS, or provision infrastructure. The promoted version tags refer to the tested immutable digests.
 
 ## Published images
 
@@ -64,13 +64,15 @@ flowchart LR
     Release --> API
     Release --> OPA
     Release --> Infrastructure
-    Deployment["AWS deployment process"] -->|Selects immutable images| API
-    Deployment --> OPA
-    Deployment --> Infrastructure
-    Doppler["Doppler"] -.->|Runtime configuration| Deployment
+    Future["Separately approved application deployment"] -.->|Selects immutable digests| API
+    Future -.-> OPA
+    Future -.-> Infrastructure
+    Doppler["Doppler"] -.->|Runtime configuration| Future
 ```
 
-Runtime secrets are not baked into published artifacts. AWS image mirroring is currently disabled.
+Runtime secrets are not baked into published artifacts. AWS image mirroring is currently disabled. The dotted deployment flow is a target lifecycle contract, not an implemented workflow. A future application deployment must select an already-published digest, run that image's migration command once and wait for success, then roll out the selected API, worker, relay, scheduler and OPA versions. It must not run Terraform. The current EC2 deployment role and host configuration are transitional and no active job uses them.
+
+Platform infrastructure remains a separate operator-reviewed lifecycle: CI can validate configuration, while any future plan/apply process needs its own explicit approval and must not be triggered by an application commit or image release. There is currently no AWS provisioning job in these workflows. See the [deployment architecture](deployment.md) for the documented AWS-native runtime target and its implementation gaps.
 
 Project onboarding can generate a customer-owned configuration proposal from the versioned
 `fastapi-vps-postgresql` blueprint and publish it as a GitHub pull request. The generated Compose

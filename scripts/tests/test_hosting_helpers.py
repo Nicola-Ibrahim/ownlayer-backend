@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HELPERS = Path(__file__).resolve().parents[2] / "infrastructure/scripts/helpers"
+HELPERS = Path(__file__).resolve().parents[2] / "deployment/scripts/helpers"
 
 
 def load(name):
@@ -56,7 +56,7 @@ class HostingHelperTests(unittest.TestCase):
             )
 
             result = subprocess.run(
-                [str(root / "infrastructure/scripts/backup-control-plane.sh"), str(destination)],
+                [str(root / "deployment/scripts/backup-control-plane.sh"), str(destination)],
                 env=environment,
                 capture_output=True,
                 text=True,

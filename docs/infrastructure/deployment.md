@@ -97,7 +97,7 @@ Each provisioned PostgreSQL resource has its own Docker bridge network with IP m
 
 On the next scheduled reconciliation or provision attempt, a legacy owned PostgreSQL container using `network_mode=none` or the prior internal resource network is checked against its expected image, limits, labels, port binding, and volume mounts. The provider records a migration marker before recreating the container and, when needed, its resource network; existing data and configuration volumes are preserved and the database is not reseeded. The marker lets a retry recover if the worker stops during migration. Unexpected container configuration, network attachments, or marker ownership fail closed. Local Docker acceptance exercises this path; back up database volumes before upgrading.
 
-## AWS hosting target
+## Target AWS-native Ownlayer runtime
 
 ```mermaid
 ---
@@ -105,60 +105,40 @@ config:
   theme: dark
 ---
 flowchart TB
-    Internet["Internet"]
-    subgraph AWS["AWS Region"]
-        subgraph VPC["VPC — 10.42.0.0/16"]
-            IGW["Internet Gateway"]
-            subgraph Public["Public Subnet — 10.42.1.0/24"]
-                SG["Security Group<br/>HTTP / HTTPS"]
-                EC2["EC2 Host<br/>Optional platform runtime"]
-                EBS[("Encrypted EBS")]
-                SG --> EC2
-                EC2 --> EBS
-            end
-            IGW --> SG
-        end
-        ECR["Amazon ECR"]
-        S3[("S3 Backups")]
-        SSM["AWS Systems Manager"]
-    end
-    Internet --> IGW
-    EC2 -->|Image pulls when configured| ECR
-    EC2 -->|Backup uploads when configured| S3
-    EC2 <-->|Management| SSM
+    Users["Users and frontend"] --> API["FastAPI runtime"]
+    API --> OPA["OPA policy service"]
+    API --> PG[("Managed PostgreSQL")]
+    API --> Redis[("Managed Redis Streams")]
+    Relay["Independent outbox relay"] --> PG
+    Relay --> Redis
+    Redis --> General["General application workers"]
+    Redis --> Infra["Isolated infrastructure workers"]
+    Schedulers["Scheduler processes"] --> Redis
+    General --> PG
+    Infra --> PG
+    Infra --> Customer["Customer infrastructure / providers"]
+    Registry[("Immutable image registry")] --> API
+    Registry --> General
+    Registry --> Infra
+    API --> Objects[("Object storage for application artifacts")]
+    Doppler["Doppler runtime configuration"] -.-> API
+    Doppler -.-> General
+    Doppler -.-> Infra
+    Doppler -.-> Relay
+    Doppler -.-> Schedulers
 ```
 
-Terraform defines one public subnet and EC2 host, internet routing, security groups, IAM, ECR, encrypted EBS and S3 backup infrastructure. Security groups allow HTTP/HTTPS and optional restricted SSH, not database ingress. ECR availability does not imply image mirroring by the current release workflow.
+This is the target architecture, not a deployed AWS design. It documents the runtime separation Ownlayer needs: FastAPI, general application workers, separately isolated infrastructure workers, independent outbox relay, scheduler processes, managed PostgreSQL, managed Redis, object storage, an immutable image registry, and OPA. Runtime configuration and secrets come from Doppler. Placement, network topology, workload identities, service definitions, IAM, storage policies, observability and deployment automation remain to be designed and reviewed. This phase adds no AWS resources, task definitions, IAM policies, or deployment workflow.
 
-The AWS target does not provision an ALB or NAT Gateway. Managed RDS and ElastiCache are optional through `enable_managed_services`; the default remains the existing single EC2 host with Compose PostgreSQL and Redis. Provisioning AWS and deploying the application remain separate operational steps.
+Application releases and platform infrastructure have separate lifecycles. A future application deployment must select an already-published immutable image digest, run its migration command once and wait for success, then roll out the API and each required worker/runtime process. An application release never applies Terraform. Platform infrastructure changes require their own reviewed plan and explicit approval. Current CI only formats and validates Terraform without an AWS backend; current release publishes and verifies images but does not deploy them.
 
-### Local Compose and AWS deployment
+### Local development and retained transitional host
 
-The root `compose.yaml` is exclusively for local development and integration testing. It defines PostgreSQL, Redis, OPA and the application processes; use `scripts/dev.sh up` or disable Compose `.env` loading when invoking Compose directly. Only customer infrastructure execution is behind the optional `infrastructure` profile. The Compose project name remains `devops-hub` so PostgreSQL and Redis keep their established local volumes. The root Dockerfile has `backend-runtime`, `infrastructure-runtime` and `opa-runtime` targets. Only the infrastructure target contains Terraform 1.10.5, Ansible, SSH tooling and customer provisioning assets. Runtime processes use non-root users, health checks, bounded shutdown periods, and dropped capabilities. The migration service must succeed before API and worker processes start.
+The root `compose.yaml` is exclusively for local development and integration testing. Use `scripts/dev.sh up` or disable Compose `.env` loading when invoking Compose directly. The Compose project name remains `devops-hub` so PostgreSQL and Redis retain existing local volumes. The root Dockerfile provides `backend-runtime`, `infrastructure-runtime` and `opa-runtime`; only the infrastructure target contains Terraform, Ansible, SSH tooling and customer provisioning assets. The optional local infrastructure profile concerns customer infrastructure execution, not AWS platform deployment. Doppler supplies runtime settings, and secrets are never baked into images or release artifacts.
 
-Compose is not used to deploy Ownlayer to AWS. AWS deploys independently managed services and immutable backend, infrastructure-worker and OPA images using the deployment mechanism for that environment. Keep runtime settings in the approved configuration source (Doppler for supported operator workflows); never put credentials in image build arguments, image layers, Compose files or release artifacts. The infrastructure worker alone receives its customer server credential key, and the general worker alone receives resource/build/deployment provider credentials. The outbox relay receives database and broker settings only.
+The existing EC2 single-host configuration under [`deployment/`](../../deployment/README.md) is legacy/transitional. It retains its Terraform state backend and resource addresses, but it is not the AWS-native target. Its optional managed RDS/Redis and customer RDS/EC2 provider features remain disabled unless an operator explicitly configures them. They have not been verified against a live AWS account. No active CI or release workflow applies Terraform or deploys Ownlayer to that host. Detailed runbooks in the transitional directory should be used only for authorized operator-reviewed continuity and recovery work.
 
-Run migrations as a one-off controlled release step using the published backend image and the target environment's `DATABASE_URL`; wait for success before updating API and worker processes. Back up PostgreSQL and verify a restore before a schema rollout, keep the previous immutable image available for rollback, and account for forward-only migrations when rolling code back. The transactional outbox remains in PostgreSQL and publication resumes after relay restart; Redis Streams consumer claims and recovery continue through the existing Taskiq schedulers. Do not remove PostgreSQL/Redis volumes during routine local rollback.
-
-Set `enable_managed_services = true` only when intentionally switching the platform root to private RDS PostgreSQL and ElastiCache Redis. Those resources are in private subnets with no internet route, and their security groups accept traffic only from the platform host security group. RDS has encryption, deletion protection, automated backups, and a final snapshot; Redis has at-rest and in-transit encryption, replicas, automatic failover, and snapshots. No database or broker ports are opened to the Internet. Terraform outputs only non-secret endpoints and the RDS-managed Secrets Manager ARN. Resolve the RDS secret through an approved operator workflow and put the resulting `DATABASE_URL` in Doppler; URL-encode the password and do not copy credentials into Terraform outputs or tfvars. Configure `TASKIQ_REDIS_URL` in Doppler with the output `rediss://` endpoint. The root image includes CA certificates and the database URL must retain `sslmode=verify-full` and system CA verification. Validate TLS and credentials from the deployed EC2 host before enabling traffic.
-
-Only the infrastructure worker can reach the EC2 instance profile. The default role has no customer role-assumption permissions; set `customer_aws_role_arns` to exact approved IAM role ARNs only when customer infrastructure execution is enabled and each target role's trust policy has been reviewed. The role also has ECR pull access limited to the Ownlayer repository, write-only access to the configured encrypted backup prefix, and SSM/CloudWatch permissions. Optional CloudWatch Agent SSM associations install the agent, collect Docker/syslog logs and host memory/disk metrics, and configure EC2/RDS/Redis alarms. Attach an SNS topic with `alarm_sns_topic_arn` if alerts must page an operator.
-
-Run the Alembic job as a controlled release step before starting the new application version. Compose enforces this ordering for a single-host rollout; external orchestration should run the same image's migration command once, wait for success, then update API and worker processes. Back up PostgreSQL and verify a restore before a schema rollout, keep the previous immutable image available for rollback, and account for forward-only migrations when rolling code back. The transactional outbox remains in PostgreSQL and publication resumes after relay restart; Redis Streams consumer claims and recovery continue through the existing Taskiq schedulers. Do not remove PostgreSQL/Redis volumes during routine rollback.
-
-The platform Terraform root remains one state. Existing resources retain their Terraform addresses while the former `main.tf` definitions are split into `network.tf`, `compute.tf`, `storage.tf`, and `iam.tf`; managed database, Redis, and monitoring resources use new addresses behind an explicit feature flag. No state move or migration is required for the existing host resources. CI formats, initializes without a backend, and validates all four Terraform roots with the pinned Terraform and provider lockfiles. This checks configuration only; it does not plan against, apply to, or verify a live AWS account.
-
-### Managed database and container-provider evaluation
-
-An opt-in AWS RDS PostgreSQL adapter is available for standalone resource requests. It uses the worker's AWS default credential chain, creates only encrypted instances with public access disabled in an operator-provided DB subnet group and security groups, assigns deterministic provider identifiers and ownership tags, bootstraps the application role over TLS with certificate verification, and waits for confirmed absence during deletion. Instance class and storage are fixed by the approved catalog, capacity is reserved before dispatch, and resource operation deadlines can be extended per target up to two hours. RDS target values are forwarded to the API and worker; `BACKEND_RDS_CA_CERTIFICATE_PEM` is required only by the worker and should contain the AWS RDS CA bundle. The AWS role needs the exact RDS create/describe/tag/delete actions and must be restricted to the configured target and `devhub:*` ownership tags. AWS requires `rds:AddTagsToResource` authorization when tags are included during resource creation ([AWS RDS tag-on-create permissions](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/security_iam_id-based-policy-examples-grant-permissions-tags-on-create.html)). Database connections use `sslmode=verify-full` and the supplied CA bundle ([AWS PostgreSQL TLS guidance](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)).
-
-To configure the target, set `BACKEND_RDS_PROVIDER_ENABLED=true`, region, target identity, PostgreSQL version, instance class, storage size in GiB, DB subnet-group name, JSON-encoded security-group IDs, per-instance CPU/memory, and target resource/CPU/memory/storage capacities with the corresponding `BACKEND_RDS_*` names in Compose. `BACKEND_RDS_CA_CERTIFICATE_PEM` goes only to `worker`. Supply AWS access through an attached worker role when available, or through the existing worker-only AWS credential variables. Configure the DB subnet group with private subnets and security-group ingress limited to the worker and the approved clients that need database access. The worker must run in that VPC or have an operator-approved private route. Disabling or changing the target does not migrate or delete existing databases; retain the old target settings until its durable resource operations complete.
-
-This target is deliberately not accepted as a database dependency for Docker previews: those workloads require the database and deployment adapters to share a verified private network and resource-specific DNS alias. Configure the worker inside the same VPC or with an approved private route to provision and bootstrap RDS instances. The target is disabled by default, fake-client covered, and has not been verified against a live AWS account. Terraform does not create its DB subnet group, security groups, or RDS instances.
-
-The current deployment provider contract is implemented by the remote Docker runtime, which supplies the configured sandbox runtime, isolated per-generation networks, health checks, and operator-managed ingress. There is no ECS adapter. ECS needs a separate deployment contract for task/service ownership, private networking, image-pull authorization, generation fencing, routing, health checks, and deletion confirmation; the Docker runtime contract does not model those AWS service operations. ECS remains disabled until that complete adapter and mocked lifecycle coverage are implemented.
-
-Sources: [Compose](../../compose.yaml) · [AWS Terraform](../../infrastructure/terraform/aws-platform/) · [Infrastructure guide](../../infrastructure/README.md)
+Sources: [Local Compose](../../compose.yaml) · [Transitional AWS Terraform](../../deployment/terraform/aws-platform/) · [Platform deployment and operations](../../deployment/README.md)
 
 ## Optional EC2 resource target
 
@@ -169,6 +149,12 @@ Before each launch, the adapter verifies that the subnet is available and does n
 The worker role needs EC2 describe/run/terminate/delete-volume/tag actions and `iam:PassRole` restricted to the configured instance profile. The instance profile should be limited to required management functions (for example Systems Manager if operators use SSM). This target provisions and tears down EC2 instances through the existing durable resource-operation worker. Cleanup finds all matching older resource generations and confirms that owned tagged EBS root volumes are gone; it deletes a detached owned volume left after instance termination and retries while detachment or deletion is still in progress. A project-scoped endpoint query exposes the private host and port only to the resource owner or a project admin after the VM is ready; it does not broker a session or manage SSH credentials. Operators must provide a private network route and approved credentials separately. No live AWS account test has been run; keep the target disabled until the operator supplies the AMI, private network, least-privilege roles, and verifies the account configuration.
 
 For standard private ECR registry hosts (`<account>.dkr.ecr.<region>.amazonaws.com`), the task worker uses its AWS default credential chain to request a fresh registry token for each image push and deployment pull. Do not configure static ECR tokens in the `BACKEND_BUILD_REGISTRY_*` or `BACKEND_DEPLOYMENT_REGISTRY_*` username/password settings; worker validation rejects that configuration. The worker already receives the optional `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` names through Compose, or it can use an attached workload role. Grant the worker `ecr:GetAuthorizationToken` plus repository-scoped push permissions for builds (`ecr:BatchCheckLayerAvailability`, `ecr:InitiateLayerUpload`, `ecr:UploadLayerPart`, `ecr:CompleteLayerUpload`, and `ecr:PutImage`) and pull permissions for deployment (`ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, and `ecr:BatchCheckLayerAvailability`). GHCR and other OCI registries continue to use worker-only static username/password credentials. ECR authentication has unit and fake-provider coverage but has not been exercised against an AWS account or remote Docker host.
+
+## Optional customer RDS database target
+
+The optional AWS RDS PostgreSQL adapter provisions customer resources for standalone resource requests; it is separate from Ownlayer's platform database architecture. It uses the infrastructure worker's AWS default credential chain, creates encrypted instances with public access disabled in operator-provided DB subnet groups and security groups, assigns deterministic provider identifiers and ownership tags, bootstraps the application role over TLS with certificate verification, and waits for confirmed absence during deletion. Instance class and storage are fixed by the approved catalog, capacity is reserved before dispatch, and operation deadlines can be extended per target up to two hours. `BACKEND_RDS_CA_CERTIFICATE_PEM` is required only by the worker. The worker role needs exact RDS create/describe/tag/delete actions restricted to the configured target and `devhub:*` ownership tags. AWS requires `rds:AddTagsToResource` authorization when tags are included during resource creation ([AWS RDS tag-on-create permissions](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/security_iam_id-based-policy-examples-grant-permissions-tags-on-create.html)). Database connections use `sslmode=verify-full` and the supplied CA bundle ([AWS PostgreSQL TLS guidance](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)).
+
+Configure the corresponding `BACKEND_RDS_*` runtime settings for region, target identity, PostgreSQL version, instance class, storage, DB subnet group, security-group IDs, per-instance resources and target capacity. `BACKEND_RDS_CA_CERTIFICATE_PEM` goes only to the infrastructure worker. Use an attached worker role when available; otherwise provide worker-only AWS credentials. The worker must run in the configured VPC or have an operator-approved private route. Disabling or changing the target does not migrate or delete existing databases; retain its settings until durable resource operations finish. This provider is fake-client tested but has not been validated against a live AWS account. Terraform does not create its DB subnet group, security groups or RDS instances.
 
 Build progress is available at `/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/events`; managed deployment progress is available at `/api/v1/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}/events`. Both emit bounded server-sent status snapshots from the scoped Get query, rechecking authorization on each poll. `Last-Event-ID` suppresses a duplicate current snapshot, but the platform does not retain event history and reconnects may skip intermediate states. GitHub Actions workflow runs continue to use their scoped status and log queries.
 
