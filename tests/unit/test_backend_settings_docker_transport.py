@@ -555,6 +555,8 @@ def test_shared_database_deployment_target_requires_the_same_authenticated_engin
         deployment_tls_certificate_pem="client-certificate",
         deployment_tls_private_key_pem="client-key",
         deployment_registry="registry.example.test",
+        deployment_registry_username="registry-puller",
+        deployment_registry_password="registry-password",
         deployment_ingress_domain="preview.example.test",
         deployment_ingress_container="ingress",
         deployment_routing_key="r" * 32,
@@ -573,7 +575,56 @@ def test_shared_database_deployment_target_requires_the_same_authenticated_engin
     assert TargetCapability.POSTGRES_DATABASE in target.capabilities
     assert TargetCapability.CONTAINER_DEPLOYMENT in target.capabilities
 
+    worker_settings = WorkerBackendSettings(**settings_values)
+    assert worker_settings.deployment_target_id == worker_settings.docker_target_id
+
+    dedicated_target_settings = WorkerBackendSettings(
+        **{
+            **settings_values,
+            "deployment_target_id": "remote-workload",
+            "deployment_docker_url": "https://workload.internal:2376",
+        }
+    )
+    assert (
+        dedicated_target_settings.deployment_target_id != dedicated_target_settings.docker_target_id
+    )
+
+    with pytest.raises(ValidationError, match="matching target IDs"):
+        WorkerBackendSettings(**{**settings_values, "deployment_target_id": "different-workload"})
+
+    shared_database_and_isolated_builder = {
+        **settings_values,
+        "build_provider_enabled": True,
+        "build_target_isolated": True,
+        "build_docker_url": "https://builder.internal:2376",
+        "build_tls_ca_pem": "builder-ca",
+        "build_tls_certificate_pem": "builder-certificate",
+        "build_tls_private_key_pem": "builder-key",
+        "build_registry": "registry.example.test",
+        "build_registry_username": "registry-publisher",
+        "build_registry_password": "registry-password",
+        "build_target_max_resources": 2,
+        "build_target_max_cpu_millis": 2000,
+        "build_target_max_memory_bytes": 2_000_000_000,
+        "build_target_max_storage_bytes": 10_000_000_000,
+    }
+    WorkerBackendSettings(**shared_database_and_isolated_builder)
+
+    with pytest.raises(
+        ValidationError, match="Build and workload Docker endpoints must be separate"
+    ):
+        WorkerBackendSettings(
+            **{
+                **shared_database_and_isolated_builder,
+                "deployment_docker_url": "https://builder.internal:2376",
+                "deployment_target_id": "remote-workload",
+            }
+        )
+
     with pytest.raises(ValidationError, match="same Docker Engine and TLS identity"):
         BackendSettings(
             **{**settings_values, "deployment_docker_url": "https://other.internal:2376"}
         )
+
+    with pytest.raises(ValidationError, match="same Docker Engine and TLS identity"):
+        BackendSettings(**{**settings_values, "deployment_tls_private_key_pem": "other-key"})

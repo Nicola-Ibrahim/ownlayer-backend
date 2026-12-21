@@ -27,7 +27,7 @@ env/
 .python-version
 
 # --- Python: Build & Distribution ---
-build/
+/build/
 dist/
 *.egg-info/
 .eggs/

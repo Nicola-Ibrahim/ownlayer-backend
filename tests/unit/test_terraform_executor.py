@@ -74,8 +74,7 @@ def test_docker_build_context_includes_the_customer_terraform_blueprint() -> Non
     assert "!policies/*.rego" in dockerignore
     assert "!src/" in dockerignore
     assert "!src/**" in dockerignore
-    assert "!src/hub/infra/hosting/templates/delivery/github-actions/build/" in dockerignore
-    assert "!src/hub/infra/hosting/templates/delivery/github-actions/build/**" in dockerignore
+    assert "**/build" in dockerignore
     assert (
         "COPY src/worker/templates/terraform/aws-customer-vps/1.0.0/ "
         "/app/worker/templates/terraform/aws-customer-vps/1.0.0/"

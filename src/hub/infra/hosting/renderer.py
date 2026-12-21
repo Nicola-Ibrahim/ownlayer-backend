@@ -308,13 +308,19 @@ def _github_deployment_workflow(service: Service, blueprint: HostingBlueprint) -
 def _render_workflow_template(filename: str, service: Service, blueprint: HostingBlueprint) -> str:
     if filename == "build-workflow.yml":
         version = "1.0.0" if blueprint.version == "1.0.0" else "1.1.0"
-        template_path = ("templates", "delivery", "github-actions", "build", f"{version}.yml")
+        template_path = (
+            "templates",
+            "delivery",
+            "github-actions",
+            "build-workflows",
+            f"{version}.yml",
+        )
     elif filename == "deployment-workflow.yml":
         template_path = (
             "templates",
             "delivery",
             "github-actions",
-            "deployment",
+            "deployment-workflows",
             f"{blueprint.version}.yml",
         )
     else:

@@ -76,8 +76,14 @@ class WorkerBackendSettings(BackendSettings):
             ):
                 raise ValueError("AWS ECR authentication must use the worker AWS identity")
             workload_endpoint = self.deployment_docker_url
-            if workload_endpoint == self.docker_url or workload_endpoint == self.build_docker_url:
-                raise ValueError("Database, build, and deployment Docker endpoints must differ")
+            if workload_endpoint == self.docker_url and (
+                self.deployment_target_id != self.docker_target_id
+            ):
+                raise ValueError(
+                    "Shared database and workload Docker endpoints require matching target IDs"
+                )
+            if workload_endpoint == self.build_docker_url:
+                raise ValueError("Image build and deployment Docker endpoints must differ")
         return self
 
 

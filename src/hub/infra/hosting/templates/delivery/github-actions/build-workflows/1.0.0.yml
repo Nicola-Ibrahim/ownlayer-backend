@@ -1,0 +1,169 @@
+name: Developers-Hub build
+run-name: Developers-Hub build ${{ inputs.operation_id }} ${{ inputs.build_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation_id:
+        description: Durable Developers-Hub operation UUID
+        required: true
+        type: string
+      build_id:
+        description: Accepted Developers-Hub build UUID
+        required: true
+        type: string
+      source_commit_sha:
+        description: Immutable source commit to build
+        required: true
+        type: string
+      configuration_digest:
+        description: Accepted build configuration SHA-256
+        required: true
+        type: string
+      architecture:
+        description: Target image architecture
+        required: true
+        type: choice
+        options:
+          - linux_amd64
+          - linux_arm64
+
+permissions:
+  contents: read
+  packages: write
+  deployments: write
+
+concurrency:
+  group: developers-hub-build-${{ inputs.build_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate operation identity and immutable source
+        env:
+          OPERATION_ID: ${{ inputs.operation_id }}
+          BUILD_ID: ${{ inputs.build_id }}
+          SOURCE_COMMIT_SHA: ${{ inputs.source_commit_sha }}
+          CONFIGURATION_DIGEST: ${{ inputs.configuration_digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$OPERATION_ID" =~ ^[0-9a-fA-F-]{36}$ ]]
+          [[ "$BUILD_ID" =~ ^[0-9a-fA-F-]{36}$ ]]
+          [[ "$SOURCE_COMMIT_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+          [[ "$CONFIGURATION_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+
+      - name: Check out accepted immutable source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.source_commit_sha }}
+          persist-credentials: false
+
+      - name: Select image platform
+        id: platform
+        env:
+          ARCHITECTURE: ${{ inputs.architecture }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$ARCHITECTURE" in
+            linux_amd64) echo "value=linux/amd64" >> "$GITHUB_OUTPUT" ;;
+            linux_arm64) echo "value=linux/arm64" >> "$GITHUB_OUTPUT" ;;
+            *) exit 2 ;;
+          esac
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
+
+      - name: Set the canonical customer image name
+        id: image_name
+        shell: bash
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY%%/*}"
+          owner="${owner,,}"
+          echo "value=ghcr.io/$owner/@@SERVICE_NAME@@" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to the customer GitHub Container Registry
+        uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and publish the immutable image
+        id: image
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
+        with:
+          context: @@BUILD_CONTEXT_JSON@@
+          file: @@DOCKERFILE_JSON@@
+          platforms: ${{ steps.platform.outputs.value }}
+          push: true
+          tags: >-
+            ${{ steps.image_name.outputs.value }}:sha-${{ inputs.source_commit_sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ inputs.source_commit_sha }}
+          provenance: true
+
+      - name: Show immutable artifact reference
+        if: steps.image.outputs.digest != ''
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          SOURCE_COMMIT_SHA: ${{ inputs.source_commit_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          owner="${GITHUB_REPOSITORY%%/*}"
+          owner="${owner,,}"
+          printf '## Immutable image\n\n`ghcr.io/%s/%s@%s`\n\nSource commit: `%s`\n' \
+            "$owner" "@@SERVICE_NAME@@" \
+            "$IMAGE_DIGEST" "$SOURCE_COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the build outcome to GitHub Deployments
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPERATION_ID: ${{ inputs.operation_id }}
+          BUILD_ID: ${{ inputs.build_id }}
+          SOURCE_COMMIT_SHA: ${{ inputs.source_commit_sha }}
+          CONFIGURATION_DIGEST: ${{ inputs.configuration_digest }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=failure
+          if [[ "${{ job.status }}" == success ]] \
+            && [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            state=success
+          else
+            IMAGE_DIGEST=""
+          fi
+          reference=$(jq -cn \
+            --arg operation_id "$OPERATION_ID" \
+            --arg build_id "$BUILD_ID" \
+            --arg workflow_run_id "$WORKFLOW_RUN_ID" \
+            --arg source_commit_sha "$SOURCE_COMMIT_SHA" \
+            --arg configuration_digest "$CONFIGURATION_DIGEST" \
+            --arg image_digest "$IMAGE_DIGEST" \
+            '{"operation_id":$operation_id,
+              "build_id":$build_id,
+              "workflow_run_id":$workflow_run_id,
+              "source_commit_sha":$source_commit_sha,
+              "configuration_digest":$configuration_digest} +
+              (if $image_digest == "" then {} else {"image_digest":$image_digest} end)')
+          payload=$(jq -cn --argjson reference "$reference" '{"developers_hub":$reference}')
+          deployment=$(jq -cn \
+            --arg ref "$SOURCE_COMMIT_SHA" \
+            --argjson payload "$payload" \
+            '{"ref":$ref,"environment":"developers-hub-build","auto_merge":false,"required_contexts":[],"payload":$payload}')
+          deployment_id=$(gh api --method POST "repos/$GITHUB_REPOSITORY/deployments" \
+            --input - <<<"$deployment" | jq -er '.id')
+          gh api --method POST "repos/$GITHUB_REPOSITORY/deployments/$deployment_id/statuses" \
+            -f state="$state" \
+            -f log_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f environment_url="https://github.com/$GITHUB_REPOSITORY/pkgs/container/@@SERVICE_NAME@@"

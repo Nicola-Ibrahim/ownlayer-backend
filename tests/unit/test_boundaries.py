@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from api.app import create_app
+from api.settings.config import APISettings
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
 
@@ -466,7 +467,29 @@ def test_public_openapi_matches_versioned_ledger_contract():
     database_settings = DatabaseSettings(
         database_url="postgresql+psycopg://localhost:1/devops_hub_test"
     )
-    assert create_app(backend_settings, database_settings=database_settings).openapi() == expected
+    api_settings = APISettings(
+        title="Ownlayer API",
+        version="0.1.0",
+        description=(
+            "Ownlayer API for organization and project hosting, customer-owned infrastructure, "
+            "and application delivery."
+        ),
+        openapi_url="/openapi.json",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        allowed_origins=("http://localhost:3000", "http://127.0.0.1:3000"),
+        trusted_hosts=(),
+        cookie_secure=True,
+        environment="test",
+    )
+    assert (
+        create_app(
+            backend_settings,
+            database_settings=database_settings,
+            api_settings=api_settings,
+        ).openapi()
+        == expected
+    )
 
 
 def test_initial_migration_is_a_single_explicit_snapshot():

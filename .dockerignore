@@ -24,8 +24,6 @@
 **/coverage
 **/dist
 **/build
-!src/hub/infra/hosting/templates/delivery/github-actions/build/
-!src/hub/infra/hosting/templates/delivery/github-actions/build/**
 **/.venv
 **/.env
 **/.env.*
