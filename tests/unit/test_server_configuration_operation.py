@@ -126,8 +126,8 @@ def test_configure_server_handler_requires_verified_target_and_schedules_operati
         def __init__(self):
             self.scheduled = []
 
-        async def schedule(self, operation_id, *, available_at):
-            self.scheduled.append((operation_id, available_at))
+        async def schedule(self, message, *, available_at=None):
+            self.scheduled.append((message.operation_id, available_at))
 
     server = CustomerVps.register(
         server_id=uuid4(),
@@ -225,7 +225,7 @@ def test_configure_server_is_idempotent_after_a_successful_runtime_install() -> 
             raise AssertionError("Successful runtime configuration must not be repeated")
 
     class Scheduler:
-        async def schedule(self, operation_id, *, available_at):
+        async def schedule(self, message, *, available_at=None):
             raise AssertionError("Successful runtime configuration must not be rescheduled")
 
     handler = ConfigureServerHandler(
@@ -273,7 +273,7 @@ def test_configure_server_handler_rejects_unverified_vps_without_scheduling() ->
             raise AssertionError("Unverified VPS must be rejected before operation lookup")
 
     class Scheduler:
-        async def schedule(self, operation_id, *, available_at):
+        async def schedule(self, message, *, available_at=None):
             raise AssertionError("Unverified VPS must not schedule work")
 
     handler = ConfigureServerHandler(

@@ -252,8 +252,8 @@ class FakeResourceOperationScheduler:
     def __init__(self, calls: list[tuple]) -> None:
         self.calls = calls
 
-    async def schedule(self, operation_id, *, available_at):
-        self.calls.append(("schedule", operation_id, available_at))
+    async def schedule(self, message, *, available_at=None):
+        self.calls.append(("schedule", message.operation_id, available_at))
 
 
 def _request_handler(

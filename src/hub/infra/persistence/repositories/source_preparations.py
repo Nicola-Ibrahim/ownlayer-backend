@@ -14,12 +14,13 @@ from hub.application.interfaces.source_preparation import (
     SourcePreparationExecutionQueue,
     SourcePreparationRepository,
 )
+from hub.application.messages.source_control import SourcePreparationRequested
 from hub.application.shared.errors import ledger_unavailable
 from hub.domain.source_control.repository import RepositorySlug
 from hub.domain.source_control.source_preparation import SourcePreparation, SourcePreparationStatus
 from hub.infra.persistence.models.source_control import RepositoryRow, SourceControlConnectionRow
 from hub.infra.persistence.models.source_preparation import SourcePreparationRow
-from hub.infra.persistence.outbox import enqueue_source_preparation
+from hub.infra.persistence.outbox import enqueue_hub_message
 from hub.infra.persistence.source_preparation_mapping import (
     source_preparation_from_row,
     source_preparation_values,
@@ -195,8 +196,10 @@ class SQLAlchemySourcePreparationExecutionQueue(SourcePreparationExecutionQueue)
                     return False
                 await self._session_apply(session, updated)
                 if available_at is not None:
-                    await enqueue_source_preparation(
-                        session, updated.id, updated.generation, available_at
+                    await enqueue_hub_message(
+                        session,
+                        SourcePreparationRequested(updated.id, updated.generation),
+                        available_at=available_at,
                     )
                 return True
         except SQLAlchemyError as error:

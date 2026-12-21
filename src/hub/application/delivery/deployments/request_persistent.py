@@ -9,10 +9,11 @@ from hub.application.delivery.deployments.request import DeploymentAccepted
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
-    DeploymentTaskScheduler,
 )
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
+from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.deployment import Deployment, DeploymentStatus
 from hub.domain.errors import DomainError
@@ -41,13 +42,13 @@ class RequestPersistentDeploymentHandler:
         projects: ProjectRepository,
         builds: BuildRepository,
         deployments: DeploymentRepository,
-        scheduler: DeploymentTaskScheduler,
+        outbox: TransactionalOutbox,
         onboardings: ProjectOnboardingRepository,
     ) -> None:
         self._projects = projects
         self._builds = builds
         self._deployments = deployments
-        self._scheduler = scheduler
+        self._outbox = outbox
         self._onboardings = onboardings
 
     async def execute(self, command: RequestPersistentDeploymentCommand) -> DeploymentAccepted:
@@ -107,10 +108,10 @@ class RequestPersistentDeploymentHandler:
                 "deployment_not_eligible", error.message, kind="conflict"
             ) from error
         await self._deployments.add(deployment)
-        await self._scheduler.schedule(
-            deployment.id,
-            deployment.generation,
-            execution_strategy=deployment.execution_strategy,
+        await self._outbox.schedule(
+            DeploymentExecutionRequested(
+                deployment.id, deployment.generation, deployment.execution_strategy
+            ),
             available_at=now,
         )
         return DeploymentAccepted(

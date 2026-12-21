@@ -8,10 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from backend_settings import BackendSettings
 from hub.application.delivery.builds.process import BuildWorkerHandler
 from hub.application.delivery.builds.process_customer import CustomerWorkflowBuildWorker
+from hub.application.delivery.builds.recovery import RecoverBuildExecutionsHandler
 from hub.application.delivery.deployments.process import DeploymentWorkerHandler
 from hub.application.delivery.deployments.process_customer import (
     CustomerWorkflowDeploymentWorker,
 )
+from hub.application.delivery.deployments.recovery import RecoverDeploymentExecutionsHandler
 from hub.application.interfaces.delivery import (
     BuildExecutionQueue,
     BuildSourceProvider,
@@ -23,6 +25,7 @@ from hub.application.interfaces.delivery import (
     DeploymentRuntimeEnvironmentReader,
     ImageBuilder,
 )
+from hub.application.interfaces.outbox import OutboxRecovery
 from hub.application.interfaces.provisioning import (
     ComputeProvider,
     DatabaseCredentialGenerator,
@@ -38,7 +41,9 @@ from hub.application.interfaces.source_preparation import SourcePreparationExecu
 from hub.application.resources.provisioning import (
     ResourceWorkerHandler,
 )
+from hub.application.resources.recovery import RecoverResourceOperationsHandler
 from hub.application.source_control.source.process import ProcessSourcePreparationHandler
+from hub.application.source_control.source.recovery import RecoverSourcePreparationsHandler
 from hub.domain.delivery.build import BuildRetryPolicy
 from hub.domain.delivery.deployment import DeploymentRetryPolicy
 from hub.domain.resources.capacity import Capacity
@@ -68,6 +73,7 @@ from hub.infra.persistence.execution.effect_guards import (
     PostgresDeploymentEffectGuard,
     PostgresResourceEffectGuard,
 )
+from hub.infra.persistence.execution.outbox_recovery import SqlAlchemyOutboxRecovery
 from hub.infra.persistence.execution.provisioning import (
     SqlAlchemyProvisioningQueue,
 )
@@ -102,6 +108,34 @@ def _registry_authenticator(
 
 
 class ResourceWorkerProvider(Provider):
+    @provide(scope=Scope.APP, provides=OutboxRecovery)
+    def outbox_recovery(self, sessions: async_sessionmaker[AsyncSession]) -> OutboxRecovery:
+        return SqlAlchemyOutboxRecovery(sessions)
+
+    @provide(scope=Scope.REQUEST)
+    def recover_resource_operations(
+        self, queue: ProvisioningQueue | None, recovery: OutboxRecovery
+    ) -> RecoverResourceOperationsHandler:
+        return RecoverResourceOperationsHandler(queue, recovery)
+
+    @provide(scope=Scope.REQUEST)
+    def recover_build_executions(
+        self, queue: BuildExecutionQueue, recovery: OutboxRecovery
+    ) -> RecoverBuildExecutionsHandler:
+        return RecoverBuildExecutionsHandler(queue, recovery)
+
+    @provide(scope=Scope.REQUEST)
+    def recover_deployment_executions(
+        self, queue: DeploymentExecutionQueue, recovery: OutboxRecovery
+    ) -> RecoverDeploymentExecutionsHandler:
+        return RecoverDeploymentExecutionsHandler(queue, recovery)
+
+    @provide(scope=Scope.REQUEST)
+    def recover_source_preparations(
+        self, queue: SourcePreparationExecutionQueue, recovery: OutboxRecovery
+    ) -> RecoverSourcePreparationsHandler:
+        return RecoverSourcePreparationsHandler(queue, recovery)
+
     @provide(scope=Scope.APP)
     def deployment_target(self, settings: BackendSettings) -> InfrastructureTarget:
         if (

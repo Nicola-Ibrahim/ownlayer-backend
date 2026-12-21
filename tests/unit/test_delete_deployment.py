@@ -61,8 +61,10 @@ class DeploymentSchedulerStub:
     def __init__(self):
         self.scheduled = []
 
-    async def schedule(self, deployment_id, generation, *, execution_strategy, available_at):
-        self.scheduled.append((deployment_id, generation, execution_strategy, available_at))
+    async def schedule(self, message, *, available_at=None):
+        self.scheduled.append(
+            (message.deployment_id, message.generation, message.strategy, available_at)
+        )
 
 
 class EnvironmentRepositoryStub:

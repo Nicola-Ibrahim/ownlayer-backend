@@ -154,35 +154,3 @@ def postgres_engine():
         with admin.begin() as connection:
             connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
         admin.dispose()
-
-
-@pytest.fixture
-def pre_tenancy_postgres_engine():
-    """Disposable PostgreSQL schema migrated only to the pre-tenancy revision."""
-    raw = os.environ.get("PLATFORM_TEST_DATABASE_URL")
-    if not raw:
-        pytest.skip("Set PLATFORM_TEST_DATABASE_URL to an isolated devops_hub_test database")
-    try:
-        url = validated_test_url(raw)
-    except ValueError:
-        pytest.fail(
-            "Unsafe integration database configuration; use a local devops_hub_test database"
-        )
-    schema = "legacy_" + uuid4().hex
-    admin = create_engine(url, hide_parameters=True)
-    engine = create_engine(
-        url,
-        connect_args={"options": f"-csearch_path={schema}"},
-        hide_parameters=True,
-    )
-    with admin.begin() as connection:
-        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
-    try:
-        with engine.begin() as connection:
-            command.upgrade(migration_config(connection), "e4b85c2a9170")
-        yield engine
-    finally:
-        engine.dispose()
-        with admin.begin() as connection:
-            connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
-        admin.dispose()

@@ -554,8 +554,7 @@ connection. Customers start from a project administrator session, install the Ow
 complete GitHub user authorization through the official interface. The API binds single-use state
 to the Ownlayer user, browser session, and project; uses PKCE; verifies the installation and the
 GitHub user's access to it; and stores only verified account and installation identifiers.
-Temporary user tokens are never persisted. Existing token-backed connections are disconnected by
-migration `ab41d9e05c22` and must be reauthorized.
+Temporary user tokens are never persisted; persistent connections use GitHub App authorization only.
 
 The implementation lives under `src/hub/application/source_control/`,
 `src/hub/domain/source_control/`, `src/hub/infra/source_control/github/`, and
@@ -869,12 +868,14 @@ Do not delete existing adapters, tests, or working domain behavior simply to sim
 
 ## 23. Preserve the asynchronous execution architecture
 
-Reuse:
+Reuse the current outbox and worker boundaries:
 
 ```text
-shared/outbox/
-shared/taskiq/
-hub/infra/task_topics.py
+src/shared/outbox/
+src/shared/taskiq/publisher.py
+src/hub/application/messages/
+src/worker/relay.py
+src/worker/subscribers/
 ```
 
 And the existing application worker patterns.
@@ -893,7 +894,7 @@ Outbox relay
     ↓
 Redis / Taskiq
     ↓
-Thin task entry point
+Worker subscriber
     ↓
 Application orchestration
     ↓
@@ -1173,13 +1174,13 @@ Repositories should retrieve and persist domain state, perform efficient queries
 
 Do not move onboarding, deployment, or infrastructure business workflows into repositories.
 
-Review the existing large components:
+Review the existing execution components:
 
 ```text
-hub/infra/persistence/repositories/worker_queue.py
-hub/application/resources/provisioning.py
-hub/infra/worker_provider.py
-hub/module.py
+src/hub/infra/persistence/execution/provisioning.py
+src/hub/application/resources/provisioning.py
+src/hub/infra/worker_provider.py
+src/worker/composition.py
 ```
 
 Do not extend these files into universal execution mechanisms.

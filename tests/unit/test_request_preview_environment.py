@@ -136,8 +136,8 @@ class Store:
     async def add_build(self, build):
         self.builds[build.id] = build
 
-    async def schedule(self, build_id, generation, *, execution_strategy=None, available_at):
-        self.scheduled.append((build_id, generation, available_at))
+    async def schedule(self, message, *, available_at=None):
+        self.scheduled.append((message.build_id, message.generation, available_at))
 
 
 class ResourceRequestInputs:
@@ -210,7 +210,7 @@ def configured(state="open", commit="a" * 40):
                 "lock_build_capacity": store.lock_build_capacity,
             },
         )(),
-        build_scheduler=type("Scheduler", (), {"schedule": store.schedule})(),
+        outbox=type("Scheduler", (), {"schedule": store.schedule})(),
         database_requests=database_requests,
         catalog=ApprovedResourceCatalog(
             options=(PostgresOption(target_id=deployment_target.id),),

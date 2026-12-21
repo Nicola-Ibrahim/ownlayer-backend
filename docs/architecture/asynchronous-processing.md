@@ -2,7 +2,22 @@
 
 [Architecture index](../README.md)
 
-Temporary database provisioning uses durable operation records and a transactional outbox. Redis transports tasks; PostgreSQL remains the source of truth for operation state.
+Hub records durable operation state and typed execution messages in one PostgreSQL transaction. An independent relay claims committed outbox rows, publishes them to Redis Streams through Taskiq, and records the publication outcome. Taskiq subscribers resolve application execution handlers through Dishka; handlers enforce lifecycle rules and call provider adapters outside database transactions. PostgreSQL remains the source of truth for execution state.
+
+```mermaid
+flowchart LR
+    Command[Command Handler] --> Domain[Domain behavior]
+    Domain --> Persist[Aggregate repository + transactional outbox]
+    Persist --> PostgreSQL[(PostgreSQL)]
+    PostgreSQL --> Relay[Independent relay]
+    Relay --> Redis[(Redis Streams)]
+    Redis --> Subscriber[Taskiq subscriber]
+    Subscriber --> Handler[Application execution handler]
+    Handler --> Adapter[Provider adapter]
+    Handler --> Persist
+```
+
+The API transaction ends before publication or provider work starts. The relay has database and broker settings only and does not load customer credentials. The ordinary worker runtime handles resource, build, deployment, environment, and source-control messages. A separate infrastructure worker and scheduler retain their own broker and credential settings for customer VPS and Terraform execution. Both runtimes are execution processes, not bounded contexts.
 
 ## Atomic resource acceptance
 
@@ -116,18 +131,16 @@ flowchart TB
         Outbox[("Outbox Messages")]
     end
     API -->|Atomic acceptance transaction| DB
-    Scheduler["Taskiq Scheduler"] -->|Periodic tasks| Redis[("Redis Task Broker")]
+    Relay["Independent Relay Process"] -->|Claim committed messages| Outbox
+    Relay -->|Publish with stable task ID| Redis[("Redis Streams / Taskiq")]
     subgraph Worker["Taskiq Worker Process"]
-        Relay["Outbox Relay Task"]
         Executor["Resource Operation Task"]
         Recovery["Recovery Task"]
         Reconcile["Provider Reconciliation Task"]
     end
-    Redis -->|Relay task| Relay
+    Scheduler["Taskiq Scheduler"] -->|Recovery and maintenance tasks| Redis
     Redis -->|Recovery task| Recovery
     Redis -->|Reconciliation task| Reconcile
-    Relay -->|Claim committed messages| Outbox
-    Relay -->|Publish resource operation| Redis
     Redis -->|Operation ID| Executor
     Executor -->|Claim and validate| Operation
     Executor -->|Provision / Inspect / Delete| Docker["Docker Provider"]
@@ -140,7 +153,7 @@ flowchart TB
     class Relay,Executor,Recovery,Scheduler service
 ```
 
-The relay is a task inside the worker runtime, not a separately deployed relay service. The scheduler triggers periodic relay, recovery, resource-expiration, and provider-reconciliation tasks. Provider discovery and candidate loading happen outside state-update transactions. Each provider reconciliation pass loads candidates for that target only, so one adapter cannot schedule inspection work for resources owned by another provider. `ResourceWorkerHandler` decides whether a late provider object needs cleanup or a ready resource needs inspection; the persistence adapter applies the accepted transition with revision and operation checks and records unknown provider objects.
+The relay runs as a separate continuously polling process; the scheduler does not publish outbox messages. The scheduler triggers recovery, resource-expiration, and provider-reconciliation tasks. Provider discovery and candidate loading happen outside state-update transactions. Each provider reconciliation pass loads candidates for that target only, so one adapter cannot schedule inspection work for resources owned by another provider. `ResourceWorkerHandler` decides whether a late provider object needs cleanup or a ready resource needs inspection; the persistence adapter applies the accepted transition with revision and operation checks and records unknown provider objects.
 
 ## Outbox relay
 
@@ -150,23 +163,25 @@ config:
   theme: dark
 ---
 sequenceDiagram
-    participant S as Taskiq Scheduler
     participant B as Redis
-    participant R as Outbox Relay Task
+    participant R as Independent Relay
     participant DB as PostgreSQL
-    S->>B: Enqueue periodic relay task
-    B->>R: Deliver relay task
+    loop Until graceful shutdown
+        R->>DB: Poll and claim due messages
+        alt No due messages
+            R->>R: Wait for poll interval
+        else Claimed messages
     rect rgba(59,130,246,0.10)
-        R->>DB: Begin claim transaction
-        R->>DB: Claim due messages with row locks
-        R->>DB: Commit claims and release row locks
+            R->>DB: Commit claims and release row locks
     end
-    R->>B: Publish resource operation
+    R->>B: Publish messages with stable task IDs
     alt Publication succeeds
         B-->>R: Publication completes
         R->>DB: Mark published in short transaction
     else Publication fails
         R->>DB: Reset pending with retry delay
+    end
+        end
     end
 ```
 

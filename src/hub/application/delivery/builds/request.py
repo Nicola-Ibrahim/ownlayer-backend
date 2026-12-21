@@ -5,9 +5,11 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.delivery import BuildRepository, BuildTaskScheduler
+from hub.application.interfaces.delivery import BuildRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import SourceControlQueries
+from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.repositories.queries import (
@@ -55,14 +57,14 @@ class RequestBuildHandler:
         repository: BuildRepository,
         integrations: SourceControlQueries,
         services: ServiceRepository,
-        scheduler: BuildTaskScheduler,
+        outbox: TransactionalOutbox,
         catalog: ApprovedResourceCatalog,
         build_target_id: str,
     ) -> None:
         self.repository = repository
         self.integrations = integrations
         self.services = services
-        self.scheduler = scheduler
+        self.outbox = outbox
         self.catalog = catalog
         self.build_target_id = build_target_id
 
@@ -143,10 +145,8 @@ class RequestBuildHandler:
                 now=now,
             )
         await self.repository.add(build)
-        await self.scheduler.schedule(
-            build.id,
-            build.generation,
-            execution_strategy=build.execution_strategy,
+        await self.outbox.schedule(
+            BuildExecutionRequested(build.id, build.generation, build.execution_strategy),
             available_at=now,
         )
         return AcceptedBuild(

@@ -14,12 +14,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.domain.delivery.build import Build, BuildCapacity, BuildExecutionStrategy
+from hub.domain.delivery.build import Build, BuildCapacity
 from hub.domain.delivery.deployment import (
     ApplicationEndpoint,
     Deployment,
     DeploymentCapacity,
-    DeploymentExecutionStrategy,
 )
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.environments.instance import EnvironmentInstance
@@ -506,23 +505,6 @@ class ExternalBuildProviderFailure(Exception):
         super().__init__(code)
 
 
-class BuildTaskScheduler(ABC):
-    @abstractmethod
-    async def schedule(
-        self,
-        build_id: UUID,
-        generation: int,
-        *,
-        execution_strategy: BuildExecutionStrategy,
-        available_at: datetime,
-    ) -> None: ...
-
-    @abstractmethod
-    async def schedule_external_cancellation(
-        self, build_id: UUID, generation: int, *, available_at: datetime
-    ) -> None: ...
-
-
 class DeploymentRepository(ABC):
     @abstractmethod
     async def current_time(self) -> datetime: ...
@@ -712,18 +694,6 @@ class DeploymentRuntimeEnvironmentReader(ABC):
 class DeploymentEffectGuard(ABC):
     @abstractmethod
     def __call__(self, deployment_id: UUID) -> AbstractAsyncContextManager[bool]: ...
-
-
-class DeploymentTaskScheduler(ABC):
-    @abstractmethod
-    async def schedule(
-        self,
-        deployment_id: UUID,
-        generation: int,
-        *,
-        execution_strategy: DeploymentExecutionStrategy,
-        available_at: datetime,
-    ) -> None: ...
 
 
 class DeploymentProviderFailure(Exception):

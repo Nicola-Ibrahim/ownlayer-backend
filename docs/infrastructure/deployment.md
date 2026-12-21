@@ -157,30 +157,24 @@ For standard private ECR registry hosts (`<account>.dkr.ecr.<region>.amazonaws.c
 Build progress is available at `/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/events`; managed deployment progress is available at `/api/v1/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}/events`. Both emit bounded server-sent status snapshots from the scoped Get query, rechecking authorization on each poll. `Last-Event-ID` suppresses a duplicate current snapshot, but the platform does not retain event history and reconnects may skip intermediate states. GitHub Actions workflow runs continue to use their scoped status and log queries.
 
 `tests/acceptance/test_preview_lifecycle.py` exercises PR acceptance, immutable-source build completion, PostgreSQL readiness, deployment handoff, health verification, and environment cleanup through the real application handlers and domain models. It uses deterministic provider fakes, so it verifies orchestration and lifecycle invariants but does not replace live GitHub, Docker, registry, or AWS acceptance.
-## Customer ownership migration
+## Database schema
 
-Migration `3ad7f41c9e20` adds organizations, organization memberships and invitations, beta invitations, and organization ownership keys on projects, legacy teams, and project memberships. Fresh databases need no legacy organization values. Before upgrading a database that already contains projects or teams, provide all of these values to the migration process:
+`migrations/versions/initial_schema.py` is the single current schema snapshot for clean installs.
+It defines the schema represented by the current ORM models and does not upgrade databases created
+from the retired migration chain. Apply it only to an empty database. Recreate the local database
+before running `alembic upgrade head`; this removes existing data. The old migration history is
+intentionally not retained in this reset-only development baseline.
 
-- `LEGACY_ORGANIZATION_ID`: a stable UUID chosen for the existing customer tenant.
-- `LEGACY_ORGANIZATION_NAME`: the customer-facing organization name.
-- `LEGACY_ORGANIZATION_OWNER_USER_ID`: an existing active Identity user who will own the migrated organization.
+After schema creation, authenticated beta users create organizations through the API. Organization
+owners and administrators invite existing beta accounts by user ID; invitees list and accept their
+invitations. Project creation is organization-scoped. No public registration or automatic project
+access from organization membership is enabled.
 
-The migration stops before backfilling if any value is missing or the configured owner is not active. It preserves project, membership, repository, credential, resource, build, and deployment identities. Existing project members are added as organization members without receiving new project permissions; their existing project roles remain unchanged. The configured legacy owner does not automatically receive project membership. This migration does not reset or reseed the database.
-
-The later `ab92f16c4d30` cleanup migration removes the unused legacy team table and the project's
-legacy team-name, team-ID, and configured fields. Team labels and team rows are not retained in the
-current model; there was no team-membership relation. This cleanup migration is not reversible
-with the dropped legacy values restored.
-
-The Compose `migrate` service forwards these three names without defining defaults. Supply their
-values through the selected Doppler project/config before starting the migration, for example
-through the repository's `doppler run -- docker compose up` workflow. Do not add the identifiers to
-the committed Compose file.
-
-After the migration, authenticated beta users create organizations through the API. Organization owners and administrators invite existing beta accounts by user ID; invitees list and accept their invitations. Project creation is organization-scoped. No public registration or automatic project access from organization membership is enabled.
 ## Customer infrastructure worker
 
-The optional `infrastructure-worker` and `infrastructure-scheduler` services use a separate Taskiq stream for customer VPS verification. The worker image is built from `infrastructure/Dockerfile`; it alone contains `openssh-client`, Terraform, and the optional `ansible-core` dependency. These are tools for Hub's internal infrastructure worker and are not part of the customer deployment template. The API, general worker, and scheduler images do not contain those tools. Set `BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY` and `BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID` in the runtime secret source to enable server registration and verification. Compose forwards only these names; it does not define values. The dedicated worker receives no AWS credentials, Docker endpoints, registry credentials, or general resource provisioning settings.
+The `outbox-relay` process continuously publishes committed PostgreSQL outbox messages to Redis Streams. It receives database and Taskiq broker settings only and does not receive customer-provider credentials. The Taskiq schedulers handle recovery and maintenance; they do not publish outbox rows.
+
+The optional `infrastructure-worker` and `infrastructure-scheduler` services use a separate Taskiq stream for customer VPS verification and Terraform execution. The worker image is built from `infrastructure/Dockerfile`; it alone contains `openssh-client`, Terraform, and the optional `ansible-core` dependency. These are tools for Hub's internal infrastructure worker and are not part of the customer deployment template. The API, general worker, and scheduler images do not contain those tools. Set `BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY` and `BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID` in the runtime secret source to enable server registration and verification. Compose forwards only these names; it does not define values. The dedicated worker receives no AWS credentials, Docker endpoints, registry credentials, or general resource provisioning settings.
 
 For a verified server, an organization administrator can request the approved Docker Engine and Compose v2 runtime at `/api/v1/organizations/{organization_id}/servers/{server_id}/configure` and read its durable operation at `/configuration`. Acceptance stores the operation, encrypted deployment key, and outbox message atomically. The operation has a two-hour deadline, three bounded attempts, expiring claims, recovery, and a generation-fenced result. The isolated infrastructure worker resolves the organization-bound management SSH key in a short transaction, then runs the packaged `hub/infra/infrastructure/customer_hosting/configure_docker.yml` outside the transaction with a 30-minute subprocess timeout and bounded, non-persisted output. The playbook supports Debian 12+ and Ubuntu 22.04+, pins host identity using the registered fingerprint, and requires the existing root-owned, mode-0600 Developers-Hub ownership marker before managing a previously configured host. The old marker value is retained as a persisted customer-server identifier so existing installations remain recognizable. It refuses to adopt existing Docker/Podman packages, daemon files, or data without that marker. It creates a separate `developers-hub-deploy` account, installs a generated SSH key, and runs an independent rootless Docker daemon for customer GitHub Actions. The account receives no sudo or rootful Docker-group membership; its Docker socket and containers remain under the account UID. The playbook sets `net.ipv4.ip_unprivileged_port_start=0` so this daemon can bind the blueprint HTTP and HTTPS ports. Existing markers from the earlier rootful runtime are rejected for manual, data-preserving migration rather than switched automatically. Ansible errors are reduced to safe error codes. The release workflow publishes and scans this infrastructure image separately, then includes its digest in the tested Compose OCI artifact.
 

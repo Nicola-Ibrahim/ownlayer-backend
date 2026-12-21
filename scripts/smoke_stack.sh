@@ -30,18 +30,18 @@ with socket.socket() as sock:
 PY
 )"
 "${compose[@]}" up --wait --wait-timeout 180 --build
-test "$("${compose[@]}" ps --services --status running | sort)" = $'api\ninfrastructure-scheduler\ninfrastructure-worker\nopa\npostgres\nredis\ntask-scheduler\ntask-worker'
+test "$("${compose[@]}" ps --services --status running | sort)" = $'api\ninfrastructure-scheduler\ninfrastructure-worker\nopa\noutbox-relay\npostgres\nredis\ntask-scheduler\ntask-worker'
 endpoint="$("${compose[@]}" port api 8000)"
 curl --fail --silent --show-error "http://$endpoint/health/ready" >/dev/null
 curl --fail --silent --show-error "http://$endpoint/health/authorization" >/dev/null
 for attempt in $(seq 1 60); do
-  if "${compose[@]}" logs --no-color task-worker >"$workspace/worker.log" 2>/dev/null \
-      && grep -q 'shared.outbox.publish_due' "$workspace/worker.log"; then
-    printf 'Portable stack passed readiness, authorization and scheduled Taskiq execution.\n'
+  if "${compose[@]}" logs --no-color outbox-relay >"$workspace/relay.log" 2>/dev/null \
+      && grep -q 'Outbox relay started' "$workspace/relay.log"; then
+    printf 'Portable stack passed readiness, authorization and independent outbox relay startup.\n'
     exit 0
   fi
   sleep 1
 done
-echo 'Taskiq worker did not execute the scheduled outbox relay task.' >&2
-"${compose[@]}" logs --no-color task-scheduler task-worker >&2
+echo 'Independent outbox relay did not start.' >&2
+"${compose[@]}" logs --no-color outbox-relay task-scheduler task-worker >&2
 exit 1

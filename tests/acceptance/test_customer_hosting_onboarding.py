@@ -52,6 +52,9 @@ from hub.application.interfaces.delivery import (
 from hub.application.interfaces.infrastructure import SshDeploymentKeyPair, SshPrivateKey
 from hub.application.interfaces.source_control import GitHubInstallation, RepositoryProviderContext
 from hub.application.interfaces.source_preparation import SourcePreparationClaim
+from hub.application.messages.delivery import BuildExecutionRequested, DeploymentExecutionRequested
+from hub.application.messages.infrastructure import ServerConfigurationRequested
+from hub.application.messages.source_control import SourcePreparationRequested
 from hub.application.source_control.source.preparation import (
     RequestSourcePreparationCommand,
     RequestSourcePreparationHandler,
@@ -244,8 +247,13 @@ class SourceScheduler:
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario
 
-    async def schedule(self, preparation_id, generation, *, available_at):
-        self.scenario.scheduled_source = (preparation_id, generation, available_at)
+    async def schedule(self, message, *, available_at=None):
+        assert isinstance(message, SourcePreparationRequested)
+        self.scenario.scheduled_source = (
+            message.preparation_id,
+            message.generation,
+            available_at,
+        )
 
 
 class SourceQueue:
@@ -350,11 +358,14 @@ class DeliveryScheduler:
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario
 
-    async def schedule(self, operation_id, generation, *, execution_strategy, available_at):
+    async def schedule(self, message, *, available_at=None):
+        assert isinstance(message, (BuildExecutionRequested, DeploymentExecutionRequested))
         self.scenario.scheduled_delivery = (
-            operation_id,
-            generation,
-            execution_strategy,
+            message.build_id
+            if isinstance(message, BuildExecutionRequested)
+            else message.deployment_id,
+            message.generation,
+            message.strategy,
             available_at,
         )
 
@@ -581,8 +592,9 @@ class ServerConfigurationScheduler:
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario
 
-    async def schedule(self, operation_id, *, available_at):
-        self.scenario.scheduled_server_configurations.append((operation_id, available_at))
+    async def schedule(self, message, *, available_at=None):
+        assert isinstance(message, ServerConfigurationRequested)
+        self.scenario.scheduled_server_configurations.append((message.operation_id, available_at))
 
 
 class DeploymentCredentialCipher:

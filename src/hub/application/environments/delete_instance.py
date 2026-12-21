@@ -8,10 +8,12 @@ from pydantic import BaseModel, ConfigDict
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
-    DeploymentTaskScheduler,
 )
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
-from hub.application.interfaces.resources import ResourceOperationScheduler, ResourceRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.interfaces.resources import ResourceRepository
+from hub.application.messages.delivery import DeploymentExecutionRequested
+from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildStatus
 from hub.domain.delivery.deployment import DeploymentStatus
@@ -47,15 +49,13 @@ class DeleteEnvironmentInstanceHandler:
         builds: BuildRepository,
         resources: ResourceRepository,
         deployments: DeploymentRepository,
-        resource_scheduler: ResourceOperationScheduler,
-        deployment_scheduler: DeploymentTaskScheduler,
+        outbox: TransactionalOutbox,
     ) -> None:
         self._environments = environments
         self._builds = builds
         self._resources = resources
-        self._resource_scheduler = resource_scheduler
+        self._outbox = outbox
         self._deployments = deployments
-        self._deployment_scheduler = deployment_scheduler
 
     async def execute(
         self, command: DeleteEnvironmentInstanceCommand
@@ -144,8 +144,8 @@ class DeleteEnvironmentInstanceHandler:
             )
             if enqueue:
                 await self._resources.save_deletion(deleting_resource, operation)
-                await self._resource_scheduler.schedule(
-                    operation.id, available_at=operation.next_attempt_at
+                await self._outbox.schedule(
+                    ResourceOperationRequested(operation.id), available_at=operation.next_attempt_at
                 )
 
         for deployment_id in instance.deployment_ids:
@@ -185,10 +185,12 @@ class DeleteEnvironmentInstanceHandler:
                         "Deployment state changed; retry the operation",
                         kind="conflict",
                     )
-                await self._deployment_scheduler.schedule(
-                    deleting_deployment.id,
-                    deleting_deployment.generation,
-                    execution_strategy=deleting_deployment.execution_strategy,
+                await self._outbox.schedule(
+                    DeploymentExecutionRequested(
+                        deleting_deployment.id,
+                        deleting_deployment.generation,
+                        deleting_deployment.execution_strategy,
+                    ),
                     available_at=now,
                 )
 

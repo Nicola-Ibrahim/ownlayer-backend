@@ -103,9 +103,9 @@ def test_delete_handler_applies_domain_transition_before_durable_persistence() -
     assert operation.action == "delete"
     assert operation.resource_generation == deleting.generation
     repository.save_deletion.assert_awaited_once_with(deleting, operation)
-    scheduler.schedule.assert_awaited_once_with(
-        operation.id, available_at=operation.next_attempt_at
-    )
+    scheduled_message = scheduler.schedule.await_args.args[0]
+    assert scheduled_message.operation_id == operation.id
+    assert scheduler.schedule.await_args.kwargs == {"available_at": operation.next_attempt_at}
 
 
 def test_repeated_delete_does_not_persist_or_schedule_an_already_pending_operation() -> None:

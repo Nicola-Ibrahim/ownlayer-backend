@@ -7,11 +7,10 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import ConnectedRepositoryRepository
-from hub.application.interfaces.source_preparation import (
-    SourcePreparationRepository,
-    SourcePreparationScheduler,
-)
+from hub.application.interfaces.source_preparation import SourcePreparationRepository
+from hub.application.messages.source_control import SourcePreparationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.source_control.source_preparation import (
     SourceInspection,
@@ -106,11 +105,11 @@ class RequestSourcePreparationHandler:
         self,
         preparations: SourcePreparationRepository,
         integrations: ConnectedRepositoryRepository,
-        scheduler: SourcePreparationScheduler,
+        outbox: TransactionalOutbox,
     ) -> None:
         self._preparations = preparations
         self._integrations = integrations
-        self._scheduler = scheduler
+        self._outbox = outbox
 
     async def execute(self, command: RequestSourcePreparationCommand) -> SourcePreparationResult:
         repository = await self._integrations.get_repository_state(
@@ -162,8 +161,9 @@ class RequestSourcePreparationHandler:
                     kind="conflict",
                 )
             return _result(active)
-        await self._scheduler.schedule(
-            preparation.id, preparation.generation, available_at=preparation.next_attempt_at
+        await self._outbox.schedule(
+            SourcePreparationRequested(preparation.id, preparation.generation),
+            available_at=preparation.next_attempt_at,
         )
         return _result(preparation)
 

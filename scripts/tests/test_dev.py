@@ -156,8 +156,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertNotIn("ENTRYPOINT", dockerfile)
         self.assertNotIn("util-linux", dockerfile)
         self.assertNotIn("setpriv", dockerfile)
-        self.assertIn('"src/taskiq_worker.py"', package_config)
-        self.assertIn('"src/taskiq_scheduler.py"', package_config)
+        self.assertIn('"src/worker"', package_config)
 
     def test_api_only_mode_does_not_start_task_execution(self):
         result = self.run_command("up", "--api-only")

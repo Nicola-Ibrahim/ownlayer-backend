@@ -112,9 +112,9 @@ class BuildTaskSchedulerFake:
         self.repository = repository
         self.scheduled = []
 
-    async def schedule(self, build_id, generation, *, execution_strategy=None, available_at):
-        assert self.repository.added[-1].id == build_id
-        self.scheduled.append((build_id, generation, available_at))
+    async def schedule(self, message, *, available_at=None):
+        assert self.repository.added[-1].id == message.build_id
+        self.scheduled.append((message.build_id, message.generation, available_at))
 
 
 class ServiceRepositoryFake:

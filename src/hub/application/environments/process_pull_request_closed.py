@@ -5,7 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.environments import PullRequestPreviewCleanupScheduler
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.messages.environments import PullRequestPreviewCleanupRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -30,15 +31,17 @@ class ProcessPullRequestClosedCommand(BaseModel, Command[PullRequestPreviewClean
 
 @command_handler(ProcessPullRequestClosedCommand)
 class ProcessPullRequestClosedHandler:
-    def __init__(self, scheduler: PullRequestPreviewCleanupScheduler) -> None:
-        self._scheduler = scheduler
+    def __init__(self, outbox: TransactionalOutbox) -> None:
+        self._outbox = outbox
 
     async def execute(
         self, command: ProcessPullRequestClosedCommand
     ) -> PullRequestPreviewCleanupQueued:
-        delivery_id = await self._scheduler.schedule(
-            provider_repository_id=command.provider_repository_id,
-            pull_request_number=command.pull_request_number,
-            delivery_id=command.delivery_id,
+        await self._outbox.schedule(
+            PullRequestPreviewCleanupRequested(
+                provider_repository_id=command.provider_repository_id,
+                pull_request_number=command.pull_request_number,
+                delivery_id=command.delivery_id,
+            )
         )
-        return PullRequestPreviewCleanupQueued(delivery_id=delivery_id)
+        return PullRequestPreviewCleanupQueued(delivery_id=command.delivery_id)

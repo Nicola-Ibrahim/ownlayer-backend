@@ -10,29 +10,23 @@ from backend_settings import BackendSettings
 from hub.application.interfaces.delivery import (
     BuildLogReader,
     BuildRepository,
-    BuildTaskScheduler,
     DeploymentLogReader,
     DeploymentReader,
     DeploymentRepository,
-    DeploymentTaskScheduler,
 )
 from hub.application.interfaces.environments import (
     EnvironmentInstanceReader,
     EnvironmentInstanceRepository,
-    PullRequestPreviewCleanupScheduler,
 )
 from hub.application.interfaces.infrastructure import (
     AwsConnectionVerifier,
     AwsCustomerConnectionRepository,
     CustomerVpsRepository,
     ServerConfigurationRepository,
-    ServerConfigurationScheduler,
     ServerCredentialCipher,
     ServerVerificationRepository,
-    ServerVerificationScheduler,
     SshDeploymentKeyGenerator,
     TerraformRunRepository,
-    TerraformRunScheduler,
     TerraformStackRepository,
     VpsVerificationProvider,
 )
@@ -41,11 +35,9 @@ from hub.application.interfaces.onboarding import (
     ProjectOnboardingRepository,
 )
 from hub.application.interfaces.organizations import OrganizationRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectMembershipRepository, ProjectRepository
-from hub.application.interfaces.resources import (
-    ResourceOperationScheduler,
-    ResourceRepository,
-)
+from hub.application.interfaces.resources import ResourceRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
@@ -60,10 +52,7 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
     SourceControlQueries,
 )
-from hub.application.interfaces.source_preparation import (
-    SourcePreparationRepository,
-    SourcePreparationScheduler,
-)
+from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.organizations.invitations import OrganizationInvitationReader
 from hub.application.organizations.list_organization_members import OrganizationMembersReader
 from hub.application.organizations.list_organizations import OrganizationListReader
@@ -91,14 +80,7 @@ from hub.infra.persistence.authorization_facts import (
     SQLAlchemyAuthorizationFactsReader,
 )
 from hub.infra.persistence.outbox import (
-    SqlAlchemyBuildTaskScheduler,
-    SqlAlchemyDeploymentTaskScheduler,
-    SqlAlchemyPullRequestPreviewCleanupScheduler,
-    SqlAlchemyResourceOperationScheduler,
-    SqlAlchemyServerConfigurationScheduler,
-    SqlAlchemyServerVerificationScheduler,
-    SqlAlchemySourcePreparationScheduler,
-    SqlAlchemyTerraformRunScheduler,
+    SqlAlchemyTransactionalOutbox,
 )
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
@@ -483,9 +465,9 @@ class HubModule(Provider):
     ) -> SourcePreparationRepository:
         return repository
 
-    @provide(scope=Scope.ACTION, provides=SourcePreparationScheduler)
-    def source_preparation_scheduler(self, session: AsyncSession) -> SourcePreparationScheduler:
-        return SqlAlchemySourcePreparationScheduler(session)
+    @provide(scope=Scope.ACTION, provides=TransactionalOutbox)
+    def transactional_outbox(self, session: AsyncSession) -> TransactionalOutbox:
+        return SqlAlchemyTransactionalOutbox(session)
 
     build_repository = provide(SQLAlchemyBuildRepository, scope=Scope.ACTION)
     deployment_repository = provide(SQLAlchemyDeploymentRepository, scope=Scope.ACTION)
@@ -501,20 +483,6 @@ class HubModule(Provider):
     @provide(scope=Scope.ACTION, provides=BuildLogReader)
     def build_log_reader(self, repository: SQLAlchemyBuildRepository) -> BuildLogReader:
         return repository
-
-    @provide(scope=Scope.ACTION, provides=BuildTaskScheduler)
-    def build_task_scheduler(self, session: AsyncSession) -> BuildTaskScheduler:
-        return SqlAlchemyBuildTaskScheduler(session)
-
-    @provide(scope=Scope.ACTION, provides=DeploymentTaskScheduler)
-    def deployment_task_scheduler(self, session: AsyncSession) -> DeploymentTaskScheduler:
-        return SqlAlchemyDeploymentTaskScheduler(session)
-
-    @provide(scope=Scope.ACTION, provides=PullRequestPreviewCleanupScheduler)
-    def pull_request_preview_cleanup_scheduler(
-        self, session: AsyncSession
-    ) -> PullRequestPreviewCleanupScheduler:
-        return SqlAlchemyPullRequestPreviewCleanupScheduler(session)
 
     @provide(scope=Scope.ACTION, provides=DeploymentRepository)
     def deployment_write_repository(
@@ -580,19 +548,11 @@ class HubModule(Provider):
     ) -> ServerVerificationRepository:
         return repository
 
-    @provide(scope=Scope.ACTION, provides=ServerVerificationScheduler)
-    def server_verification_scheduler(self, session: AsyncSession) -> ServerVerificationScheduler:
-        return SqlAlchemyServerVerificationScheduler(session)
-
     @provide(scope=Scope.ACTION, provides=ServerConfigurationRepository)
     def server_configuration_write_repository(
         self, repository: SQLAlchemyServerConfigurationRepository
     ) -> ServerConfigurationRepository:
         return repository
-
-    @provide(scope=Scope.ACTION, provides=ServerConfigurationScheduler)
-    def server_configuration_scheduler(self, session: AsyncSession) -> ServerConfigurationScheduler:
-        return SqlAlchemyServerConfigurationScheduler(session)
 
     @provide(scope=Scope.ACTION, provides=AwsCustomerConnectionRepository)
     def aws_customer_connection_write_repository(
@@ -611,10 +571,6 @@ class HubModule(Provider):
         self, repository: SQLAlchemyTerraformRunRepository
     ) -> TerraformRunRepository:
         return repository
-
-    @provide(scope=Scope.ACTION, provides=TerraformRunScheduler)
-    def terraform_run_scheduler(self, session: AsyncSession) -> TerraformRunScheduler:
-        return SqlAlchemyTerraformRunScheduler(session)
 
     @provide(scope=Scope.ACTION, provides=OrganizationRepository)
     def organization_write_repository(
@@ -673,10 +629,6 @@ class HubModule(Provider):
         return repository
 
     resource_repository = provide(SQLAlchemyResourceRepository, scope=Scope.ACTION)
-
-    @provide(scope=Scope.ACTION, provides=ResourceOperationScheduler)
-    def resource_operation_scheduler(self, session: AsyncSession) -> ResourceOperationScheduler:
-        return SqlAlchemyResourceOperationScheduler(session)
 
     @provide(scope=Scope.ACTION, provides=ResourceRepository)
     def resource_write_repository(

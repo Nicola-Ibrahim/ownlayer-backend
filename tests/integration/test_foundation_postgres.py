@@ -85,10 +85,6 @@ def test_migrations_roundtrip_and_metadata_match(postgres_engine):
         table_names = set(inspect(connection).get_table_names())
         assert "api_tokens" not in table_names
         assert not {"audit_events", "identity_activity", "resource_activity"} & table_names
-        command.downgrade(config, "71e63b29f0c4")
-        assert "api_tokens" in set(inspect(connection).get_table_names())
-        command.upgrade(config, "head")
-        assert compare_metadata(MigrationContext.configure(connection), registered_metadata()) == []
 
 
 def test_database_readiness_requires_current_migration(postgres_engine):

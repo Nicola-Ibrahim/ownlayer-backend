@@ -23,15 +23,6 @@ class DatabaseSettings(BaseSettings):
     database_pool_recycle_seconds: int = Field(
         ge=-1, le=86400, validation_alias="DATABASE_POOL_RECYCLE_SECONDS"
     )
-    legacy_organization_id: str | None = Field(
-        default=None, validation_alias="LEGACY_ORGANIZATION_ID"
-    )
-    legacy_organization_name: str | None = Field(
-        default=None, validation_alias="LEGACY_ORGANIZATION_NAME"
-    )
-    legacy_organization_owner_user_id: str | None = Field(
-        default=None, validation_alias="LEGACY_ORGANIZATION_OWNER_USER_ID"
-    )
 
     @field_validator("database_url")
     @classmethod

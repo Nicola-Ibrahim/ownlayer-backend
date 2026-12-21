@@ -33,6 +33,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=make_url(_database_url()),
         target_metadata=target_metadata,
+        naming_convention={},
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
@@ -42,16 +43,12 @@ def run_migrations_offline() -> None:
 
 
 def _run_with_connection(connection: Connection) -> None:
-    settings = _database_settings()
-    config.attributes.setdefault(
-        "legacy_organization",
-        {
-            "id": settings.legacy_organization_id,
-            "name": settings.legacy_organization_name,
-            "owner_user_id": settings.legacy_organization_owner_user_id,
-        },
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        naming_convention={},
+        compare_type=True,
     )
-    context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
     with context.begin_transaction():
         context.run_migrations()
 

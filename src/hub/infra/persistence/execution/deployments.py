@@ -13,6 +13,7 @@ from hub.application.interfaces.delivery import (
     DeploymentExecutionQueue,
     DeploymentTransitionCandidate,
 )
+from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.application.shared.errors import ledger_unavailable
 from hub.domain.delivery.deployment import (
     Deployment,
@@ -44,7 +45,7 @@ from hub.infra.persistence.models.environments import (
 from hub.infra.persistence.models.onboarding import ProjectOnboardingRow
 from hub.infra.persistence.models.services import ActiveServiceReleaseRow
 from hub.infra.persistence.onboarding_mapping import onboarding_from_row
-from hub.infra.persistence.outbox import enqueue_deployment_execution
+from hub.infra.persistence.outbox import enqueue_hub_message
 
 
 class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
@@ -248,12 +249,12 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
                         deployment.id in environment.pending_deployment_cleanup_ids
                     )
                 if available_at is not None:
-                    await enqueue_deployment_execution(
+                    await enqueue_hub_message(
                         session,
-                        deployment.id,
-                        deployment.generation,
-                        deployment.execution_strategy,
-                        available_at,
+                        DeploymentExecutionRequested(
+                            deployment.id, deployment.generation, deployment.execution_strategy
+                        ),
+                        available_at=available_at,
                     )
                 return True
         except SQLAlchemyError as error:
@@ -486,14 +487,15 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
                     onboarding_row.completed_at = onboarding.completed_at
                     onboarding_row.completion_deployment_id = onboarding.completion_deployment_id
                 if next_observation_at is not None:
-                    from hub.infra.persistence.outbox import enqueue_customer_deployment_observation
-
-                    await enqueue_customer_deployment_observation(
+                    await enqueue_hub_message(
                         session,
-                        deployment.id,
-                        deployment.generation,
-                        deployment.version,
-                        next_observation_at,
+                        DeploymentExecutionRequested(
+                            deployment.id,
+                            deployment.generation,
+                            DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS,
+                            deployment.version,
+                        ),
+                        available_at=next_observation_at,
                     )
                 return True
         except SQLAlchemyError as error:

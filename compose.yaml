@@ -192,9 +192,6 @@ services:
     image: ${API_IMAGE:-devops-hub-api:local}
     environment:
       <<: *database-settings
-      LEGACY_ORGANIZATION_ID:
-      LEGACY_ORGANIZATION_NAME:
-      LEGACY_ORGANIZATION_OWNER_USER_ID:
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
@@ -258,7 +255,7 @@ services:
     init: true
     environment:
       <<: [*database-settings, *backend-settings, *worker-backend-settings, *taskiq-settings]
-    command: ["taskiq", "worker", "taskiq_worker:broker"]
+    command: ["taskiq", "worker", "worker.runtime:broker"]
     depends_on:
       redis:
         condition: service_healthy
@@ -277,7 +274,7 @@ services:
     init: true
     environment:
       <<: [*database-settings, *taskiq-settings, *infrastructure-worker-settings]
-    command: ["taskiq", "worker", "taskiq_infrastructure_worker:broker"]
+    command: ["taskiq", "worker", "worker.infrastructure_runtime:broker"]
     depends_on:
       redis:
         condition: service_healthy
@@ -288,7 +285,7 @@ services:
     image: ${API_IMAGE:-devops-hub-api:local}
     restart: unless-stopped
     environment: *taskiq-settings
-    command: ["taskiq", "scheduler", "taskiq_infrastructure_scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
+    command: ["taskiq", "scheduler", "worker.infrastructure_scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
     depends_on:
       redis:
         condition: service_healthy
@@ -297,10 +294,25 @@ services:
     image: ${API_IMAGE:-devops-hub-api:local}
     restart: unless-stopped
     environment: *taskiq-settings
-    command: ["taskiq", "scheduler", "taskiq_scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
+    command: ["taskiq", "scheduler", "worker.scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
     depends_on:
       redis:
         condition: service_healthy
+
+  outbox-relay:
+    image: ${API_IMAGE:-devops-hub-api:local}
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: [*database-settings, *taskiq-settings]
+    command: ["python", "-m", "worker.relay"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   control_plane_data:

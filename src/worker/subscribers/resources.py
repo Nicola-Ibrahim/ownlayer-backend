@@ -1,0 +1,68 @@
+"""TaskIQ subscribers for resource operation use cases."""
+
+from datetime import timedelta
+from uuid import UUID
+
+from dishka.integrations.taskiq import FromDishka, inject
+
+from hub.application.messages.resources import (
+    EXPIRED_RESOURCE_SWEEP,
+    RESOURCE_OPERATION,
+    RESOURCE_OPERATION_RECOVERY,
+    RESOURCE_PROVIDER_RECONCILIATION,
+)
+from hub.application.resources.provisioning import ResourceWorkerHandler
+from hub.application.resources.recovery import RecoverResourceOperationsHandler
+from worker.broker import broker
+from worker.settings import TaskiqSettings
+
+
+@broker.task(task_name=RESOURCE_OPERATION, retry_on_error=True, max_retries=5, delay=5)
+@inject(patch_module=True)
+async def process_resource_operation(
+    operation_id: UUID,
+    worker: FromDishka[ResourceWorkerHandler | None],
+) -> None:
+    if worker is not None:
+        await worker.process(operation_id)
+
+
+@broker.task(
+    task_name=RESOURCE_OPERATION_RECOVERY,
+    schedule=[{"interval": 30}],
+    retry_on_error=True,
+    max_retries=5,
+    delay=5,
+)
+@inject(patch_module=True)
+async def recover_resource_operations(
+    handler: FromDishka[RecoverResourceOperationsHandler],
+    settings: FromDishka[TaskiqSettings],
+) -> int:
+    return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))
+
+
+@broker.task(
+    task_name=RESOURCE_PROVIDER_RECONCILIATION,
+    schedule=[{"interval": 300}],
+    retry_on_error=True,
+    max_retries=5,
+    delay=5,
+)
+@inject(patch_module=True)
+async def reconcile_provider_state(worker: FromDishka[ResourceWorkerHandler | None]) -> None:
+    if worker is not None:
+        await worker.reconcile()
+
+
+@broker.task(
+    task_name=EXPIRED_RESOURCE_SWEEP,
+    schedule=[{"interval": 60}],
+    retry_on_error=True,
+    max_retries=5,
+    delay=5,
+)
+@inject(patch_module=True)
+async def sweep_expired_resources(worker: FromDishka[ResourceWorkerHandler | None]) -> None:
+    if worker is not None:
+        await worker.expire_resources()

@@ -12,13 +12,13 @@ from hub.application.infrastructure.terraform.plan import (
 from hub.application.interfaces.infrastructure import (
     AwsCustomerConnectionRepository,
     TerraformRunRepository,
-    TerraformRunScheduler,
     TerraformStackRepository,
 )
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.messages.infrastructure import TerraformExecutionStage, TerraformRunRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.infrastructure.terraform_run import (
-    TerraformRunStage,
     TerraformRunStatus,
 )
 from identity.contracts import AuthenticatedPrincipal
@@ -45,13 +45,13 @@ class ApproveTerraformPlanHandler:
         connections: AwsCustomerConnectionRepository,
         stacks: TerraformStackRepository,
         runs: TerraformRunRepository,
-        scheduler: TerraformRunScheduler,
+        outbox: TransactionalOutbox,
         principal: AuthenticatedPrincipal,
     ) -> None:
         self._connections = connections
         self._stacks = stacks
         self._runs = runs
-        self._scheduler = scheduler
+        self._outbox = outbox
         self._principal = principal
 
     async def execute(self, command: ApproveTerraformPlanCommand) -> TerraformRunResult:
@@ -94,10 +94,10 @@ class ApproveTerraformPlanHandler:
             ) from error
         await self._runs.save(approved)
         if approved.status is TerraformRunStatus.APPROVED:
-            await self._scheduler.schedule(
-                approved.id,
-                stage=TerraformRunStage.APPLY,
-                dispatch_generation=approved.dispatch_generation,
+            await self._outbox.schedule(
+                TerraformRunRequested(
+                    approved.id, TerraformExecutionStage.APPLY, approved.dispatch_generation
+                ),
                 available_at=now,
             )
         return terraform_run_result(approved)

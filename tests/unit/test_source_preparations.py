@@ -56,9 +56,10 @@ def test_request_source_preparation_persists_aggregate_and_schedules_same_genera
     assert result.preparation_id == saved.id
     assert result.status is SourcePreparationStatus.PENDING
     assert result.requested_ref == "main"
-    scheduler.schedule.assert_awaited_once_with(
-        saved.id, saved.generation, available_at=saved.next_attempt_at
-    )
+    scheduled_message = scheduler.schedule.await_args.args[0]
+    assert scheduled_message.preparation_id == saved.id
+    assert scheduled_message.generation == saved.generation
+    assert scheduler.schedule.await_args.kwargs == {"available_at": saved.next_attempt_at}
 
 
 def test_request_source_preparation_is_idempotent_for_an_active_matching_ref():

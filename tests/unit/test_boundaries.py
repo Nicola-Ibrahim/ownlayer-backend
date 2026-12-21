@@ -3,7 +3,6 @@
 import ast
 import importlib.util
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -75,11 +74,10 @@ HUB_IDENTITY_PRINCIPAL_IMPORTS = {
 # shared transport to subdomain-owned task definitions, so they may import the
 # task modules without granting shared infrastructure general domain knowledge.
 TASKIQ_HOST_COMPOSITION_MODULES = {
-    "hub.infra.taskiq_runtime",
-    "shared.taskiq.scheduler",
-    "shared.taskiq.worker",
-    "taskiq_scheduler",
-    "taskiq_worker",
+    "worker.runtime",
+    "worker.infrastructure_runtime",
+    "worker.scheduler",
+    "worker.infrastructure_scheduler",
 }
 
 # These exact shared modules compose providers across bounded contexts. They may
@@ -133,7 +131,7 @@ def violation(module, target):
         return False
     if module == "api.composition" and context_name(target) is not None:
         return False
-    if module == "worker.composition" and target.split(".")[0] in {"api", "identity"}:
+    if module.startswith("worker.") and target.split(".")[0] in {"api", "identity"}:
         return True
     root = module.split(".")[0]
     other = target.split(".")[0]
@@ -141,7 +139,7 @@ def violation(module, target):
     module_parts = module.split(".")
     module_context = context_name(module)
     target_context = context_name(target)
-    if module == "shared.taskiq.worker" and (
+    if module == "worker.runtime" and (
         target == "backend" or target.startswith(("backend.", "api.composition"))
     ):
         return True
@@ -397,14 +395,9 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
         ("identity.infra.persistence", "from api import errors", True),
         ("identity.infra.persistence", "from backend import settings", True),
         (
-            "shared.taskiq.scheduler",
-            "from hub.infra.provisioning.workers import resource_tasks",
+            "worker.scheduler",
+            "from worker.subscribers import resources",
             False,
-        ),
-        (
-            "shared.infra.database",
-            "from hub.infra.provisioning.workers import resource_tasks",
-            True,
         ),
         (
             "worker.composition",
@@ -427,7 +420,7 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
             "from hub.module import HubModule",
             True,
         ),
-        ("shared.taskiq.scheduler", "from api.composition import make_api_container", True),
+        ("worker.scheduler", "from api.composition import make_api_container", True),
     ],
 )
 def test_checker_resolves_relative_imports_and_reexports(module, source, forbidden):
@@ -475,148 +468,21 @@ def test_public_openapi_matches_versioned_ledger_contract():
     assert create_app(backend_settings, database_settings=database_settings).openapi() == expected
 
 
-def test_initial_migration_is_explicit_snapshot():
-    migration_paths = {
-        path.name: path.read_text() for path in (BACKEND / "migrations/versions").glob("*.py")
-    }
-    assert set(migration_paths) == {
-        "c240d991a1c6_initial_schema.py",
-        "47e65e985b56_add_transactional_outbox.py",
-        "8d72ac019e40_platform_integrations.py",
-        "3c719e4a6b22_external_delivery.py",
-        "71e63b29f0c4_remove_persistent_activity.py",
-        "2a9c6e14b7d3_remove_personal_api_tokens.py",
-        "91dc3a7b2f10_remove_selected_project_from_sessions.py",
-        "4f7c92d18a63_identity_vocabulary.py",
-        "5b91e430c2a1_rename_operation_revision_to_generation.py",
-        "8c41d7a2e650_password_setup_invalidation.py",
-        "c6a902d813fe_build_aggregate.py",
-        "d86f2a9c31b0_resource_deletion_confirmation_state.py",
-        "ea2b41c9d630_resource_failure_state.py",
-        "5ea31c9d4b20_persist_environment_deployments.py",
-        "d402e7a5f16c_project_environment_lifetime.py",
-        "47b13d0e9a2c_fence_build_worker_claims.py",
-        "6f14c9a2b803_retain_disconnected_connectors.py",
-        "8b104f3d9c62_retain_disconnected_repositories.py",
-        "af21b7c9d630_persist_build_context.py",
-        "c2f71d8a4b09_scope_repository_connector_project.py",
-        "1d98c3f6a072_deployment_worker_claims.py",
-        "20b9d1c6a4ef_index_deployments_by_target.py",
-        "32c7e9f1a4b0_track_preview_build_state.py",
-        "5a8b21d6f430_track_preview_pull_requests.py",
-        "9c47e1a2d806_environment_database_version.py",
-        "b1c6e8d4207a_environment_deployment_specification.py",
-        "c3f91a7e2b64_store_bounded_build_execution_logs.py",
-        "d7a1f2c9b603_store_deployment_execution_logs.py",
-        "91f26a8c4d30_rename_connector_credential_ciphertext.py",
-        "f2a9c071d843_require_deleted_resources_without_failure.py",
-        "e4b85c2a9170_scope_repository_access_memberships.py",
-        "3ad7f41c9e20_organization_tenancy.py",
-        "72f1c84bd609_add_project_services.py",
-        "8d9f3c1a6b27_pin_service_configuration_to_builds.py",
-        "91d7c2a4e6f8_environment_lifetime_modes.py",
-        "3c7a91f4b2d8_customer_vps_targets.py",
-        "4d8e2f6a1b93_durable_server_verifications.py",
-        "5a1c8b3e7d20_durable_server_configurations.py",
-        "6b3f2a9d8c10_persist_project_onboarding.py",
-        "7c4e1b9a2d60_persist_configuration_pull_requests.py",
-        "9af2c17d3e50_accept_merged_configuration.py",
-        "a6b0d1e4c832_persist_blueprint_host_fingerprints.py",
-        "b17e3c9a6d42_organization_admission_limits.py",
-        "c2d3e4f5a6b7_external_build_execution.py",
-        "d3e4f5a6b7c8_confirm_external_build_cancellation.py",
-        "e57a9c31d4b8_bind_persistent_environments_to_customer_servers.py",
-        "f38c1a7d9e20_record_configured_customer_delivery.py",
-        "0b6f2d9a41c8_support_persistent_deployments.py",
-        "1f0a8c6d3e29_track_active_service_releases.py",
-        "2c9e8a4d1f70_disconnect_customer_delivery.py",
-        "af7c3019e2b4_add_customer_terraform_stacks.py",
-        "b2d8e6a14c39_add_dedicated_deployment_credentials.py",
-        "6ce4b5a2d109_bind_resources_to_project_environments.py",
-        "91f0ca6d2e83_scope_idempotency_to_project_resource.py",
-        "ab92f16c4d30_remove_legacy_project_teams.py",
-        "c48d2a7f1e63_record_hosting_completion.py",
-        "1c4d7e9a2b60_optional_external_deployment_target.py",
-        "47b2c8a9d013_order_active_releases_by_acceptance.py",
-        "5fd8a132c9e4_durable_source_preparations.py",
-        "8b7d2f4c1a90_link_onboarding_to_source_revision.py",
-        "ab41d9e05c22_github_installations_only.py",
-        "ce82a1d7395b_store_github_authorizing_user.py",
-    }
+def test_initial_migration_is_a_single_explicit_snapshot():
+    migration_paths = list((BACKEND / "migrations/versions").glob("*.py"))
+    assert [path.name for path in migration_paths] == ["initial_schema.py"]
 
-    initial = migration_paths["c240d991a1c6_initial_schema.py"]
+    initial = migration_paths[0].read_text()
+    assert 'revision: str = "initial_schema"' in initial
     assert "down_revision: str | Sequence[str] | None = None" in initial
-    assert initial.count("op.create_table(") == 25
-    assert "op.drop_table(" in initial
-    assert "CREATE TRIGGER operations_state_changed" in initial
+    assert initial.count("op.create_table(") == 40
+    assert '"outbox_messages"' in initial
+    assert '"project_onboardings"' in initial
+    assert '"audit_events"' not in initial
+    assert '"identity_activity"' not in initial
+    assert '"resource_activity"' not in initial
+    assert "op.f(" not in initial
+    assert "fk_terraform_stack_active_run" in initial
     assert "create_all(" not in initial
     assert "drop_all(" not in initial
     assert "registered_metadata" not in initial
-    repository_access_scope = migration_paths["e4b85c2a9170_scope_repository_access_memberships.py"]
-    assert 'down_revision: str | Sequence[str] | None = "f2a9c071d843"' in repository_access_scope
-    assert "fk_repository_access_membership_project" in repository_access_scope
-    assert "DELETE FROM repository_accesses" in repository_access_scope
-    connector_scope = migration_paths["c2f71d8a4b09_scope_repository_connector_project.py"]
-    assert 'down_revision: str | Sequence[str] | None = "af21b7c9d630"' in connector_scope
-    assert '"fk_repository_connector_project"' in connector_scope
-    assert '["project_id", "connector_id"]' in connector_scope
-    deployment_claims = migration_paths["1d98c3f6a072_deployment_worker_claims.py"]
-    assert 'down_revision: str | Sequence[str] | None = "c2f71d8a4b09"' in deployment_claims
-    assert '"ck_deployments_worker_claim"' in deployment_claims
-    build_claims = migration_paths["47b13d0e9a2c_fence_build_worker_claims.py"]
-    assert 'down_revision: str | Sequence[str] | None = "d402e7a5f16c"' in build_claims
-    assert "claim_token = gen_random_uuid()" in build_claims
-    organization_limits = migration_paths["b17e3c9a6d42_organization_admission_limits.py"]
-    assert 'down_revision: str | Sequence[str] | None = "a6b0d1e4c832"' in organization_limits
-    assert 'sa.Column("max_projects", sa.Integer(), nullable=True)' in organization_limits
-    assert 'sa.Column("max_members", sa.Integer(), nullable=True)' in organization_limits
-    active_releases = migration_paths["1f0a8c6d3e29_track_active_service_releases.py"]
-    assert 'down_revision: str | Sequence[str] | None = "0b6f2d9a41c8"' in active_releases
-    assert '"active_service_releases"' in active_releases
-    assert "d.ready_at DESC" in active_releases
-    delivery_disconnect = migration_paths["2c9e8a4d1f70_disconnect_customer_delivery.py"]
-    assert 'down_revision: str | Sequence[str] | None = "1f0a8c6d3e29"' in delivery_disconnect
-    assert "delivery_disconnecting" in delivery_disconnect
-    assert "delivery_configuring" in delivery_disconnect
-    resource_environment_scope = migration_paths[
-        "6ce4b5a2d109_bind_resources_to_project_environments.py"
-    ]
-    assert 'down_revision: str | Sequence[str] | None = "b2d8e6a14c39"' in (
-        resource_environment_scope
-    )
-    assert '"fk_resource_project_environment"' in resource_environment_scope
-    assert "environment.project_id <> resource.project_id" in resource_environment_scope
-    idempotency_scope = migration_paths["91f0ca6d2e83_scope_idempotency_to_project_resource.py"]
-    assert 'down_revision: str | Sequence[str] | None = "6ce4b5a2d109"' in idempotency_scope
-    assert '"fk_idempotency_project_resource"' in idempotency_scope
-    assert '"fk_idempotency_resource_operation"' in idempotency_scope
-    legacy_project_cleanup = migration_paths["ab92f16c4d30_remove_legacy_project_teams.py"]
-    assert 'down_revision: str | Sequence[str] | None = "91f0ca6d2e83"' in legacy_project_cleanup
-    assert 'op.drop_table("teams")' in legacy_project_cleanup
-
-    outbox = migration_paths["47e65e985b56_add_transactional_outbox.py"]
-    assert re.search(r"revision: str = ['\"]47e65e985b56['\"]", outbox)
-    assert re.search(
-        r"down_revision: str \| Sequence\[str\] \| None = ['\"]c240d991a1c6['\"]",
-        outbox,
-    )
-    assert re.search(r"op.create_table\(\s*['\"]outbox_messages['\"]", outbox)
-
-    integrations = migration_paths["8d72ac019e40_platform_integrations.py"]
-    assert re.search(r"revision: str = ['\"]8d72ac019e40['\"]", integrations)
-    assert "connected_repositories" in integrations
-    assert "repository_accesses" in integrations
-
-    delivery = migration_paths["3c719e4a6b22_external_delivery.py"]
-    assert re.search(r"revision: str = ['\"]3c719e4a6b22['\"]", delivery)
-    assert "workflow_runs" not in delivery
-    assert '"deployments"' not in delivery
-    assert "project_registrations" in delivery
-    assert "application_delivery_steps" in delivery
-
-    token_removal = migration_paths["2a9c6e14b7d3_remove_personal_api_tokens.py"]
-    assert re.search(r"revision: str = ['\"]2a9c6e14b7d3['\"]", token_removal)
-    assert re.search(
-        r"down_revision: str \| Sequence\[str\] \| None = ['\"]71e63b29f0c4['\"]", token_removal
-    )
-    assert 'op.drop_table("api_tokens")' in token_removal

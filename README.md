@@ -160,11 +160,14 @@ API documentation: <http://127.0.0.1:8000/docs> · Readiness: <http://127.0.0.1:
 | `opa` | Policy evaluation |
 | `postgres` | Durable control-plane state |
 | `redis` | Persistent task broker |
-| `task-worker` | Outbox relay, recovery and provider execution |
+| `outbox-relay` | Continuously publishes committed PostgreSQL outbox messages to Redis Streams |
+| `task-worker` | Recovery and resource, build, deployment, environment and source-control execution |
+| `infrastructure-worker` | Isolated customer VPS and Terraform execution |
 | `task-scheduler` | Periodic task scheduling |
+| `infrastructure-scheduler` | Periodic recovery for isolated customer infrastructure operations |
 | `migrate` | Alembic schema upgrades |
 
-The API, worker, scheduler and migration services use the same backend image. PostgreSQL and Redis use persistent volumes.
+The API, relay, workers, schedulers and migration services use the same backend image. PostgreSQL and Redis use persistent volumes. The relay has database and broker configuration only; customer-provider credentials are available only to the infrastructure worker that needs them.
 
 Local provisioning requires `BACKEND_LOCAL_PROVIDER_ENABLED=true`, an installation ID, resource encryption configuration, suitable Docker access, and positive local target limits: `BACKEND_LOCAL_TARGET_MAX_RESOURCES`, `BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS`, `BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES`, and `BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES`. The target quota row is initialized on the first valid resource request; an existing quota row remains authoritative and is never overwritten by application startup. Configure `BACKEND_GITHUB_WEBHOOK_SECRET` with the GitHub App webhook secret to enable signed pull request close events; verified events commit a deduplicated cleanup message to the transactional outbox, while the scheduled poller remains a recovery path. Restrict Docker daemon access to trusted operators: container environment variables may contain secrets.
 

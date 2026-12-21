@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 
+from hub.application.infrastructure.terraform.process import _CLAIM_DURATION
 from hub.application.interfaces.infrastructure import TerraformExecutorError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
@@ -20,7 +21,6 @@ from hub.infra.infrastructure.terraform_executor import (
     _COMMAND_TIMEOUT_SECONDS,
     AwsTerraformExecutor,
 )
-from hub.infra.infrastructure.terraform_worker import _CLAIM_DURATION
 
 
 def _executor(tmp_path: Path) -> AwsTerraformExecutor:
@@ -256,7 +256,7 @@ def test_plan_artifact_is_uploaded_with_explicit_server_side_encryption(
     assert session.s3.upload["ExpectedBucketOwner"] == "123456789012"
 
 
-def test_terraform_worker_claim_covers_bounded_commands_and_provider_calls() -> None:
+def test_terraform_execution_claim_covers_bounded_commands_and_provider_calls() -> None:
     maximum_commands = timedelta(seconds=2 * _COMMAND_TIMEOUT_SECONDS + 60)
     bounded_aws_calls = timedelta(minutes=15)
 

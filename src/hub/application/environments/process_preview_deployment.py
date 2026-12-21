@@ -1,5 +1,6 @@
 """Create a deployment from a durable preview plan after its prerequisites are ready."""
 
+from datetime import datetime, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict
@@ -7,9 +8,11 @@ from pydantic import BaseModel, ConfigDict
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
-    DeploymentTaskScheduler,
 )
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
+from hub.application.interfaces.outbox import OutboxRecovery, TransactionalOutbox
+from hub.application.messages.delivery import DeploymentExecutionRequested
+from hub.application.messages.environments import PreviewDeploymentRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildStatus
 from hub.domain.delivery.deployment import Deployment, DeploymentStatus
@@ -33,13 +36,13 @@ class ProcessPreviewDeploymentHandler:
         builds: BuildRepository,
         deployments: DeploymentRepository,
         environments: EnvironmentInstanceRepository,
-        scheduler: DeploymentTaskScheduler,
+        outbox: TransactionalOutbox,
         target: InfrastructureTarget,
     ) -> None:
         self._builds = builds
         self._deployments = deployments
         self._environments = environments
-        self._scheduler = scheduler
+        self._outbox = outbox
         self._target = target
 
     async def process(
@@ -147,10 +150,10 @@ class ProcessPreviewDeploymentHandler:
                 "Environment changed while scheduling its preview deployment",
                 kind="conflict",
             )
-        await self._scheduler.schedule(
-            deployment.id,
-            deployment.generation,
-            execution_strategy=deployment.execution_strategy,
+        await self._outbox.schedule(
+            DeploymentExecutionRequested(
+                deployment.id, deployment.generation, deployment.execution_strategy
+            ),
             available_at=now,
         )
         return PreviewDeploymentScheduled(
@@ -159,3 +162,30 @@ class ProcessPreviewDeploymentHandler:
             status=deployment.status,
             generation=deployment.generation,
         )
+
+
+class RecoverPreviewDeploymentsHandler:
+    def __init__(
+        self, environments: EnvironmentInstanceRepository, recovery: OutboxRecovery
+    ) -> None:
+        self._environments = environments
+        self._recovery = recovery
+
+    async def execute(self, *, now: datetime, cooldown: timedelta, limit: int = 100) -> int:
+        after: UUID | None = None
+        messages: list[PreviewDeploymentRequested] = []
+        while True:
+            previews = await self._environments.preview_instances(after=after, limit=limit)
+            if not previews:
+                break
+            after = previews[-1].id
+            messages.extend(
+                PreviewDeploymentRequested(
+                    environment.project_id, environment.id, environment.build_id
+                )
+                for environment in previews
+                if environment.preview_deployment_is_ready
+                and environment.build_id is not None
+                and environment.expires_at > now
+            )
+        return await self._recovery.rearm(messages, now=now, cooldown=cooldown)

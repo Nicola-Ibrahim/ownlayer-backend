@@ -24,7 +24,6 @@ from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerCredentialCipherError,
     ServerVerificationRepository,
-    ServerVerificationScheduler,
     SshPrivateKey,
     VpsVerificationError,
     VpsVerificationProvider,
@@ -195,12 +194,12 @@ class FakeServerVerificationRepository(ServerVerificationRepository):
         self.operations[operation.id] = operation
 
 
-class FakeServerVerificationScheduler(ServerVerificationScheduler):
+class FakeServerVerificationScheduler:
     def __init__(self) -> None:
         self.scheduled = []
 
-    async def schedule(self, operation_id, *, available_at):
-        self.scheduled.append((operation_id, available_at))
+    async def schedule(self, message, *, available_at=None):
+        self.scheduled.append((message.operation_id, available_at))
 
 
 def test_server_private_key_is_encrypted_and_bound_to_server_and_organization():

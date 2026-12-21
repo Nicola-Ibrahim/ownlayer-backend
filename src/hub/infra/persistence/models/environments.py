@@ -32,6 +32,10 @@ class EnvironmentInstanceRow(Base):
         CheckConstraint("generation >= 1 AND version >= 0", name="generation_version"),
         CheckConstraint("build_id IS NOT NULL OR build_ready = false", name="build_readiness"),
         CheckConstraint(
+            "build_id IS NULL OR source_repository_id IS NOT NULL",
+            name="build_repository",
+        ),
+        CheckConstraint(
             "pull_request_number IS NULL OR "
             "(pull_request_number > 0 AND build_id IS NOT NULL "
             "AND source_repository_id IS NOT NULL)",
@@ -81,8 +85,8 @@ class EnvironmentInstanceRow(Base):
             name="fk_environment_instance_repository",
         ),
         ForeignKeyConstraint(
-            ["project_id", "build_id"],
-            ["builds.project_id", "builds.id"],
+            ["project_id", "source_repository_id", "build_id"],
+            ["builds.project_id", "builds.repository_id", "builds.id"],
             ondelete="RESTRICT",
             name="fk_environment_instance_build",
         ),

@@ -73,8 +73,8 @@ class Repositories:
         self.environment = environment
         return True
 
-    async def schedule(self, deployment_id, generation, *, execution_strategy=None, available_at):
-        self.scheduled.append((deployment_id, generation, available_at))
+    async def schedule(self, message, *, available_at=None):
+        self.scheduled.append((message.deployment_id, message.generation, available_at))
 
 
 def configured():
@@ -169,7 +169,7 @@ def configured():
         builds=repositories,
         deployments=repositories,
         environments=repositories,
-        scheduler=repositories,
+        outbox=repositories,
         target=target,
     )
     return handler, repositories, instance, build

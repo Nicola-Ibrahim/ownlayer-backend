@@ -9,14 +9,14 @@ from pydantic import BaseModel, ConfigDict
 from hub.application.interfaces.infrastructure import (
     AwsCustomerConnectionRepository,
     TerraformRunRepository,
-    TerraformRunScheduler,
     TerraformStackRepository,
 )
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.messages.infrastructure import TerraformExecutionStage, TerraformRunRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
-    TerraformRunStage,
     TerraformRunStatus,
 )
 from shared.mediator import AuthorizationMetadata, Command, command_handler
@@ -60,12 +60,12 @@ class RequestTerraformPlanHandler:
         connections: AwsCustomerConnectionRepository,
         stacks: TerraformStackRepository,
         runs: TerraformRunRepository,
-        scheduler: TerraformRunScheduler,
+        outbox: TransactionalOutbox,
     ) -> None:
         self._connections = connections
         self._stacks = stacks
         self._runs = runs
-        self._scheduler = scheduler
+        self._outbox = outbox
 
     async def execute(self, command: RequestTerraformPlanCommand) -> TerraformRunResult:
         stack = await self._stacks.get_for_update(
@@ -82,10 +82,10 @@ class RequestTerraformPlanHandler:
         )
         if active is not None:
             if active.status is TerraformRunStatus.PENDING:
-                await self._scheduler.schedule(
-                    active.id,
-                    stage=TerraformRunStage.PLAN,
-                    dispatch_generation=active.dispatch_generation,
+                await self._outbox.schedule(
+                    TerraformRunRequested(
+                        active.id, TerraformExecutionStage.PLAN, active.dispatch_generation
+                    ),
                     available_at=active.created_at,
                 )
             return terraform_run_result(active)
@@ -117,10 +117,8 @@ class RequestTerraformPlanHandler:
                     kind="conflict",
                 )
             return terraform_run_result(active)
-        await self._scheduler.schedule(
-            run.id,
-            stage=TerraformRunStage.PLAN,
-            dispatch_generation=run.dispatch_generation,
+        await self._outbox.schedule(
+            TerraformRunRequested(run.id, TerraformExecutionStage.PLAN, run.dispatch_generation),
             available_at=run.created_at,
         )
         return terraform_run_result(run)

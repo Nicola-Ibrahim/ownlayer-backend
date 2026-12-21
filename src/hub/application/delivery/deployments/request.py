@@ -8,10 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
-    DeploymentTaskScheduler,
 )
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
+from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.deployment import Deployment, DeploymentStatus
@@ -88,14 +89,14 @@ class RequestDeploymentHandler:
         deployments: DeploymentRepository,
         environments: EnvironmentInstanceRepository,
         projects: ProjectRepository,
-        scheduler: DeploymentTaskScheduler,
+        outbox: TransactionalOutbox,
         catalog: ApprovedResourceCatalog,
     ) -> None:
         self._builds = builds
         self._deployments = deployments
         self._environments = environments
         self._projects = projects
-        self._scheduler = scheduler
+        self._outbox = outbox
         self._catalog = catalog
 
     async def execute(self, command: RequestDeploymentCommand) -> DeploymentAccepted:
@@ -306,10 +307,10 @@ class RequestDeploymentHandler:
                 "Environment state changed; retry the operation",
                 kind="conflict",
             )
-        await self._scheduler.schedule(
-            deployment.id,
-            deployment.generation,
-            execution_strategy=deployment.execution_strategy,
+        await self._outbox.schedule(
+            DeploymentExecutionRequested(
+                deployment.id, deployment.generation, deployment.execution_strategy
+            ),
             available_at=now,
         )
         return DeploymentAccepted(

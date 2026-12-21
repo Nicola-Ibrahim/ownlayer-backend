@@ -6,12 +6,13 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.resources import (
-    ResourceOperationScheduler,
     ResourceRepository,
     ResourceRequestReplay,
 )
+from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog, VirtualMachineOption
 from hub.application.resources.idempotency import request_fingerprint
 from hub.application.shared.errors import HubApplicationError, resource_not_found
@@ -73,14 +74,14 @@ class RequestResourceHandler:
         self,
         repository: ResourceRepository,
         projects: ProjectRepository,
-        scheduler: ResourceOperationScheduler,
+        outbox: TransactionalOutbox,
         catalog: ApprovedResourceCatalog,
         installation_id: UUID | None,
         principal: AuthenticatedPrincipal,
     ) -> None:
         self.repository = repository
         self.projects = projects
-        self.scheduler = scheduler
+        self.outbox = outbox
         self.catalog = catalog
         self.installation_id = installation_id
         self.principal = principal
@@ -235,7 +236,9 @@ class RequestResourceHandler:
             key=idempotency_key,
             request_hash=request_hash,
         )
-        await self.scheduler.schedule(operation.id, available_at=admission.accepted_at)
+        await self.outbox.schedule(
+            ResourceOperationRequested(operation.id), available_at=admission.accepted_at
+        )
         return AcceptedResourceRequest(
             resource_id=resource.id,
             operation_id=operation.id,

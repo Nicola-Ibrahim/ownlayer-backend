@@ -10,8 +10,12 @@ import pytest
 from sqlalchemy.dialects.postgresql import dialect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.infra.persistence.outbox import enqueue_pull_request_preview_cleanup
-from hub.infra.task_topics import PULL_REQUEST_PREVIEW_CLEANUP
+from hub.application.messages.environments import (
+    PULL_REQUEST_PREVIEW_CLEANUP,
+    PullRequestPreviewCleanupRequested,
+)
+from hub.application.messages.resources import ResourceOperationRequested
+from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox, enqueue_hub_message
 from shared.outbox.model import OutboxMessage, OutboxStatus
 from shared.outbox.relay import OutboxRelay
 from shared.outbox.repository import OutboxRepository
@@ -144,11 +148,13 @@ def test_pull_request_cleanup_is_deduplicated_in_transactional_outbox() -> None:
     async def run() -> None:
         session = _EnqueueSession()
         delivery_id = uuid4()
-        await enqueue_pull_request_preview_cleanup(
+        await enqueue_hub_message(
             cast(AsyncSession, session),
-            provider_repository_id="123456",
-            pull_request_number=27,
-            delivery_id=delivery_id,
+            PullRequestPreviewCleanupRequested(
+                provider_repository_id="123456",
+                pull_request_number=27,
+                delivery_id=delivery_id,
+            ),
         )
 
         statement = cast(Any, session.statements[0])
@@ -160,6 +166,39 @@ def test_pull_request_cleanup_is_deduplicated_in_transactional_outbox() -> None:
             "pull_request_number": 27,
         }
         assert "ON CONFLICT (id) DO NOTHING" in str(compiled)
+
+    asyncio.run(run())
+
+
+def test_resource_dispatch_ids_are_deterministic_per_operation_attempt() -> None:
+    operation_id = uuid4()
+    first = ResourceOperationRequested(operation_id, attempt=0)
+    duplicate = ResourceOperationRequested(operation_id, attempt=0)
+    retry = ResourceOperationRequested(operation_id, attempt=1)
+
+    assert first.message_id == duplicate.message_id
+    assert retry.message_id != first.message_id
+    assert first.payload() == {"operation_id": str(operation_id)}
+
+
+def test_transactional_outbox_writes_through_the_callers_session() -> None:
+    async def run() -> None:
+        session = _EnqueueSession()
+        message = ResourceOperationRequested(uuid4(), attempt=2)
+
+        await SqlAlchemyTransactionalOutbox(cast(AsyncSession, session)).schedule(message)
+
+        assert len(session.statements) == 1
+        parameters = (
+            cast(Any, session.statements[0])
+            .compile(  # type: ignore[no-untyped-call]
+                dialect=dialect()
+            )
+            .params
+        )
+        assert parameters["id"] == message.message_id
+        assert parameters["topic"] == message.topic
+        assert parameters["payload"] == message.payload()
 
     asyncio.run(run())
 
@@ -271,5 +310,70 @@ def test_relay_times_out_publication_before_its_claim_lease_expires() -> None:
         assert result.published == 0
         assert result.failed == 1
         assert sessions.created[1].executed == 1
+
+    asyncio.run(run())
+
+
+def test_relay_reclaims_expired_claim_left_by_a_crashed_relay() -> None:
+    async def run() -> None:
+        message = _message()
+        message.status = OutboxStatus.PUBLISHING
+        message.claim_token = uuid4()
+        message.claim_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        message.attempt_count = 1
+        sessions = _Sessions([message], complete=True)
+        publisher = _Publisher()
+        relay = OutboxRelay(
+            cast(async_sessionmaker[AsyncSession], sessions),
+            publisher,
+            batch_size=10,
+            lease=timedelta(seconds=30),
+            retry_delay=timedelta(seconds=5),
+        )
+
+        result = await relay.publish_due()
+
+        assert result.claimed == result.published == 1
+        assert message.status is OutboxStatus.PUBLISHING
+        assert message.attempt_count == 2
+        assert message.claim_expires_at is not None
+        assert message.claim_expires_at > datetime.now(UTC)
+        assert publisher.messages == [(message.topic, message.payload, message.id)]
+        assert sessions.created[1].executed == 1
+
+    asyncio.run(run())
+
+
+def test_relay_republishes_with_the_same_task_id_after_uncertain_delivery() -> None:
+    async def run() -> None:
+        message = _message()
+        publisher = _Publisher()
+        first_relay = OutboxRelay(
+            cast(async_sessionmaker[AsyncSession], _Sessions([message], complete=False)),
+            publisher,
+            batch_size=1,
+            lease=timedelta(seconds=30),
+            retry_delay=timedelta(seconds=5),
+        )
+
+        first_result = await first_relay.publish_due()
+        assert first_result.claimed == 1
+        assert first_result.published == 0
+        assert message.status is OutboxStatus.PUBLISHING
+
+        message.claim_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        second_relay = OutboxRelay(
+            cast(async_sessionmaker[AsyncSession], _Sessions([message], complete=True)),
+            publisher,
+            batch_size=1,
+            lease=timedelta(seconds=30),
+            retry_delay=timedelta(seconds=5),
+        )
+
+        second_result = await second_relay.publish_due()
+
+        assert second_result.published == 1
+        assert len(publisher.messages) == 2
+        assert publisher.messages[0][2] == publisher.messages[1][2] == message.id
 
     asyncio.run(run())

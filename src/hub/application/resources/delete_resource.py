@@ -3,7 +3,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.interfaces.resources import ResourceOperationScheduler, ResourceRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.interfaces.resources import ResourceRepository
+from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.operation import OperationStatus
@@ -30,11 +32,9 @@ class DeleteResourceCommand(BaseModel, Command[ResourceDeletionRequested]):
 
 @command_handler(DeleteResourceCommand)
 class DeleteResourceHandler:
-    def __init__(
-        self, repository: ResourceRepository, scheduler: ResourceOperationScheduler
-    ) -> None:
+    def __init__(self, repository: ResourceRepository, outbox: TransactionalOutbox) -> None:
         self.repository = repository
-        self.scheduler = scheduler
+        self.outbox = outbox
 
     async def execute(self, command: DeleteResourceCommand) -> ResourceDeletionRequested:
         resource = await self.repository.get_for_update(resource_id=command.resource_id)
@@ -58,7 +58,9 @@ class DeleteResourceHandler:
                 resource_id=deleting.id, operation_id=operation.id, status=operation.status
             )
         await self.repository.save_deletion(deleting, operation)
-        await self.scheduler.schedule(operation.id, available_at=operation.next_attempt_at)
+        await self.outbox.schedule(
+            ResourceOperationRequested(operation.id), available_at=operation.next_attempt_at
+        )
         return ResourceDeletionRequested(
             resource_id=deleting.id,
             operation_id=operation.id,

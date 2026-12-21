@@ -5,8 +5,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.interfaces.delivery import DeploymentRepository, DeploymentTaskScheduler
+from hub.application.interfaces.delivery import DeploymentRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.deployment import DeploymentStatus
 from hub.domain.errors import TransitionViolation
@@ -37,11 +39,11 @@ class DeleteDeploymentHandler:
         self,
         repository: DeploymentRepository,
         environments: EnvironmentInstanceRepository,
-        scheduler: DeploymentTaskScheduler,
+        outbox: TransactionalOutbox,
     ) -> None:
         self._repository = repository
         self._environments = environments
-        self._scheduler = scheduler
+        self._outbox = outbox
 
     async def execute(self, command: DeleteDeploymentCommand) -> DeploymentDeletionRequested:
         deployment = await self._repository.get(
@@ -91,10 +93,10 @@ class DeleteDeploymentHandler:
                     "Deployment state changed; retry the operation",
                     kind="conflict",
                 )
-            await self._scheduler.schedule(
-                deployment.id,
-                deployment.generation,
-                execution_strategy=deployment.execution_strategy,
+            await self._outbox.schedule(
+                DeploymentExecutionRequested(
+                    deployment.id, deployment.generation, deployment.execution_strategy
+                ),
                 available_at=now,
             )
         if updated_environment is not environment and not await self._environments.save(

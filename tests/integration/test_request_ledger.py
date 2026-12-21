@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
+from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.projects.register_project import (
     RegisterProjectCommand,
     RegisterProjectHandler,
@@ -52,7 +53,7 @@ from hub.infra.persistence.models.resources import (
 from hub.infra.persistence.models.resources import (
     Resource as ResourceRow,
 )
-from hub.infra.persistence.outbox import SqlAlchemyResourceOperationScheduler
+from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.projects import (
     SQLAlchemyProjectRepository,
 )
@@ -139,7 +140,7 @@ async def request(
     async with AsyncSession(database) as session, session.begin():
         return await accept_lifecycle(
             SQLAlchemyResourceRepository(session),
-            SqlAlchemyResourceOperationScheduler(session),
+            SqlAlchemyTransactionalOutbox(session),
             user_id,
             project_id,
             lifecycle,
@@ -225,7 +226,9 @@ async def accept_lifecycle(repository, scheduler, user_id, project_id, lifecycle
         key=key,
         request_hash=digest,
     )
-    await scheduler.schedule(operation.id, available_at=admission.accepted_at)
+    await scheduler.schedule(
+        ResourceOperationRequested(operation.id), available_at=admission.accepted_at
+    )
     return operation
 
 
@@ -796,7 +799,7 @@ def test_lease_starts_after_quota_lock_wait(postgres_engine):
                             )
                             return await accept_lifecycle(
                                 SQLAlchemyResourceRepository(request_session),
-                                SqlAlchemyResourceOperationScheduler(request_session),
+                                SqlAlchemyTransactionalOutbox(request_session),
                                 user_id,
                                 project_id,
                                 lifecycle_for(user_id, project_id, environment_id, accepted_at, 1),
@@ -871,7 +874,7 @@ def test_acceptance_rolls_back_all_ledger_rows_with_outer_transaction(postgres_e
                 async with session.begin():
                     await accept_lifecycle(
                         SQLAlchemyResourceRepository(session),
-                        SqlAlchemyResourceOperationScheduler(session),
+                        SqlAlchemyTransactionalOutbox(session),
                         user_id,
                         project_id,
                         lifecycle_for(
@@ -935,7 +938,7 @@ def test_request_requires_registered_environment_and_target_quota(postgres_engin
                 async with AsyncSession(database) as session, session.begin():
                     await accept_lifecycle(
                         SQLAlchemyResourceRepository(session),
-                        SqlAlchemyResourceOperationScheduler(session),
+                        SqlAlchemyTransactionalOutbox(session),
                         user_id,
                         project_id,
                         lifecycle_for(user_id, project_id, uuid4(), now),

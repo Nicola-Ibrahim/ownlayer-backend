@@ -17,6 +17,8 @@ from hub.application.interfaces.provisioning import (
     ResourceOperationCandidate,
     ResourceReconciliationCandidate,
 )
+from hub.application.messages.environments import PreviewDeploymentRequested
+from hub.application.messages.resources import ResourceOperationRequested
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.resources.operation import OperationAction, ResourceOperation
 from hub.domain.resources.resource import Resource as DomainResource
@@ -37,10 +39,7 @@ from hub.infra.persistence.models.resources import (
     Resource,
     ResourceSecret,
 )
-from hub.infra.persistence.outbox import (
-    enqueue_preview_deployment,
-    enqueue_resource_operation,
-)
+from hub.infra.persistence.outbox import enqueue_hub_message
 from hub.infra.persistence.resource_mapping import (
     apply_resource_operation,
     apply_resource_state,
@@ -261,15 +260,23 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     apply_resource_operation(deletion_row, deletion_operation_update)
                 if deletion_enqueue_at is not None:
                     await session.flush()
-                    await enqueue_resource_operation(
-                        session, deletion_operation_update.id, deletion_enqueue_at
+                    await enqueue_hub_message(
+                        session,
+                        ResourceOperationRequested(
+                            deletion_operation_update.id, deletion_operation_update.attempts
+                        ),
+                        available_at=deletion_enqueue_at,
                     )
             if retry_at is not None:
-                await enqueue_resource_operation(session, operation.id, retry_at)
+                await enqueue_hub_message(
+                    session,
+                    ResourceOperationRequested(operation.id, operation.attempts),
+                    available_at=retry_at,
+                )
             return True
 
     async def recoverable_operation_ids(self, limit: int = 100) -> tuple[tuple[UUID, int], ...]:
-        """Return bounded due or lease-expired operations and their claim generation."""
+        """Return bounded due or lease-expired operations and their attempt count."""
         batch_size = min(max(limit, 1), 500)
         async with self.sessions() as session:
             now = await _database_now(session)
@@ -442,11 +449,11 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                 apply_environment_instance_state(updated_environment, environment_row)
                 association.ready = resource.id in updated_environment.ready_resource_ids
             for environment_id, build_id in staged_preview_handoffs:
-                await enqueue_preview_deployment(
+                await enqueue_hub_message(
                     session,
-                    project_id=expected.resource.project_id,
-                    environment_id=environment_id,
-                    build_id=build_id,
+                    PreviewDeploymentRequested(
+                        expected.resource.project_id, environment_id, build_id
+                    ),
                     available_at=now,
                 )
             return True
@@ -636,7 +643,11 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     resource.id in updated_environment.pending_resource_cleanup_ids
                 )
             if retry_at is not None:
-                await enqueue_resource_operation(session, operation.id, retry_at)
+                await enqueue_hub_message(
+                    session,
+                    ResourceOperationRequested(operation.id, operation.attempts),
+                    available_at=retry_at,
+                )
             if release_reservation:
                 reservation = await session.get(Reservation, resource_row.id)
                 if reservation is not None and reservation.released_at is None:
@@ -794,7 +805,11 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
             if resource != expected.resource:
                 apply_resource_state(resource_row, resource)
             if retry_at is not None:
-                await enqueue_resource_operation(session, operation.id, retry_at)
+                await enqueue_hub_message(
+                    session,
+                    ResourceOperationRequested(operation.id, operation.attempts),
+                    available_at=retry_at,
+                )
             if deletion_operation_update is not None:
                 if deletion_row is None:
                     deletion_row = operation_row_from_state(
@@ -806,8 +821,12 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     apply_resource_operation(deletion_row, deletion_operation_update)
                 if deletion_enqueue_at is not None:
                     await session.flush()
-                    await enqueue_resource_operation(
-                        session, deletion_operation_update.id, deletion_enqueue_at
+                    await enqueue_hub_message(
+                        session,
+                        ResourceOperationRequested(
+                            deletion_operation_update.id, deletion_operation_update.attempts
+                        ),
+                        available_at=deletion_enqueue_at,
                     )
             return True
 
@@ -858,7 +877,13 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                 apply_resource_operation(deletion_row, deletion_operation_update)
             if enqueue_at is not None:
                 await session.flush()
-                await enqueue_resource_operation(session, deletion_operation_update.id, enqueue_at)
+                await enqueue_hub_message(
+                    session,
+                    ResourceOperationRequested(
+                        deletion_operation_update.id, deletion_operation_update.attempts
+                    ),
+                    available_at=enqueue_at,
+                )
             return True
 
     async def find_expired_resources(self) -> tuple[ExpiredResourceCandidate, ...]:
@@ -959,7 +984,11 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                 apply_resource_operation(current_operation, operation)
             if enqueue:
                 await session.flush()
-                await enqueue_resource_operation(session, operation.id, operation.next_attempt_at)
+                await enqueue_hub_message(
+                    session,
+                    ResourceOperationRequested(operation.id, operation.attempts),
+                    available_at=operation.next_attempt_at,
+                )
             return True
 
     async def reconciliation_candidates(
@@ -1110,5 +1139,9 @@ class SqlAlchemyProvisioningQueue(ProvisioningQueue):
                     apply_resource_operation(row, update)
                 if enqueue:
                     await session.flush()
-                    await enqueue_resource_operation(session, update.id, update.next_attempt_at)
+                    await enqueue_hub_message(
+                        session,
+                        ResourceOperationRequested(update.id, update.attempts),
+                        available_at=update.next_attempt_at,
+                    )
             return True

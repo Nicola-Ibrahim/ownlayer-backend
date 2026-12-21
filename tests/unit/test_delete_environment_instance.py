@@ -81,16 +81,16 @@ class DeploymentSchedulerFake:
     def __init__(self):
         self.scheduled = []
 
-    async def schedule(self, deployment_id, generation, *, execution_strategy=None, available_at):
-        self.scheduled.append((deployment_id, generation, available_at))
+    async def schedule(self, message, *, available_at=None):
+        self.scheduled.append((message.deployment_id, message.generation, available_at))
 
 
 class ResourceSchedulerFake:
     def __init__(self):
         self.scheduled = []
 
-    async def schedule(self, operation_id, *, available_at):
-        self.scheduled.append((operation_id, available_at))
+    async def schedule(self, message, *, available_at=None):
+        self.scheduled.append((message.operation_id, available_at))
 
 
 def _environment(deployment):
@@ -115,14 +115,12 @@ def test_delete_environment_atomically_requests_child_deployment_cleanup():
     instance = _environment(deployment)
     environments = EnvironmentRepositoryFake(instance)
     deployments = DeploymentRepositoryFake(deployment)
-    resource_scheduler = ResourceSchedulerFake()
     scheduler = DeploymentSchedulerFake()
     handler = DeleteEnvironmentInstanceHandler(
         environments,
         BuildRepositoryFake(),
         ResourceRepositoryFake(),
         deployments,
-        resource_scheduler,
         scheduler,
     )
 
@@ -157,7 +155,6 @@ def test_delete_environment_rejects_deployment_linked_to_another_instance():
         BuildRepositoryFake(),
         ResourceRepositoryFake(),
         deployments,
-        ResourceSchedulerFake(),
         scheduler,
     )
 
@@ -203,7 +200,6 @@ def test_delete_environment_does_not_cancel_a_build_with_a_different_source_revi
         builds,
         ResourceRepositoryFake(),
         DeploymentRepositoryFake(None),
-        ResourceSchedulerFake(),
         DeploymentSchedulerFake(),
     )
 
@@ -237,7 +233,6 @@ def test_delete_missing_environment_returns_not_found():
         BuildRepositoryFake(),
         ResourceRepositoryFake(),
         DeploymentRepositoryFake(deployment),
-        ResourceSchedulerFake(),
         DeploymentSchedulerFake(),
     )
 
@@ -283,7 +278,6 @@ def test_delete_environment_rejects_resource_from_a_different_definition():
         ResourceRepositoryFake(resource),
         DeploymentRepositoryFake(None),
         scheduler,
-        DeploymentSchedulerFake(),
     )
 
     try:
@@ -325,7 +319,6 @@ def test_delete_environment_cancels_an_unclaimed_build():
         builds,
         ResourceRepositoryFake(),
         DeploymentRepositoryFake(None),
-        ResourceSchedulerFake(),
         DeploymentSchedulerFake(),
     )
 
@@ -372,7 +365,6 @@ def test_delete_environment_cancels_a_running_build_before_cleanup():
         builds,
         ResourceRepositoryFake(),
         DeploymentRepositoryFake(None),
-        ResourceSchedulerFake(),
         DeploymentSchedulerFake(),
     )
 

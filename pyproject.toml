@@ -46,10 +46,6 @@ only-include = [
     "src/identity",
     "src/shared",
     "src/worker",
-    "src/taskiq_scheduler.py",
-    "src/taskiq_worker.py",
-    "src/taskiq_infrastructure_scheduler.py",
-    "src/taskiq_infrastructure_worker.py",
 ]
 sources = ["src"]
 

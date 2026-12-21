@@ -118,8 +118,8 @@ class Stores:
         self.environment_repository = EnvironmentStore(instance)
         self.deployment_repository = DeploymentStore(self, capacity)
 
-    async def schedule(self, deployment_id, generation, *, execution_strategy=None, available_at):
-        self.scheduled.append((deployment_id, generation, available_at))
+    async def schedule(self, message, *, available_at=None):
+        self.scheduled.append((message.deployment_id, message.generation, available_at))
 
 
 class ProjectStore:
@@ -185,7 +185,7 @@ def handler_for(project, instance, build, target, capacity=None):
         deployments=stores.deployment_repository,
         environments=stores.environment_repository,
         projects=stores.project_repository,
-        scheduler=stores,
+        outbox=stores,
         catalog=catalog,
     )
     return handler, stores

@@ -15,6 +15,8 @@ from hub.application.interfaces.delivery import (
     BuildExecutionQueue,
     BuildTransitionCandidate,
 )
+from hub.application.messages.delivery import BuildExecutionRequested
+from hub.application.messages.environments import PreviewDeploymentRequested
 from hub.application.shared.errors import ledger_unavailable
 from hub.domain.delivery.build import Build, BuildExecutionStrategy, BuildStatus
 from hub.domain.environments.instance import EnvironmentInstance
@@ -29,11 +31,7 @@ from hub.infra.persistence.models.environments import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.outbox import (
-    enqueue_build_execution,
-    enqueue_customer_build_observation,
-    enqueue_preview_deployment,
-)
+from hub.infra.persistence.outbox import enqueue_hub_message
 
 
 class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
@@ -238,20 +236,20 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                     apply_environment_instance_state(environment, environment_row)
                 if preview_deployment_handoff:
                     assert environment is not None
-                    await enqueue_preview_deployment(
+                    await enqueue_hub_message(
                         session,
-                        project_id=environment.project_id,
-                        environment_id=environment.id,
-                        build_id=build.id,
+                        PreviewDeploymentRequested(
+                            environment.project_id, environment.id, build.id
+                        ),
                         available_at=expected.observed_at,
                     )
                 if retry_at is not None:
-                    await enqueue_build_execution(
+                    await enqueue_hub_message(
                         session,
-                        build.id,
-                        build.generation,
-                        build.execution_strategy,
-                        retry_at,
+                        BuildExecutionRequested(
+                            build.id, build.generation, build.execution_strategy
+                        ),
+                        available_at=retry_at,
                     )
                 return True
         except SQLAlchemyError as error:
@@ -342,12 +340,15 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 apply_build_lifecycle(row, build)
                 await session.flush()
                 if next_observation_at is not None:
-                    await enqueue_customer_build_observation(
+                    await enqueue_hub_message(
                         session,
-                        build.id,
-                        build.generation,
-                        build.version,
-                        next_observation_at,
+                        BuildExecutionRequested(
+                            build.id,
+                            build.generation,
+                            BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS,
+                            build.version,
+                        ),
+                        available_at=next_observation_at,
                     )
                 return True
         except SQLAlchemyError as error:

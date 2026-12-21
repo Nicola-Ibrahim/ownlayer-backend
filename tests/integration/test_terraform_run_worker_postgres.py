@@ -13,6 +13,7 @@ from test_foundation_postgres import async_engine_for
 from hub.application.infrastructure.terraform.disconnect import (
     DisconnectTerraformStackCommand,
 )
+from hub.application.infrastructure.terraform.process import ProcessTerraformRunHandler
 from hub.application.interfaces.infrastructure import TerraformPlanArtifact
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
@@ -27,8 +28,8 @@ from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
     TerraformStackStatus,
 )
-from hub.infra.infrastructure.terraform_worker import TerraformRunProcessor
 from hub.infra.persistence.authorization_facts import SQLAlchemyAuthorizationFactsReader
+from hub.infra.persistence.execution.infrastructure import SqlAlchemyTerraformExecution
 from hub.infra.persistence.repositories.infrastructure.aws_connection import (
     SQLAlchemyAwsCustomerConnectionRepository,
 )
@@ -95,7 +96,10 @@ def test_terraform_plan_and_approved_apply_are_persisted_around_external_executi
             assert async_engine.sync_engine.pool.checkedout() == 0
             return {"vpc_id": "vpc-12345678", "database_secret_arn": "arn:aws:secretsmanager"}
 
-    processor = TerraformRunProcessor(sessions, FakeTerraformExecutor())
+    processor = ProcessTerraformRunHandler(
+        SqlAlchemyTerraformExecution(sessions),
+        FakeTerraformExecutor(),
+    )
 
     async def execute() -> None:
         async with sessions() as session, session.begin():
@@ -123,7 +127,7 @@ def test_terraform_plan_and_approved_apply_are_persisted_around_external_executi
             assert existing_stack_facts.organization_id == organization_id
             assert cross_tenant_stack_facts.target_exists is False
 
-        await processor.process(plan_run_id, TerraformRunStage.PLAN)
+        await processor.execute(plan_run_id, TerraformRunStage.PLAN)
         async with sessions() as session, session.begin():
             runs = SQLAlchemyTerraformRunRepository(session)
             planned = await runs.get_for_update(plan_run_id)
@@ -137,7 +141,7 @@ def test_terraform_plan_and_approved_apply_are_persisted_around_external_executi
             )
             await runs.save(approved)
 
-        await processor.process(plan_run_id, TerraformRunStage.APPLY)
+        await processor.execute(plan_run_id, TerraformRunStage.APPLY)
         async with sessions() as session:
             finished_run = await SQLAlchemyTerraformRunRepository(session).get(
                 organization_id=organization_id,

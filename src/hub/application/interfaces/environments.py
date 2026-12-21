@@ -70,16 +70,3 @@ class EnvironmentInstanceReader(ABC):
         limit: int,
         status: EnvironmentInstanceStatus | None,
     ) -> tuple[EnvironmentInstanceResult, ...]: ...
-
-
-class PullRequestPreviewCleanupScheduler(ABC):
-    """Persist cleanup intent for a verified pull request close event."""
-
-    @abstractmethod
-    async def schedule(
-        self,
-        *,
-        provider_repository_id: str,
-        pull_request_number: int,
-        delivery_id: UUID,
-    ) -> UUID: ...

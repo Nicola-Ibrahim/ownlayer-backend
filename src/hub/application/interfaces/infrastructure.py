@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
+from hub.application.messages import HubMessage
 from hub.domain.errors import DomainError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
@@ -14,7 +15,6 @@ from hub.domain.infrastructure.server_configuration import ServerConfigurationOp
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
 from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
-    TerraformRunStage,
 )
 from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
@@ -153,9 +153,38 @@ class ServerVerificationRepository(ABC):
     async def save(self, operation: ServerVerificationOperation) -> None: ...
 
 
-class ServerVerificationScheduler(ABC):
+@dataclass(frozen=True, slots=True)
+class ServerVerificationCandidate:
+    operation: ServerVerificationOperation
+    observed_at: datetime
+    server: CustomerVps | None
+    credential_ciphertext: bytes | None
+    credential_key_id: str | None
+
+
+class ServerVerificationExecution(ABC):
+    """Persistence phases for durable verification execution."""
+
     @abstractmethod
-    async def schedule(self, operation_id: UUID, *, available_at: datetime) -> None: ...
+    async def load(self, operation_id: UUID) -> ServerVerificationCandidate | None: ...
+
+    @abstractmethod
+    async def current_time(self) -> datetime: ...
+
+    @abstractmethod
+    async def persist(
+        self,
+        *,
+        expected: ServerVerificationOperation,
+        operation: ServerVerificationOperation,
+        expected_server_version: int | None = None,
+        server: CustomerVps | None = None,
+        message: HubMessage | None = None,
+        available_at: datetime | None = None,
+    ) -> bool: ...
+
+    @abstractmethod
+    async def recoverable_ids(self, *, now: datetime, limit: int) -> tuple[UUID, ...]: ...
 
 
 class ServerConfigurationRepository(ABC):
@@ -184,9 +213,37 @@ class ServerConfigurationRepository(ABC):
     async def save(self, operation: ServerConfigurationOperation) -> None: ...
 
 
-class ServerConfigurationScheduler(ABC):
+@dataclass(frozen=True, slots=True)
+class ServerConfigurationCandidate:
+    operation: ServerConfigurationOperation
+    observed_at: datetime
+    server: CustomerVps | None
+    credential_ciphertext: bytes | None
+    credential_key_id: str | None
+
+
+class ServerConfigurationExecution(ABC):
+    """Persistence phases for durable customer server configuration."""
+
     @abstractmethod
-    async def schedule(self, operation_id: UUID, *, available_at: datetime) -> None: ...
+    async def load(self, operation_id: UUID) -> ServerConfigurationCandidate | None: ...
+
+    @abstractmethod
+    async def persist(
+        self,
+        *,
+        expected: ServerConfigurationOperation,
+        operation: ServerConfigurationOperation,
+        expected_server_version: int | None = None,
+        message: HubMessage | None = None,
+        available_at: datetime | None = None,
+    ) -> bool: ...
+
+    @abstractmethod
+    async def recoverable_ids(self, *, now: datetime, limit: int) -> tuple[UUID, ...]: ...
+
+    @abstractmethod
+    async def current_time(self) -> datetime: ...
 
 
 class ServerConfigurationError(Exception):
@@ -274,16 +331,38 @@ class TerraformRunRepository(ABC):
     async def save(self, run: TerraformRun) -> None: ...
 
 
-class TerraformRunScheduler(ABC):
+@dataclass(frozen=True, slots=True)
+class TerraformExecutionCandidate:
+    run: TerraformRun
+    stack: TerraformStack | None
+    connection: AwsCustomerConnection | None
+    observed_at: datetime
+
+
+class TerraformExecution(ABC):
+    """Persistence phases for durable Terraform plan and apply execution."""
+
     @abstractmethod
-    async def schedule(
+    async def load(self, run_id: UUID) -> TerraformExecutionCandidate | None: ...
+
+    @abstractmethod
+    async def persist(
         self,
-        run_id: UUID,
         *,
-        stage: TerraformRunStage,
-        dispatch_generation: int,
-        available_at: datetime,
-    ) -> None: ...
+        expected: TerraformRun,
+        run: TerraformRun,
+        expected_stack_version: int,
+        expected_connection_version: int | None = None,
+        stack: TerraformStack | None = None,
+        message: HubMessage | None = None,
+        available_at: datetime | None = None,
+    ) -> bool: ...
+
+    @abstractmethod
+    async def recoverable_ids(self, *, now: datetime, limit: int) -> tuple[UUID, ...]: ...
+
+    @abstractmethod
+    async def current_time(self) -> datetime: ...
 
 
 @dataclass(frozen=True, slots=True)

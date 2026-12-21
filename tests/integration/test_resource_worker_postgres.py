@@ -18,6 +18,7 @@ from hub.application.interfaces.provisioning import (
     ProviderFailure,
     ResourceProviderEndpoint,
 )
+from hub.application.messages.resources import RESOURCE_OPERATION
 from hub.application.resources.delete_resource import DeleteResourceCommand, DeleteResourceHandler
 from hub.application.resources.provisioning import ResourceWorkerHandler
 from hub.domain.resources.operation import OperationRetryPolicy
@@ -37,7 +38,7 @@ from hub.infra.persistence.models.resources import (
     Resource,
     ResourceSecret,
 )
-from hub.infra.persistence.outbox import SqlAlchemyResourceOperationScheduler
+from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
 )
@@ -45,7 +46,6 @@ from hub.infra.security.credentials import (
     FernetResourceCredentialCipher,
     SecureDatabaseCredentialGenerator,
 )
-from hub.infra.task_topics import RESOURCE_OPERATION
 from identity.infra.persistence.models.user import UserRow
 from shared.outbox.model import OutboxMessage
 
@@ -75,7 +75,7 @@ def request_deletion(database, resource_id):
         async with AsyncSession(database) as session, session.begin():
             handler = DeleteResourceHandler(
                 SQLAlchemyResourceRepository(session),
-                SqlAlchemyResourceOperationScheduler(session),
+                SqlAlchemyTransactionalOutbox(session),
             )
             return await handler.execute(DeleteResourceCommand(resource_id=resource_id))
 

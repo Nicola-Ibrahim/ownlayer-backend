@@ -42,4 +42,4 @@ RUN groupadd --gid 10001 platform \
     && chown -R 10001:10001 /app
 WORKDIR /app
 USER 10001:10001
-CMD ["taskiq", "worker", "taskiq_infrastructure_worker:broker"]
+CMD ["taskiq", "worker", "worker.infrastructure_runtime:broker"]

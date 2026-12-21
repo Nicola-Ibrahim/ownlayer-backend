@@ -39,6 +39,8 @@ from hub.application.interfaces.delivery import (
     PublishedImage,
 )
 from hub.application.interfaces.source_control import GitHubInstallation, RepositoryProviderContext
+from hub.application.messages.delivery import BuildExecutionRequested, DeploymentExecutionRequested
+from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog, PostgresOption
 from hub.application.resources.request_resource import AcceptedResourceRequest
 from hub.domain.delivery.build import Build, BuildRetryPolicy
@@ -122,6 +124,7 @@ class PreviewScenario:
         self.resource_operation = None
         self.build_scheduled: list[tuple] = []
         self.deployment_scheduled: list[tuple] = []
+        self.resource_scheduled: list[tuple] = []
         self.preview_request_locks: list[tuple] = []
 
     def observed_at(self) -> datetime:
@@ -246,13 +249,17 @@ class PreviewScenario:
             return await self.save_deployment(aggregate)
         return True
 
-    async def schedule_build(self, build_id, generation, *, available_at):
-        self.build_scheduled.append((build_id, generation, available_at))
-
-    async def schedule(self, object_id, generation, *, execution_strategy=None, available_at):
-        if self.build is not None and object_id == self.build.id:
-            return await self.schedule_build(object_id, generation, available_at=available_at)
-        return await self.schedule_deployment(object_id, generation, available_at=available_at)
+    async def schedule(self, message, *, available_at=None):
+        if isinstance(message, BuildExecutionRequested):
+            self.build_scheduled.append((message.build_id, message.generation, available_at))
+        elif isinstance(message, DeploymentExecutionRequested):
+            self.deployment_scheduled.append(
+                (message.deployment_id, message.generation, available_at)
+            )
+        elif isinstance(message, ResourceOperationRequested):
+            self.resource_scheduled.append((message.operation_id, available_at))
+        else:
+            raise AssertionError(f"Unexpected outbox message: {message!r}")
 
     async def save_environment(self, environment):
         if self.environment is None or environment.id != self.environment.id:
@@ -443,14 +450,6 @@ class ResourceDeletionRepositoryFake:
         await self.scenario.save_deletion(resource, operation)
 
 
-class ResourceOperationSchedulerFake:
-    def __init__(self) -> None:
-        self.scheduled = []
-
-    async def schedule(self, operation_id, *, available_at):
-        self.scheduled.append((operation_id, available_at))
-
-
 class DeploymentQueueFake:
     def __init__(self, scenario):
         self.scenario = scenario
@@ -486,7 +485,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         projects=scenario,
         environments=scenario,
         builds=scenario,
-        build_scheduler=scenario,
+        outbox=scenario,
         database_requests=scenario,
         catalog=scenario.catalog,
         principal=principal,
@@ -548,7 +547,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         builds=scenario,
         deployments=scenario,
         environments=scenario,
-        scheduler=scenario,
+        outbox=scenario,
         target=scenario.runtime_target,
     )
     scheduled = asyncio.run(
@@ -581,14 +580,12 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     assert scenario.environment.status is EnvironmentInstanceStatus.READY
     assert scenario.deployment.public_endpoint.url == "https://preview.example.test"
 
-    resource_operation_scheduler = ResourceOperationSchedulerFake()
     cleanup = DeleteEnvironmentInstanceHandler(
         environments=scenario,
         builds=scenario,
         resources=ResourceDeletionRepositoryFake(scenario),
         deployments=scenario,
-        resource_scheduler=resource_operation_scheduler,
-        deployment_scheduler=scenario,
+        outbox=scenario,
     )
     cleanup_result = asyncio.run(
         cleanup.execute(
@@ -601,8 +598,8 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     assert cleanup_result.status is EnvironmentInstanceStatus.DELETING
     assert scenario.resource.status is ResourceStatus.DELETING
     assert scenario.deployment.status is DeploymentStatus.DELETING
-    assert len(resource_operation_scheduler.scheduled) == 1
-    assert resource_operation_scheduler.scheduled[0][0] == scenario.resource_operation.id
+    assert len(scenario.resource_scheduled) == 1
+    assert scenario.resource_scheduled[0][0] == scenario.resource_operation.id
 
     scenario.resource = scenario.resource.confirm_deletion(
         now=scenario.observed_at(),
@@ -638,7 +635,7 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
         projects=scenario,
         environments=scenario,
         builds=scenario,
-        build_scheduler=scenario,
+        outbox=scenario,
         database_requests=scenario,
         catalog=scenario.catalog,
         principal=AuthenticatedPrincipal(scenario.user_id, scenario.session_id),

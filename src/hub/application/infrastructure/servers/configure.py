@@ -9,11 +9,12 @@ from pydantic import BaseModel, ConfigDict
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerConfigurationRepository,
-    ServerConfigurationScheduler,
     ServerCredentialCipher,
     ServerCredentialCipherError,
     SshDeploymentKeyGenerator,
 )
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.messages.infrastructure import ServerConfigurationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.infrastructure.server_configuration import (
@@ -52,13 +53,13 @@ class ConfigureServerHandler:
         self,
         servers: CustomerVpsRepository,
         configurations: ServerConfigurationRepository,
-        scheduler: ServerConfigurationScheduler,
+        outbox: TransactionalOutbox,
         server_cipher: ServerCredentialCipher | None,
         deployment_key_generator: SshDeploymentKeyGenerator,
     ) -> None:
         self._servers = servers
         self._configurations = configurations
-        self._scheduler = scheduler
+        self._outbox = outbox
         self._server_cipher = server_cipher
         self._deployment_key_generator = deployment_key_generator
 
@@ -146,7 +147,9 @@ class ConfigureServerHandler:
                     kind="conflict",
                 )
             return server_configuration_result(active)
-        await self._scheduler.schedule(operation.id, available_at=operation.next_attempt_at)
+        await self._outbox.schedule(
+            ServerConfigurationRequested(operation.id), available_at=operation.next_attempt_at
+        )
         return server_configuration_result(operation)
 
 

@@ -39,10 +39,7 @@ updated public contract.
 
 ## Persistence and migration
 
-Alembic revision `91dc3a7b2f10` removes `sessions.selected_project_id` and its foreign key.
-Revision `4f7c92d18a63` renames the Identity tables and columns to `sessions`,
-`login_throttles`, `username`, `is_active`, `security_version`, and `failed_attempts`.
-Both revisions preserve existing rows and password hashes; historical migrations are unchanged.
+The current schema stores browser sessions and security versions in Identity-owned tables. Hub accesses authentication only through the public IdentityFacade contract.
 New login tokens carry a UUID session ID in the signed `jti`. For already-issued signed tokens
 with an opaque `jti`, the Facade resolves the session by token digest and user ID in a short
 ACTION transaction, then performs normal session and credential revalidation in the request's

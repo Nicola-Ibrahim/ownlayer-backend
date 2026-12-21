@@ -6,12 +6,25 @@ from dishka import AsyncContainer, Provider, Scope, make_async_container, provid
 from dishka.integrations.taskiq import TaskiqProvider
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from hub.application.interfaces.infrastructure import ServerConfigurator, TerraformExecutor
-from hub.infra.infrastructure.configuration_worker import CustomerVpsConfigurationProcessor
-from hub.infra.infrastructure.openssh import AnsibleCustomerVpsConfigurator
+from hub.application.infrastructure.servers.process_configuration import (
+    ProcessServerConfigurationHandler,
+)
+from hub.application.infrastructure.servers.process_verification import (
+    ProcessServerVerificationHandler,
+)
+from hub.application.infrastructure.terraform.process import ProcessTerraformRunHandler
+from hub.application.interfaces.infrastructure import (
+    ServerConfigurator,
+    TerraformExecutor,
+    VpsVerificationProvider,
+)
+from hub.infra.infrastructure.openssh import AnsibleCustomerVpsConfigurator, OpenSshVpsVerifier
 from hub.infra.infrastructure.terraform_executor import AwsTerraformExecutor
-from hub.infra.infrastructure.terraform_worker import TerraformRunProcessor
-from hub.infra.infrastructure.verification_worker import CustomerVpsVerificationProcessor
+from hub.infra.persistence.execution.infrastructure import (
+    SqlAlchemyServerConfigurationExecution,
+    SqlAlchemyServerVerificationExecution,
+    SqlAlchemyTerraformExecution,
+)
 from hub.infra.security.server_credentials import FernetServerCredentialCipher
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
@@ -23,36 +36,17 @@ class InfrastructureWorkerProvider(Provider):
     def __init__(self) -> None:
         super().__init__(scope=Scope.APP)
 
+    @provide(scope=Scope.APP, provides=VpsVerificationProvider)
+    def vps_verifier(self) -> VpsVerificationProvider:
+        return OpenSshVpsVerifier()
+
     @provide(scope=Scope.APP)
-    def processor(
+    def verification_handler(
         self,
         sessions: async_sessionmaker[AsyncSession],
         settings: InfrastructureWorkerSettings,
-    ) -> CustomerVpsVerificationProcessor | None:
-        if (
-            settings.customer_server_credential_key is None
-            or settings.customer_server_credential_key_id is None
-        ):
-            return None
-        return CustomerVpsVerificationProcessor(
-            sessions,
-            FernetServerCredentialCipher(
-                settings.customer_server_credential_key.get_secret_value(),
-                settings.customer_server_credential_key_id,
-            ),
-        )
-
-    @provide(scope=Scope.APP, provides=ServerConfigurator)
-    def server_configurator(self) -> ServerConfigurator:
-        return AnsibleCustomerVpsConfigurator()
-
-    @provide(scope=Scope.APP)
-    def configuration_processor(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        settings: InfrastructureWorkerSettings,
-        configurator: ServerConfigurator,
-    ) -> CustomerVpsConfigurationProcessor | None:
+        verifier: VpsVerificationProvider,
+    ) -> ProcessServerVerificationHandler | None:
         if (
             settings.customer_server_credential_key is None
             or settings.customer_server_credential_key_id is None
@@ -62,7 +56,37 @@ class InfrastructureWorkerProvider(Provider):
             settings.customer_server_credential_key.get_secret_value(),
             settings.customer_server_credential_key_id,
         )
-        return CustomerVpsConfigurationProcessor(sessions, cipher, configurator)
+        return ProcessServerVerificationHandler(
+            SqlAlchemyServerVerificationExecution(sessions),
+            cipher,
+            verifier,
+        )
+
+    @provide(scope=Scope.APP, provides=ServerConfigurator)
+    def server_configurator(self) -> ServerConfigurator:
+        return AnsibleCustomerVpsConfigurator()
+
+    @provide(scope=Scope.APP)
+    def configuration_handler(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        settings: InfrastructureWorkerSettings,
+        configurator: ServerConfigurator,
+    ) -> ProcessServerConfigurationHandler | None:
+        if (
+            settings.customer_server_credential_key is None
+            or settings.customer_server_credential_key_id is None
+        ):
+            return None
+        cipher = FernetServerCredentialCipher(
+            settings.customer_server_credential_key.get_secret_value(),
+            settings.customer_server_credential_key_id,
+        )
+        return ProcessServerConfigurationHandler(
+            SqlAlchemyServerConfigurationExecution(sessions),
+            cipher,
+            configurator,
+        )
 
     @provide(scope=Scope.APP, provides=TerraformExecutor)
     def terraform_executor(self, settings: InfrastructureWorkerSettings) -> TerraformExecutor:
@@ -72,15 +96,15 @@ class InfrastructureWorkerProvider(Provider):
         )
 
     @provide(scope=Scope.APP)
-    def terraform_processor(
+    def terraform_handler(
         self,
         sessions: async_sessionmaker[AsyncSession],
         executor: TerraformExecutor,
         settings: InfrastructureWorkerSettings,
-    ) -> TerraformRunProcessor | None:
+    ) -> ProcessTerraformRunHandler | None:
         if not settings.terraform_execution_enabled:
             return None
-        return TerraformRunProcessor(sessions, executor)
+        return ProcessTerraformRunHandler(SqlAlchemyTerraformExecution(sessions), executor)
 
 
 def make_infrastructure_worker_container() -> AsyncContainer:
@@ -102,9 +126,9 @@ def make_infrastructure_worker_container() -> AsyncContainer:
 async def start_worker(container: AsyncContainer) -> None:
     await container.get(AsyncEngine)
     settings = await container.get(InfrastructureWorkerSettings)
-    processor = await container.get(TerraformRunProcessor | None)
-    if settings.terraform_execution_enabled and processor is None:
-        raise RuntimeError("Customer Terraform execution was enabled but has no processor")
+    handler = await container.get(ProcessTerraformRunHandler | None)
+    if settings.terraform_execution_enabled and handler is None:
+        raise RuntimeError("Customer Terraform execution was enabled but has no handler")
 
 
 async def close_worker(container: AsyncContainer) -> None:

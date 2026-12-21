@@ -11,20 +11,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
+from hub.application.messages.infrastructure import (
+    CUSTOMER_VPS_CONFIGURATION,
+    CUSTOMER_VPS_VERIFICATION,
+    ServerConfigurationRequested,
+    ServerVerificationRequested,
+)
 from hub.domain.infrastructure.server import CustomerVps
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
 from hub.infra.persistence.models.infrastructure import CustomerVpsRow
-from hub.infra.persistence.outbox import (
-    SqlAlchemyServerConfigurationScheduler,
-    SqlAlchemyServerVerificationScheduler,
-)
+from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
     SQLAlchemyServerVerificationRepository,
 )
-from hub.infra.task_topics import CUSTOMER_VPS_CONFIGURATION, CUSTOMER_VPS_VERIFICATION
 from identity.infra.persistence.models.user import UserRow
 from shared.outbox.model import OutboxMessage
 
@@ -68,8 +70,8 @@ def test_vps_verification_operation_and_outbox_share_one_transaction(postgres_en
                 credential_key_id="key-1",
             )
             assert await operations.add(operation)
-            await SqlAlchemyServerVerificationScheduler(session).schedule(
-                operation.id, available_at=operation.next_attempt_at
+            await SqlAlchemyTransactionalOutbox(session).schedule(
+                ServerVerificationRequested(operation.id), available_at=operation.next_attempt_at
             )
 
         async with AsyncSession(database) as session:
@@ -147,8 +149,8 @@ def test_vps_configuration_operation_and_outbox_share_one_transaction(postgres_e
                     now=now,
                 )
             )
-            await SqlAlchemyServerConfigurationScheduler(session).schedule(
-                operation.id, available_at=operation.next_attempt_at
+            await SqlAlchemyTransactionalOutbox(session).schedule(
+                ServerConfigurationRequested(operation.id), available_at=operation.next_attempt_at
             )
 
         async with AsyncSession(database) as session:

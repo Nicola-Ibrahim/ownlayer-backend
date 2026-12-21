@@ -8,14 +8,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hub.application.interfaces.delivery import (
     BuildRepository,
-    BuildTaskScheduler,
 )
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.source_control import (
     GitHubDeliveryProvider,
     SourceControlQueries,
 )
+from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.resources.request_resource import (
     RequestResourceCommand,
@@ -124,7 +125,7 @@ class RequestPreviewEnvironmentHandler:
         projects: ProjectRepository,
         environments: EnvironmentInstanceRepository,
         builds: BuildRepository,
-        build_scheduler: BuildTaskScheduler,
+        outbox: TransactionalOutbox,
         database_requests: RequestResourceHandler,
         catalog: ApprovedResourceCatalog,
         principal: AuthenticatedPrincipal,
@@ -134,7 +135,7 @@ class RequestPreviewEnvironmentHandler:
         self._projects = projects
         self._environments = environments
         self._builds = builds
-        self._build_scheduler = build_scheduler
+        self._outbox = outbox
         self._database_requests = database_requests
         self._catalog = catalog
         self._principal = principal
@@ -328,10 +329,8 @@ class RequestPreviewEnvironmentHandler:
         )
         await self._builds.add(build)
         await self._environments.add(instance)
-        await self._build_scheduler.schedule(
-            build.id,
-            build.generation,
-            execution_strategy=build.execution_strategy,
+        await self._outbox.schedule(
+            BuildExecutionRequested(build.id, build.generation, build.execution_strategy),
             available_at=now,
         )
         return self._accepted(instance, build, command.pull_request_number)

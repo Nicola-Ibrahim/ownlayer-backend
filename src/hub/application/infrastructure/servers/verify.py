@@ -9,8 +9,9 @@ from pydantic import BaseModel, ConfigDict
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerVerificationRepository,
-    ServerVerificationScheduler,
 )
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.messages.infrastructure import ServerVerificationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
@@ -48,11 +49,11 @@ class VerifyServerHandler:
         self,
         servers: CustomerVpsRepository,
         verifications: ServerVerificationRepository,
-        scheduler: ServerVerificationScheduler,
+        outbox: TransactionalOutbox,
     ) -> None:
         self._servers = servers
         self._verifications = verifications
-        self._scheduler = scheduler
+        self._outbox = outbox
 
     async def execute(self, command: VerifyServerCommand) -> ServerVerificationResult:
         server = await self._servers.get(
@@ -100,7 +101,9 @@ class VerifyServerHandler:
                     kind="conflict",
                 )
             return server_verification_result(existing)
-        await self._scheduler.schedule(operation.id, available_at=operation.next_attempt_at)
+        await self._outbox.schedule(
+            ServerVerificationRequested(operation.id), available_at=operation.next_attempt_at
+        )
         return server_verification_result(operation)
 
 

@@ -5,8 +5,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.interfaces.delivery import BuildRepository, BuildTaskScheduler
+from hub.application.interfaces.delivery import BuildRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildExecutionStrategy, BuildRetryPolicy, BuildStatus
@@ -39,13 +41,13 @@ class RetryBuildHandler:
         self,
         repository: BuildRepository,
         environments: EnvironmentInstanceRepository,
-        scheduler: BuildTaskScheduler,
+        outbox: TransactionalOutbox,
         catalog: ApprovedResourceCatalog,
         retry_policy: BuildRetryPolicy,
     ) -> None:
         self._repository = repository
         self._environments = environments
-        self._scheduler = scheduler
+        self._outbox = outbox
         self._catalog = catalog
         self._retry_policy = retry_policy
 
@@ -100,10 +102,8 @@ class RetryBuildHandler:
                 "Environment state changed; retry the operation",
                 kind="conflict",
             )
-        await self._scheduler.schedule(
-            retried.id,
-            retried.generation,
-            execution_strategy=retried.execution_strategy,
+        await self._outbox.schedule(
+            BuildExecutionRequested(retried.id, retried.generation, retried.execution_strategy),
             available_at=now,
         )
         return BuildRetried(

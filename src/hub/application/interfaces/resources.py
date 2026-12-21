@@ -96,10 +96,3 @@ class ResourceRepository(ABC):
 
     @abstractmethod
     async def connection(self, *, resource_id: UUID) -> ResourceConnectionSecret | None: ...
-
-
-class ResourceOperationScheduler(ABC):
-    """Durably schedule an accepted resource operation in the caller's transaction."""
-
-    @abstractmethod
-    async def schedule(self, operation_id: UUID, *, available_at: datetime) -> None: ...

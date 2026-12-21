@@ -35,13 +35,6 @@ class SourcePreparationRepository(ABC):
     async def add(self, preparation: SourcePreparation) -> bool: ...
 
 
-class SourcePreparationScheduler(ABC):
-    @abstractmethod
-    async def schedule(
-        self, preparation_id: UUID, generation: int, *, available_at: datetime
-    ) -> None: ...
-
-
 class SourcePreparationExecutionQueue(ABC):
     @abstractmethod
     async def claim_candidate(

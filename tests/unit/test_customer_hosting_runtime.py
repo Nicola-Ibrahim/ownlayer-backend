@@ -187,10 +187,9 @@ def test_only_the_infrastructure_worker_gets_ansible_and_ssh_tools() -> None:
     )
 
 
-def test_migration_service_forwards_legacy_organization_inputs_without_defaults() -> None:
+def test_migration_service_has_no_legacy_organization_backfill_settings() -> None:
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
     migrate_environment = compose["services"]["migrate"]["environment"]
 
-    assert migrate_environment["LEGACY_ORGANIZATION_ID"] is None
-    assert migrate_environment["LEGACY_ORGANIZATION_NAME"] is None
-    assert migrate_environment["LEGACY_ORGANIZATION_OWNER_USER_ID"] is None
+    assert "DATABASE_URL" in migrate_environment
+    assert not any(name.startswith("LEGACY_ORGANIZATION_") for name in migrate_environment)
