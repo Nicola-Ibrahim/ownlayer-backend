@@ -20,7 +20,7 @@ allow if {
 	is_string(input.subject.id)
 	is_string(input.resource.owner_id)
 	input.subject.id == input.resource.owner_id
-	input.resource.target_exists == true
+	input.resource.exists == true
 	input.resource.kind in {"session", "profile", "identity"}
 	input.action in {
 		"identity.sessions.list",

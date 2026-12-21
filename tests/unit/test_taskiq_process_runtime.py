@@ -73,6 +73,7 @@ from worker.subscribers import deployments as _deployment_subscribers
 from worker.subscribers import infrastructure as _infrastructure_subscribers
 from worker.subscribers import resources as _resource_subscribers
 from worker.subscribers import source_control as _source_control_subscribers
+from worker.subscribers.resources import process_resource_operation
 
 BACKEND = Path(__file__).parents[2]
 SRC = BACKEND / "src"
@@ -305,7 +306,7 @@ def test_outbox_publisher_dispatches_through_taskiq_kicker_with_stable_id() -> N
             calls.append((self.task_id, payload))
 
     class FakeTask:
-        async def kicker(self) -> FakeKicker:
+        def kicker(self) -> FakeKicker:
             return FakeKicker()
 
     async def publish() -> None:
@@ -450,3 +451,30 @@ def test_customer_vps_verification_uses_its_own_stream_and_registered_task() -> 
     assert infrastructure_broker.queue_name != broker.queue_name
     assert infrastructure_broker.consumer_group_name != broker.consumer_group_name
     assert infrastructure_broker.find_task(CUSTOMER_VPS_VERIFICATION) is not None
+
+
+def test_resource_operation_subscriber_retries_when_required_worker_is_unavailable() -> None:
+    class Container:
+        def __call__(self, scope):
+            assert scope is Scope.REQUEST
+            return self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, error_type, error, traceback):
+            return None
+
+        async def get(self, dependency, component=None):
+            assert dependency == ResourceWorkerHandler | None
+            return None
+
+    async def run() -> None:
+        try:
+            await process_resource_operation.original_func(uuid4(), dishka_container=Container())
+        except RuntimeError as error:
+            assert str(error) == "Resource operation processing is not configured"
+        else:
+            raise AssertionError("Missing resource workers must not acknowledge execution")
+
+    asyncio.run(run())

@@ -26,6 +26,7 @@ from hub.infra.persistence.execution.infrastructure import (
     SqlAlchemyTerraformExecution,
 )
 from hub.infra.security.server_credentials import FernetServerCredentialCipher
+from identity.infra.persistence.models import user as _identity_user_models
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
@@ -108,6 +109,8 @@ class InfrastructureWorkerProvider(Provider):
 
 
 def make_infrastructure_worker_container() -> AsyncContainer:
+    # Hub infrastructure rows also reference Identity's users table.
+    _ = _identity_user_models
     context: dict[type[object], object] = {
         DatabaseSettings: DatabaseSettings(),  # type: ignore[call-arg]
         InfrastructureWorkerSettings: InfrastructureWorkerSettings(),

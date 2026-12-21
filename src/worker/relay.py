@@ -105,10 +105,14 @@ async def serve() -> None:
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, stopping.set)
+    started_brokers = []
     try:
         from sqlalchemy.ext.asyncio import AsyncEngine
 
         await container.get(AsyncEngine)
+        for task_broker in (broker, infrastructure_broker):
+            await task_broker.startup()
+            started_brokers.append(task_broker)
         await run_relay(
             relay,
             poll_interval=settings.outbox_poll_interval_seconds,
@@ -118,7 +122,14 @@ async def serve() -> None:
         _LOGGER.exception("Outbox relay stopped after an unhandled error")
         raise
     finally:
-        await container.close()
+        try:
+            for task_broker in reversed(started_brokers):
+                try:
+                    await task_broker.shutdown()
+                except Exception:
+                    _LOGGER.exception("Outbox relay broker shutdown failed")
+        finally:
+            await container.close()
 
 
 def main() -> None:

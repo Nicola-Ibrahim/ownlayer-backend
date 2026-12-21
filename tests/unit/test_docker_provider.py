@@ -121,11 +121,23 @@ class FakeVolumes:
 
 
 class FakeNetwork:
-    def __init__(self, name: str, labels: dict[str, str]) -> None:
+    def __init__(
+        self,
+        name: str,
+        labels: dict[str, str],
+        *,
+        internal: bool = False,
+        options: dict[str, str] | None = None,
+    ) -> None:
         self.name = name
         self.attrs = {
             "Name": name,
-            "Internal": True,
+            "Internal": internal,
+            "Options": (
+                options
+                if options is not None
+                else {docker_provider._NETWORK_MASQUERADE_OPTION: "false"}
+            ),
             "Labels": labels,
             "Containers": {},
         }
@@ -142,14 +154,21 @@ class FakeNetworks:
     def __init__(self) -> None:
         self.items: dict[str, FakeNetwork] = {}
         self.listed: list[FakeNetwork] = []
+        self.create_calls: list[dict[str, object]] = []
 
     def get(self, name: str) -> FakeNetwork:
-        if name not in self.items:
+        if name not in self.items or self.items[name].removed:
             raise docker.errors.NotFound("missing network")
         return self.items[name]
 
-    def create(self, *, name: str, labels: dict[str, str], **_kwargs) -> FakeNetwork:
-        network = FakeNetwork(name, labels)
+    def create(self, *, name: str, labels: dict[str, str], **kwargs) -> FakeNetwork:
+        self.create_calls.append(kwargs)
+        network = FakeNetwork(
+            name,
+            labels,
+            internal=kwargs.get("internal", False),
+            options=kwargs.get("options"),
+        )
         self.items[name] = network
         return network
 
@@ -192,6 +211,7 @@ class FakeContainer:
     def remove(self, force: bool = False) -> None:
         assert force
         self.remove_calls += 1
+        self.status = "removed"
 
     def exec_run(self, command: list[str], environment: dict[str, str] | None = None):
         self.commands.append((command, environment))
@@ -214,7 +234,7 @@ class FakeContainers:
         self.listed: list[FakeContainer] = []
 
     def get(self, name: str) -> FakeContainer:
-        if name not in self.items:
+        if name not in self.items or self.items[name].status == "removed":
             raise docker.errors.NotFound("missing container")
         return self.items[name]
 
@@ -385,6 +405,50 @@ def test_provision_adopts_owned_ready_container_and_only_cleans_init_files(monke
     assert main.remove_calls == 0
 
 
+def test_resource_network_publishes_to_loopback_without_ip_masquerade(monkeypatch):
+    job = _job()
+    client = FakeClient()
+    provider = _provider(monkeypatch, client)
+
+    network = provider._ensure_resource_network(job)
+
+    assert network.attrs["Internal"] is False
+    assert network.attrs["Options"] == {docker_provider._NETWORK_MASQUERADE_OPTION: "false"}
+    assert client.networks.create_calls == [
+        {
+            "driver": "bridge",
+            "internal": False,
+            "attachable": False,
+            "options": {docker_provider._NETWORK_MASQUERADE_OPTION: "false"},
+        }
+    ]
+
+
+def test_provision_migrates_owned_internal_network_without_reseeding_database(
+    monkeypatch,
+):
+    job = _job()
+    client, legacy_container, _labels = _owned_objects(job)
+    network_name = DockerPostgresProvider._resource_network_name(job)
+    legacy_network = client.networks.items[network_name]
+    legacy_network.attrs["Internal"] = True
+    legacy_network.attrs["Options"] = {}
+    legacy_container.attrs["NetworkSettings"]["Ports"] = {}
+    provider = _provider(monkeypatch, client)
+    provider._data_directory_initialized = lambda *_args: True
+
+    endpoint = asyncio.run(provider.provision(job))
+
+    assert legacy_container.remove_calls == 1
+    assert legacy_network.removed is True
+    assert client.networks.items[network_name].attrs["Internal"] is False
+    assert client.networks.items[network_name].attrs["Options"] == {
+        docker_provider._NETWORK_MASQUERADE_OPTION: "false"
+    }
+    assert f"{DockerPostgresProvider._root_name(job)}-network-migration" in client.volumes.items
+    assert endpoint.provider_id == DockerPostgresProvider._root_name(job)
+
+
 def test_provider_rejects_resource_version_different_from_operator_approved_version(monkeypatch):
     client = FakeClient()
     provider = _provider(monkeypatch, client)
@@ -502,6 +566,21 @@ def test_delete_removes_only_owned_objects_and_accepts_older_generation(monkeypa
     assert main.remove_calls == 1
     assert client.containers.items[helper_name].remove_calls == 1
     assert all(volume.remove_calls == 1 for volume in client.volumes.items.values())
+
+
+def test_delete_accepts_owned_network_from_previous_resource_generation(monkeypatch):
+    job = _job()
+    client, _main, _labels = _owned_objects(job)
+    provider = _provider(monkeypatch, client)
+    network_name = provider._resource_network_name(job)
+    network = client.networks.items[network_name]
+    network.attrs["Labels"][docker_provider._GENERATION] = str(job.generation - 1)
+    deletion_job = replace(job, generation=job.generation + 1, action="delete", credentials=None)
+
+    observation = asyncio.run(provider.delete(deletion_job))
+
+    assert observation.absent is True
+    assert network.removed is True
 
 
 def test_provision_drift_fails_without_starting_or_replacing_container(monkeypatch):

@@ -12,6 +12,7 @@ import json
 import os
 import secrets
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -67,6 +68,9 @@ def test_packaged_stack():
         (path / "password").write_text(login_password)
         (path / "password").chmod(0o600)
         docker_socket_gid = str(Path(docker_url.removeprefix("unix://")).stat().st_gid)
+        # Docker Desktop exposes the host socket inside its Linux VM as root:root,
+        # while native Linux preserves the daemon socket's host group.
+        docker_socket_group = "0" if sys.platform == "darwin" else docker_socket_gid
         env = acceptance_environment(docker_url)
         env.update(
             {
@@ -168,8 +172,8 @@ def test_packaged_stack():
                 "target": "/var/run/docker.sock",
             }
         ]
-        model["services"]["task-worker"]["group_add"] = [docker_socket_gid]
-        assert model["services"]["task-worker"]["group_add"] == [docker_socket_gid]
+        model["services"]["task-worker"]["group_add"] = [docker_socket_group]
+        assert model["services"]["task-worker"]["group_add"] == [docker_socket_group]
         for name, service in model["services"].items():
             service.pop("build", None)
             service["pull_policy"] = "missing"
@@ -220,6 +224,7 @@ def test_packaged_stack():
                     "api",
                     "task-worker",
                     "task-scheduler",
+                    "outbox-relay",
                 ]
             )
             api = run(compose + ["ps", "-q", "api"])
@@ -486,7 +491,7 @@ asyncio.run(probe())
                     print(
                         "Packaged sanitized worker events:",
                         run(
-                            compose + ["logs", "--tail", "10", "task-worker"],
+                            compose + ["logs", "--tail", "20", "task-worker", "outbox-relay"],
                             check=False,
                         ),
                     )

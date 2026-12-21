@@ -13,5 +13,5 @@ class TaskiqOutboxPublisher:
         task = self._find_task(topic)
         if task is None:
             raise ValueError("Unsupported outbox task topic")
-        kicker = await task.kicker()
+        kicker = task.kicker()
         await kicker.with_task_id(str(message_id)).kiq(**dict(payload))

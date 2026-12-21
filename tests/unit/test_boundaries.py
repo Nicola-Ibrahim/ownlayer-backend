@@ -82,7 +82,11 @@ TASKIQ_HOST_COMPOSITION_MODULES = {
 
 # These exact shared modules compose providers across bounded contexts. They may
 # depend on context infrastructure, but may never import the API composition.
-PROCESS_COMPOSITION_MODULES = {"api.composition", "worker.composition"}
+PROCESS_COMPOSITION_MODULES = {
+    "api.composition",
+    "worker.composition",
+    "worker.infrastructure_composition",
+}
 
 
 def imports(source, module, is_package=False):
@@ -130,6 +134,8 @@ def violation(module, target):
     ):
         return False
     if module == "api.composition" and context_name(target) is not None:
+        return False
+    if module in PROCESS_COMPOSITION_MODULES and context_name(target) is not None:
         return False
     if module.startswith("worker.") and target.split(".")[0] in {"api", "identity"}:
         return True

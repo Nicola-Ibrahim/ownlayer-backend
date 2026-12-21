@@ -25,13 +25,11 @@ from hub.infra.credentials_provider import ResourceCredentialProvider
 from hub.infra.persistence.execution.environments import SqlAlchemyPreviewCleanupExecution
 from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryRepository,
-)
 from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
 from hub.infra.persistence.repositories.resource import SQLAlchemyResourceRepository
 from hub.infra.worker_provider import ResourceWorkerProvider
+from identity.infra.persistence.models import user as _identity_user_models
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
@@ -56,41 +54,18 @@ class WorkerExecutionProvider(Provider):
             )
 
     @provide(scope=Scope.REQUEST)
-    async def expire_environment_instances_handler(
+    def expire_environment_instances_handler(
         self,
         sessions: async_sessionmaker[AsyncSession],
-    ) -> AsyncIterator[ExpireEnvironmentInstancesHandler]:
-        async with sessions() as session, session.begin():
-            environments = SQLAlchemyEnvironmentInstanceRepository(session)
-            yield ExpireEnvironmentInstancesHandler(
-                environments,
-                DeleteEnvironmentInstanceHandler(
-                    environments=environments,
-                    builds=SQLAlchemyBuildRepository(session),
-                    resources=SQLAlchemyResourceRepository(session),
-                    deployments=SQLAlchemyDeploymentRepository(session),
-                    outbox=SqlAlchemyTransactionalOutbox(session),
-                ),
-            )
+    ) -> ExpireEnvironmentInstancesHandler:
+        return ExpireEnvironmentInstancesHandler(SqlAlchemyPreviewCleanupExecution(sessions))
 
     @provide(scope=Scope.REQUEST)
-    async def cleanup_pull_request_previews_handler(
+    def cleanup_pull_request_previews_handler(
         self,
         sessions: async_sessionmaker[AsyncSession],
-    ) -> AsyncIterator[CleanupPullRequestPreviewsHandler]:
-        async with sessions() as session, session.begin():
-            environments = SQLAlchemyEnvironmentInstanceRepository(session)
-            yield CleanupPullRequestPreviewsHandler(
-                SQLAlchemyConnectedRepositoryRepository(session),
-                environments,
-                DeleteEnvironmentInstanceHandler(
-                    environments=environments,
-                    builds=SQLAlchemyBuildRepository(session),
-                    resources=SQLAlchemyResourceRepository(session),
-                    deployments=SQLAlchemyDeploymentRepository(session),
-                    outbox=SqlAlchemyTransactionalOutbox(session),
-                ),
-            )
+    ) -> CleanupPullRequestPreviewsHandler:
+        return CleanupPullRequestPreviewsHandler(SqlAlchemyPreviewCleanupExecution(sessions))
 
     @provide(scope=Scope.REQUEST)
     def sweep_closed_pull_request_previews_handler(
@@ -139,6 +114,9 @@ def make_worker_container(
     overrides: Sequence[Provider] = (),
 ) -> AsyncContainer:
     """Build only database, resource provisioning, recovery, and outbox services."""
+    # Hub ORM tables have foreign keys into Identity's users table; register it
+    # in this process before SQLAlchemy configures the shared mapper registry.
+    _ = _identity_user_models
     settings = backend_settings or WorkerBackendSettings()  # type: ignore[call-arg]
     database_config = database_settings or DatabaseSettings()  # type: ignore[call-arg]
     context: dict[type[object], object] = {

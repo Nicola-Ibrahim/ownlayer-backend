@@ -112,10 +112,11 @@ class OutboxRelay:
         try:
             async with asyncio.timeout(self._publish_timeout.total_seconds()):
                 await self._publisher.publish(row.topic, row.payload, row.id)
-        except Exception:
+        except Exception as error:
             _LOGGER.warning(
-                "Outbox publication failed for topic %s; retrying with backoff",
+                "Outbox publication failed for topic %s (%s); retrying with backoff",
                 row.topic,
+                type(error).__name__,
             )
             async with self._sessions() as session, session.begin():
                 await session.execute(

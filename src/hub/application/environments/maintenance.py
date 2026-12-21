@@ -1,5 +1,7 @@
 """Application use cases for durable temporary environment cleanup."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
@@ -7,13 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.environments.delete_instance import (
-    DeleteEnvironmentInstanceCommand,
-    DeleteEnvironmentInstanceHandler,
-)
-from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
     GitHubDeliveryProvider,
     GitHubInstallation,
 )
@@ -32,26 +28,20 @@ class ExpireEnvironmentInstancesHandler:
 
     def __init__(
         self,
-        environments: EnvironmentInstanceRepository,
-        delete_instance: DeleteEnvironmentInstanceHandler,
+        execution: PreviewCleanupExecution,
     ) -> None:
-        self._environments = environments
-        self._delete_instance = delete_instance
+        self._execution = execution
 
     async def execute(
         self, *, now: datetime | None = None, limit: int = 100
     ) -> EnvironmentCleanupBatch:
-        now = now or await self._environments.current_time()
-        expired = await self._environments.expired(now=now, limit=limit)
+        expired = await self._execution.expired_instances(now=now, limit=limit)
         requested = 0
         skipped = 0
         for project_id, instance_id in expired:
             try:
-                await self._delete_instance.execute(
-                    DeleteEnvironmentInstanceCommand(
-                        project_id=project_id,
-                        instance_id=instance_id,
-                    )
+                await self._execution.request_cleanup(
+                    project_id=project_id, environment_id=instance_id
                 )
             except HubApplicationError as error:
                 if error.code == "build_already_started":
@@ -67,41 +57,31 @@ class CleanupPullRequestPreviewsHandler:
 
     def __init__(
         self,
-        repositories: ConnectedRepositoryRepository,
-        environments: EnvironmentInstanceRepository,
-        delete_instance: DeleteEnvironmentInstanceHandler,
+        execution: PreviewCleanupExecution,
     ) -> None:
-        self._repositories = repositories
-        self._environments = environments
-        self._delete_instance = delete_instance
+        self._execution = execution
 
     async def execute(
         self, *, provider_repository_id: str, pull_request_number: int
     ) -> EnvironmentCleanupBatch:
-        repositories = await self._repositories.find_repositories_by_provider_id(
-            provider_repository_id=provider_repository_id
+        instances = await self._execution.pull_request_preview_instances(
+            provider_repository_id=provider_repository_id,
+            pull_request_number=pull_request_number,
         )
         requested = 0
         skipped = 0
-        for repository in repositories:
-            instances = await self._environments.preview_instances_for_pull_request(
-                repository_id=repository.id,
-                pull_request_number=pull_request_number,
-            )
-            for instance in instances:
-                try:
-                    await self._delete_instance.execute(
-                        DeleteEnvironmentInstanceCommand(
-                            project_id=instance.project_id,
-                            instance_id=instance.id,
-                        )
-                    )
-                except HubApplicationError as error:
-                    if error.code == "build_already_started":
-                        skipped += 1
-                        continue
-                    raise
-                requested += 1
+        for instance in instances:
+            try:
+                await self._execution.request_cleanup(
+                    project_id=instance.project_id,
+                    environment_id=instance.environment_id,
+                )
+            except HubApplicationError as error:
+                if error.code == "build_already_started":
+                    skipped += 1
+                    continue
+                raise
+            requested += 1
         return EnvironmentCleanupBatch(requested=requested, skipped=skipped)
 
 
@@ -114,6 +94,12 @@ class PreviewCleanupCandidate:
     repository_slug: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class EnvironmentCleanupCandidate:
+    environment_id: UUID
+    project_id: UUID
+
+
 class PreviewCleanupExecution(ABC):
     """Persistence operations used around external pull request inspection."""
 
@@ -121,6 +107,16 @@ class PreviewCleanupExecution(ABC):
     async def list_candidates(
         self, *, after: UUID | None, limit: int
     ) -> tuple[PreviewCleanupCandidate, ...]: ...
+
+    @abstractmethod
+    async def expired_instances(
+        self, *, now: datetime | None, limit: int
+    ) -> tuple[tuple[UUID, UUID], ...]: ...
+
+    @abstractmethod
+    async def pull_request_preview_instances(
+        self, *, provider_repository_id: str, pull_request_number: int
+    ) -> tuple[EnvironmentCleanupCandidate, ...]: ...
 
     @abstractmethod
     async def request_cleanup(self, *, project_id: UUID, environment_id: UUID) -> None: ...

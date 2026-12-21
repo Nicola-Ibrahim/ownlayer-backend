@@ -70,3 +70,58 @@ def test_relay_runtime_retries_after_transient_database_error() -> None:
         assert relay.calls == 2
 
     asyncio.run(run())
+
+
+def test_relay_starts_and_shuts_down_both_taskiq_brokers(monkeypatch) -> None:
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
+    from worker import relay as relay_runtime
+
+    events: list[str] = []
+
+    class Container:
+        async def get(self, dependency):
+            assert dependency is AsyncEngine
+            events.append("engine")
+            return object()
+
+        async def close(self):
+            events.append("container.close")
+
+    class Broker:
+        def __init__(self, name):
+            self.name = name
+
+        async def startup(self):
+            events.append(f"{self.name}.startup")
+
+        async def shutdown(self):
+            events.append(f"{self.name}.shutdown")
+
+    container = Container()
+    settings = SimpleNamespace(outbox_poll_interval_seconds=0.1)
+
+    async def compose():
+        return container, object(), settings
+
+    async def relay_loop(relay, *, poll_interval, stopping):
+        assert poll_interval == settings.outbox_poll_interval_seconds
+        events.append("relay.run")
+        stopping.set()
+
+    monkeypatch.setattr(relay_runtime, "make_outbox_relay", compose)
+    monkeypatch.setattr(relay_runtime, "run_relay", relay_loop)
+    monkeypatch.setattr(relay_runtime, "broker", Broker("application"))
+    monkeypatch.setattr(relay_runtime, "infrastructure_broker", Broker("infrastructure"))
+
+    asyncio.run(relay_runtime.serve())
+
+    assert events == [
+        "engine",
+        "application.startup",
+        "infrastructure.startup",
+        "relay.run",
+        "infrastructure.shutdown",
+        "application.shutdown",
+        "container.close",
+    ]

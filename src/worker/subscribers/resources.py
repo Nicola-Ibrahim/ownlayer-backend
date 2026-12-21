@@ -23,8 +23,9 @@ async def process_resource_operation(
     operation_id: UUID,
     worker: FromDishka[ResourceWorkerHandler | None],
 ) -> None:
-    if worker is not None:
-        await worker.process(operation_id)
+    if worker is None:
+        raise RuntimeError("Resource operation processing is not configured")
+    await worker.process(operation_id)
 
 
 @broker.task(

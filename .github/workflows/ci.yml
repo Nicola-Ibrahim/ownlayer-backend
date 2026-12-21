@@ -134,14 +134,37 @@ jobs:
       - name: Test local development command routing
         run: uv run --frozen python -m unittest discover -s scripts/tests -v
       - name: Start OPA for integration tests
+        shell: bash
         run: |
-          docker run --detach --rm --name platform-ci-opa \
+          set -euo pipefail
+          opa_container=platform-ci-opa
+          cleanup_opa() {
+            docker rm --force "$opa_container" >/dev/null 2>&1 || true
+          }
+          trap cleanup_opa EXIT
+          docker run --detach --name platform-ci-opa \
             --publish 127.0.0.1:8181:8181 \
             --volume "$GITHUB_WORKSPACE/infrastructure/policies:/policies:ro" \
             openpolicyagent/opa:1.0.1-static run --server --addr=0.0.0.0:8181 /policies
-          trap 'docker stop platform-ci-opa >/dev/null 2>&1 || true' EXIT
-          curl --retry 30 --retry-connrefused --retry-delay 1 --fail --silent \
-            http://127.0.0.1:8181/health >/dev/null
+          ready=false
+          for attempt in $(seq 1 60); do
+            if ! docker inspect --format '{{.State.Running}}' "$opa_container" 2>/dev/null | grep -q true; then
+              echo "OPA exited before becoming ready"
+              docker logs "$opa_container" 2>&1 || true
+              exit 1
+            fi
+            if curl --fail --silent --max-time 2 \
+              'http://127.0.0.1:8181/health?plugins' >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != true ]]; then
+            echo "OPA did not become ready within 60 seconds"
+            docker logs "$opa_container" 2>&1 || true
+            exit 1
+          fi
           uv run --frozen pytest -q
           docker run --rm --volume "$GITHUB_WORKSPACE/infrastructure/policies:/policies:ro" \
             openpolicyagent/opa:1.0.1-static check --strict /policies

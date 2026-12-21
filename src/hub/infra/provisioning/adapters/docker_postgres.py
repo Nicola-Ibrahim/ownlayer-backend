@@ -41,6 +41,13 @@ _NETWORK_MIGRATION = "devops-hub.network-migration"
 _POSTGRES_PORT = "5432/tcp"
 _INIT_PASSWORD_FILE = "admin_password"
 _INIT_SQL_FILE = "00-init.sql"
+_NETWORK_MASQUERADE_OPTION = "com.docker.network.bridge.enable_ip_masquerade"
+_NETWORK_OPTIONS = {_NETWORK_MASQUERADE_OPTION: "false"}
+_NETWORK_ENGINE_DEFAULTS = {
+    **_NETWORK_OPTIONS,
+    "com.docker.network.enable_ipv4": "true",
+    "com.docker.network.enable_ipv6": "false",
+}
 
 
 class DockerPostgresProvider(DatabaseProvider):
@@ -266,21 +273,56 @@ class DockerPostgresProvider(DatabaseProvider):
             network = self._client.networks.create(
                 name=name,
                 driver="bridge",
-                internal=True,
+                internal=False,
                 attachable=False,
                 labels=labels,
+                options=_NETWORK_OPTIONS,
             )
         network.reload()
         attributes = network.attrs or {}
         if (
             attributes.get("Name") != name
-            or attributes.get("Internal") is not True
             or attributes.get("Labels") != labels
+            or not self._resource_network_egress_is_blocked(attributes)
         ):
             raise ProviderFailure("ownership_conflict", False)
         return network
 
-    def _require_resource_network(self, job: DatabaseProvisioningJob) -> Any:
+    @staticmethod
+    def _resource_network_egress_is_blocked(attributes: dict[str, Any]) -> bool:
+        options = attributes.get("Options") or {}
+        return (
+            attributes.get("Internal") is False
+            and options.get(_NETWORK_MASQUERADE_OPTION) == "false"
+            and all(_NETWORK_ENGINE_DEFAULTS.get(key) == value for key, value in options.items())
+        )
+
+    @staticmethod
+    def _resource_network_is_legacy_internal(attributes: dict[str, Any]) -> bool:
+        options = attributes.get("Options") or {}
+        return attributes.get("Internal") is True and not options
+
+    def _resource_network_is_owned(
+        self, attributes: dict[str, Any], job: DatabaseProvisioningJob
+    ) -> bool:
+        name = self._resource_network_name(job)
+        labels = attributes.get("Labels") or {}
+        try:
+            generation = int(labels.get(_GENERATION, ""))
+        except (TypeError, ValueError):
+            return False
+        return (
+            attributes.get("Name") == name
+            and labels.get(_MANAGED) == "true"
+            and labels.get(_INSTALLATION) == str(job.installation_id)
+            and labels.get(_RESOURCE) == str(job.resource_id)
+            and labels.get(_RESOURCE_NETWORK) == name
+            and 1 <= generation <= job.generation
+        )
+
+    def _require_resource_network(
+        self, job: DatabaseProvisioningJob, *, allow_legacy: bool = False
+    ) -> Any:
         name = self._resource_network_name(job)
         try:
             network = self._client.networks.get(name)
@@ -290,11 +332,76 @@ class DockerPostgresProvider(DatabaseProvider):
         attributes = network.attrs or {}
         if (
             attributes.get("Name") != name
-            or attributes.get("Internal") is not True
             or attributes.get("Labels") != {**self._labels(job), _RESOURCE_NETWORK: name}
+            or not (
+                self._resource_network_egress_is_blocked(attributes)
+                or (allow_legacy and self._resource_network_is_legacy_internal(attributes))
+            )
         ):
             raise ProviderFailure("ownership_conflict", False)
         return network
+
+    def _migrate_legacy_resource_network(
+        self,
+        job: DatabaseProvisioningJob,
+        image_id: str,
+        labels: dict[str, str],
+        data_name: str,
+        config_name: str,
+    ) -> None:
+        network_name = self._resource_network_name(job)
+        try:
+            network = self._client.networks.get(network_name)
+        except NotFound:
+            return
+        network.reload()
+        attributes = network.attrs or {}
+        expected_labels = {**labels, _RESOURCE_NETWORK: network_name}
+        if attributes.get("Name") != network_name or attributes.get("Labels") != expected_labels:
+            raise ProviderFailure("ownership_conflict", False)
+        if self._resource_network_egress_is_blocked(attributes):
+            return
+        if not self._resource_network_is_legacy_internal(attributes):
+            raise ProviderFailure("ownership_conflict", False)
+
+        root = self._root_name(job)
+        attached = tuple(
+            item.get("Name")
+            for item in (attributes.get("Containers") or {}).values()
+            if isinstance(item, dict)
+        )
+        if any(name != root for name in attached):
+            raise ProviderFailure("provider_network_busy", True)
+
+        data_volume = self._volume(data_name)
+        config_volume = self._volume(config_name)
+        container = self._container(root)
+        if container is not None:
+            self._required_volume(data_name, labels)
+            self._required_volume(config_name, labels)
+            self._verify_container(
+                container,
+                job,
+                labels,
+                image_id,
+                data_name,
+                config_name,
+                allow_legacy_network=True,
+                verify_port=False,
+            )
+            self._ensure_network_migration_marker(job)
+            container.remove(force=True)
+        elif data_volume is not None or config_volume is not None:
+            if data_volume is None or config_volume is None:
+                raise ProviderFailure("provider_drift", False)
+            self._required_volume(data_name, labels)
+            self._required_volume(config_name, labels)
+            self._ensure_network_migration_marker(job)
+
+        network.reload()
+        if (network.attrs or {}).get("Containers"):
+            raise ProviderFailure("provider_network_busy", True)
+        network.remove()
 
     @staticmethod
     def _object_labels(item: Any) -> dict[str, str]:
@@ -514,6 +621,7 @@ class DockerPostgresProvider(DatabaseProvider):
         config_volume: str,
         *,
         allow_legacy_network: bool = False,
+        verify_port: bool = True,
     ) -> int:
         self._require_labels(container, labels)
         container.reload()
@@ -529,7 +637,7 @@ class DockerPostgresProvider(DatabaseProvider):
         else:
             if host.get("NetworkMode") != network_name or network_name not in networks:
                 raise ProviderFailure("provider_drift", False)
-            self._require_resource_network(job)
+            self._require_resource_network(job, allow_legacy=allow_legacy_network)
             for attached_network_name in networks:
                 if attached_network_name == network_name:
                     continue
@@ -574,7 +682,7 @@ class DockerPostgresProvider(DatabaseProvider):
             or len(mounts) != 2
         ):
             raise ProviderFailure("provider_drift", False)
-        return self._port(container)
+        return self._port(container) if verify_port else 0
 
     def _require_deployment_network(self, job: DatabaseProvisioningJob, network_name: str) -> None:
         try:
@@ -780,12 +888,13 @@ class DockerPostgresProvider(DatabaseProvider):
 
     def _provision(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint:
         self._validate_job(job)
-        self._ensure_resource_network(job)
         labels = self._labels(job)
         root = self._root_name(job)
         data_name = f"{root}-data"
         config_name = f"{root}-config"
         image = self._resolve_image()
+        self._migrate_legacy_resource_network(job, image.id, labels, data_name, config_name)
+        self._ensure_resource_network(job)
         container = self._container(root)
         if container is None:
             marker = self._network_migration_marker(job)
@@ -877,11 +986,9 @@ class DockerPostgresProvider(DatabaseProvider):
             self._require_delete_labels(network, job)
             network.reload()
             attributes = network.attrs or {}
-            if (
-                attributes.get("Name") != network_name
-                or attributes.get("Internal") is not True
-                or attributes.get("Labels")
-                != {**self._labels(job), _RESOURCE_NETWORK: network_name}
+            if not self._resource_network_is_owned(attributes, job) or not (
+                self._resource_network_egress_is_blocked(attributes)
+                or self._resource_network_is_legacy_internal(attributes)
             ):
                 raise ProviderFailure("ownership_conflict", False)
             objects.append(("network", network))

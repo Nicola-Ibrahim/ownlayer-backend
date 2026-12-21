@@ -25,19 +25,19 @@ test_fake_system_subject_denied if {
 }
 
 test_profile_owner_allowed if {
-	allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.profile.get", "resource": {"kind": "profile", "owner_id": "user-a", "target_exists": true}}
+	allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.profile.get", "resource": {"kind": "profile", "owner_id": "user-a", "exists": true}}
 }
 
 test_profile_other_owner_denied if {
-	not allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.profile.get", "resource": {"kind": "profile", "owner_id": "user-b", "target_exists": true}}
+	not allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.profile.get", "resource": {"kind": "profile", "owner_id": "user-b", "exists": true}}
 }
 
 test_session_owner_allowed if {
-	allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.sessions.list", "resource": {"kind": "session", "owner_id": "user-a", "target_exists": true}}
+	allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.sessions.list", "resource": {"kind": "session", "owner_id": "user-a", "exists": true}}
 }
 
 test_session_other_owner_denied if {
-	not allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.sessions.list", "resource": {"kind": "session", "owner_id": "user-b", "target_exists": true}}
+	not allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.sessions.list", "resource": {"kind": "session", "owner_id": "user-b", "exists": true}}
 }
 
 test_unknown_token_action_denied if {
@@ -45,17 +45,17 @@ test_unknown_token_action_denied if {
 }
 
 test_missing_subject_denied if {
-	not allow with input as {"subject": {"id": null, "type": "user"}, "action": "identity.sessions.list", "resource": {"kind": "session", "owner_id": null, "target_exists": true}}
+	not allow with input as {"subject": {"id": null, "type": "user"}, "action": "identity.sessions.list", "resource": {"kind": "session", "owner_id": null, "exists": true}}
 }
 
 test_session_operation_requires_confirmed_target if {
-	not allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.sessions.revoke", "resource": {"kind": "session", "owner_id": "user-a", "target_exists": false}}
+	not allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.sessions.revoke", "resource": {"kind": "session", "owner_id": "user-a", "exists": false}}
 }
 
 test_csrf_recovery_is_scoped_to_authenticated_session_owner if {
-	allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.csrf.recover", "resource": {"kind": "session", "owner_id": "user-a", "target_exists": true}}
+	allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.csrf.recover", "resource": {"kind": "session", "owner_id": "user-a", "exists": true}}
 }
 
 test_csrf_recovery_missing_owner_denied if {
-	not allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.csrf.recover", "resource": {"kind": "session", "target_exists": true}}
+	not allow with input as {"subject": {"id": "user-a", "type": "user"}, "action": "identity.csrf.recover", "resource": {"kind": "session", "exists": true}}
 }

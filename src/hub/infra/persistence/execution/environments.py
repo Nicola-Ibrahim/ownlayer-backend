@@ -1,5 +1,6 @@
 """Short transaction adapters for environment cleanup execution."""
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -9,6 +10,7 @@ from hub.application.environments.delete_instance import (
     DeleteEnvironmentInstanceHandler,
 )
 from hub.application.environments.maintenance import (
+    EnvironmentCleanupCandidate,
     PreviewCleanupCandidate,
     PreviewCleanupExecution,
 )
@@ -18,6 +20,9 @@ from hub.application.source_control.repositories.queries import (
 )
 from hub.infra.persistence.outbox import SqlAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
+from hub.infra.persistence.repositories.connected_repository import (
+    SQLAlchemyConnectedRepositoryRepository,
+)
 from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.repositories.environments import (
     SQLAlchemyEnvironmentInstanceRepository,
@@ -64,6 +69,37 @@ class SqlAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                         installation=None if access is None else access.installation,
                         repository_slug=None if access is None else access.slug,
                     )
+                )
+            return tuple(candidates)
+
+    async def expired_instances(
+        self, *, now: datetime | None, limit: int
+    ) -> tuple[tuple[UUID, UUID], ...]:
+        async with self._sessions() as session:
+            environments = SQLAlchemyEnvironmentInstanceRepository(session)
+            effective_now = now if now is not None else await environments.current_time()
+            return await environments.expired(now=effective_now, limit=limit)
+
+    async def pull_request_preview_instances(
+        self, *, provider_repository_id: str, pull_request_number: int
+    ) -> tuple[EnvironmentCleanupCandidate, ...]:
+        async with self._sessions() as session:
+            repositories = await SQLAlchemyConnectedRepositoryRepository(
+                session
+            ).find_repositories_by_provider_id(provider_repository_id=provider_repository_id)
+            environments = SQLAlchemyEnvironmentInstanceRepository(session)
+            candidates: list[EnvironmentCleanupCandidate] = []
+            for repository in repositories:
+                instances = await environments.preview_instances_for_pull_request(
+                    repository_id=repository.id,
+                    pull_request_number=pull_request_number,
+                )
+                candidates.extend(
+                    EnvironmentCleanupCandidate(
+                        environment_id=instance.id,
+                        project_id=instance.project_id,
+                    )
+                    for instance in instances
                 )
             return tuple(candidates)
 

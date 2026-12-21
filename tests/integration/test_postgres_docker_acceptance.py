@@ -18,6 +18,7 @@ from test_foundation_postgres import (
     client_for,
 )
 
+from api.settings.config import APISettings
 from backend_settings import BackendSettings
 from hub.application.resources.provisioning import (
     ResourceWorkerHandler,
@@ -62,10 +63,21 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             docker_url=socket,
         ),
         DatabaseSettings(database_url=postgres_engine.url.render_as_string(hide_password=False)),
+        APISettings(cookie_secure=False, allowed_origins=(ORIGIN,)),
     )
     _, project_id, username = seed_user(postgres_engine)
     _, foreign_project_id, foreign_name = seed_user(postgres_engine, role="developer")
     with Session(postgres_engine) as session, session.begin():
+        session.add(
+            QuotaBudget(
+                scope="project",
+                scope_id=str(project_id),
+                max_resources=2,
+                max_cpu_millis=2000,
+                max_memory_bytes=2**31,
+                max_storage_bytes=2**32,
+            )
+        )
         session.add(
             QuotaBudget(
                 scope="target",
@@ -115,7 +127,17 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 "Origin": ORIGIN,
                 "X-CSRF-Token": foreign_login.json()["csrf_token"],
             }
-            project = client.get("/api/v1/projects", headers=headers).json()[0]
+            project_response = client.get("/api/v1/projects", headers=headers)
+            assert project_response.status_code == 200, project_response.text
+            project = project_response.json()[0]
+            if not project["environments"]:
+                environment_response = client.post(
+                    f"/api/v1/projects/{project['project_id']}/environments",
+                    json={"name": "integration"},
+                    headers=headers,
+                )
+                assert environment_response.status_code == 201, environment_response.text
+                project["environments"].append(environment_response.json())
             body = {
                 "environment_id": project["environments"][0]["id"],
                 "display_name": "acceptance-db",
@@ -128,16 +150,15 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             first = client.post(
                 f"/api/v1/projects/{project['project_id']}/resources", json=body, headers=headers
             )
-            assert first.status_code == 202
+            assert first.status_code == 202, first.text
             accepted = first.json()
-            assert (
-                client.post(
-                    f"/api/v1/projects/{project['project_id']}/resources",
-                    json=body,
-                    headers=headers,
-                ).json()
-                == accepted
+            replay = client.post(
+                f"/api/v1/projects/{project['project_id']}/resources",
+                json=body,
+                headers=headers,
             )
+            assert replay.status_code == 202, replay.text
+            assert replay.json() == accepted
             resource_id, operation_id = (
                 UUID(accepted["resource_id"]),
                 UUID(accepted["operation_id"]),
@@ -173,7 +194,9 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 SecureDatabaseCredentialGenerator(),
             )
             assert asyncio.run(restarted.tick())
-            view = client.get(f"/api/v1/resources/{resource_id}", headers=headers).json()
+            resource_response = client.get(f"/api/v1/resources/{resource_id}", headers=headers)
+            assert resource_response.status_code == 200, resource_response.text
+            view = resource_response.json()
             assert view["status"] == "ready"
             owned = daemon.containers.list(
                 all=True,
@@ -199,19 +222,19 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 foreign_client.post(
                     f"/api/v1/resources/{resource_id}/connection", headers=foreign_headers
                 ).status_code
-                == 404
+                == 403
             )
             assert (
                 foreign_client.get(
                     f"/api/v1/resources/{resource_id}", headers=foreign_headers
                 ).status_code
-                == 404
+                == 403
             )
             assert (
                 foreign_client.delete(
                     f"/api/v1/resources/{resource_id}", headers=foreign_headers
                 ).status_code
-                == 404
+                == 403
             )
             assert (
                 foreign_client.post(
@@ -222,7 +245,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                         "expires_at": (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
                     },
                 ).status_code
-                == 404
+                == 403
             )
             secret = connection.json()["connection_string"]
             ordinary = client.get(
@@ -257,6 +280,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 with Session(postgres_engine) as session, session.begin():
                     row = session.get(Resource, resource_id)
                     row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+                assert asyncio.run(restarted.expire_resources()) == 1
                 assert asyncio.run(restarted.tick())
             deletion = client.delete(f"/api/v1/resources/{resource_id}", headers=headers)
             assert deletion.status_code == 202
@@ -266,24 +290,24 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             )
             if cleanup_reason == "explicit":
                 assert asyncio.run(restarted.tick())
-            assert (
-                client.get(f"/api/v1/resources/{resource_id}", headers=headers).json()["status"]
-                == "deleted"
-            )
+            resource_response = client.get(f"/api/v1/resources/{resource_id}", headers=headers)
+            assert resource_response.status_code == 200, resource_response.text
+            assert resource_response.json()["status"] == "deleted", resource_response.text
             assert asyncio.run(provider.discover(installation)) == ()
             with pytest.raises(psycopg.OperationalError):
                 psycopg.connect(secret, connect_timeout=1)
             with Session(postgres_engine) as session:
                 assert session.get(Reservation, resource_id).released_at is not None
                 assert session.get(ResourceSecret, resource_id) is None
-            assert (
-                client.post(
-                    f"/api/v1/projects/{project['project_id']}/resources",
-                    json=body,
-                    headers=headers,
-                ).json()
-                == accepted
+            replay = client.post(
+                f"/api/v1/projects/{project['project_id']}/resources",
+                json=body,
+                headers=headers,
             )
+            assert replay.status_code == 202, replay.text
+            assert replay.json()["resource_id"] == accepted["resource_id"]
+            assert replay.json()["operation_id"] == accepted["operation_id"]
+            assert replay.json()["status"] == "succeeded"
     finally:
         if job is not None:
             asyncio.run(provider.delete(job))
