@@ -28,11 +28,11 @@ from hub.application.environments.queries import (
 from hub.application.environments.request_preview import RequestPreviewEnvironmentCommand
 from hub.contracts import HubFacade
 
-router = APIRouter()
+router = APIRouter(prefix="/projects/{project_id}")
 
 
 @router.delete(
-    "/projects/{project_id}/environment-instances/{instance_id}",
+    "/environment-instances/{instance_id}",
     response_model=EnvironmentCleanupRequestedView,
     responses=error_responses(401, 403, 404, 409, 422, 503),
     tags=["environments"],
@@ -54,7 +54,7 @@ async def delete_environment_instance(
 
 
 @router.post(
-    "/projects/{project_id}/preview-environments",
+    "/preview-environments",
     operation_id="request_preview_environment",
     response_model=PreviewEnvironmentAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
@@ -81,7 +81,7 @@ async def request_preview_environment(
 
 
 @router.get(
-    "/projects/{project_id}/environment-instances",
+    "/environment-instances",
     operation_id="list_environment_instances",
     response_model=EnvironmentInstancePage,
     responses=error_responses(400, 401, 403, 404, 422, 503),
@@ -118,7 +118,7 @@ async def list_environment_instances(
 
 
 @router.get(
-    "/projects/{project_id}/environment-instances/{instance_id}",
+    "/environment-instances/{instance_id}",
     operation_id="get_environment_instance",
     response_model=EnvironmentInstanceView,
     responses=error_responses(401, 403, 404, 422, 503),

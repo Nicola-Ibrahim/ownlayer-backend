@@ -14,11 +14,11 @@ from hub.application.projects.manage_project_membership import (
 )
 from hub.contracts import HubFacade
 
-router = APIRouter()
+router = APIRouter(prefix="/projects/{project_id}")
 
 
 @router.get(
-    "/projects/{project_id}/members",
+    "/members",
     response_model=list[ProjectMemberView],
     responses=error_responses(400, 401, 403, 404, 422, 503),
     tags=["identity"],
@@ -46,7 +46,7 @@ async def list_project_members(
 
 
 @router.put(
-    "/projects/{project_id}/members/{user_id}",
+    "/members/{user_id}",
     status_code=204,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
     tags=["identity"],
@@ -70,7 +70,7 @@ async def set_project_member(
 
 
 @router.delete(
-    "/projects/{project_id}/members/{user_id}",
+    "/members/{user_id}",
     status_code=204,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
     tags=["identity"],

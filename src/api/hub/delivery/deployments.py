@@ -45,7 +45,7 @@ router = APIRouter()
 
 
 @router.get(
-    "/projects/{project_id}/deployments",
+    "/deployments",
     operation_id="list_deployments",
     response_model=list[ManagedDeploymentView],
     responses=error_responses(401, 403, 404, 422, 503),
@@ -73,7 +73,7 @@ async def list_deployments(
 
 
 @router.get(
-    "/projects/{project_id}/deployments/{deployment_id}",
+    "/deployments/{deployment_id}",
     operation_id="get_deployment",
     response_model=ManagedDeploymentView,
     responses=error_responses(401, 403, 404, 422, 503),
@@ -97,7 +97,7 @@ async def get_deployment(
 
 
 @router.get(
-    "/projects/{project_id}/deployments/{deployment_id}/logs",
+    "/deployments/{deployment_id}/logs",
     operation_id="get_deployment_logs",
     response_model=DeploymentLogsView,
     responses=error_responses(401, 403, 404, 422, 503),
@@ -121,7 +121,7 @@ async def get_deployment_logs(
 
 
 @router.delete(
-    "/projects/{project_id}/deployments/{deployment_id}",
+    "/deployments/{deployment_id}",
     operation_id="delete_deployment",
     response_model=DeploymentDeletionView,
     status_code=status.HTTP_202_ACCEPTED,
@@ -143,7 +143,7 @@ async def delete_deployment(
 
 
 @router.post(
-    "/projects/{project_id}/deployments",
+    "/deployments",
     operation_id="request_deployment",
     response_model=DeploymentAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
@@ -193,7 +193,7 @@ async def request_deployment(
 
 
 @router.post(
-    "/projects/{project_id}/deployments/{deployment_id}/promote",
+    "/deployments/{deployment_id}/promote",
     operation_id="promote_deployment",
     response_model=DeploymentAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
@@ -220,7 +220,7 @@ async def promote_deployment(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/provider-deployments",
+    "/repositories/{repository_id}/provider-deployments",
     operation_id="list_provider_deployments",
     response_model=list[DeploymentView],
     responses=error_responses(401, 403, 404, 503),
@@ -243,7 +243,7 @@ async def list_provider_deployments(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/provider-deployments/{deployment_id}",
+    "/repositories/{repository_id}/provider-deployments/{deployment_id}",
     operation_id="get_provider_deployment",
     response_model=DeploymentView,
     responses=error_responses(401, 403, 404, 503),

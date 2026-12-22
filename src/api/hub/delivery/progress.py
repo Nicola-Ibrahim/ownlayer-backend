@@ -33,7 +33,7 @@ _POLL_INTERVAL_SECONDS = 1.0
 
 
 @router.get(
-    "/projects/{project_id}/deployments/{deployment_id}/events",
+    "/deployments/{deployment_id}/events",
     operation_id="stream_deployment_events",
     response_class=StreamingResponse,
     response_model=None,
@@ -79,7 +79,7 @@ async def stream_deployment_events(
 
 
 @router.get(
-    "/projects/{project_id}/builds/{build_id}/events",
+    "/builds/{build_id}/events",
     operation_id="stream_build_events",
     response_class=StreamingResponse,
     response_model=None,

@@ -28,10 +28,11 @@ from hub.application.projects.update_project import UpdateProjectCommand
 from hub.contracts import HubFacade
 
 router = APIRouter()
+project_router = APIRouter(prefix="/projects/{project_id}")
 
 
-@router.get(
-    "/projects/{project_id}/summary",
+@project_router.get(
+    "/summary",
     operation_id="get_project_summary",
     response_model=GetProjectSummaryResult,
     responses=error_responses(400, 401, 403, 404, 503),
@@ -48,8 +49,8 @@ async def get_project_summary(
     return result.on_match(lambda value: value, raise_application_error)
 
 
-@router.post(
-    "/projects/{project_id}/environments",
+@project_router.post(
+    "/environments",
     response_model=EnvironmentView,
     status_code=201,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
@@ -80,8 +81,8 @@ async def create_project_environment(
     )
 
 
-@router.put(
-    "/projects/{project_id}/environments/{environment_id}/policy",
+@project_router.put(
+    "/environments/{environment_id}/policy",
     response_model=EnvironmentPolicyView,
     responses=error_responses(400, 401, 403, 404, 422, 503),
     tags=["projects"],
@@ -107,8 +108,8 @@ async def update_environment_policy(
     )
 
 
-@router.put(
-    "/projects/{project_id}",
+@project_router.put(
+    "",
     response_model=ProjectView,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
     tags=["projects"],
@@ -127,8 +128,8 @@ async def update_project(
     )
 
 
-@router.get(
-    "/projects/{project_id}",
+@project_router.get(
+    "",
     operation_id="get_project",
     response_model=ProjectView,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
@@ -167,4 +168,5 @@ async def list_projects(
     )
 
 
+router.include_router(project_router)
 router.include_router(memberships_router)

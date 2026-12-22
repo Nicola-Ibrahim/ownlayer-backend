@@ -27,10 +27,11 @@ _GITHUB_PKCE_COOKIE = "ownlayer_github_pkce"
 _GITHUB_CALLBACK_PATH = "/api/v1/source-control/github/complete"
 
 router = APIRouter()
+project_router = APIRouter(prefix="/projects/{project_id}")
 
 
-@router.post(
-    "/projects/{project_id}/connectors/github/authorization",
+@project_router.post(
+    "/connectors/github/authorization",
     responses=error_responses(401, 403, 503),
 )
 @inject
@@ -109,7 +110,7 @@ async def complete_github_connection(
     return response
 
 
-@router.get("/projects/{project_id}/connectors", response_model=list[SourceControlConnectionView])
+@project_router.get("/connectors", response_model=list[SourceControlConnectionView])
 @inject
 async def list_connectors(
     project_id: UUID, _credentials: ProjectCredentials, module: FromDishka[HubFacade]
@@ -124,8 +125,8 @@ async def list_connectors(
     )
 
 
-@router.delete(
-    "/projects/{project_id}/connectors/{connector_id}",
+@project_router.delete(
+    "/connectors/{connector_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     responses=error_responses(401, 403, 404, 503),
 )
@@ -140,3 +141,6 @@ async def disconnect_github(
     result = await module.execute(command)
     result.on_match(lambda _: None, raise_application_error)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+router.include_router(project_router)

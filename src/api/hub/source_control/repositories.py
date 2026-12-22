@@ -43,11 +43,11 @@ from hub.contracts import HubFacade
 _GITHUB_PKCE_COOKIE = "ownlayer_github_pkce"
 _GITHUB_CALLBACK_PATH = "/api/v1/source-control/github/complete"
 
-router = APIRouter()
+router = APIRouter(prefix="/projects/{project_id}")
 
 
 @router.get(
-    "/projects/{project_id}/connectors/{connector_id}/repositories/available",
+    "/connectors/{connector_id}/repositories/available",
     operation_id="list_available_repositories",
     response_model=list[AvailableRepositoryView],
 )
@@ -69,7 +69,7 @@ async def list_available_repositories(
 
 
 @router.post(
-    "/projects/{project_id}/repositories",
+    "/repositories",
     response_model=RepositoryView,
     status_code=status.HTTP_201_CREATED,
     responses=error_responses(401, 403, 404, 409, 422, 503),
@@ -93,7 +93,7 @@ async def connect_repository(
 
 
 @router.post(
-    "/projects/{project_id}/repositories/create-private",
+    "/repositories/create-private",
     response_model=RepositoryView,
     status_code=status.HTTP_201_CREATED,
     responses=error_responses(401, 403, 404, 409, 422, 503),
@@ -124,7 +124,7 @@ async def create_private_repository(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/branches",
+    "/repositories/{repository_id}/branches",
     response_model=list[BranchView],
     responses=error_responses(401, 403, 404, 503),
 )
@@ -144,7 +144,7 @@ async def list_branches(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/source-revisions/resolve",
+    "/repositories/{repository_id}/source-revisions/resolve",
     response_model=SourceRevisionView,
     responses=error_responses(401, 403, 404, 503),
 )
@@ -164,7 +164,7 @@ async def resolve_source_revision(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/pull-requests",
+    "/repositories/{repository_id}/pull-requests",
     response_model=list[PullRequestView],
     responses=error_responses(401, 403, 404, 503),
 )
@@ -185,7 +185,7 @@ async def list_pull_requests(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/pull-requests/{pull_request_number}",
+    "/repositories/{repository_id}/pull-requests/{pull_request_number}",
     response_model=PullRequestView,
     responses=error_responses(401, 403, 404, 503),
 )
@@ -209,7 +209,7 @@ async def get_pull_request(
     )
 
 
-@router.get("/projects/{project_id}/repositories", response_model=list[RepositoryView])
+@router.get("/repositories", response_model=list[RepositoryView])
 @inject
 async def list_repositories(
     project_id: UUID, _credentials: ProjectCredentials, module: FromDishka[HubFacade]
@@ -224,7 +224,7 @@ async def list_repositories(
     )
 
 
-@router.get("/projects/{project_id}/repositories/{repository_id}", response_model=RepositoryView)
+@router.get("/repositories/{repository_id}", response_model=RepositoryView)
 @inject
 async def get_repository(
     project_id: UUID,
@@ -240,7 +240,7 @@ async def get_repository(
 
 
 @router.delete(
-    "/projects/{project_id}/repositories/{repository_id}",
+    "/repositories/{repository_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     responses=error_responses(401, 403, 404, 503),
 )
@@ -258,7 +258,7 @@ async def disconnect_repository(
 
 
 @router.put(
-    "/projects/{project_id}/repositories/{repository_id}/members/{user_id}",
+    "/repositories/{repository_id}/members/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     responses=error_responses(401, 403, 404, 409, 422, 503),
 )
@@ -283,7 +283,7 @@ async def grant_repository_access(
 
 
 @router.delete(
-    "/projects/{project_id}/repositories/{repository_id}/members/{user_id}",
+    "/repositories/{repository_id}/members/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     responses=error_responses(401, 403, 404, 503),
 )
@@ -306,7 +306,7 @@ async def revoke_repository_access(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/members",
+    "/repositories/{repository_id}/members",
     response_model=list[RepositoryMemberView],
 )
 @inject

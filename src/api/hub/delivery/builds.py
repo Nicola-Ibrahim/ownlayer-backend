@@ -29,7 +29,7 @@ router = APIRouter()
 
 
 @router.get(
-    "/projects/{project_id}/builds",
+    "/builds",
     operation_id="list_builds",
     response_model=list[BuildView],
     responses=error_responses(401, 403, 404, 422, 503),
@@ -51,7 +51,7 @@ async def list_builds(
 
 
 @router.get(
-    "/projects/{project_id}/builds/{build_id}",
+    "/builds/{build_id}",
     operation_id="get_build",
     response_model=BuildView,
     responses=error_responses(401, 403, 404, 422, 503),
@@ -74,7 +74,7 @@ async def get_build(
 
 
 @router.get(
-    "/projects/{project_id}/builds/{build_id}/logs",
+    "/builds/{build_id}/logs",
     operation_id="get_build_logs",
     response_model=BuildLogsView,
     responses=error_responses(401, 403, 404, 503),
@@ -97,7 +97,7 @@ async def get_build_logs(
 
 
 @router.post(
-    "/projects/{project_id}/builds/{build_id}/cancel",
+    "/builds/{build_id}/cancel",
     operation_id="cancel_build",
     response_model=BuildActionView,
     responses=error_responses(401, 403, 404, 409, 422, 503),
@@ -120,7 +120,7 @@ async def cancel_build(
 
 
 @router.post(
-    "/projects/{project_id}/builds/{build_id}/retry",
+    "/builds/{build_id}/retry",
     operation_id="retry_build",
     response_model=BuildActionView,
     responses=error_responses(401, 403, 404, 409, 422, 503),
@@ -143,7 +143,7 @@ async def retry_build(
 
 
 @router.post(
-    "/projects/{project_id}/builds",
+    "/builds",
     operation_id="request_build",
     response_model=BuildAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,

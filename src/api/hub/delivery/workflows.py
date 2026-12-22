@@ -32,7 +32,7 @@ router = APIRouter()
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/workflows",
+    "/repositories/{repository_id}/workflows",
     response_model=list[WorkflowView],
     responses=error_responses(401, 403, 404, 503),
 )
@@ -52,7 +52,7 @@ async def list_workflows(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/workflow-runs",
+    "/repositories/{repository_id}/workflow-runs",
     response_model=list[WorkflowRunView],
     responses=error_responses(401, 403, 404, 503),
 )
@@ -79,7 +79,7 @@ async def list_workflow_runs(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}",
+    "/repositories/{repository_id}/workflow-runs/{run_id}",
     response_model=WorkflowRunView,
     responses=error_responses(401, 403, 404, 503),
 )
@@ -103,7 +103,7 @@ async def get_workflow_run(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/logs",
+    "/repositories/{repository_id}/workflow-runs/{run_id}/logs",
     response_model=list[WorkflowLogView],
     responses=error_responses(401, 403, 404, 413, 503),
 )
@@ -130,7 +130,7 @@ async def get_workflow_logs(
 
 
 @router.post(
-    "/projects/{project_id}/repositories/{repository_id}/workflows/{workflow_id}/dispatch",
+    "/repositories/{repository_id}/workflows/{workflow_id}/dispatch",
     response_model=WorkflowActionAccepted,
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(401, 403, 404, 422, 503),
@@ -157,7 +157,7 @@ async def trigger_workflow(
 
 
 @router.post(
-    "/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/retry",
+    "/repositories/{repository_id}/workflow-runs/{run_id}/retry",
     response_model=WorkflowActionAccepted,
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(401, 403, 404, 422, 503),
@@ -181,7 +181,7 @@ async def retry_workflow(
 
 
 @router.post(
-    "/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/cancel",
+    "/repositories/{repository_id}/workflow-runs/{run_id}/cancel",
     response_model=WorkflowActionAccepted,
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(401, 403, 404, 422, 503),

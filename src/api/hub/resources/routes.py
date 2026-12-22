@@ -56,14 +56,14 @@ from hub.application.resources.request_resource import (  # noqa: E501
 )
 from hub.contracts import HubFacade
 
-router = APIRouter()
+router = APIRouter(prefix="/projects/{project_id}")
 
 _MAX_STREAM_SECONDS = 15 * 60
 _TERMINAL_OPERATION_STATUSES = {"succeeded", "failed", "cancelled"}
 
 
 @router.post(
-    "/projects/{project_id}/resources",
+    "/resources",
     operation_id="request_resource",
     summary="Request Resource",
     response_model=AcceptedResourceOperation,
@@ -117,7 +117,7 @@ async def request_resource(
 
 
 @router.get(
-    "/projects/{project_id}/resources",
+    "/resources",
     operation_id="list_resources",
     response_model=ResourcePage,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
@@ -154,7 +154,7 @@ async def list_resources(
 
 
 @router.get(
-    "/projects/{project_id}/resources/{resource_id}",
+    "/resources/{resource_id}",
     operation_id="get_resource",
     response_model=ResourceView,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
@@ -175,7 +175,7 @@ async def get_resource(
 
 
 @router.get(
-    "/projects/{project_id}/resources/{resource_id}/endpoint",
+    "/resources/{resource_id}/endpoint",
     operation_id="get_virtual_machine_endpoint",
     response_model=VirtualMachineEndpointView,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
@@ -197,7 +197,7 @@ async def get_virtual_machine_endpoint(
 
 
 @router.post(
-    "/projects/{project_id}/resources/{resource_id}/renew",
+    "/resources/{resource_id}/renew",
     operation_id="renew_resource_lease",
     response_model=ResourceView,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
@@ -224,7 +224,7 @@ async def renew_resource_lease(
 
 
 @router.delete(
-    "/projects/{project_id}/resources/{resource_id}",
+    "/resources/{resource_id}",
     operation_id="delete_resource",
     response_model=AcceptedResourceOperation,
     status_code=202,
@@ -272,7 +272,7 @@ async def delete_resource(
 
 
 @router.post(
-    "/projects/{project_id}/resources/{resource_id}/connection",
+    "/resources/{resource_id}/connection",
     operation_id="get_database_connection",
     response_model=ConnectionView,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
@@ -293,7 +293,7 @@ async def get_database_connection(
 
 
 @router.get(
-    "/projects/{project_id}/resource-operations/{operation_id}",
+    "/resource-operations/{operation_id}",
     operation_id="get_resource_operation",
     response_model=ResourceOperationView,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
@@ -316,7 +316,7 @@ async def get_resource_operation(
 
 
 @router.get(
-    "/projects/{project_id}/resource-operations/{operation_id}/events",
+    "/resource-operations/{operation_id}/events",
     operation_id="stream_resource_operation_events",
     response_class=StreamingResponse,
     response_model=None,

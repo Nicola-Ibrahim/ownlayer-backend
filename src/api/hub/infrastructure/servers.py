@@ -30,7 +30,7 @@ from hub.application.infrastructure.servers.verify import (
 from hub.application.interfaces.infrastructure import MAX_SSH_PRIVATE_KEY_LENGTH
 from hub.contracts import HubFacade
 
-router = APIRouter(tags=["infrastructure"])
+router = APIRouter(prefix="/organizations/{organization_id}/servers", tags=["infrastructure"])
 
 
 class RegisterServerBody(BaseModel):
@@ -45,7 +45,7 @@ class RegisterServerBody(BaseModel):
 
 
 @router.post(
-    "/organizations/{organization_id}/servers",
+    "",
     operation_id="register_server",
     response_model=CustomerVpsResult,
     status_code=201,
@@ -64,7 +64,7 @@ async def register_server(
 
 
 @router.get(
-    "/organizations/{organization_id}/servers",
+    "",
     operation_id="list_servers",
     response_model=list[CustomerVpsResult],
     responses=error_responses(401, 403, 404, 503),
@@ -80,7 +80,7 @@ async def list_servers(
 
 
 @router.get(
-    "/organizations/{organization_id}/servers/{server_id}",
+    "/{server_id}",
     operation_id="get_server",
     response_model=CustomerVpsResult,
     responses=error_responses(401, 403, 404, 503),
@@ -99,7 +99,7 @@ async def get_server(
 
 
 @router.post(
-    "/organizations/{organization_id}/servers/{server_id}/verification",
+    "/{server_id}/verification",
     operation_id="verify_server",
     response_model=ServerVerificationResult,
     status_code=202,
@@ -119,7 +119,7 @@ async def verify_server(
 
 
 @router.get(
-    "/organizations/{organization_id}/servers/{server_id}/verification",
+    "/{server_id}/verification",
     operation_id="get_server_verification",
     response_model=ServerVerificationResult,
     responses=error_responses(401, 403, 404, 503),
@@ -138,7 +138,7 @@ async def get_server_verification(
 
 
 @router.post(
-    "/organizations/{organization_id}/servers/{server_id}/configuration",
+    "/{server_id}/configuration",
     operation_id="configure_server",
     response_model=ServerConfigurationResult,
     status_code=202,
@@ -158,7 +158,7 @@ async def configure_server(
 
 
 @router.get(
-    "/organizations/{organization_id}/servers/{server_id}/configuration",
+    "/{server_id}/configuration",
     operation_id="get_server_configuration",
     response_model=ServerConfigurationResult,
     responses=error_responses(401, 403, 404, 503),
@@ -177,7 +177,7 @@ async def get_server_configuration(
 
 
 @router.delete(
-    "/organizations/{organization_id}/servers/{server_id}",
+    "/{server_id}",
     operation_id="disconnect_server",
     response_model=CustomerVpsResult,
     responses=error_responses(401, 403, 404, 409, 422, 503),

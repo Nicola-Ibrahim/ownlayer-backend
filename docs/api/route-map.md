@@ -65,6 +65,20 @@ Collection filtering and creation identify a repository explicitly. Detail, acti
 
 Preview and persistent requests share the HTTP collection endpoint but use distinct validated body variants and handlers. Provider records remain a separate GitHub integration capability with repository-scoped identifiers.
 
+## GitHub workflow execution
+
+These are retained because they inspect or operate workflows executed by the connected GitHub repository. They do not invoke Ownlayer's build or deployment execution.
+
+| HTTP operation | API function | Message | Handler | Authorization action |
+|---|---|---|---|---|
+| `GET /projects/{project_id}/repositories/{repository_id}/workflows` | `list_workflows` | `ListWorkflowsQuery` | `ListWorkflowsHandler` | `delivery.workflows.list` |
+| `GET /projects/{project_id}/repositories/{repository_id}/workflow-runs` | `list_workflow_runs` | `ListWorkflowRunsQuery` | `ListWorkflowRunsHandler` | `delivery.workflow_runs.list` |
+| `GET /projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}` | `get_workflow_run` | `GetWorkflowRunQuery` | `GetWorkflowRunHandler` | `delivery.workflow_runs.get` |
+| `GET /projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/logs` | `get_workflow_logs` | `GetWorkflowLogsQuery` | `GetWorkflowLogsHandler` | `delivery.workflow_runs.logs.get` |
+| `POST /projects/{project_id}/repositories/{repository_id}/workflows/{workflow_id}/dispatch` | `trigger_workflow` | `TriggerWorkflowCommand` | `TriggerWorkflowHandler` | `delivery.workflows.trigger` |
+| `POST /projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/retry` | `retry_workflow` | `RetryWorkflowCommand` | `RetryWorkflowHandler` | `delivery.workflow_runs.retry` |
+| `POST /projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/cancel` | `cancel_workflow` | `CancelWorkflowCommand` | `CancelWorkflowHandler` | `delivery.workflow_runs.cancel` |
+
 ## Customer servers
 
 | HTTP operation | API function | Message | Handler | Authorization action |

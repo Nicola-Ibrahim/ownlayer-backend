@@ -247,11 +247,15 @@ def test_business_api_paths_have_unique_operation_ids_and_no_legacy_aliases():
     operation_ids = [operation["operationId"] for operation in operations]
     assert len(operation_ids) == len(set(operation_ids))
     assert all(operation_id for operation_id in operation_ids)
+    assert all(operation.get("tags") for operation in operations)
     assert any(operation_id == "list_resource_catalog" for operation_id in operation_ids)
     assert any(operation_id == "list_available_repositories" for operation_id in operation_ids)
     assert any(operation_id == "list_my_organization_invitations" for operation_id in operation_ids)
 
     paths = specification["paths"]
+    assert paths["/api/v1/projects/{project_id}/resources"]["post"]["operationId"] == (
+        "request_resource"
+    )
     assert "/api/v1/resources/{resource_id}" not in paths
     assert "/api/v1/operations/{operation_id}" not in paths
     assert "/api/v1/projects/{project_id}/resources/{resource_id}" in paths

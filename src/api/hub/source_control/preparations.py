@@ -29,11 +29,11 @@ from hub.application.source_control.source.review_import import (
 )
 from hub.contracts import HubFacade
 
-router = APIRouter()
+router = APIRouter(prefix="/projects/{project_id}")
 
 
 @router.post(
-    "/projects/{project_id}/source-preparations",
+    "/source-preparations",
     operation_id="request_source_preparation",
     response_model=SourcePreparationView,
     status_code=status.HTTP_202_ACCEPTED,
@@ -61,7 +61,7 @@ async def request_source_preparation(
 
 
 @router.get(
-    "/projects/{project_id}/source-preparations/{preparation_id}",
+    "/source-preparations/{preparation_id}",
     operation_id="get_source_preparation",
     response_model=SourcePreparationView,
     responses=error_responses(401, 403, 404, 503),
@@ -85,7 +85,7 @@ async def get_source_preparation(
 
 
 @router.post(
-    "/projects/{project_id}/connectors/{connector_id}/source-import/review",
+    "/connectors/{connector_id}/source-import/review",
     response_model=SourceImportReviewResult,
     responses=error_responses(401, 403, 404, 413, 422, 503),
     openapi_extra={
@@ -124,7 +124,7 @@ async def review_source_import(
 
 
 @router.post(
-    "/projects/{project_id}/connectors/{connector_id}/source-import/publish",
+    "/connectors/{connector_id}/source-import/publish",
     response_model=PublishSourceImportResult,
     status_code=status.HTTP_201_CREATED,
     responses=error_responses(401, 403, 404, 409, 413, 422, 502, 503),

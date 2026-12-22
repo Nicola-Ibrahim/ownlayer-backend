@@ -16,11 +16,11 @@ from api.hub.catalog.schemas import (
 from hub.application.resources.catalog import ListCatalogQuery
 from hub.contracts import HubFacade
 
-router = APIRouter()
+router = APIRouter(prefix="/projects/{project_id}")
 
 
 @router.get(
-    "/projects/{project_id}/catalog",
+    "/catalog",
     operation_id="list_resource_catalog",
     response_model=CatalogResponse,
     responses=error_responses(400, 401, 403, 409, 422, 503),
