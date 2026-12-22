@@ -1,8 +1,8 @@
 """Opt-in disposable Compose acceptance; requires prebuilt acceptance image tags.
 
 Run explicitly through pytest with PLATFORM_RUN_PACKAGED_ACCEPTANCE=1 and an explicitly permitted
-PLATFORM_TEST_DOCKER_URL Unix socket. Uses local port 8000;
-Compose fails safely if they are occupied. Removes only its unique project and
+PLATFORM_TEST_DOCKER_URL Unix socket. Uses a free local API port;
+Compose fails safely if it is occupied. Removes only its unique project and
 installation-labeled resource objects. Never prints generated credentials.
 Only the disposable test worker receives access to the explicitly selected Docker socket.
 """
@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import secrets
+import socket
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,9 @@ def test_packaged_stack():
         raise SystemExit("Explicit PLATFORM_TEST_DOCKER_URL Unix socket is required")
     project = "devops-hub-test-" + uuid.uuid4().hex[:12]
     installation = str(uuid.uuid4())
+    with socket.socket() as port_probe:
+        port_probe.bind(("127.0.0.1", 0))
+        api_port = port_probe.getsockname()[1]
     with tempfile.TemporaryDirectory(prefix="hub-packaged-") as scratch:
         path = Path(scratch)
         path.chmod(0o700)
@@ -105,7 +109,7 @@ def test_packaged_stack():
                 "API_DOCS_URL": "/docs",
                 "API_REDOC_URL": "/redoc",
                 "API_COOKIE_SECURE": "false",
-                "API_ALLOWED_ORIGINS": '["http://127.0.0.1:8000"]',
+                "API_ALLOWED_ORIGINS": json.dumps([f"http://127.0.0.1:{api_port}"]),
                 "API_TRUSTED_HOSTS": "[]",
                 "API_METRICS_TOKEN": values["platform_metrics_token"],
                 "DATABASE_CONNECT_TIMEOUT": "3",
@@ -127,7 +131,7 @@ def test_packaged_stack():
                 "TASKIQ_RETRY_COUNT": "5",
                 "TASKIQ_RETRY_DELAY_SECONDS": "5",
                 "TASKIQ_RETRY_MAX_DELAY_SECONDS": "120",
-                "API_PORT": "8000",
+                "API_PORT": str(api_port),
                 "BACKEND_IMAGE": "ownlayer/backend:local",
                 "INFRASTRUCTURE_WORKER_IMAGE": "ownlayer/infrastructure-worker:local",
                 "OPA_IMAGE": "ownlayer/opa:local",
@@ -166,6 +170,12 @@ def test_packaged_stack():
                 "Cannot render isolated acceptance Compose model; private output suppressed"
             )
         model = json.loads(rendered.stdout)
+        # The acceptance project is isolated on the Docker network and never
+        # connects through the host. Do not claim the developer PostgreSQL port.
+        model["services"]["postgres"].pop("ports", None)
+        assert "ports" not in model["services"]["postgres"]
+        model["services"]["redis"].pop("ports", None)
+        assert "ports" not in model["services"]["redis"]
         # Use the packaged Taskiq worker with the explicitly selected Docker
         # socket; Redis remains private to this isolated Compose project.
         model["services"]["worker"]["volumes"] = [
@@ -543,10 +553,10 @@ asyncio.run(probe())
                     detail = detail.replace(private_value, "[REDACTED]")
                 raise RuntimeError("Owned local-target probe failed:\n" + detail)
             with httpx.Client(
-                base_url="http://127.0.0.1:8000", timeout=10, trust_env=False
+                base_url=f"http://127.0.0.1:{api_port}", timeout=10, trust_env=False
             ) as client:
                 assert client.get("/health/ready").status_code == 200
-                headers = {"Origin": "http://127.0.0.1:8000"}
+                headers = {"Origin": f"http://127.0.0.1:{api_port}"}
                 response = client.post(
                     "/api/v1/auth/login",
                     json={
@@ -579,13 +589,27 @@ asyncio.run(probe())
                 )
                 assert response.status_code == 202, "Packaged resource request failed"
                 resource = response.json()["resource_id"]
-                for _ in range(80):
-                    data = client.get(f"/api/v1/projects/{project_id}/resources/" + resource).json()
-                    if data.get("status") == "ready":
-                        break
-                    time.sleep(0.5)
-                if data.get("status") != "ready":
-                    print("Packaged sanitized resource state:", json.dumps(data))
+                operation = response.json()["operation_id"]
+                terminal_operation = None
+                with client.stream(
+                    "GET",
+                    f"/api/v1/projects/{project_id}/resource-operations/{operation}/events",
+                    headers=headers,
+                    timeout=90,
+                ) as events:
+                    assert events.status_code == 200, "Packaged operation SSE request failed"
+                    assert events.headers.get("content-type", "").startswith("text/event-stream")
+                    for line in events.iter_lines():
+                        if line.startswith("data: "):
+                            snapshot = json.loads(line.removeprefix("data: "))
+                            if snapshot.get("status") in {"succeeded", "failed", "cancelled"}:
+                                terminal_operation = snapshot
+                                break
+                if terminal_operation is None or terminal_operation.get("status") != "succeeded":
+                    print(
+                        "Packaged sanitized operation snapshot:",
+                        json.dumps(terminal_operation),
+                    )
                     print(
                         "Packaged sanitized worker events:",
                         run(
@@ -593,6 +617,11 @@ asyncio.run(probe())
                             check=False,
                         ),
                     )
+                assert (
+                    terminal_operation is not None
+                    and terminal_operation.get("status") == "succeeded"
+                ), "Packaged worker operation did not succeed through SSE"
+                data = client.get(f"/api/v1/projects/{project_id}/resources/" + resource).json()
                 assert data.get("status") == "ready", "Packaged worker did not provision"
                 assert (
                     client.post(
@@ -615,7 +644,7 @@ asyncio.run(probe())
                 assert data.get("status") == "deleted", "Packaged worker cleanup incomplete"
             print(
                 "PACKAGED ACCEPTANCE PASSED: migrations, nonroot API, API cookie/CSRF, "
-                "internal account, provider probe, worker request/ready/connection/deletion."
+                "internal account, provider probe, worker request/SSE/ready/connection/deletion."
             )
         finally:
             owned = {

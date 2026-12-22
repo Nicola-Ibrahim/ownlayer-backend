@@ -597,8 +597,10 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
         async def assert_project_scoping():
             async with AsyncSession(database) as session:
                 reader = SQLAlchemyResourceReader(session)
-                resource = await reader.find_resource(accepted.resource_id)
-                operation = await reader.find_operation(accepted.id)
+                resource = await reader.find_resource(
+                    accepted.resource_id, project_id=project_ids[0]
+                )
+                operation = await reader.find_operation(accepted.id, project_id=project_ids[0])
                 assert resource is not None and resource.project_id == project_ids[0]
                 assert operation is not None and operation.resource_id == accepted.resource_id
                 empty_resources = await reader.list_resources(project_ids[1], None, 20)

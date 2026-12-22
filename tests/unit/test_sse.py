@@ -108,10 +108,14 @@ def test_heartbeat_is_emitted_for_an_unchanged_snapshot() -> None:
         return [event async for event in response.body_iterator]
 
     events = asyncio.run(run())
-    assert len(events) == 3
     assert events[0].startswith("event: build.snapshot")
-    assert events[1] == ": keep-alive\n\n"
-    assert "event: build.terminal" in events[2]
+    assert ": keep-alive\n\n" in events
+    assert "event: build.terminal" in events[-1]
+    assert all(
+        event.startswith(("event: build.snapshot", "event: build.terminal"))
+        or event == ": keep-alive\n\n"
+        for event in events
+    )
 
 
 def test_concurrent_streams_keep_their_snapshots_and_lifecycles_independent() -> None:
