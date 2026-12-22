@@ -578,7 +578,7 @@ def test_operation_events_stream_committed_snapshots_then_terminal_without_open_
         assert "event: operation.snapshot" in response.text
         assert "event: operation.terminal" in response.text
         assert response.text.count("id: ") == 2
-        assert response.text.count(": keep-alive") == 1
+        assert ": keep-alive" not in response.text
         assert len(queries.calls) == 3
         assert queries.subscription_calls == 1
     finally:

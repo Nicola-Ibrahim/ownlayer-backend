@@ -1,19 +1,15 @@
 """Project-scoped workflow and deployment routes backed by GitHub Actions."""
 
-import asyncio
-import hashlib
-import json
-from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import UTC, datetime
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from fastapi.sse import EventSourceResponse
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.sse import LastEventId, SnapshotFetcher, stream_progress_snapshots
 from api.hub.delivery.schemas import (
     BuildView,
     ManagedDeploymentView,
@@ -28,8 +24,8 @@ from hub.contracts import HubFacade
 
 router = APIRouter()
 
-_MAX_STREAM_SECONDS = 15 * 60
-_POLL_INTERVAL_SECONDS = 1.0
+_POLL_INTERVAL_SECONDS = 2.0
+_HEARTBEAT_INTERVAL_SECONDS = 15.0
 
 
 @router.get(
@@ -57,8 +53,8 @@ async def stream_deployment_events(
     request: Request,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
-    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
-) -> StreamingResponse:
+    last_event_id: LastEventId = None,
+) -> EventSourceResponse:
     query = GetDeploymentQuery(
         project_id=project_id,
         deployment_id=deployment_id,
@@ -103,8 +99,8 @@ async def stream_build_events(
     request: Request,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
-    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
-) -> StreamingResponse:
+    last_event_id: LastEventId = None,
+) -> EventSourceResponse:
     query = GetBuildQuery(project_id=project_id, build_id=build_id)
 
     async def fetch_snapshot() -> BuildView:
@@ -124,62 +120,19 @@ async def stream_build_events(
 async def stream_delivery_progress(
     *,
     request: Request,
-    fetch_snapshot: Callable[[], Awaitable[BaseModel]],
+    fetch_snapshot: SnapshotFetcher,
     terminal_statuses: frozenset[str],
     last_event_id: str | None,
     resource_name: str,
-) -> StreamingResponse:
-    """Stream authorized snapshots; the callback executes the scoped Get query per poll."""
-    await fetch_snapshot()
-
-    async def stream() -> AsyncIterator[str]:
-        previous_revision = last_event_id
-        deadline = asyncio.get_running_loop().time() + _MAX_STREAM_SECONDS
-
-        while asyncio.get_running_loop().time() < deadline:
-            if await request.is_disconnected():
-                return
-
-            snapshot = await fetch_snapshot()
-            payload = snapshot.model_dump(mode="json")
-            revision = _snapshot_revision(payload)
-            status_value = payload.get("status")
-            if not isinstance(status_value, str):
-                raise ValueError("Delivery progress snapshot has no status.")
-
-            if revision != previous_revision:
-                event_name = (
-                    f"{resource_name}.terminal"
-                    if status_value in terminal_statuses
-                    else f"{resource_name}.snapshot"
-                )
-                yield _sse_event(event_name, revision, payload)
-                previous_revision = revision
-
-            if status_value in terminal_statuses:
-                return
-
-            yield ": keep-alive\n\n"
-            await asyncio.sleep(_POLL_INTERVAL_SECONDS)
-
-        yield _sse_event(
-            "stream.timeout",
-            _snapshot_revision({"resource": resource_name, "at": datetime.now(UTC).isoformat()}),
-            {"resource": resource_name},
-        )
-
-    return StreamingResponse(
-        stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+) -> EventSourceResponse:
+    """Configure shared snapshot transport for build and deployment Get queries."""
+    return await stream_progress_snapshots(
+        request=request,
+        fetch_snapshot=fetch_snapshot,
+        terminal_statuses=terminal_statuses,
+        last_event_id=last_event_id,
+        resource_name=resource_name,
+        poll_interval_seconds=_POLL_INTERVAL_SECONDS,
+        heartbeat_interval_seconds=_HEARTBEAT_INTERVAL_SECONDS,
+        timeout_seconds=15 * 60,
     )
-
-
-def _snapshot_revision(payload: dict[str, object]) -> str:
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def _sse_event(event: str, event_id: str, payload: dict[str, object]) -> str:
-    data = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return f"id: {event_id}\nevent: {event}\ndata: {data}\n\n"

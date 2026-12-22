@@ -1,6 +1,6 @@
 """Hub request boundary: Identity authentication, OPA, ACTION transaction, Mediator."""
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any, TypeVar, cast
 from uuid import UUID
 
@@ -82,11 +82,11 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
 
     async def stream_operation_progress(
         self, project_id: UUID, operation_id: UUID
-    ) -> AsyncIterator[Result[dict[str, JsonValue]]]:
+    ) -> AsyncGenerator[Result[dict[str, JsonValue]], None]:
         progress_reader = await self._container.get(OperationProgressReader)
         async with progress_reader.subscribe(project_id, operation_id) as subscription:
             while True:
-                await subscription.wait(1.0)
+                await subscription.wait(2.0)
                 result = await self.query(
                     GetResourceOperationQuery(project_id=project_id, operation_id=operation_id)
                 )

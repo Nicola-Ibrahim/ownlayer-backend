@@ -47,8 +47,11 @@ def settings():
     )
 
 
-def configured_app(*, api_settings=None):
+def configured_app(*, api_settings=None, customer_terraform_enabled=False):
     backend_settings, database_settings = settings()
+    backend_settings = backend_settings.model_copy(
+        update={"terraform_execution_enabled": customer_terraform_enabled}
+    )
     return create_app(
         backend_settings,
         database_settings=database_settings,
@@ -249,6 +252,7 @@ def test_business_api_paths_have_unique_operation_ids_and_no_legacy_aliases():
     assert all(operation_id for operation_id in operation_ids)
     assert all(operation.get("tags") for operation in operations)
     assert any(operation_id == "list_resource_catalog" for operation_id in operation_ids)
+
     assert any(operation_id == "list_available_repositories" for operation_id in operation_ids)
     assert any(operation_id == "list_my_organization_invitations" for operation_id in operation_ids)
 
@@ -287,6 +291,62 @@ def test_business_api_paths_have_unique_operation_ids_and_no_legacy_aliases():
     assert "operation_id" in resource_acceptance_schema["properties"]
     assert "work_id" not in resource_acceptance_schema["properties"]
     assert "work_type" not in resource_acceptance_schema["properties"]
+
+
+def test_progress_stream_contracts_are_protected_and_have_accepted_links():
+    specification = configured_app(customer_terraform_enabled=True).openapi()
+    stream_paths = (
+        "/api/v1/projects/{project_id}/resource-operations/{operation_id}/events",
+        "/api/v1/projects/{project_id}/builds/{build_id}/events",
+        "/api/v1/projects/{project_id}/deployments/{deployment_id}/events",
+        "/api/v1/projects/{project_id}/source-preparations/{preparation_id}/events",
+        "/api/v1/projects/{project_id}/environment-instances/{instance_id}/events",
+        "/api/v1/organizations/{organization_id}/servers/{server_id}/verification/events",
+        "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration/events",
+        "/api/v1/organizations/{organization_id}/terraform-stacks/{stack_id}/runs/{run_id}/events",
+    )
+    for path in stream_paths:
+        operation = specification["paths"][path]["get"]
+        assert operation["security"] == [{"BrowserSession": []}]
+        assert "text/event-stream" in operation["responses"]["200"]["content"]
+
+    accepted_paths = (
+        ("/api/v1/projects/{project_id}/resources", "post", "202"),
+        ("/api/v1/projects/{project_id}/builds", "post", "202"),
+        ("/api/v1/projects/{project_id}/builds/{build_id}/cancel", "post", "200"),
+        ("/api/v1/projects/{project_id}/builds/{build_id}/retry", "post", "200"),
+        ("/api/v1/projects/{project_id}/deployments", "post", "202"),
+        ("/api/v1/projects/{project_id}/deployments/{deployment_id}", "delete", "202"),
+        ("/api/v1/projects/{project_id}/environment-instances/{instance_id}", "delete", "200"),
+        ("/api/v1/projects/{project_id}/source-preparations", "post", "202"),
+        ("/api/v1/projects/{project_id}/preview-environments", "post", "202"),
+        (
+            "/api/v1/organizations/{organization_id}/servers/{server_id}/verification",
+            "post",
+            "202",
+        ),
+        (
+            "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration",
+            "post",
+            "202",
+        ),
+        (
+            "/api/v1/organizations/{organization_id}/terraform-stacks/{stack_id}/plans",
+            "post",
+            "202",
+        ),
+        (
+            "/api/v1/organizations/{organization_id}/terraform-stacks/{stack_id}/runs/{run_id}/approve",
+            "post",
+            "202",
+        ),
+    )
+    for path, method, status_code in accepted_paths:
+        response = specification["paths"][path][method]["responses"][status_code]
+        assert response["headers"]["Location"]["schema"]["type"] == "string"
+        schema_ref = response["content"]["application/json"]["schema"]["$ref"]
+        response_schema = specification["components"]["schemas"][schema_ref.rsplit("/", 1)[-1]]
+        assert {"status_url", "events_url"}.issubset(response_schema["properties"])
 
 
 def test_customer_terraform_api_is_disabled_until_execution_is_enabled():
@@ -348,6 +408,30 @@ def test_nginx_sends_github_webhooks_directly_to_the_backend():
     assert "proxy_pass http://127.0.0.1:{{ backend_api_port | default(8000) }};" in webhook_location
     assert "client_max_body_size 1m;" in webhook_location
     assert "proxy_pass http://127.0.0.1:3000;" not in webhook_location
+
+
+def test_nginx_sends_progress_streams_directly_to_fastapi_without_buffering():
+    template = (
+        Path(__file__).parents[2]
+        / "deployment/ansible/hosting/roles/nginx/templates/app_nginx.conf.j2"
+    ).read_text()
+    stream_location = template.split("location ~ ^/api/v1/(projects/", 1)[1].split("\n    }", 1)[0]
+
+    for route_fragment in (
+        "resource-operations/[^/]+",
+        "builds/[^/]+",
+        "deployments/[^/]+",
+        "source-preparations/[^/]+",
+        "environment-instances/[^/]+",
+        "(verification|configuration)",
+        "terraform-stacks/[^/]+/runs/[^/]+",
+    ):
+        assert route_fragment in stream_location
+    assert "proxy_pass http://127.0.0.1:{{ backend_api_port | default(8000) }};" in stream_location
+    assert "proxy_buffering off;" in stream_location
+    assert "proxy_cache off;" in stream_location
+    assert "proxy_read_timeout 31m;" in stream_location
+    assert "proxy_pass http://127.0.0.1:3000;" not in stream_location
 
 
 def test_api_settings_load_prefixed_environment_and_configure_fastapi(monkeypatch):

@@ -4,12 +4,16 @@ from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Query, Request, status
+from fastapi import APIRouter, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
+from fastapi.sse import EventSourceResponse
 from pydantic import SecretBytes
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import application_error, error_responses, raise_application_error
+from api.core.sse import LastEventId, progress_urls, stream_progress_snapshots
 from api.hub.source_control.schemas import (
+    SourcePreparationAcceptedView,
     SourcePreparationRequest,
     SourcePreparationView,
 )
@@ -35,17 +39,22 @@ router = APIRouter(prefix="/projects/{project_id}")
 @router.post(
     "/source-preparations",
     operation_id="request_source_preparation",
-    response_model=SourcePreparationView,
+    response_model=SourcePreparationAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def request_source_preparation(
     project_id: UUID,
     body: SourcePreparationRequest,
+    request: Request,
+    response: Response,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
-) -> SourcePreparationView:
+) -> SourcePreparationAcceptedView:
     command = RequestSourcePreparationCommand(
         project_id=project_id,
         repository_id=body.repository_id,
@@ -54,9 +63,22 @@ async def request_source_preparation(
         dependency_manifest_path=body.dependency_manifest_path,
     )
     result = await module.execute(command)
-    return result.on_match(
+    preparation = result.on_match(
         lambda value: SourcePreparationView.model_validate(value.model_dump()),
         raise_application_error,
+    )
+    status_url, events_url = progress_urls(
+        request,
+        status_route_name="get_source_preparation",
+        events_route_name="stream_source_preparation_events",
+        path_parameters={
+            "project_id": project_id,
+            "preparation_id": preparation.preparation_id,
+        },
+    )
+    response.headers["Location"] = status_url
+    return SourcePreparationAcceptedView(
+        **preparation.model_dump(), status_url=status_url, events_url=events_url
     )
 
 
@@ -81,6 +103,44 @@ async def get_source_preparation(
     return result.on_match(
         lambda value: SourcePreparationView.model_validate(value.model_dump()),
         raise_application_error,
+    )
+
+
+@router.get(
+    "/source-preparations/{preparation_id}/events",
+    operation_id="stream_source_preparation_events",
+    response_class=StreamingResponse,
+    response_model=None,
+    responses={
+        200: {
+            "description": "Current source preparation status snapshots",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        **error_responses(401, 403, 404, 422, 503),
+    },
+)
+@inject
+async def stream_source_preparation_events(
+    project_id: UUID,
+    preparation_id: UUID,
+    request: Request,
+    _credentials: ProjectCredentials,
+    module: FromDishka[HubFacade],
+    last_event_id: LastEventId = None,
+) -> EventSourceResponse:
+    query = GetSourcePreparationQuery(project_id=project_id, preparation_id=preparation_id)
+
+    async def fetch_snapshot() -> SourcePreparationView:
+        result = await module.query(query)
+        value = result.on_match(lambda item: item, raise_application_error)
+        return SourcePreparationView.model_validate(value.model_dump())
+
+    return await stream_progress_snapshots(
+        request=request,
+        fetch_snapshot=fetch_snapshot,
+        terminal_statuses=frozenset({"succeeded", "failed", "cancelled"}),
+        last_event_id=last_event_id,
+        resource_name="source_preparation",
     )
 
 

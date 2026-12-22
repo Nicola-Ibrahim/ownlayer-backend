@@ -148,3 +148,8 @@ class SourcePreparationView(Contract):
     application_module: str | None
     dependency_manifest_path: str | None
     inspection: SourceInspectionView | None
+
+
+class SourcePreparationAcceptedView(SourcePreparationView):
+    status_url: str
+    events_url: str

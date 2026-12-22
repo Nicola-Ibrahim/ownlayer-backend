@@ -36,12 +36,16 @@ class BuildAcceptedView(Contract):
     generation: int
     service_id: UUID | None = None
     service_configuration_revision: int | None = None
+    status_url: str
+    events_url: str
 
 
 class BuildActionView(Contract):
     build_id: UUID
     status: Literal["queued", "cancelled"]
     generation: int
+    status_url: str
+    events_url: str
 
 
 class BuildLogsView(Contract):
@@ -54,6 +58,8 @@ class DeploymentDeletionView(Contract):
     deployment_id: UUID
     status: Literal["deleting", "deleted"]
     generation: int
+    status_url: str
+    events_url: str
 
 
 class PreviewDeploymentRequest(Contract):
@@ -100,6 +106,8 @@ class DeploymentAcceptedView(Contract):
     build_id: UUID
     status: Literal["requested"]
     generation: int
+    status_url: str
+    events_url: str
 
 
 class ManagedDeploymentView(Contract):

@@ -352,6 +352,10 @@
             "title": "Build Id",
             "type": "string"
           },
+          "events_url": {
+            "title": "Events Url",
+            "type": "string"
+          },
           "execution_strategy": {
             "enum": [
               "hub_managed",
@@ -405,6 +409,10 @@
             "const": "queued",
             "title": "Status",
             "type": "string"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
           }
         },
         "required": [
@@ -414,7 +422,9 @@
           "source_commit_sha",
           "status",
           "execution_strategy",
-          "generation"
+          "generation",
+          "status_url",
+          "events_url"
         ],
         "title": "BuildAcceptedView",
         "type": "object"
@@ -425,6 +435,10 @@
           "build_id": {
             "format": "uuid",
             "title": "Build Id",
+            "type": "string"
+          },
+          "events_url": {
+            "title": "Events Url",
             "type": "string"
           },
           "generation": {
@@ -438,12 +452,18 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
           }
         },
         "required": [
           "build_id",
           "status",
-          "generation"
+          "generation",
+          "status_url",
+          "events_url"
         ],
         "title": "BuildActionView",
         "type": "object"
@@ -1202,6 +1222,10 @@
             "title": "Environment Id",
             "type": "string"
           },
+          "events_url": {
+            "title": "Events Url",
+            "type": "string"
+          },
           "generation": {
             "title": "Generation",
             "type": "integer"
@@ -1210,6 +1234,10 @@
             "const": "requested",
             "title": "Status",
             "type": "string"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
           }
         },
         "required": [
@@ -1217,7 +1245,9 @@
           "environment_id",
           "build_id",
           "status",
-          "generation"
+          "generation",
+          "status_url",
+          "events_url"
         ],
         "title": "DeploymentAcceptedView",
         "type": "object"
@@ -1228,6 +1258,10 @@
           "deployment_id": {
             "format": "uuid",
             "title": "Deployment Id",
+            "type": "string"
+          },
+          "events_url": {
+            "title": "Events Url",
             "type": "string"
           },
           "generation": {
@@ -1241,12 +1275,18 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
           }
         },
         "required": [
           "deployment_id",
           "status",
-          "generation"
+          "generation",
+          "status_url",
+          "events_url"
         ],
         "title": "DeploymentDeletionView",
         "type": "object"
@@ -1489,18 +1529,28 @@
             "title": "Environment Id",
             "type": "string"
           },
+          "events_url": {
+            "title": "Events Url",
+            "type": "string"
+          },
           "generation": {
             "title": "Generation",
             "type": "integer"
           },
           "status": {
             "$ref": "#/components/schemas/EnvironmentInstanceStatus"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
           }
         },
         "required": [
           "environment_id",
           "status",
-          "generation"
+          "generation",
+          "status_url",
+          "events_url"
         ],
         "title": "EnvironmentCleanupRequestedView",
         "type": "object"
@@ -2636,6 +2686,10 @@
             "title": "Environment Id",
             "type": "string"
           },
+          "events_url": {
+            "title": "Events Url",
+            "type": "string"
+          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
@@ -2648,6 +2702,10 @@
           "source_commit_sha": {
             "title": "Source Commit Sha",
             "type": "string"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
           }
         },
         "required": [
@@ -2657,7 +2715,9 @@
           "source_commit_sha",
           "build_status",
           "build_generation",
-          "expires_at"
+          "expires_at",
+          "status_url",
+          "events_url"
         ],
         "title": "PreviewEnvironmentAcceptedView",
         "type": "object"
@@ -4120,6 +4180,83 @@
         "title": "SelectHostingBlueprintResult",
         "type": "object"
       },
+      "ServerConfigurationAcceptedView": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "events_url": {
+            "title": "Events Url",
+            "type": "string"
+          },
+          "operation_id": {
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "title": "Organization Id",
+            "type": "string"
+          },
+          "server_id": {
+            "format": "uuid",
+            "title": "Server Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ServerConfigurationStatus"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "organization_id",
+          "server_id",
+          "status",
+          "attempts",
+          "created_at",
+          "completed_at",
+          "error_code",
+          "status_url",
+          "events_url"
+        ],
+        "title": "ServerConfigurationAcceptedView",
+        "type": "object"
+      },
       "ServerConfigurationResult": {
         "additionalProperties": false,
         "properties": {
@@ -4257,6 +4394,83 @@
           "docker_version"
         ],
         "title": "ServerInspectionResult",
+        "type": "object"
+      },
+      "ServerVerificationAcceptedView": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "events_url": {
+            "title": "Events Url",
+            "type": "string"
+          },
+          "operation_id": {
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "title": "Organization Id",
+            "type": "string"
+          },
+          "server_id": {
+            "format": "uuid",
+            "title": "Server Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ServerVerificationStatus"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "organization_id",
+          "server_id",
+          "status",
+          "attempts",
+          "created_at",
+          "completed_at",
+          "error_code",
+          "status_url",
+          "events_url"
+        ],
+        "title": "ServerVerificationAcceptedView",
         "type": "object"
       },
       "ServerVerificationResult": {
@@ -4707,6 +4921,129 @@
           "dependency_manifest_path"
         ],
         "title": "SourceInspectionView",
+        "type": "object"
+      },
+      "SourcePreparationAcceptedView": {
+        "additionalProperties": false,
+        "properties": {
+          "application_module": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Module"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dependency_manifest_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dependency Manifest Path"
+          },
+          "events_url": {
+            "title": "Events Url",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "inspection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceInspectionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preparation_id": {
+            "format": "uuid",
+            "title": "Preparation Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "repository_id": {
+            "format": "uuid",
+            "title": "Repository Id",
+            "type": "string"
+          },
+          "requested_ref": {
+            "title": "Requested Ref",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preparation_id",
+          "project_id",
+          "repository_id",
+          "requested_ref",
+          "status",
+          "generation",
+          "attempts",
+          "created_at",
+          "completed_at",
+          "failure_code",
+          "application_module",
+          "dependency_manifest_path",
+          "inspection",
+          "status_url",
+          "events_url"
+        ],
+        "title": "SourcePreparationAcceptedView",
         "type": "object"
       },
       "SourcePreparationRequest": {
@@ -7794,11 +8131,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServerConfigurationResult"
+                  "$ref": "#/components/schemas/ServerConfigurationAcceptedView"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -7867,6 +8211,132 @@
           }
         ],
         "summary": "Configure Server",
+        "tags": [
+          "infrastructure"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration/events": {
+      "get": {
+        "operationId": "stream_server_configuration_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "server_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Server Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Current customer server configuration status snapshots"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Stream Server Configuration Events",
         "tags": [
           "infrastructure"
         ]
@@ -7998,11 +8468,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServerVerificationResult"
+                  "$ref": "#/components/schemas/ServerVerificationAcceptedView"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -8071,6 +8548,132 @@
           }
         ],
         "summary": "Verify Server",
+        "tags": [
+          "infrastructure"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organization_id}/servers/{server_id}/verification/events": {
+      "get": {
+        "operationId": "stream_server_verification_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "server_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Server Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Current customer server verification status snapshots"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Stream Server Verification Events",
         "tags": [
           "infrastructure"
         ]
@@ -8516,7 +9119,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -8712,7 +9322,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -8818,6 +9435,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$",
                   "type": "string"
                 },
                 {
@@ -9033,7 +9652,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -9980,7 +10606,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -10088,7 +10721,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -10290,6 +10930,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$",
                   "type": "string"
                 },
                 {
@@ -10515,7 +11157,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -10765,7 +11414,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -10930,6 +11586,122 @@
           }
         ],
         "summary": "Get Environment Instance",
+        "tags": [
+          "environments"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/environment-instances/{instance_id}/events": {
+      "get": {
+        "operationId": "stream_environment_instance_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "instance_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Instance Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Current preview environment status snapshots"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Stream Environment Instance Events",
         "tags": [
           "environments"
         ]
@@ -12351,7 +13123,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -14695,6 +15474,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$",
                   "type": "string"
                 },
                 {
@@ -16112,11 +16893,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourcePreparationView"
+                  "$ref": "#/components/schemas/SourcePreparationAcceptedView"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -16283,6 +17071,122 @@
           }
         ],
         "summary": "Get Source Preparation",
+        "tags": [
+          "source control"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/source-preparations/{preparation_id}/events": {
+      "get": {
+        "operationId": "stream_source_preparation_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "preparation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Preparation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Current source preparation status snapshots"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Stream Source Preparation Events",
         "tags": [
           "source control"
         ]

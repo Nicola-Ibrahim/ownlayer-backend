@@ -68,7 +68,7 @@ def test_stream_returns_scoped_query_error_before_starting_response() -> None:
 def test_delivery_stream_rechecks_and_emits_each_distinct_snapshot(monkeypatch) -> None:
     import api.hub.delivery.progress as progress
 
-    monkeypatch.setattr(progress, "_POLL_INTERVAL_SECONDS", 0)
+    monkeypatch.setattr(progress, "_POLL_INTERVAL_SECONDS", 0.001)
     snapshots = iter(
         (
             Snapshot(status="queued", revision=1),

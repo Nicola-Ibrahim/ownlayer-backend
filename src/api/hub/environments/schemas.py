@@ -42,6 +42,8 @@ class EnvironmentCleanupRequestedView(Contract):
     environment_id: UUID
     status: EnvironmentInstanceStatus
     generation: int
+    status_url: str
+    events_url: str
 
 
 class PreviewDeploymentVariableRequest(Contract):
@@ -93,3 +95,5 @@ class PreviewEnvironmentAcceptedView(Contract):
     build_status: BuildStatus
     build_generation: int
     expires_at: datetime
+    status_url: str
+    events_url: str

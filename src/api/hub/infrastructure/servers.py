@@ -3,11 +3,14 @@
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import StreamingResponse
+from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from api.core.dependencies import Credentials
-from api.core.errors import error_responses, raise_application_error
+from api.core.errors import APIError, error_responses, raise_application_error
+from api.core.sse import LastEventId, progress_urls, stream_progress_snapshots
 from hub.application.infrastructure.servers.configure import (
     ConfigureServerCommand,
     ServerConfigurationResult,
@@ -42,6 +45,16 @@ class RegisterServerBody(BaseModel):
     username: str = Field(min_length=1, max_length=32)
     host_key_fingerprint: str = Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")
     private_key: SecretStr = Field(max_length=MAX_SSH_PRIVATE_KEY_LENGTH, repr=False)
+
+
+class ServerVerificationAcceptedView(ServerVerificationResult):
+    status_url: str
+    events_url: str
+
+
+class ServerConfigurationAcceptedView(ServerConfigurationResult):
+    status_url: str
+    events_url: str
 
 
 @router.post(
@@ -101,21 +114,37 @@ async def get_server(
 @router.post(
     "/{server_id}/verification",
     operation_id="verify_server",
-    response_model=ServerVerificationResult,
+    response_model=ServerVerificationAcceptedView,
     status_code=202,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def verify_server(
     organization_id: UUID,
     server_id: UUID,
+    request: Request,
+    response: Response,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> ServerVerificationResult:
+) -> ServerVerificationAcceptedView:
     result = await module.execute(
         VerifyServerCommand(organization_id=organization_id, server_id=server_id)
     )
-    return result.on_match(lambda value: value, raise_application_error)
+    operation = result.on_match(lambda value: value, raise_application_error)
+    status_url, events_url = progress_urls(
+        request,
+        status_route_name="get_server_verification",
+        events_route_name="stream_server_verification_events",
+        path_parameters={"organization_id": organization_id, "server_id": server_id},
+    )
+    events_url = f"{events_url}?operation_id={operation.operation_id}"
+    response.headers["Location"] = status_url
+    return ServerVerificationAcceptedView(
+        **operation.model_dump(), status_url=status_url, events_url=events_url
+    )
 
 
 @router.get(
@@ -137,24 +166,81 @@ async def get_server_verification(
     return result.on_match(lambda value: value, raise_application_error)
 
 
+@router.get(
+    "/{server_id}/verification/events",
+    operation_id="stream_server_verification_events",
+    response_class=StreamingResponse,
+    response_model=None,
+    responses={
+        200: {
+            "description": "Current customer server verification status snapshots",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        **error_responses(401, 403, 404, 422, 503),
+    },
+)
+@inject
+async def stream_server_verification_events(
+    organization_id: UUID,
+    server_id: UUID,
+    operation_id: UUID,
+    request: Request,
+    _credentials: Credentials,
+    module: FromDishka[HubFacade],
+    last_event_id: LastEventId = None,
+) -> EventSourceResponse:
+    query = GetServerVerificationQuery(organization_id=organization_id, server_id=server_id)
+
+    async def fetch_snapshot() -> ServerVerificationResult:
+        result = await module.query(query)
+        value = result.on_match(lambda item: item, raise_application_error)
+        if value.operation_id != operation_id:
+            raise APIError(404, "verification_not_found", "Server verification was not found")
+        return value
+
+    return await stream_progress_snapshots(
+        request=request,
+        fetch_snapshot=fetch_snapshot,
+        terminal_statuses=frozenset({"succeeded", "failed", "cancelled"}),
+        last_event_id=last_event_id,
+        resource_name="server_verification",
+    )
+
+
 @router.post(
     "/{server_id}/configuration",
     operation_id="configure_server",
-    response_model=ServerConfigurationResult,
+    response_model=ServerConfigurationAcceptedView,
     status_code=202,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def configure_server(
     organization_id: UUID,
     server_id: UUID,
+    request: Request,
+    response: Response,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> ServerConfigurationResult:
+) -> ServerConfigurationAcceptedView:
     result = await module.execute(
         ConfigureServerCommand(organization_id=organization_id, server_id=server_id)
     )
-    return result.on_match(lambda value: value, raise_application_error)
+    operation = result.on_match(lambda value: value, raise_application_error)
+    status_url, events_url = progress_urls(
+        request,
+        status_route_name="get_server_configuration",
+        events_route_name="stream_server_configuration_events",
+        path_parameters={"organization_id": organization_id, "server_id": server_id},
+    )
+    events_url = f"{events_url}?operation_id={operation.operation_id}"
+    response.headers["Location"] = status_url
+    return ServerConfigurationAcceptedView(
+        **operation.model_dump(), status_url=status_url, events_url=events_url
+    )
 
 
 @router.get(
@@ -174,6 +260,47 @@ async def get_server_configuration(
         GetServerConfigurationQuery(organization_id=organization_id, server_id=server_id)
     )
     return result.on_match(lambda value: value, raise_application_error)
+
+
+@router.get(
+    "/{server_id}/configuration/events",
+    operation_id="stream_server_configuration_events",
+    response_class=StreamingResponse,
+    response_model=None,
+    responses={
+        200: {
+            "description": "Current customer server configuration status snapshots",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        **error_responses(401, 403, 404, 422, 503),
+    },
+)
+@inject
+async def stream_server_configuration_events(
+    organization_id: UUID,
+    server_id: UUID,
+    operation_id: UUID,
+    request: Request,
+    _credentials: Credentials,
+    module: FromDishka[HubFacade],
+    last_event_id: LastEventId = None,
+) -> EventSourceResponse:
+    query = GetServerConfigurationQuery(organization_id=organization_id, server_id=server_id)
+
+    async def fetch_snapshot() -> ServerConfigurationResult:
+        result = await module.query(query)
+        value = result.on_match(lambda item: item, raise_application_error)
+        if value.operation_id != operation_id:
+            raise APIError(404, "configuration_not_found", "Server configuration was not found")
+        return value
+
+    return await stream_progress_snapshots(
+        request=request,
+        fetch_snapshot=fetch_snapshot,
+        terminal_statuses=frozenset({"succeeded", "failed", "cancelled"}),
+        last_event_id=last_event_id,
+        resource_name="server_configuration",
+    )
 
 
 @router.delete(

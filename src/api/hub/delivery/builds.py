@@ -4,10 +4,11 @@ from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, Response, status
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.sse import progress_urls
 from api.hub.delivery.schemas import (
     BuildAcceptedView,
     BuildActionView,
@@ -100,12 +101,17 @@ async def get_build_logs(
     "/builds/{build_id}/cancel",
     operation_id="cancel_build",
     response_model=BuildActionView,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        200: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def cancel_build(
     project_id: UUID,
     build_id: UUID,
+    request: Request,
+    response: Response,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> BuildActionView:
@@ -114,21 +120,32 @@ async def cancel_build(
         build_id=build_id,
     )
     result = await module.execute(command)
-    return result.on_match(
-        lambda value: BuildActionView.model_validate(value.model_dump()), raise_application_error
+    value = result.on_match(lambda item: item, raise_application_error)
+    status_url, events_url = progress_urls(
+        request,
+        status_route_name="get_build",
+        events_route_name="stream_build_events",
+        path_parameters={"project_id": project_id, "build_id": build_id},
     )
+    response.headers["Location"] = status_url
+    return BuildActionView(**value.model_dump(), status_url=status_url, events_url=events_url)
 
 
 @router.post(
     "/builds/{build_id}/retry",
     operation_id="retry_build",
     response_model=BuildActionView,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        200: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def retry_build(
     project_id: UUID,
     build_id: UUID,
+    request: Request,
+    response: Response,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> BuildActionView:
@@ -137,9 +154,15 @@ async def retry_build(
         build_id=build_id,
     )
     result = await module.execute(command)
-    return result.on_match(
-        lambda value: BuildActionView.model_validate(value.model_dump()), raise_application_error
+    value = result.on_match(lambda item: item, raise_application_error)
+    status_url, events_url = progress_urls(
+        request,
+        status_route_name="get_build",
+        events_route_name="stream_build_events",
+        path_parameters={"project_id": project_id, "build_id": build_id},
     )
+    response.headers["Location"] = status_url
+    return BuildActionView(**value.model_dump(), status_url=status_url, events_url=events_url)
 
 
 @router.post(
@@ -147,12 +170,17 @@ async def retry_build(
     operation_id="request_build",
     response_model=BuildAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
-    responses=error_responses(401, 403, 404, 422, 503),
+    responses={
+        **error_responses(401, 403, 404, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def request_build(
     project_id: UUID,
     body: BuildRequest,
+    request: Request,
+    response: Response,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> BuildAcceptedView:
@@ -166,6 +194,12 @@ async def request_build(
         architecture=body.architecture,
     )
     result = await module.execute(command)
-    return result.on_match(
-        lambda value: BuildAcceptedView.model_validate(value.model_dump()), raise_application_error
+    value = result.on_match(lambda item: item, raise_application_error)
+    status_url, events_url = progress_urls(
+        request,
+        status_route_name="get_build",
+        events_route_name="stream_build_events",
+        path_parameters={"project_id": project_id, "build_id": value.build_id},
     )
+    response.headers["Location"] = status_url
+    return BuildAcceptedView(**value.model_dump(), status_url=status_url, events_url=events_url)

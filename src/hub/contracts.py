@@ -1,7 +1,7 @@
 """Stable public contracts exposed by the Hub bounded context."""
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import TypeVar
 from uuid import UUID
 
@@ -23,7 +23,7 @@ class HubFacade(ABC):
     @abstractmethod
     def stream_operation_progress(
         self, project_id: UUID, operation_id: UUID
-    ) -> AsyncIterator[Result[dict[str, JsonValue]]]: ...
+    ) -> AsyncGenerator[Result[dict[str, JsonValue]], None]: ...
 
 
 class GitHubWebhookProcessor(ABC):

@@ -1,16 +1,12 @@
 """Infrastructure resource request, inventory and lifecycle routes."""
 
-import asyncio
-import hashlib
-import json
-from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import StreamingResponse
+from fastapi.sse import EventSourceResponse
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
@@ -20,6 +16,7 @@ from api.core.pagination import (
     decode_cursor,
     encode_cursor,
 )
+from api.core.sse import LastEventId, stream_progress_snapshots
 from api.hub.resources.schemas import (
     AcceptedResourceOperation,
     ConnectionView,
@@ -58,8 +55,7 @@ from hub.contracts import HubFacade
 
 router = APIRouter(prefix="/projects/{project_id}")
 
-_MAX_STREAM_SECONDS = 15 * 60
-_TERMINAL_OPERATION_STATUSES = {"succeeded", "failed", "cancelled"}
+_TERMINAL_OPERATION_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 
 
 @router.post(
@@ -341,54 +337,36 @@ async def stream_resource_operation_events(
     request: Request,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
-    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
-) -> StreamingResponse:
+    last_event_id: LastEventId = None,
+) -> EventSourceResponse:
     query = GetResourceOperationQuery(project_id=project_id, operation_id=operation_id)
-    initial = await module.query(query)
-    initial.on_match(lambda value: value, raise_application_error)
+    updates = module.stream_operation_progress(project_id, operation_id)
 
-    async def stream() -> AsyncIterator[str]:
-        previous_revision = last_event_id
-        deadline = asyncio.get_running_loop().time() + _MAX_STREAM_SECONDS
-        async for result in module.stream_operation_progress(project_id, operation_id):
-            if asyncio.get_running_loop().time() >= deadline or await request.is_disconnected():
-                return
-            details = result.on_match(lambda value: value, raise_application_error)
-            snapshot = ResourceOperationView.model_validate(details)
-            payload = snapshot.model_dump(mode="json")
-            revision = _operation_snapshot_revision(payload)
-            if revision != previous_revision:
-                event = (
-                    "operation.terminal"
-                    if snapshot.status in _TERMINAL_OPERATION_STATUSES
-                    else "operation.snapshot"
-                )
-                yield _operation_sse_event(event, revision, payload)
-                previous_revision = revision
-            if snapshot.status in _TERMINAL_OPERATION_STATUSES:
-                return
-            yield ": keep-alive\n\n"
+    async def fetch_snapshot() -> ResourceOperationView:
+        result = await module.query(query)
+        value = result.on_match(lambda item: item, raise_application_error)
+        return ResourceOperationView.model_validate(value.model_dump())
 
-        yield _operation_sse_event(
-            "stream.timeout",
-            _operation_snapshot_revision(
-                {"id": str(operation_id), "at": datetime.now(UTC).isoformat()}
-            ),
-            {"id": str(operation_id)},
-        )
+    async def wait_for_snapshot(_timeout: float) -> ResourceOperationView | None:
+        try:
+            result = await anext(updates)
+        except StopAsyncIteration:
+            return None
+        value = result.on_match(lambda item: item, raise_application_error)
+        return ResourceOperationView.model_validate(value)
 
-    return StreamingResponse(
-        stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    async def close_updates() -> None:
+        await updates.aclose()
+
+    return await stream_progress_snapshots(
+        request=request,
+        fetch_snapshot=fetch_snapshot,
+        wait_for_snapshot=wait_for_snapshot,
+        close_updates=close_updates,
+        terminal_statuses=_TERMINAL_OPERATION_STATUSES,
+        last_event_id=last_event_id,
+        resource_name="operation",
+        poll_interval_seconds=2.0,
+        heartbeat_interval_seconds=15.0,
+        timeout_seconds=15 * 60,
     )
-
-
-def _operation_snapshot_revision(payload: dict[str, object]) -> str:
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def _operation_sse_event(event: str, event_id: str, payload: dict[str, object]) -> str:
-    data = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return f"id: {event_id}\nevent: {event}\ndata: {data}\n\n"

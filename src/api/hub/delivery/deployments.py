@@ -4,11 +4,12 @@ from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, Response, status
 from pydantic import Field
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.sse import progress_urls
 from api.hub.delivery.schemas import (
     DeploymentAcceptedView,
     DeploymentDeletionView,
@@ -125,20 +126,32 @@ async def get_deployment_logs(
     operation_id="delete_deployment",
     response_model=DeploymentDeletionView,
     status_code=status.HTTP_202_ACCEPTED,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def delete_deployment(
     project_id: UUID,
     deployment_id: UUID,
+    request: Request,
+    response: Response,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentDeletionView:
     command = DeleteDeploymentCommand(project_id=project_id, deployment_id=deployment_id)
     result = await module.execute(command)
-    return result.on_match(
-        lambda value: DeploymentDeletionView.model_validate(value.model_dump()),
-        raise_application_error,
+    value = result.on_match(lambda item: item, raise_application_error)
+    status_url, events_url = progress_urls(
+        request,
+        status_route_name="get_deployment",
+        events_route_name="stream_deployment_events",
+        path_parameters={"project_id": project_id, "deployment_id": deployment_id},
+    )
+    response.headers["Location"] = status_url
+    return DeploymentDeletionView(
+        **value.model_dump(), status_url=status_url, events_url=events_url
     )
 
 
@@ -147,7 +160,10 @@ async def delete_deployment(
     operation_id="request_deployment",
     response_model=DeploymentAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def request_deployment(
@@ -156,6 +172,8 @@ async def request_deployment(
         PreviewDeploymentRequest | PersistentDeploymentRequest,
         Field(discriminator="kind"),
     ],
+    http_request: Request,
+    response: Response,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentAcceptedView:
@@ -186,9 +204,16 @@ async def request_deployment(
             environment_id=request.environment_id,
         )
     result = await module.execute(command)
-    return result.on_match(
-        lambda value: DeploymentAcceptedView.model_validate(value.model_dump()),
-        raise_application_error,
+    value = result.on_match(lambda item: item, raise_application_error)
+    status_url, events_url = progress_urls(
+        http_request,
+        status_route_name="get_deployment",
+        events_route_name="stream_deployment_events",
+        path_parameters={"project_id": project_id, "deployment_id": value.deployment_id},
+    )
+    response.headers["Location"] = status_url
+    return DeploymentAcceptedView(
+        **value.model_dump(), status_url=status_url, events_url=events_url
     )
 
 
@@ -197,13 +222,18 @@ async def request_deployment(
     operation_id="promote_deployment",
     response_model=DeploymentAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def promote_deployment(
     project_id: UUID,
     deployment_id: UUID,
     request: PromoteDeploymentRequest,
+    http_request: Request,
+    response: Response,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentAcceptedView:
@@ -213,9 +243,16 @@ async def promote_deployment(
         production_environment_id=request.production_environment_id,
     )
     result = await module.execute(command)
-    return result.on_match(
-        lambda value: DeploymentAcceptedView.model_validate(value.model_dump()),
-        raise_application_error,
+    value = result.on_match(lambda item: item, raise_application_error)
+    status_url, events_url = progress_urls(
+        http_request,
+        status_route_name="get_deployment",
+        events_route_name="stream_deployment_events",
+        path_parameters={"project_id": project_id, "deployment_id": value.deployment_id},
+    )
+    response.headers["Location"] = status_url
+    return DeploymentAcceptedView(
+        **value.model_dump(), status_url=status_url, events_url=events_url
     )
 
 
