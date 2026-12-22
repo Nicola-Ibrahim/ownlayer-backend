@@ -78,6 +78,13 @@ def test_packaged_stack():
                 "POSTGRES_USER": "platform",
                 "COMPOSE_PROFILES": "infrastructure",
                 "POSTGRES_PASSWORD": password,
+                # The test rewrites every app service to direct environment
+                # injection after Compose expands the repository model.
+                "DOPPLER_API_SERVICE_TOKEN": "unused-acceptance-token",
+                "DOPPLER_DATABASE_SERVICE_TOKEN": "unused-acceptance-token",
+                "DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN": "unused-acceptance-token",
+                "DOPPLER_RELAY_SERVICE_TOKEN": "unused-acceptance-token",
+                "DOPPLER_SCHEDULER_SERVICE_TOKEN": "unused-acceptance-token",
                 "DATABASE_URL": values["platform_database_url"],
                 "BACKEND_ENVIRONMENT": "local",
                 "BACKEND_TOKEN_PEPPER": values["platform_token_pepper"],
@@ -214,7 +221,6 @@ def test_packaged_stack():
             }
         ]
         model["services"]["worker"]["group_add"] = [docker_socket_group]
-        model["services"]["worker"]["environment"]["OWNLAYER_KEEP_SUPPLEMENTARY_GROUPS"] = "true"
         assert model["services"]["worker"]["group_add"] == [docker_socket_group]
         api_image = os.environ.get("PLATFORM_TEST_API_IMAGE", "ownlayer/api:local")
         worker_image = os.environ.get("PLATFORM_TEST_WORKER_IMAGE", "ownlayer/worker:local")

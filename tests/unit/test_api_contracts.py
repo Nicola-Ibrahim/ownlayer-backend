@@ -479,6 +479,16 @@ def test_api_settings_validate_required_metadata():
         APISettings(title="")
 
 
+def test_api_frontend_origin_and_environment_are_runtime_settings(monkeypatch):
+    monkeypatch.setenv("API_ENVIRONMENT", "test")
+    monkeypatch.setenv("API_FRONTEND_ORIGIN", "https://frontend.example")
+
+    api_settings = APISettings()
+
+    assert api_settings.environment == "test"
+    assert api_settings.frontend_origin == "https://frontend.example"
+
+
 def test_api_settings_reject_wildcard_credentials_origin():
     with pytest.raises(ValidationError):
         APISettings(allowed_origins="*")

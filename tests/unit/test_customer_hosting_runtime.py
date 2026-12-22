@@ -214,6 +214,29 @@ def test_ci_and_release_build_only_component_owned_images() -> None:
     release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     build_action = "docker/build-push-action"
 
+    architecture_job = ci["jobs"]["container-architectures"]
+    assert architecture_job["strategy"]["matrix"]["platform"] == [
+        "linux/amd64",
+        "linux/arm64",
+    ]
+    architecture_builds = [
+        step for step in architecture_job["steps"] if step.get("uses", "").startswith(build_action)
+    ]
+    assert len(architecture_builds) == 3
+    assert {
+        (step["with"].get("context", "."), step["with"]["file"]) for step in architecture_builds
+    } == {
+        (".", "src/api/Dockerfile"),
+        (".", "src/worker/Dockerfile"),
+        ("policies", "Dockerfile"),
+    }
+    assert all(
+        step["with"]["platforms"] == "${{ matrix.platform }}" for step in architecture_builds
+    )
+    assert all(
+        "push" not in step["with"] and "load" not in step["with"] for step in architecture_builds
+    )
+
     ci_builds = [
         step
         for step in ci["jobs"]["backend"]["steps"]
@@ -280,10 +303,6 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
         "/var/run/docker.sock:/var/run/docker.sock"
     ]
     assert services["local-docker-worker"]["group_add"] == ["${DOCKER_SOCKET_GID:-0}"]
-    assert (
-        services["local-docker-worker"]["environment"]["OWNLAYER_KEEP_SUPPLEMENTARY_GROUPS"]
-        == "true"
-    )
     assert "group_add" not in services["worker"]
     assert "volumes" not in services["api"]
     assert "volumes" not in services["provisioning-worker"]
@@ -295,25 +314,34 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
     assert all("network_mode" not in service for service in services.values())
     assert all("env_file" not in service for service in services.values())
 
-    bootstrap_environment = {
-        "DOPPLER_TOKEN",
-        "DOPPLER_PROJECT",
-        "DOPPLER_CONFIG",
-        "DOPPLER_SCOPE",
+    runtime_environment = {"DOPPLER_RUNTIME", "DOPPLER_TOKEN"}
+    role_tokens = {
+        "api": "DOPPLER_API_SERVICE_TOKEN",
+        "migrate": "DOPPLER_DATABASE_SERVICE_TOKEN",
+        "worker": "DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN",
+        "local-docker-worker": "DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN",
+        "outbox-relay": "DOPPLER_RELAY_SERVICE_TOKEN",
+        "scheduler": "DOPPLER_SCHEDULER_SERVICE_TOKEN",
+        "provisioning-worker": "DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN",
+        "provisioning-scheduler": "DOPPLER_PROVISIONING_SCHEDULER_SERVICE_TOKEN",
     }
-    assert set(services["api"]["environment"]) == bootstrap_environment
-    assert set(services["migrate"]["environment"]) == bootstrap_environment
-    assert set(services["outbox-relay"]["environment"]) == bootstrap_environment
-    assert set(services["scheduler"]["environment"]) == {*bootstrap_environment, "WORKER_ROLE"}
-    assert set(services["worker"]["environment"]) == {*bootstrap_environment, "WORKER_ROLE"}
-    assert set(services["provisioning-worker"]["environment"]) == {
-        *bootstrap_environment,
-        "WORKER_ROLE",
-    }
-    assert set(services["provisioning-scheduler"]["environment"]) == {
-        *bootstrap_environment,
-        "WORKER_ROLE",
-    }
+    for service_name, token_reference in role_tokens.items():
+        environment = services[service_name]["environment"]
+        expected_environment = {*runtime_environment}
+        if service_name in {
+            "worker",
+            "local-docker-worker",
+            "scheduler",
+            "provisioning-worker",
+            "provisioning-scheduler",
+        }:
+            expected_environment.add("WORKER_ROLE")
+        assert set(environment) == expected_environment
+        assert environment["DOPPLER_RUNTIME"] == "local"
+        assert environment["DOPPLER_TOKEN"] == f"${{{token_reference}:-}}"
+        assert "DOPPLER_SCOPE" not in environment
+    assert all("user" not in service for service in services.values())
+    assert all("cap_add" not in service for service in services.values())
     assert not any("container_name" in service for service in services.values())
     local_docker = (ROOT / "scripts/shell/docker.sh").read_text()
     assert all(f"{name}=" in local_docker for name in ("API_IMAGE", "WORKER_IMAGE", "OPA_IMAGE"))

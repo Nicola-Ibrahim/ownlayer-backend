@@ -20,14 +20,8 @@ x-worker-image: &worker-image
     context: .
     dockerfile: src/worker/Dockerfile
 
-x-doppler-environment: &doppler-environment
-  DOPPLER_TOKEN: ${DOPPLER_TOKEN:-}
-  DOPPLER_PROJECT: ${DOPPLER_PROJECT:-developers-hub}
-  DOPPLER_CONFIG: ${DOPPLER_CONFIG:-dev}
-
 x-doppler-runtime: &doppler-runtime
-  user: "0:0"
-  cap_add: [SETUID, SETGID, SETPCAP]
+  DOPPLER_RUNTIME: local
 
 services:
   postgres:
@@ -96,21 +90,21 @@ services:
       retries: 5
 
   migrate:
-    <<: [*process, *api-image, *doppler-runtime]
+    <<: [*process, *api-image]
     restart: "no"
     environment:
-      <<: *doppler-environment
-      DOPPLER_SCOPE: database
+      <<: *doppler-runtime
+      DOPPLER_TOKEN: ${DOPPLER_DATABASE_SERVICE_TOKEN:-}
     command: ["/usr/local/bin/ownlayer-migrate"]
     depends_on:
       postgres:
         condition: service_healthy
 
   api:
-    <<: [*process, *api-image, *doppler-runtime]
+    <<: [*process, *api-image]
     environment:
-      <<: *doppler-environment
-      DOPPLER_SCOPE: api
+      <<: *doppler-runtime
+      DOPPLER_TOKEN: ${DOPPLER_API_SERVICE_TOKEN:-}
     stop_grace_period: 30s
     ports:
       - target: 8000
@@ -135,11 +129,11 @@ services:
       start_period: 10s
 
   worker:
-    <<: [*process, *worker-image, *doppler-runtime]
+    <<: [*process, *worker-image]
     environment:
-      <<: *doppler-environment
+      <<: *doppler-runtime
+      DOPPLER_TOKEN: ${DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN:-}
       WORKER_ROLE: application
-      DOPPLER_SCOPE: application-worker
     stop_grace_period: 60s
     depends_on:
       migrate:
@@ -154,13 +148,12 @@ services:
       start_period: 30s
 
   local-docker-worker:
-    <<: [*process, *worker-image, *doppler-runtime]
+    <<: [*process, *worker-image]
     profiles: [local-docker]
     environment:
-      <<: *doppler-environment
+      <<: *doppler-runtime
+      DOPPLER_TOKEN: ${DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN:-}
       WORKER_ROLE: application
-      DOPPLER_SCOPE: application-worker
-      OWNLAYER_KEEP_SUPPLEMENTARY_GROUPS: "true"
     stop_grace_period: 60s
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -178,10 +171,10 @@ services:
       start_period: 30s
 
   outbox-relay:
-    <<: [*process, *worker-image, *doppler-runtime]
+    <<: [*process, *worker-image]
     environment:
-      <<: *doppler-environment
-      DOPPLER_SCOPE: relay
+      <<: *doppler-runtime
+      DOPPLER_TOKEN: ${DOPPLER_RELAY_SERVICE_TOKEN:-}
     stop_grace_period: 30s
     command: ["python", "-m", "worker.relay"]
     depends_on:
@@ -197,11 +190,11 @@ services:
       start_period: 10s
 
   scheduler:
-    <<: [*process, *worker-image, *doppler-runtime]
+    <<: [*process, *worker-image]
     environment:
-      <<: *doppler-environment
+      <<: *doppler-runtime
+      DOPPLER_TOKEN: ${DOPPLER_SCHEDULER_SERVICE_TOKEN:-}
       WORKER_ROLE: application
-      DOPPLER_SCOPE: scheduler
     stop_grace_period: 30s
     command: ["/usr/local/bin/ownlayer-scheduler-start"]
     depends_on:
@@ -215,12 +208,12 @@ services:
       start_period: 30s
 
   provisioning-worker:
-    <<: [*process, *worker-image, *doppler-runtime]
+    <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: *doppler-environment
+      <<: *doppler-runtime
+      DOPPLER_TOKEN: ${DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN:-}
       WORKER_ROLE: provisioning
-      DOPPLER_SCOPE: provisioning-worker
     stop_grace_period: 60s
     depends_on:
       migrate:
@@ -235,12 +228,12 @@ services:
       start_period: 30s
 
   provisioning-scheduler:
-    <<: [*process, *worker-image, *doppler-runtime]
+    <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: *doppler-environment
+      <<: *doppler-runtime
+      DOPPLER_TOKEN: ${DOPPLER_PROVISIONING_SCHEDULER_SERVICE_TOKEN:-}
       WORKER_ROLE: provisioning
-      DOPPLER_SCOPE: scheduler
     stop_grace_period: 30s
     command: ["/usr/local/bin/ownlayer-scheduler-start"]
     depends_on:

@@ -3,7 +3,7 @@
 
 require_infrastructure_profile_when_enabled() {
   local enabled server_enabled terraform_enabled
-  enabled="$(doppler run --config dev --preserve-env=false -- bash -c \
+  enabled="$(doppler run --config dev --no-fallback --preserve-env=false -- bash -c \
     'printf "%s\\n%s\\n" "${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}" "${BACKEND_TERRAFORM_EXECUTION_ENABLED:-false}"')" \
     || { fail 'Could not read infrastructure capability settings from Doppler.'; return 1; }
   IFS=$' \t\n' read -r server_enabled terraform_enabled <<< "${enabled//$'\n'/ }"
@@ -24,7 +24,7 @@ require_infrastructure_profile_when_enabled() {
 require_local_docker_profile() {
   local enabled selected="$1"
   enabled="$(doppler run --project "${DEVOPS_HUB_DOPPLER_PROJECT:-developers-hub}" \
-    --config dev --preserve-env=false -- bash -c \
+    --config dev --no-fallback --preserve-env=false -- bash -c \
     'printf "%s\\n" "${BACKEND_LOCAL_PROVIDER_ENABLED:-false}"')" \
     || { fail 'Could not read the local Docker provider setting from Doppler.'; return 1; }
   case "$enabled" in
@@ -41,6 +41,38 @@ require_local_docker_profile() {
       fi
       ;;
   esac
+}
+
+require_role_service_tokens() {
+  local with_infrastructure="$1" missing
+  local -a required_tokens=(
+    DOPPLER_API_SERVICE_TOKEN
+    DOPPLER_DATABASE_SERVICE_TOKEN
+    DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN
+    DOPPLER_RELAY_SERVICE_TOKEN
+    DOPPLER_SCHEDULER_SERVICE_TOKEN
+  )
+  if [[ "$with_infrastructure" == true ]]; then
+    required_tokens+=(
+      DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN
+      DOPPLER_PROVISIONING_SCHEDULER_SERVICE_TOKEN
+    )
+  fi
+  missing="$(doppler run --project "${DEVOPS_HUB_DOPPLER_PROJECT:-developers-hub}" \
+    --config dev --no-fallback --preserve-env=false -- bash -c '
+      for token_name in "$@"; do
+        if [ -z "$(printenv "$token_name" || true)" ]; then
+          printf "%s\n" "$token_name"
+        fi
+      done
+    ' -- "${required_tokens[@]}")" || {
+    fail 'Could not verify the role-scoped Doppler Service Tokens.'
+    return 1
+  }
+  if [[ -n "$missing" ]]; then
+    fail "Doppler dev config is missing role-scoped Service Tokens: ${missing//$'\n'/, }."
+    return 1
+  fi
 }
 
 docker_start() {
@@ -64,6 +96,7 @@ docker_start() {
     esac
   done
   require_doppler_ready || return 1
+  require_role_service_tokens "$with_infrastructure" || return 1
   if [[ "$with_infrastructure" != true ]]; then
     require_infrastructure_profile_when_enabled || return 1
   fi

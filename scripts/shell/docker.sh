@@ -66,7 +66,7 @@ require_local_docker() {
 }
 
 local_compose() (
-  local doppler_token doppler_project api_image worker_image opa_image docker_socket_gid
+  local doppler_project api_image worker_image opa_image docker_socket_gid
   api_image="${API_IMAGE:-ownlayer/api:local}"
   worker_image="${WORKER_IMAGE:-ownlayer/worker:local}"
   opa_image="${OPA_IMAGE:-ownlayer/opa:local}"
@@ -74,22 +74,10 @@ local_compose() (
   cd "$REPO_ROOT"
   unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES
   require_doppler_ready || exit $?
-  doppler_token="${DOPPLER_TOKEN:-$(doppler configure get token --plain)}" || {
-    printf 'Error: Could not retrieve the authenticated Doppler CLI token.\n' >&2
-    exit 1
-  }
-  [[ -n "$doppler_token" ]] || {
-    printf 'Error: Doppler did not provide an authenticated token.\n' >&2
-    exit 1
-  }
   doppler_project="${DEVOPS_HUB_DOPPLER_PROJECT:-developers-hub}"
   COMPOSE_DISABLE_ENV_FILE=true \
-    DOPPLER_TOKEN="$doppler_token" \
-    DOPPLER_PROJECT="$doppler_project" \
-    DOPPLER_CONFIG=dev \
     doppler run --project "$doppler_project" --config dev \
-      --only-secrets=POSTGRES_DB,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_IMAGE,REDIS_IMAGE,API_PORT \
-      --preserve-env=DOPPLER_TOKEN,DOPPLER_PROJECT,DOPPLER_CONFIG,API_IMAGE,WORKER_IMAGE,OPA_IMAGE -- \
+      --no-fallback -- \
     env API_IMAGE="$api_image" \
       WORKER_IMAGE="$worker_image" \
       OPA_IMAGE="$opa_image" \

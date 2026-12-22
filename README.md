@@ -143,18 +143,13 @@ scripts/dev.sh
 The developer CLI disables Compose `.env` loading and injects configuration through Doppler. Pydantic validates runtime settings.
 
 The supported development flow uses `scripts/dev.sh`, which validates the repository's Doppler
-project/config and runs Compose with `.env` loading disabled. Containers use the official Doppler
-CLI entrypoint when `DOPPLER_TOKEN` is supplied. CI and deployed runtimes can inject only the
-environment variables needed by each process and do not need Doppler in the image startup path.
-For local containers, the entrypoint fetches only each process's allowlisted settings. The API
-does not fetch build/deployment endpoint credentials, application Worker does not fetch customer
-server-management keys, and Relay/Scheduler fetch only database or TaskIQ settings. Missing
-required settings fail Pydantic validation. When adding an optional integration secret to Doppler,
-add its name to the corresponding scope in `scripts/docker/doppler-entrypoint.sh` before enabling
-that integration; these role allowlists are code-owned and no remote Doppler settings are changed
-by the repository. Local Compose uses a short-lived root bootstrap with only `SETUID`, `SETGID`,
-and `SETPCAP`; `setpriv` drops application processes to UID 10001 with no capabilities, so they
-cannot read the bootstrap token from the init process environment.
+project/config and runs Compose with `.env` loading and Doppler fallback files disabled. The host
+`dev` config supplies local Compose interpolation settings and one read-only, config-scoped
+Doppler service token per container role. Each container fetches its own role config at startup;
+the token is removed before the application process starts. Do not pass a developer CLI token to
+containers. CI and deployed runtimes can inject the environment variables needed by each process
+directly. See [Doppler runtime configuration](docs/infrastructure/doppler-runtime.md) for role
+configs, token names, settings ownership, and setup steps.
 
 | Command | Purpose |
 | --- | --- |
