@@ -69,7 +69,10 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
             "name": "devops_session",
         }
         assert spec["paths"]["/api/v1/me/profile"]["get"]["security"] == [{"BrowserSession": []}]
+        assert spec["paths"]["/api/v1/auth/login"]["post"].get("security") is None
+        assert spec["paths"]["/api/v1/auth/beta-invitations/accept"]["post"].get("security") is None
         assert spec["paths"]["/api/v1/webhooks/github"]["post"].get("security") is None
+        assert spec["paths"]["/health/ready"]["get"].get("security") is None
         server_registration = spec["paths"]["/api/v1/organizations/{organization_id}/servers"][
             "post"
         ]
@@ -217,6 +220,20 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
             ]
         )
         assert client.get("/health/ready").status_code == 503
+
+
+def test_hub_routes_inherit_credential_processing_except_signed_webhook():
+    app = configured_app()
+    specification = app.openapi()
+    protected_operations = (
+        ("/api/v1/projects/{project_id}", "get"),
+        ("/api/v1/organizations/{organization_id}/members", "get"),
+        ("/api/v1/projects/{project_id}/resources", "post"),
+        ("/api/v1/projects/{project_id}/repositories/{repository_id}/builds", "post"),
+    )
+    for path, method in protected_operations:
+        assert specification["paths"][path][method]["security"] == [{"BrowserSession": []}]
+    assert specification["paths"]["/api/v1/webhooks/github"]["post"].get("security") is None
 
 
 def test_customer_terraform_api_is_disabled_until_execution_is_enabled():

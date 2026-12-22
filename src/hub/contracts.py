@@ -1,8 +1,11 @@
 """Stable public contracts exposed by the Hub bounded context."""
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from typing import TypeVar
 from uuid import UUID
+
+from pydantic import JsonValue
 
 from shared.mediator import Command, Query
 from shared.result import Result
@@ -18,7 +21,22 @@ class HubFacade(ABC):
     async def query(self, query: Query[ResultT]) -> Result[ResultT]: ...
 
     @abstractmethod
-    async def execute_internal(self, command: Command[ResultT]) -> Result[ResultT]: ...
+    def stream_operation_progress(
+        self, operation_id: UUID
+    ) -> AsyncIterator[Result[dict[str, JsonValue]]]: ...
+
+
+class GitHubWebhookProcessor(ABC):
+    """Narrow entry point for GitHub's verified pull request callback."""
+
+    @abstractmethod
+    async def process_closed_pull_request(
+        self,
+        *,
+        provider_repository_id: str,
+        pull_request_number: int,
+        delivery_id: UUID,
+    ) -> Result[None]: ...
 
 
 class HubAccountDeactivation(ABC):

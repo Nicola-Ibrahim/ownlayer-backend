@@ -62,6 +62,7 @@ from hub.application.projects.list_projects import ListProjectsReader
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.resources.get_operation import OperationProgressReader
 from hub.application.resources.reader import ResourceReader
+from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.build import BuildRetryPolicy
 from hub.domain.resources.capacity import Capacity, ProjectQuotaConfiguration
@@ -143,6 +144,15 @@ class HubModule(Provider):
         identity: IdentityFacadeContract,
         credentials: RequestCredentials,
     ) -> HubFacade:
+        return HubFacade(container, identity, credentials, self._registry)
+
+    @provide(scope=Scope.REQUEST, provides=GitHubWebhookProcessor)
+    def github_webhook_processor(
+        self,
+        container: AsyncContainer,
+        identity: IdentityFacadeContract,
+        credentials: RequestCredentials,
+    ) -> GitHubWebhookProcessor:
         return HubFacade(container, identity, credentials, self._registry)
 
     @provide(scope=Scope.ACTION, provides=AuthorizationFactsReader)

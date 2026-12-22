@@ -16,6 +16,7 @@ from api.hub.projects.routes import router as projects_router
 from api.hub.resources.routes import router as resources_router
 from api.hub.services.routes import router as services_router
 from api.hub.source_control.routes import router as source_control_router
+from api.hub.source_control.webhooks import router as github_webhooks_router
 from api.identity.authentication.routes import (
     router as authentication_router,
 )
@@ -29,6 +30,7 @@ router = APIRouter()
 router.include_router(health_router)
 router.include_router(metrics_router)
 router.include_router(standalone_authentication_router, prefix="/api/v1")
+router.include_router(github_webhooks_router, prefix="/api/v1")
 
 identity_router = APIRouter(
     prefix="/api/v1",
@@ -39,7 +41,7 @@ identity_router.include_router(profile_router)
 identity_router.include_router(sessions_router)
 router.include_router(identity_router)
 
-hub_router = APIRouter(prefix="/api/v1")
+hub_router = APIRouter(prefix="/api/v1", dependencies=[Depends(request_identity)])
 hub_router.include_router(projects_router)
 hub_router.include_router(organizations_router)
 hub_router.include_router(source_control_router)

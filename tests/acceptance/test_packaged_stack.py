@@ -397,7 +397,7 @@ async def seed():
                     )
                 )
             hub = await request_scope.get(HubFacade)
-            project_result = await hub.execute_internal(
+            project_result = await hub._execute_internal(
                 RegisterProjectCommand(
                     organization_id=organization_id,
                     name="demo",
@@ -407,7 +407,7 @@ async def seed():
             if project_result.is_fail:
                 raise project_result.failure.error
             project = project_result.value
-            bootstrap = await hub.execute_internal(
+            bootstrap = await hub._execute_internal(
                 BootstrapProjectAdminCommand(
                     user_id=user_id,
                     project_id=project.project_id,

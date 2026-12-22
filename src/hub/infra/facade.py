@@ -1,12 +1,20 @@
 """Hub request boundary: Identity authentication, OPA, ACTION transaction, Mediator."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, TypeVar, cast
 from uuid import UUID
 
 from dishka import AsyncContainer, Scope
+from pydantic import JsonValue
 
+from hub.application.environments.process_pull_request_closed import (
+    ProcessPullRequestClosedCommand,
+)
 from hub.application.projects.get_project_summary import GetProjectSummaryQuery
+from hub.application.resources.get_operation import (
+    GetOperationQuery,
+    OperationProgressReader,
+)
 from hub.application.services.list_services import ListServicesQuery
 from hub.application.shared.errors import HubApplicationError, ledger_unavailable
 from hub.application.shared.external_execution import (
@@ -15,6 +23,7 @@ from hub.application.shared.external_execution import (
     ExternalResultPersistence,
 )
 from hub.application.source_control.repositories.queries import ListRepositoriesQuery
+from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.errors import DomainError
 from hub.infra.persistence.authorization_facts import AuthorizationFactsReader
@@ -52,7 +61,7 @@ _EXPECTED_ERRORS = (
 )
 
 
-class HubFacade(HubFacadeContract):
+class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
     def __init__(
         self,
         container: AsyncContainer,
@@ -71,8 +80,38 @@ class HubFacade(HubFacadeContract):
     async def query(self, query: Query[ResultT]) -> Result[ResultT]:
         return await self._execute(query)
 
-    async def execute_internal(self, command: Command[ResultT]) -> Result[ResultT]:
-        """Trusted administrative entry point for bootstrap and host operations."""
+    async def stream_operation_progress(
+        self, operation_id: UUID
+    ) -> AsyncIterator[Result[dict[str, JsonValue]]]:
+        progress_reader = await self._container.get(OperationProgressReader)
+        async with progress_reader.subscribe(operation_id) as subscription:
+            while True:
+                await subscription.wait(1.0)
+                result = await self.query(GetOperationQuery(operation_id=operation_id))
+                if result.is_fail:
+                    yield Result.fail(result.failure.error, details=result.failure.details)
+                    return
+                yield Result.ok(result.value.model_dump(mode="json"))
+
+    async def process_closed_pull_request(
+        self,
+        *,
+        provider_repository_id: str,
+        pull_request_number: int,
+        delivery_id: UUID,
+    ) -> Result[None]:
+        command = ProcessPullRequestClosedCommand(
+            provider_repository_id=provider_repository_id,
+            pull_request_number=pull_request_number,
+            delivery_id=delivery_id,
+        )
+        result = await self._execute_internal(command)
+        if result.is_fail:
+            return Result.fail(result.failure.error, details=result.failure.details)
+        return Result.ok(None)
+
+    async def _execute_internal(self, command: Command[ResultT]) -> Result[ResultT]:
+        """Execute a trusted command only from a typed, non-user integration method."""
         try:
             self._assert_registered(command)
             if command.authorization.mode != "internal":

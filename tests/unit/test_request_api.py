@@ -1,7 +1,6 @@
 """HTTP contract tests for platform resource request and read routes."""
 
 import asyncio
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -38,7 +37,6 @@ from hub.application.projects.update_environment_policy import (
 from hub.application.resources.get_operation import (
     GetOperationQuery,
     GetOperationResult,
-    OperationProgressReader,
 )
 from hub.application.resources.get_resource import (
     GetResourceQuery,
@@ -263,6 +261,16 @@ class FakePlatformQueries:
             return Result.ok(await self.operation(OWNER_ID, query.operation_id))
         raise AssertionError(type(query))
 
+    async def stream_operation_progress(self, operation_id):
+        self.subscription_calls += 1
+        while True:
+            await asyncio.sleep(1.0)
+            result = await self.query(GetOperationQuery(operation_id=operation_id))
+            if result.is_fail:
+                yield result
+                return
+            yield Result.ok(result.value.model_dump(mode="json"))
+
 
 class ApiOnlyPlatformProvider(Provider):
     @provide(scope=Scope.REQUEST)
@@ -278,30 +286,6 @@ class ApiOnlyPlatformProvider(Provider):
         self,
     ) -> HubFacade:
         return self.queries
-
-    @provide(scope=Scope.REQUEST)
-    def operation_progress_reader(
-        self,
-    ) -> OperationProgressReader:
-        class Reader(OperationProgressReader):
-            async def read(self, operation_id):
-                result = await self.queries.query(GetOperationQuery(operation_id=operation_id))
-                return result if isinstance(result, Result) else Result.ok(result)
-
-            @asynccontextmanager
-            async def subscribe(self, operation_id):
-                self.queries.subscription_calls += 1
-
-                class Subscription:
-                    async def wait(self, timeout):
-                        await asyncio.sleep(timeout)
-                        return False
-
-                yield Subscription()
-
-        reader = Reader()
-        reader.queries = self.queries
-        return reader
 
     @provide(scope=Scope.APP)
     def cookie_policy(self) -> BrowserCookiePolicy:

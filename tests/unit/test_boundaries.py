@@ -322,6 +322,35 @@ def test_source_import_contracts():
     assert boundary_failures(sources) == []
 
 
+def test_http_adapters_do_not_access_internal_execution_or_infrastructure_adapters():
+    forbidden_imports = (
+        "shared.mediator.Mediator",
+        "shared.db.unit_of_work.SQLAlchemyUnitOfWork",
+        "hub.infra.",
+        "identity.infra.",
+    )
+    route_roots = (SRC / "api" / "hub", SRC / "api" / "identity")
+    for path in (candidate for root in route_roots for candidate in root.rglob("*.py")):
+        module_parts = path.relative_to(SRC).with_suffix("").parts
+        package = module_parts if module_parts[-1] == "__init__" else module_parts[:-1]
+        module = ".".join(package if module_parts[-1] == "__init__" else module_parts)
+        source = path.read_text()
+        targets = set(imports(source, module, module_parts[-1] == "__init__"))
+        assert not any(
+            target == forbidden or target.startswith(forbidden)
+            for target in targets
+            for forbidden in forbidden_imports
+        ), path
+        assert "execute_internal(" not in source, path
+        tree = ast.parse(source)
+        assert not any(
+            alias.name.endswith(("Handler", "Repository", "Reader", "Provider"))
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            for alias in node.names
+        ), path
+
+
 def boundary_failures(sources):
     graph = {
         module: set(imports(source, module, package))

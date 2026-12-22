@@ -10,33 +10,35 @@ from api.app import create_app
 from backend_settings import BackendSettings
 from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
-    PullRequestPreviewCleanupQueued,
 )
-from hub.contracts import HubFacade
-from shared.mediator import Command, Query
+from hub.contracts import GitHubWebhookProcessor, HubFacade
 from shared.result import Result
 
 _DELIVERY_ID = UUID("d5bcbce8-470c-4c95-8c67-31b7a09c91ae")
 
 
-class FakeHubFacade(HubFacade):
+class FakeWebhookProcessor(GitHubWebhookProcessor):
     def __init__(self) -> None:
         self.commands: list[ProcessPullRequestClosedCommand] = []
 
-    async def execute(self, command: Command[object]) -> Result[object]:
-        return Result.fail(RuntimeError("Unexpected user command"))
-
-    async def query(self, query: Query[object]) -> Result[object]:
-        return Result.fail(RuntimeError("Unexpected query"))
-
-    async def execute_internal(self, command: Command[object]) -> Result[object]:
-        assert isinstance(command, ProcessPullRequestClosedCommand)
+    async def process_closed_pull_request(
+        self,
+        *,
+        provider_repository_id: str,
+        pull_request_number: int,
+        delivery_id: UUID,
+    ) -> Result[None]:
+        command = ProcessPullRequestClosedCommand(
+            provider_repository_id=provider_repository_id,
+            pull_request_number=pull_request_number,
+            delivery_id=delivery_id,
+        )
         self.commands.append(command)
-        return Result.ok(PullRequestPreviewCleanupQueued(delivery_id=command.delivery_id))
+        return Result.ok(None)
 
 
 class WebhookProvider(Provider):
-    def __init__(self, secret: str, facade: FakeHubFacade) -> None:
+    def __init__(self, secret: str, facade: FakeWebhookProcessor) -> None:
         super().__init__()
         self._settings = BackendSettings(
             token_pepper="webhook-test-token-pepper-1234567890",
@@ -49,12 +51,12 @@ class WebhookProvider(Provider):
         return self._settings
 
     @provide(scope=Scope.REQUEST)
-    def hub_facade(self) -> HubFacade:
+    def github_webhook_processor(self) -> GitHubWebhookProcessor:
         return self._facade
 
 
-def _client(secret: str) -> tuple[TestClient, FakeHubFacade]:
-    facade = FakeHubFacade()
+def _client(secret: str) -> tuple[TestClient, FakeWebhookProcessor]:
+    facade = FakeWebhookProcessor()
     container = make_async_container(WebhookProvider(secret, facade), FastapiProvider())
     return TestClient(create_app(container=container)), facade
 
@@ -62,6 +64,12 @@ def _client(secret: str) -> tuple[TestClient, FakeHubFacade]:
 def _signature(secret: str, body: bytes) -> str:
     digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return f"sha256={digest}"
+
+
+def test_user_facade_contract_does_not_expose_generic_internal_execution():
+    assert not hasattr(HubFacade, "execute_internal")
+    assert hasattr(GitHubWebhookProcessor, "process_closed_pull_request")
+    assert not hasattr(GitHubWebhookProcessor, "execute_internal")
 
 
 def test_github_webhook_requires_valid_signature():

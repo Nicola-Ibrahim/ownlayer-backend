@@ -11,11 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from api.core.errors import raise_application_error
 from backend_settings import BackendSettings
-from hub.application.environments.process_pull_request_closed import ProcessPullRequestClosedCommand
-from hub.contracts import HubFacade
+from hub.contracts import GitHubWebhookProcessor
 
 _MAX_WEBHOOK_BODY_BYTES = 1_048_576
-router = APIRouter()
+router = APIRouter(tags=["source control"])
 
 
 class GitHubWebhookPullRequest(BaseModel):
@@ -69,7 +68,7 @@ async def _read_webhook_body(request: Request) -> bytes:
 async def receive_github_webhook(
     request: Request,
     settings: FromDishka[BackendSettings],
-    module: FromDishka[HubFacade],
+    processor: FromDishka[GitHubWebhookProcessor],
     x_github_event: Annotated[str | None, Header(alias="X-GitHub-Event")] = None,
     x_hub_signature_256: Annotated[str | None, Header(alias="X-Hub-Signature-256")] = None,
     x_github_delivery: Annotated[str | None, Header(alias="X-GitHub-Delivery")] = None,
@@ -102,10 +101,9 @@ async def receive_github_webhook(
     if delivery_id is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST)
 
-    command = ProcessPullRequestClosedCommand(
+    result = await processor.process_closed_pull_request(
         provider_repository_id=str(webhook.repository.id),
         pull_request_number=webhook.pull_request.number,
         delivery_id=delivery_id,
     )
-    result = await module.execute_internal(command)
     return result.on_match(lambda _: {"queued": True}, raise_application_error)

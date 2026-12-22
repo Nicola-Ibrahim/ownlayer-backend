@@ -24,6 +24,7 @@ from hub.application.resources.renew_resource_lease import (
 from hub.application.resources.request_resource import (  # noqa: E501
     RequestResourceHandler,
 )
+from hub.contracts import GitHubWebhookProcessor, HubFacade
 from identity.contracts import AuthenticatedPrincipal
 from shared.db.settings import DatabaseSettings
 
@@ -56,6 +57,10 @@ def test_every_platform_handler_resolves_in_operation_scope_without_database_io(
                     },
                 ) as scope,
             ):
+                webhook_processor = await request_scope.get(GitHubWebhookProcessor)
+                hub_facade = await request_scope.get(HubFacade)
+                assert isinstance(webhook_processor, GitHubWebhookProcessor)
+                assert not hasattr(hub_facade, "execute_internal")
                 repository = await scope.get(ResourceRepository)
                 reader = await scope.get(ResourceReader)
                 for handler in (

@@ -16,13 +16,11 @@ from api.core.errors import error_responses, raise_application_error
 from api.hub.operations.schemas import OperationView
 from hub.application.resources.get_operation import (
     GetOperationQuery,
-    OperationProgressReader,
 )
 from hub.contracts import HubFacade
 
 router = APIRouter()
 
-_POLL_INTERVAL_SECONDS = 1.0
 _MAX_STREAM_SECONDS = 15 * 60
 _TERMINAL_OPERATION_STATUSES = {"succeeded", "failed", "cancelled"}
 
@@ -81,41 +79,38 @@ async def operation_events(
     operation_id: UUID,
     request: Request,
     _credentials: TargetCredentials,
-    progress_reader: FromDishka[OperationProgressReader],
+    module: FromDishka[HubFacade],
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
 ) -> StreamingResponse:
-    initial = await progress_reader.read(operation_id)
+    initial = await module.query(GetOperationQuery(operation_id=operation_id))
     initial.on_match(lambda value: value, raise_application_error)
 
     async def stream() -> AsyncIterator[str]:
         previous_revision = last_event_id
         deadline = asyncio.get_running_loop().time() + _MAX_STREAM_SECONDS
 
-        async with progress_reader.subscribe(operation_id) as subscription:
-            while asyncio.get_running_loop().time() < deadline:
-                if await request.is_disconnected():
-                    return
+        async for result in module.stream_operation_progress(operation_id):
+            if asyncio.get_running_loop().time() >= deadline or await request.is_disconnected():
+                return
 
-                result = await progress_reader.read(operation_id)
-                details = result.on_match(lambda value: value, raise_application_error)
-                snapshot = OperationView.model_validate(details.model_dump())
-                payload = snapshot.model_dump(mode="json")
-                revision = _snapshot_revision(payload)
+            details = result.on_match(lambda value: value, raise_application_error)
+            snapshot = OperationView.model_validate(details)
+            payload = snapshot.model_dump(mode="json")
+            revision = _snapshot_revision(payload)
 
-                if revision != previous_revision:
-                    event_name = (
-                        "operation.terminal"
-                        if snapshot.status in _TERMINAL_OPERATION_STATUSES
-                        else "operation.snapshot"
-                    )
-                    yield _sse_event(event_name, revision, payload)
-                    previous_revision = revision
+            if revision != previous_revision:
+                event_name = (
+                    "operation.terminal"
+                    if snapshot.status in _TERMINAL_OPERATION_STATUSES
+                    else "operation.snapshot"
+                )
+                yield _sse_event(event_name, revision, payload)
+                previous_revision = revision
 
-                if snapshot.status in _TERMINAL_OPERATION_STATUSES:
-                    return
+            if snapshot.status in _TERMINAL_OPERATION_STATUSES:
+                return
 
-                yield ": keep-alive\n\n"
-                await subscription.wait(_POLL_INTERVAL_SECONDS)
+            yield ": keep-alive\n\n"
 
         yield _sse_event(
             "stream.timeout",
