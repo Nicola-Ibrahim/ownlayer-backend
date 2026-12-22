@@ -102,9 +102,11 @@ class SQLAlchemyResourceRepository(ResourceRepository):
             raise ledger_unavailable() from exc
 
     async def get_for_update(
-        self, *, resource_id: UUID, shared_lock: bool = False
+        self, *, resource_id: UUID, project_id: UUID, shared_lock: bool = False
     ) -> DomainResource:
-        statement = select(ResourceRow).where(ResourceRow.id == resource_id)
+        statement = select(ResourceRow).where(
+            ResourceRow.id == resource_id, ResourceRow.project_id == project_id
+        )
         statement = (
             statement.with_for_update(read=True) if shared_lock else statement.with_for_update()
         )

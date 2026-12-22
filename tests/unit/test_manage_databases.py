@@ -39,7 +39,7 @@ def test_connection_handler_requires_cipher_before_sensitive_read():
         asyncio.run(
             GetDatabaseConnectionHandler(
                 ConnectedRepository(), ConnectedRepository(), None
-            ).execute(GetDatabaseConnectionQuery(resource_id=resource_id))
+            ).execute(GetDatabaseConnectionQuery(project_id=_project_id, resource_id=resource_id))
         )
     assert error.value.code == "credentials_unavailable"
 
@@ -88,7 +88,11 @@ def test_database_connection_rejects_virtual_machine_before_reading_credentials(
         asyncio.run(
             GetDatabaseConnectionHandler(
                 ConnectedRepository(), ConnectedRepository(), Cipher()
-            ).execute(GetDatabaseConnectionQuery(resource_id=lifecycle.id))
+            ).execute(
+                GetDatabaseConnectionQuery(
+                    project_id=lifecycle.project_id, resource_id=lifecycle.id
+                )
+            )
         )
     assert error.value.code == "resource_type_unsupported"
 
@@ -118,6 +122,7 @@ def test_connection_encodes_credential_components_without_exposing_repr():
         async def get_for_update(self, **kwargs):
             assert kwargs == {
                 "resource_id": resource_id,
+                "project_id": project_id,
                 "shared_lock": True,
             }
             return lifecycle
@@ -127,6 +132,7 @@ def test_connection_encodes_credential_components_without_exposing_repr():
 
         async def connection(self, **kwargs):
             assert kwargs["resource_id"] == resource_id
+            assert kwargs["project_id"] == project_id
             assert "now" not in kwargs
             return ResourceConnectionSecret(resource_id, b"encrypted", "key-1")
 
@@ -143,7 +149,7 @@ def test_connection_encodes_credential_components_without_exposing_repr():
     result = asyncio.run(
         GetDatabaseConnectionHandler(
             ConnectedRepository(), ConnectedRepository(), Cipher()
-        ).execute(GetDatabaseConnectionQuery(resource_id=resource_id))
+        ).execute(GetDatabaseConnectionQuery(project_id=project_id, resource_id=resource_id))
     )
     assert result.connection_string == ("postgresql://user%40name:pass%3Aword@[::1]:5432/db%2Fname")
     assert "pass:word" not in repr(result)
@@ -188,6 +194,8 @@ def test_missing_connection_secret_is_translated_by_the_handler():
         asyncio.run(
             GetDatabaseConnectionHandler(
                 ConnectedRepository(), ConnectedRepository(), Cipher()
-            ).execute(GetDatabaseConnectionQuery(resource_id=resource_id))
+            ).execute(
+                GetDatabaseConnectionQuery(project_id=lifecycle.project_id, resource_id=resource_id)
+            )
         )
     assert error.value.code == "resource_not_ready"

@@ -35,6 +35,7 @@ class GetResourceQuery(BaseModel, Query[GetResourceResult]):
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
+    project_id: UUID
     resource_id: UUID
 
 
@@ -44,7 +45,7 @@ class GetResourceHandler:
         self.repository = repository
 
     async def execute(self, query: GetResourceQuery) -> GetResourceResult:
-        result = await self.repository.find_resource(query.resource_id)
+        result = await self.repository.find_resource(query.resource_id, project_id=query.project_id)
         if result is None:
             raise resource_not_found()
         return result

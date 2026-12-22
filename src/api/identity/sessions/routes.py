@@ -40,9 +40,14 @@ from identity.contracts import IdentityFacade
 router = APIRouter()
 
 
-@router.get("/me/browser", tags=["identity"], responses=error_responses(400, 401, 403, 503))
+@router.get(
+    "/me/browser",
+    operation_id="get_browser_session",
+    tags=["identity"],
+    responses=error_responses(400, 401, 403, 503),
+)
 @inject
-async def browser_me(
+async def get_browser_session(
     credentials: BrowserIdentity,
     response: Response,
     module: FromDishka[IdentityFacade],
@@ -59,11 +64,7 @@ async def browser_me(
     return view
 
 
-@router.post(
-    "/me/browser/csrf",
-    tags=["identity"],
-    responses=error_responses(400, 401, 403, 503),
-)
+@router.post("/me/browser/csrf", tags=["identity"], responses=error_responses(400, 401, 403, 503))
 @inject
 async def rotate_browser_csrf(
     credentials: BrowserIdentity,
@@ -84,9 +85,14 @@ async def rotate_browser_csrf(
     return view
 
 
-@router.get("/me/sessions", tags=["identity"], responses=error_responses(400, 401, 403, 422, 503))
+@router.get(
+    "/me/sessions",
+    operation_id="list_sessions",
+    tags=["identity"],
+    responses=error_responses(400, 401, 403, 422, 503),
+)
 @inject
-async def sessions(
+async def list_sessions(
     _credentials: BrowserIdentity,
     response: Response,
     module: FromDishka[IdentityFacade],

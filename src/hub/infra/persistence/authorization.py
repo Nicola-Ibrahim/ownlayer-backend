@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hub.infra.persistence.models.build import BuildRow
 from hub.infra.persistence.models.deployments import DeploymentRow
 from hub.infra.persistence.models.environments import EnvironmentInstanceRow
 from hub.infra.persistence.models.resources import Operation, Resource
@@ -77,6 +78,12 @@ async def target_project_id(session: AsyncSession, command_or_query: object) -> 
                 .where(DeploymentRow.id == deployment_id)
                 .with_for_update(read=True)
             ),
+        )
+    build_id = getattr(command_or_query, "build_id", None)
+    if isinstance(build_id, UUID):
+        return cast(
+            UUID | None,
+            await session.scalar(select(BuildRow.project_id).where(BuildRow.id == build_id)),
         )
     instance_id = getattr(command_or_query, "instance_id", None)
     if isinstance(instance_id, UUID):
@@ -150,6 +157,14 @@ async def trusted_ownership_facts(
             )
         )
         return replace(facts, target_exists=exists is not None)
+    build_id = getattr(command_or_query, "build_id", None)
+    if isinstance(build_id, UUID):
+        exists = await session.scalar(
+            select(BuildRow.id)
+            .where(BuildRow.id == build_id, BuildRow.project_id == project_id)
+            .with_for_update(read=True)
+        )
+        return replace(facts, target_exists=exists is not None)
     instance_id = getattr(command_or_query, "instance_id", None)
     if isinstance(instance_id, UUID):
         row = await session.scalar(
@@ -160,6 +175,11 @@ async def trusted_ownership_facts(
             )
             .with_for_update()
         )
+        return replace(
+            facts,
+            owner_id=row.owner_id if row is not None else None,
+            target_exists=row is not None,
+        )
     preparation_id = getattr(command_or_query, "preparation_id", None)
     if isinstance(preparation_id, UUID):
         exists = await session.scalar(
@@ -169,11 +189,6 @@ async def trusted_ownership_facts(
             )
         )
         return replace(facts, target_exists=exists is not None)
-        return replace(
-            facts,
-            owner_id=row.owner_id if row is not None else None,
-            target_exists=row is not None,
-        )
     return facts
 
 
@@ -215,6 +230,23 @@ async def deployment_repository_for_operation(
             select(DeploymentRow.repository_id).where(
                 DeploymentRow.id == deployment_id,
                 DeploymentRow.project_id == project_id,
+            )
+        ),
+    )
+
+
+async def build_repository_for_operation(
+    session: AsyncSession,
+    *,
+    project_id: UUID,
+    build_id: UUID,
+) -> UUID | None:
+    return cast(
+        UUID | None,
+        await session.scalar(
+            select(BuildRow.repository_id).where(
+                BuildRow.id == build_id,
+                BuildRow.project_id == project_id,
             )
         ),
     )

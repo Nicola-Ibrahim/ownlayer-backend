@@ -122,21 +122,9 @@
           "status_url": {
             "title": "Status Url",
             "type": "string"
-          },
-          "work_id": {
-            "format": "uuid",
-            "title": "Work Id",
-            "type": "string"
-          },
-          "work_type": {
-            "const": "resource_operation",
-            "title": "Work Type",
-            "type": "string"
           }
         },
         "required": [
-          "work_id",
-          "work_type",
           "status",
           "status_url",
           "events_url",
@@ -512,6 +500,11 @@
             "title": "Dockerfile Path",
             "type": "string"
           },
+          "repository_id": {
+            "format": "uuid",
+            "title": "Repository Id",
+            "type": "string"
+          },
           "service_id": {
             "anyOf": [
               {
@@ -531,6 +524,7 @@
           }
         },
         "required": [
+          "repository_id",
           "source_commit_sha"
         ],
         "title": "BuildRequest",
@@ -1302,75 +1296,6 @@
           "content"
         ],
         "title": "DeploymentLogsView",
-        "type": "object"
-      },
-      "DeploymentRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "cpu_millis": {
-            "exclusiveMinimum": 0.0,
-            "title": "Cpu Millis",
-            "type": "integer"
-          },
-          "environment": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/DeploymentEnvironmentVariable"
-            },
-            "title": "Environment",
-            "type": "array"
-          },
-          "environment_id": {
-            "format": "uuid",
-            "title": "Environment Id",
-            "type": "string"
-          },
-          "health_check_path": {
-            "maxLength": 1024,
-            "minLength": 1,
-            "title": "Health Check Path",
-            "type": "string"
-          },
-          "health_check_timeout_seconds": {
-            "default": 5,
-            "maximum": 120.0,
-            "minimum": 1.0,
-            "title": "Health Check Timeout Seconds",
-            "type": "integer"
-          },
-          "memory_bytes": {
-            "exclusiveMinimum": 0.0,
-            "title": "Memory Bytes",
-            "type": "integer"
-          },
-          "port": {
-            "maximum": 65535.0,
-            "minimum": 1.0,
-            "title": "Port",
-            "type": "integer"
-          },
-          "service_name": {
-            "maxLength": 63,
-            "minLength": 1,
-            "title": "Service Name",
-            "type": "string"
-          },
-          "target_id": {
-            "pattern": "^[a-z0-9][a-z0-9_-]{0,99}$",
-            "title": "Target Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "environment_id",
-          "target_id",
-          "service_name",
-          "port",
-          "health_check_path",
-          "cpu_millis",
-          "memory_bytes"
-        ],
-        "title": "DeploymentRequest",
         "type": "object"
       },
       "DeploymentSpecification": {
@@ -2388,71 +2313,6 @@
         "title": "MembershipBody",
         "type": "object"
       },
-      "OperationView": {
-        "additionalProperties": false,
-        "properties": {
-          "action": {
-            "enum": [
-              "provision",
-              "delete",
-              "reconcile"
-            ],
-            "title": "Action",
-            "type": "string"
-          },
-          "attempts": {
-            "title": "Attempts",
-            "type": "integer"
-          },
-          "error_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Code"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "next_attempt_at": {
-            "format": "date-time",
-            "title": "Next Attempt At",
-            "type": "string"
-          },
-          "resource_id": {
-            "format": "uuid",
-            "title": "Resource Id",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "pending",
-              "running",
-              "succeeded",
-              "failed",
-              "cancelled"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "resource_id",
-          "action",
-          "status",
-          "attempts",
-          "next_attempt_at"
-        ],
-        "title": "OperationView",
-        "type": "object"
-      },
       "OrganizationAdmissionLimitsBody": {
         "additionalProperties": false,
         "properties": {
@@ -2646,6 +2506,45 @@
         "title": "OrganizationSummary",
         "type": "object"
       },
+      "PersistentDeploymentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "build_id": {
+            "format": "uuid",
+            "title": "Build Id",
+            "type": "string"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "title": "Environment Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "persistent",
+            "title": "Kind",
+            "type": "string"
+          },
+          "repository_id": {
+            "format": "uuid",
+            "title": "Repository Id",
+            "type": "string"
+          },
+          "service_id": {
+            "format": "uuid",
+            "title": "Service Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "repository_id",
+          "service_id",
+          "build_id",
+          "environment_id"
+        ],
+        "title": "PersistentDeploymentRequest",
+        "type": "object"
+      },
       "PostgresOptionView": {
         "additionalProperties": false,
         "properties": {
@@ -2694,69 +2593,6 @@
           "unavailable_reason"
         ],
         "title": "PostgresOptionView",
-        "type": "object"
-      },
-      "PreviewDeploymentRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "cpu_millis": {
-            "exclusiveMinimum": 0.0,
-            "title": "Cpu Millis",
-            "type": "integer"
-          },
-          "environment": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PreviewDeploymentVariableRequest"
-            },
-            "title": "Environment",
-            "type": "array"
-          },
-          "health_check_path": {
-            "maxLength": 1024,
-            "minLength": 1,
-            "title": "Health Check Path",
-            "type": "string"
-          },
-          "health_check_timeout_seconds": {
-            "default": 5,
-            "maximum": 120.0,
-            "minimum": 1.0,
-            "title": "Health Check Timeout Seconds",
-            "type": "integer"
-          },
-          "memory_bytes": {
-            "exclusiveMinimum": 0.0,
-            "title": "Memory Bytes",
-            "type": "integer"
-          },
-          "port": {
-            "maximum": 65535.0,
-            "minimum": 1.0,
-            "title": "Port",
-            "type": "integer"
-          },
-          "service_name": {
-            "maxLength": 63,
-            "minLength": 1,
-            "title": "Service Name",
-            "type": "string"
-          },
-          "target_id": {
-            "pattern": "^[a-z0-9][a-z0-9_-]{0,99}$",
-            "title": "Target Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target_id",
-          "service_name",
-          "port",
-          "health_check_path",
-          "cpu_millis",
-          "memory_bytes"
-        ],
-        "title": "PreviewDeploymentRequest",
         "type": "object"
       },
       "PreviewDeploymentVariableRequest": {
@@ -2865,7 +2701,7 @@
           "deployment": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PreviewDeploymentRequest"
+                "$ref": "#/components/schemas/api__hub__environments__schemas__PreviewDeploymentRequest"
               },
               {
                 "type": "null"
@@ -2889,6 +2725,11 @@
             "title": "Pull Request Number",
             "type": "integer"
           },
+          "repository_id": {
+            "format": "uuid",
+            "title": "Repository Id",
+            "type": "string"
+          },
           "request_id": {
             "format": "uuid",
             "title": "Request Id",
@@ -2896,6 +2737,7 @@
           }
         },
         "required": [
+          "repository_id",
           "environment_definition_id",
           "pull_request_number",
           "request_id",
@@ -3767,6 +3609,71 @@
           "connected"
         ],
         "title": "RepositoryView",
+        "type": "object"
+      },
+      "ResourceOperationView": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "provision",
+              "delete",
+              "reconcile"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "next_attempt_at": {
+            "format": "date-time",
+            "title": "Next Attempt At",
+            "type": "string"
+          },
+          "resource_id": {
+            "format": "uuid",
+            "title": "Resource Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "resource_id",
+          "action",
+          "status",
+          "attempts",
+          "next_attempt_at"
+        ],
+        "title": "ResourceOperationView",
         "type": "object"
       },
       "ResourcePage": {
@@ -4838,9 +4745,15 @@
             "minLength": 1,
             "title": "Ref",
             "type": "string"
+          },
+          "repository_id": {
+            "format": "uuid",
+            "title": "Repository Id",
+            "type": "string"
           }
         },
         "required": [
+          "repository_id",
           "ref"
         ],
         "title": "SourcePreparationRequest",
@@ -5396,6 +5309,156 @@
         ],
         "title": "WorkflowView",
         "type": "object"
+      },
+      "api__hub__delivery__schemas__PreviewDeploymentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "build_id": {
+            "format": "uuid",
+            "title": "Build Id",
+            "type": "string"
+          },
+          "cpu_millis": {
+            "exclusiveMinimum": 0.0,
+            "title": "Cpu Millis",
+            "type": "integer"
+          },
+          "environment": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DeploymentEnvironmentVariable"
+            },
+            "title": "Environment",
+            "type": "array"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "title": "Environment Id",
+            "type": "string"
+          },
+          "health_check_path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Health Check Path",
+            "type": "string"
+          },
+          "health_check_timeout_seconds": {
+            "default": 5,
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Health Check Timeout Seconds",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "preview",
+            "title": "Kind",
+            "type": "string"
+          },
+          "memory_bytes": {
+            "exclusiveMinimum": 0.0,
+            "title": "Memory Bytes",
+            "type": "integer"
+          },
+          "port": {
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "repository_id": {
+            "format": "uuid",
+            "title": "Repository Id",
+            "type": "string"
+          },
+          "service_name": {
+            "maxLength": 63,
+            "minLength": 1,
+            "title": "Service Name",
+            "type": "string"
+          },
+          "target_id": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,99}$",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "repository_id",
+          "build_id",
+          "environment_id",
+          "target_id",
+          "service_name",
+          "port",
+          "health_check_path",
+          "cpu_millis",
+          "memory_bytes"
+        ],
+        "title": "PreviewDeploymentRequest",
+        "type": "object"
+      },
+      "api__hub__environments__schemas__PreviewDeploymentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_millis": {
+            "exclusiveMinimum": 0.0,
+            "title": "Cpu Millis",
+            "type": "integer"
+          },
+          "environment": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PreviewDeploymentVariableRequest"
+            },
+            "title": "Environment",
+            "type": "array"
+          },
+          "health_check_path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Health Check Path",
+            "type": "string"
+          },
+          "health_check_timeout_seconds": {
+            "default": 5,
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Health Check Timeout Seconds",
+            "type": "integer"
+          },
+          "memory_bytes": {
+            "exclusiveMinimum": 0.0,
+            "title": "Memory Bytes",
+            "type": "integer"
+          },
+          "port": {
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "service_name": {
+            "maxLength": 63,
+            "minLength": 1,
+            "title": "Service Name",
+            "type": "string"
+          },
+          "target_id": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,99}$",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "service_name",
+          "port",
+          "health_check_path",
+          "cpu_millis",
+          "memory_bytes"
+        ],
+        "title": "PreviewDeploymentRequest",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -5744,7 +5807,7 @@
     },
     "/api/v1/me/browser": {
       "get": {
-        "operationId": "browser_me_api_v1_me_browser_get",
+        "operationId": "get_browser_session",
         "responses": {
           "200": {
             "content": {
@@ -5802,7 +5865,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Browser Me",
+        "summary": "Get Browser Session",
         "tags": [
           "identity"
         ]
@@ -6030,7 +6093,7 @@
         ]
       },
       "patch": {
-        "operationId": "patch_profile_api_v1_me_profile_patch",
+        "operationId": "update_profile",
         "parameters": [
           {
             "in": "header",
@@ -6119,7 +6182,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Patch Profile",
+        "summary": "Update Profile",
         "tags": [
           "identity"
         ]
@@ -6127,7 +6190,7 @@
     },
     "/api/v1/me/sessions": {
       "get": {
-        "operationId": "sessions_api_v1_me_sessions_get",
+        "operationId": "list_sessions",
         "parameters": [
           {
             "in": "query",
@@ -6241,7 +6304,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Sessions",
+        "summary": "List Sessions",
         "tags": [
           "identity"
         ]
@@ -6337,248 +6400,9 @@
         ]
       }
     },
-    "/api/v1/operations/{operation_id}": {
-      "get": {
-        "operationId": "operation_api_v1_operations__operation_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "operation_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Operation Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Operation",
-        "tags": [
-          "operations"
-        ]
-      }
-    },
-    "/api/v1/operations/{operation_id}/events": {
-      "get": {
-        "description": "Streams the latest committed operation snapshot and subsequent changes. Last-Event-ID suppresses a duplicate snapshot on reconnect. No event history is stored, so reconnecting can skip intermediate states. Access is checked on every poll.",
-        "operationId": "operation_events_api_v1_operations__operation_id__events_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "operation_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Operation Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Last-Event-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Last-Event-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/event-stream": {
-                "examples": {
-                  "snapshot": {
-                    "summary": "Committed operation snapshot",
-                    "value": "id: <revision>\\nevent: operation.snapshot\\ndata: {\"operation_id\":\"...\",\"status\":\"running\"}\\n\\n"
-                  }
-                },
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Server-sent operation status events"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Stream committed operation status snapshots",
-        "tags": [
-          "operations"
-        ]
-      }
-    },
     "/api/v1/organization-invitations": {
       "get": {
-        "operationId": "my_organization_invitations_api_v1_organization_invitations_get",
+        "operationId": "list_my_organization_invitations",
         "responses": {
           "200": {
             "content": {
@@ -6587,7 +6411,7 @@
                   "items": {
                     "$ref": "#/components/schemas/OrganizationInvitationResult"
                   },
-                  "title": "Response My Organization Invitations Api V1 Organization Invitations Get",
+                  "title": "Response List My Organization Invitations",
                   "type": "array"
                 }
               }
@@ -6630,7 +6454,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "My Organization Invitations",
+        "summary": "List My Organization Invitations",
         "tags": [
           "organizations"
         ]
@@ -7444,7 +7268,7 @@
     },
     "/api/v1/organizations/{organization_id}/servers": {
       "get": {
-        "operationId": "list_servers_api_v1_organizations__organization_id__servers_get",
+        "operationId": "list_servers",
         "parameters": [
           {
             "in": "path",
@@ -7465,7 +7289,7 @@
                   "items": {
                     "$ref": "#/components/schemas/CustomerVpsResult"
                   },
-                  "title": "Response List Servers Api V1 Organizations  Organization Id  Servers Get",
+                  "title": "Response List Servers",
                   "type": "array"
                 }
               }
@@ -7534,7 +7358,7 @@
         ]
       },
       "post": {
-        "operationId": "register_server_api_v1_organizations__organization_id__servers_post",
+        "operationId": "register_server",
         "parameters": [
           {
             "in": "path",
@@ -7642,7 +7466,7 @@
     },
     "/api/v1/organizations/{organization_id}/servers/{server_id}": {
       "delete": {
-        "operationId": "disconnect_server_api_v1_organizations__organization_id__servers__server_id__delete",
+        "operationId": "disconnect_server",
         "parameters": [
           {
             "in": "path",
@@ -7748,7 +7572,7 @@
         ]
       },
       "get": {
-        "operationId": "get_server_api_v1_organizations__organization_id__servers__server_id__get",
+        "operationId": "get_server",
         "parameters": [
           {
             "in": "path",
@@ -7846,7 +7670,7 @@
     },
     "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration": {
       "get": {
-        "operationId": "get_server_configuration_api_v1_organizations__organization_id__servers__server_id__configuration_get",
+        "operationId": "get_server_configuration",
         "parameters": [
           {
             "in": "path",
@@ -7940,11 +7764,9 @@
         "tags": [
           "infrastructure"
         ]
-      }
-    },
-    "/api/v1/organizations/{organization_id}/servers/{server_id}/configure": {
+      },
       "post": {
-        "operationId": "configure_server_api_v1_organizations__organization_id__servers__server_id__configure_post",
+        "operationId": "configure_server",
         "parameters": [
           {
             "in": "path",
@@ -8052,7 +7874,7 @@
     },
     "/api/v1/organizations/{organization_id}/servers/{server_id}/verification": {
       "get": {
-        "operationId": "get_server_verification_api_v1_organizations__organization_id__servers__server_id__verification_get",
+        "operationId": "get_server_verification",
         "parameters": [
           {
             "in": "path",
@@ -8146,11 +7968,9 @@
         "tags": [
           "infrastructure"
         ]
-      }
-    },
-    "/api/v1/organizations/{organization_id}/servers/{server_id}/verify": {
+      },
       "post": {
-        "operationId": "verify_server_api_v1_organizations__organization_id__servers__server_id__verify_post",
+        "operationId": "verify_server",
         "parameters": [
           {
             "in": "path",
@@ -8258,7 +8078,7 @@
     },
     "/api/v1/projects": {
       "get": {
-        "operationId": "projects_api_v1_projects_get",
+        "operationId": "list_projects",
         "responses": {
           "200": {
             "content": {
@@ -8267,7 +8087,7 @@
                   "items": {
                     "$ref": "#/components/schemas/ProjectView"
                   },
-                  "title": "Response Projects Api V1 Projects Get",
+                  "title": "Response List Projects",
                   "type": "array"
                 }
               }
@@ -8320,7 +8140,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Projects",
+        "summary": "List Projects",
         "tags": [
           "projects"
         ]
@@ -8328,7 +8148,7 @@
     },
     "/api/v1/projects/{project_id}": {
       "get": {
-        "operationId": "project_api_v1_projects__project_id__get",
+        "operationId": "get_project",
         "parameters": [
           {
             "in": "path",
@@ -8428,7 +8248,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Project",
+        "summary": "Get Project",
         "tags": [
           "projects"
         ]
@@ -8550,9 +8370,746 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/builds": {
+      "get": {
+        "operationId": "list_builds",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BuildView"
+                  },
+                  "title": "Response List Builds",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "List Builds",
+        "tags": [
+          "delivery"
+        ]
+      },
+      "post": {
+        "operationId": "request_build",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildAcceptedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Request Build",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/builds/{build_id}": {
+      "get": {
+        "operationId": "get_build",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Build",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/builds/{build_id}/cancel": {
+      "post": {
+        "operationId": "cancel_build",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildActionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Cancel Build",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/builds/{build_id}/events": {
+      "get": {
+        "description": "Streams committed snapshots from the project and repository scoped Get query. Access is rechecked on every poll; reconnects may skip intermediate states.",
+        "operationId": "stream_build_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent build status snapshots"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Stream build progress",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/builds/{build_id}/logs": {
+      "get": {
+        "operationId": "get_build_logs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildLogsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Build Logs",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/builds/{build_id}/retry": {
+      "post": {
+        "operationId": "retry_build",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildActionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Retry Build",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/catalog": {
       "get": {
-        "operationId": "catalog_api_v1_projects__project_id__catalog_get",
+        "operationId": "list_resource_catalog",
         "parameters": [
           {
             "in": "path",
@@ -8642,7 +9199,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Catalog",
+        "summary": "List Resource Catalog",
         "tags": [
           "catalog"
         ]
@@ -8869,7 +9426,7 @@
     },
     "/api/v1/projects/{project_id}/connectors/{connector_id}/repositories/available": {
       "get": {
-        "operationId": "available_repositories_api_v1_projects__project_id__connectors__connector_id__repositories_available_get",
+        "operationId": "list_available_repositories",
         "parameters": [
           {
             "in": "path",
@@ -8900,7 +9457,7 @@
                   "items": {
                     "$ref": "#/components/schemas/AvailableRepositoryView"
                   },
-                  "title": "Response Available Repositories Api V1 Projects  Project Id  Connectors  Connector Id  Repositories Available Get",
+                  "title": "Response List Available Repositories",
                   "type": "array"
                 }
               }
@@ -8923,7 +9480,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Available Repositories",
+        "summary": "List Available Repositories",
         "tags": [
           "source control"
         ]
@@ -9262,9 +9819,244 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/deployments": {
+      "get": {
+        "operationId": "list_deployments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ManagedDeploymentView"
+                  },
+                  "title": "Response List Deployments",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "List Deployments",
+        "tags": [
+          "delivery"
+        ]
+      },
+      "post": {
+        "operationId": "request_deployment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "persistent": "#/components/schemas/PersistentDeploymentRequest",
+                    "preview": "#/components/schemas/api__hub__delivery__schemas__PreviewDeploymentRequest"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/api__hub__delivery__schemas__PreviewDeploymentRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PersistentDeploymentRequest"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentAcceptedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Request Deployment",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/deployments/{deployment_id}": {
       "delete": {
-        "operationId": "delete_managed_deployment_api_v1_projects__project_id__deployments__deployment_id__delete",
+        "operationId": "delete_deployment",
         "parameters": [
           {
             "in": "path",
@@ -9364,7 +10156,316 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Delete Managed Deployment",
+        "summary": "Delete Deployment",
+        "tags": [
+          "delivery"
+        ]
+      },
+      "get": {
+        "operationId": "get_deployment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedDeploymentView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Deployment",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/deployments/{deployment_id}/events": {
+      "get": {
+        "description": "Streams committed snapshots from the project and repository scoped Get query. Access is rechecked on every poll; reconnects may skip intermediate states.",
+        "operationId": "stream_deployment_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent managed deployment status snapshots"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Stream managed deployment progress",
+        "tags": [
+          "delivery"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/deployments/{deployment_id}/logs": {
+      "get": {
+        "operationId": "get_deployment_logs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentLogsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Deployment Logs",
         "tags": [
           "delivery"
         ]
@@ -9372,7 +10473,7 @@
     },
     "/api/v1/projects/{project_id}/deployments/{deployment_id}/promote": {
       "post": {
-        "operationId": "promote_deployment_api_v1_projects__project_id__deployments__deployment_id__promote_post",
+        "operationId": "promote_deployment",
         "parameters": [
           {
             "in": "path",
@@ -9490,7 +10591,7 @@
     },
     "/api/v1/projects/{project_id}/environment-instances": {
       "get": {
-        "operationId": "environment_instances_api_v1_projects__project_id__environment_instances_get",
+        "operationId": "list_environment_instances",
         "parameters": [
           {
             "in": "path",
@@ -9624,7 +10725,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Environment Instances",
+        "summary": "List Environment Instances",
         "tags": [
           "environments"
         ]
@@ -9738,7 +10839,7 @@
         ]
       },
       "get": {
-        "operationId": "environment_instance_api_v1_projects__project_id__environment_instances__instance_id__get",
+        "operationId": "get_environment_instance",
         "parameters": [
           {
             "in": "path",
@@ -9828,7 +10929,7 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Environment Instance",
+        "summary": "Get Environment Instance",
         "tags": [
           "environments"
         ]
@@ -11216,6 +12317,114 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/preview-environments": {
+      "post": {
+        "operationId": "request_preview_environment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewEnvironmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewEnvironmentAcceptedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Request Preview Environment",
+        "tags": [
+          "environments"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/repositories": {
       "get": {
         "operationId": "list_repositories_api_v1_projects__project_id__repositories_get",
@@ -11731,1595 +12940,6 @@
         ]
       }
     },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/builds": {
-      "get": {
-        "operationId": "list_builds_api_v1_projects__project_id__repositories__repository_id__builds_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/BuildView"
-                  },
-                  "title": "Response List Builds Api V1 Projects  Project Id  Repositories  Repository Id  Builds Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "List Builds",
-        "tags": [
-          "delivery"
-        ]
-      },
-      "post": {
-        "operationId": "request_build_api_v1_projects__project_id__repositories__repository_id__builds_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BuildRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BuildAcceptedView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Request Build",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}": {
-      "get": {
-        "operationId": "get_build_api_v1_projects__project_id__repositories__repository_id__builds__build_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "build_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Build Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BuildView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Get Build",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/cancel": {
-      "post": {
-        "operationId": "cancel_build_api_v1_projects__project_id__repositories__repository_id__builds__build_id__cancel_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "build_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Build Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BuildActionView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Cancel Build",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/deployments": {
-      "post": {
-        "operationId": "request_managed_deployment_api_v1_projects__project_id__repositories__repository_id__builds__build_id__deployments_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "build_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Build Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeploymentRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentAcceptedView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Request Managed Deployment",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/events": {
-      "get": {
-        "description": "Streams committed snapshots from the project and repository scoped Get query. Access is rechecked on every poll; reconnects may skip intermediate states.",
-        "operationId": "build_events_api_v1_projects__project_id__repositories__repository_id__builds__build_id__events_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "build_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Build Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Last-Event-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Last-Event-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Server-sent build status snapshots"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Stream build progress",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/logs": {
-      "get": {
-        "operationId": "get_build_logs_api_v1_projects__project_id__repositories__repository_id__builds__build_id__logs_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "build_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Build Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BuildLogsView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Get Build Logs",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/retry": {
-      "post": {
-        "operationId": "retry_build_api_v1_projects__project_id__repositories__repository_id__builds__build_id__retry_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "build_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Build Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BuildActionView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Retry Build",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/deployments": {
-      "get": {
-        "operationId": "list_deployments_api_v1_projects__project_id__repositories__repository_id__deployments_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/DeploymentView"
-                  },
-                  "title": "Response List Deployments Api V1 Projects  Project Id  Repositories  Repository Id  Deployments Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "List Deployments",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/deployments/{deployment_id}": {
-      "get": {
-        "operationId": "get_deployment_api_v1_projects__project_id__repositories__repository_id__deployments__deployment_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "deployment_id",
-            "required": true,
-            "schema": {
-              "title": "Deployment Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Get Deployment",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/managed-deployments": {
-      "get": {
-        "operationId": "list_managed_deployments_api_v1_projects__project_id__repositories__repository_id__managed_deployments_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ManagedDeploymentView"
-                  },
-                  "title": "Response List Managed Deployments Api V1 Projects  Project Id  Repositories  Repository Id  Managed Deployments Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "List Managed Deployments",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}": {
-      "get": {
-        "operationId": "get_managed_deployment_api_v1_projects__project_id__repositories__repository_id__managed_deployments__deployment_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "deployment_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Deployment Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ManagedDeploymentView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Get Managed Deployment",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}/events": {
-      "get": {
-        "description": "Streams committed snapshots from the project and repository scoped Get query. Access is rechecked on every poll; reconnects may skip intermediate states.",
-        "operationId": "managed_deployment_events_api_v1_projects__project_id__repositories__repository_id__managed_deployments__deployment_id__events_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "deployment_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Deployment Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Last-Event-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Last-Event-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Server-sent managed deployment status snapshots"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Stream managed deployment progress",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}/logs": {
-      "get": {
-        "operationId": "get_managed_deployment_logs_api_v1_projects__project_id__repositories__repository_id__managed_deployments__deployment_id__logs_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "deployment_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Deployment Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentLogsView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Get Managed Deployment Logs",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
     "/api/v1/projects/{project_id}/repositories/{repository_id}/members": {
       "get": {
         "operationId": "list_repository_members_api_v1_projects__project_id__repositories__repository_id__members_get",
@@ -13602,9 +13222,9 @@
         ]
       }
     },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/preview-environments": {
-      "post": {
-        "operationId": "request_preview_environment_api_v1_projects__project_id__repositories__repository_id__preview_environments_post",
+    "/api/v1/projects/{project_id}/repositories/{repository_id}/provider-deployments": {
+      "get": {
+        "operationId": "list_provider_deployments",
         "parameters": [
           {
             "in": "path",
@@ -13627,22 +13247,16 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PreviewEnvironmentRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
-          "202": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PreviewEnvironmentAcceptedView"
+                  "items": {
+                    "$ref": "#/components/schemas/DeploymentView"
+                  },
+                  "title": "Response List Provider Deployments",
+                  "type": "array"
                 }
               }
             },
@@ -13678,25 +13292,15 @@
             },
             "description": "Not Found"
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Validation Error"
           },
           "503": {
             "content": {
@@ -13714,9 +13318,116 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Request Preview Environment",
+        "summary": "List Provider Deployments",
         "tags": [
-          "environments"
+          "delivery"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/repositories/{repository_id}/provider-deployments/{deployment_id}": {
+      "get": {
+        "operationId": "get_provider_deployment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "title": "Deployment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Provider Deployment",
+        "tags": [
+          "delivery"
         ]
       }
     },
@@ -13939,262 +13650,6 @@
           }
         ],
         "summary": "Get Pull Request",
-        "tags": [
-          "source control"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/services/{service_id}/builds/{build_id}/environments/{environment_id}/deployments": {
-      "post": {
-        "operationId": "request_persistent_deployment_api_v1_projects__project_id__repositories__repository_id__services__service_id__builds__build_id__environments__environment_id__deployments_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "service_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Service Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "build_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Build Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "environment_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Environment Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentAcceptedView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Request Persistent Deployment",
-        "tags": [
-          "delivery"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/repositories/{repository_id}/source-preparations": {
-      "post": {
-        "operationId": "request_source_preparation_api_v1_projects__project_id__repositories__repository_id__source_preparations_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "repository_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Repository Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SourcePreparationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SourcePreparationView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Request Source Preparation",
         "tags": [
           "source control"
         ]
@@ -15090,9 +14545,262 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/resource-operations/{operation_id}": {
+      "get": {
+        "operationId": "get_resource_operation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceOperationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Resource Operation",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/resource-operations/{operation_id}/events": {
+      "get": {
+        "description": "Streams the latest committed operation snapshot and subsequent changes. Access is checked on every poll; reconnects may skip intermediate states.",
+        "operationId": "stream_resource_operation_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent operation status events"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Stream committed resource operation status snapshots",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/resources": {
       "get": {
-        "operationId": "resources_api_v1_projects__project_id__resources_get",
+        "operationId": "list_resources",
         "parameters": [
           {
             "in": "path",
@@ -15236,13 +14944,13 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Resources",
+        "summary": "List Resources",
         "tags": [
           "resources"
         ]
       },
       "post": {
-        "operationId": "request_database_api_v1_projects__project_id__resources_post",
+        "operationId": "request_resource",
         "parameters": [
           {
             "in": "path",
@@ -15377,9 +15085,368 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/resources/{resource_id}": {
+      "delete": {
+        "operationId": "delete_resource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedResourceOperation"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Delete Resource",
+        "tags": [
+          "resources"
+        ]
+      },
+      "get": {
+        "operationId": "get_resource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Resource",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/resources/{resource_id}/connection": {
+      "post": {
+        "operationId": "get_database_connection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Database Connection",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/resources/{resource_id}/endpoint": {
       "get": {
-        "operationId": "virtual_machine_endpoint_api_v1_projects__project_id__resources__resource_id__endpoint_get",
+        "operationId": "get_virtual_machine_endpoint",
         "parameters": [
           {
             "in": "path",
@@ -15489,7 +15556,135 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Virtual Machine Endpoint",
+        "summary": "Get Virtual Machine Endpoint",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/resources/{resource_id}/renew": {
+      "post": {
+        "operationId": "renew_resource_lease",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Renew Resource Lease",
         "tags": [
           "resources"
         ]
@@ -15887,9 +16082,117 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/source-preparations": {
+      "post": {
+        "operationId": "request_source_preparation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourcePreparationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcePreparationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Request Source Preparation",
+        "tags": [
+          "source control"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/source-preparations/{preparation_id}": {
       "get": {
-        "operationId": "get_source_preparation_api_v1_projects__project_id__source_preparations__preparation_id__get",
+        "operationId": "get_source_preparation",
         "parameters": [
           {
             "in": "path",
@@ -15987,7 +16290,7 @@
     },
     "/api/v1/projects/{project_id}/summary": {
       "get": {
-        "operationId": "project_summary_api_v1_projects__project_id__summary_get",
+        "operationId": "get_project_summary",
         "parameters": [
           {
             "in": "path",
@@ -16077,456 +16380,9 @@
             "BrowserSession": []
           }
         ],
-        "summary": "Project Summary",
+        "summary": "Get Project Summary",
         "tags": [
           "projects"
-        ]
-      }
-    },
-    "/api/v1/resources/{resource_id}": {
-      "delete": {
-        "operationId": "delete_resource_api_v1_resources__resource_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "resource_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Resource Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AcceptedResourceOperation"
-                }
-              }
-            },
-            "description": "Successful Response",
-            "headers": {
-              "Location": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Delete Resource",
-        "tags": [
-          "resources"
-        ]
-      },
-      "get": {
-        "operationId": "resource_api_v1_resources__resource_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "resource_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Resource Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResourceView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Resource",
-        "tags": [
-          "resources"
-        ]
-      }
-    },
-    "/api/v1/resources/{resource_id}/connection": {
-      "post": {
-        "operationId": "connection_api_v1_resources__resource_id__connection_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "resource_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Resource Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConnectionView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Connection",
-        "tags": [
-          "resources"
-        ]
-      }
-    },
-    "/api/v1/resources/{resource_id}/renew": {
-      "post": {
-        "operationId": "renew_api_v1_resources__resource_id__renew_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "resource_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Resource Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RenewRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResourceView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "security": [
-          {
-            "BrowserSession": []
-          }
-        ],
-        "summary": "Renew",
-        "tags": [
-          "resources"
         ]
       }
     },

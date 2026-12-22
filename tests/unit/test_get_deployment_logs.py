@@ -53,7 +53,7 @@ class DeploymentLogs:
         return self.content
 
 
-def test_deployment_logs_use_project_repository_and_generation_scoped_reader():
+def test_deployment_logs_resolve_repository_from_project_scoped_deployment():
     project_id, repository_id, deployment_id = uuid4(), uuid4(), uuid4()
     deployments = DeploymentReader(result(project_id, repository_id, deployment_id))
     logs = DeploymentLogs("application started\n")
@@ -63,35 +63,29 @@ def test_deployment_logs_use_project_repository_and_generation_scoped_reader():
         handler.execute(
             GetDeploymentLogsQuery(
                 project_id=project_id,
-                repository_id=repository_id,
                 deployment_id=deployment_id,
             )
         )
     )
 
-    expected_scope = {
+    assert deployments.request == {"project_id": project_id, "deployment_id": deployment_id}
+    assert logs.request == {
         "project_id": project_id,
         "repository_id": repository_id,
         "deployment_id": deployment_id,
     }
-    assert deployments.request == expected_scope
-    assert logs.request == expected_scope
     assert deployment_logs.generation == 2
     assert deployment_logs.content == "application started\n"
 
 
-def test_deployment_logs_hide_nonexistent_or_cross_repository_deployments():
+def test_deployment_logs_hide_nonexistent_or_cross_project_deployments():
     deployments = DeploymentReader(None)
     logs = DeploymentLogs("must not be read")
     handler = GetDeploymentLogsHandler(deployments, logs)
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            handler.execute(
-                GetDeploymentLogsQuery(
-                    project_id=uuid4(), repository_id=uuid4(), deployment_id=uuid4()
-                )
-            )
+            handler.execute(GetDeploymentLogsQuery(project_id=uuid4(), deployment_id=uuid4()))
         )
 
     assert error.value.code == "deployment_not_found"

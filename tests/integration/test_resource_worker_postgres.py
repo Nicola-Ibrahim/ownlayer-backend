@@ -74,11 +74,17 @@ def claim(queue, operation_id=None):
 def request_deletion(database, resource_id):
     async def execute():
         async with AsyncSession(database) as session, session.begin():
+            project_id = await session.scalar(
+                select(Resource.project_id).where(Resource.id == resource_id)
+            )
+            assert project_id is not None
             handler = DeleteResourceHandler(
                 SQLAlchemyResourceRepository(session),
                 SQLAlchemyTransactionalOutbox(session),
             )
-            return await handler.execute(DeleteResourceCommand(resource_id=resource_id))
+            return await handler.execute(
+                DeleteResourceCommand(project_id=project_id, resource_id=resource_id)
+            )
 
     async def verify_outbox(result):
         async with AsyncSession(database) as session:

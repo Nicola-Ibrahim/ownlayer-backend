@@ -97,13 +97,12 @@ class SQLAlchemyDeploymentRepository(DeploymentRepository, DeploymentReader, Dep
             raise ledger_unavailable() from error
 
     async def get_result(
-        self, *, project_id: UUID, repository_id: UUID, deployment_id: UUID
+        self, *, project_id: UUID, deployment_id: UUID
     ) -> ManagedDeploymentResult | None:
         try:
             row = await self._session.scalar(
                 select(DeploymentRow).where(
                     DeploymentRow.project_id == project_id,
-                    DeploymentRow.repository_id == repository_id,
                     DeploymentRow.id == deployment_id,
                 )
             )

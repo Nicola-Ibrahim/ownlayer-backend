@@ -113,7 +113,9 @@ class DeleteEnvironmentInstanceHandler:
             ) from error
 
         for resource_id in instance.resource_ids:
-            resource = await self._resources.get_for_update(resource_id=resource_id)
+            resource = await self._resources.get_for_update(
+                resource_id=resource_id, project_id=instance.project_id
+            )
             if (
                 resource.project_id != instance.project_id
                 or resource.environment_id != instance.definition_id

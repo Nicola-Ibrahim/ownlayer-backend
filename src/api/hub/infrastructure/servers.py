@@ -46,6 +46,7 @@ class RegisterServerBody(BaseModel):
 
 @router.post(
     "/organizations/{organization_id}/servers",
+    operation_id="register_server",
     response_model=CustomerVpsResult,
     status_code=201,
     responses=error_responses(400, 401, 403, 409, 422, 503),
@@ -64,6 +65,7 @@ async def register_server(
 
 @router.get(
     "/organizations/{organization_id}/servers",
+    operation_id="list_servers",
     response_model=list[CustomerVpsResult],
     responses=error_responses(401, 403, 404, 503),
 )
@@ -79,6 +81,7 @@ async def list_servers(
 
 @router.get(
     "/organizations/{organization_id}/servers/{server_id}",
+    operation_id="get_server",
     response_model=CustomerVpsResult,
     responses=error_responses(401, 403, 404, 503),
 )
@@ -96,7 +99,8 @@ async def get_server(
 
 
 @router.post(
-    "/organizations/{organization_id}/servers/{server_id}/verify",
+    "/organizations/{organization_id}/servers/{server_id}/verification",
+    operation_id="verify_server",
     response_model=ServerVerificationResult,
     status_code=202,
     responses=error_responses(401, 403, 404, 409, 422, 503),
@@ -116,6 +120,7 @@ async def verify_server(
 
 @router.get(
     "/organizations/{organization_id}/servers/{server_id}/verification",
+    operation_id="get_server_verification",
     response_model=ServerVerificationResult,
     responses=error_responses(401, 403, 404, 503),
 )
@@ -133,7 +138,8 @@ async def get_server_verification(
 
 
 @router.post(
-    "/organizations/{organization_id}/servers/{server_id}/configure",
+    "/organizations/{organization_id}/servers/{server_id}/configuration",
+    operation_id="configure_server",
     response_model=ServerConfigurationResult,
     status_code=202,
     responses=error_responses(401, 403, 404, 409, 422, 503),
@@ -153,6 +159,7 @@ async def configure_server(
 
 @router.get(
     "/organizations/{organization_id}/servers/{server_id}/configuration",
+    operation_id="get_server_configuration",
     response_model=ServerConfigurationResult,
     responses=error_responses(401, 403, 404, 503),
 )
@@ -171,6 +178,7 @@ async def get_server_configuration(
 
 @router.delete(
     "/organizations/{organization_id}/servers/{server_id}",
+    operation_id="disconnect_server",
     response_model=CustomerVpsResult,
     responses=error_responses(401, 403, 404, 409, 422, 503),
 )

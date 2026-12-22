@@ -54,7 +54,8 @@ async def delete_environment_instance(
 
 
 @router.post(
-    "/projects/{project_id}/repositories/{repository_id}/preview-environments",
+    "/projects/{project_id}/preview-environments",
+    operation_id="request_preview_environment",
     response_model=PreviewEnvironmentAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(401, 403, 404, 409, 422, 503),
@@ -63,14 +64,13 @@ async def delete_environment_instance(
 @inject
 async def request_preview_environment(
     project_id: UUID,
-    repository_id: UUID,
     request: PreviewEnvironmentRequest,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> PreviewEnvironmentAcceptedView:
     command = RequestPreviewEnvironmentCommand(
         project_id=project_id,
-        repository_id=repository_id,
+        repository_id=request.repository_id,
         **request.model_dump(),
     )
     result = await module.execute(command)
@@ -82,12 +82,13 @@ async def request_preview_environment(
 
 @router.get(
     "/projects/{project_id}/environment-instances",
+    operation_id="list_environment_instances",
     response_model=EnvironmentInstancePage,
     responses=error_responses(400, 401, 403, 404, 422, 503),
     tags=["environments"],
 )
 @inject
-async def environment_instances(
+async def list_environment_instances(
     project_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
@@ -118,12 +119,13 @@ async def environment_instances(
 
 @router.get(
     "/projects/{project_id}/environment-instances/{instance_id}",
+    operation_id="get_environment_instance",
     response_model=EnvironmentInstanceView,
     responses=error_responses(401, 403, 404, 422, 503),
     tags=["environments"],
 )
 @inject
-async def environment_instance(
+async def get_environment_instance(
     project_id: UUID,
     instance_id: UUID,
     _credentials: ProjectCredentials,

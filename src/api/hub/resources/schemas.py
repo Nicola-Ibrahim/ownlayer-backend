@@ -1,5 +1,6 @@
 """Infrastructure resource and lifecycle HTTP models."""
 
+from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
@@ -42,14 +43,22 @@ class RenewRequest(Contract):
 
 
 class AcceptedResourceOperation(Contract):
-    work_id: UUID
-    work_type: Literal["resource_operation"]
     status: Literal["pending", "running", "succeeded", "failed", "cancelled"]
     status_url: str
     events_url: str
     resource_id: UUID
     operation_id: UUID
     replayed: bool = False
+
+
+class ResourceOperationView(Contract):
+    id: UUID
+    resource_id: UUID
+    action: Literal["provision", "delete", "reconcile"]
+    status: Literal["pending", "running", "succeeded", "failed", "cancelled"]
+    attempts: int
+    next_attempt_at: datetime
+    error_code: str | None = None
 
 
 class ResourceView(Contract):

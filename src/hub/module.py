@@ -60,7 +60,7 @@ from hub.application.projects.get_project import GetProjectReader
 from hub.application.projects.list_project_members import ListProjectMembersReader
 from hub.application.projects.list_projects import ListProjectsReader
 from hub.application.resources.catalog import ApprovedResourceCatalog
-from hub.application.resources.get_operation import OperationProgressReader
+from hub.application.resources.get_resource_operation import OperationProgressReader
 from hub.application.resources.reader import ResourceReader
 from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract

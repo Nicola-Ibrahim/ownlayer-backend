@@ -19,6 +19,7 @@ class RenewResourceLeaseCommand(BaseModel, Command[GetResourceResult]):
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
+    project_id: UUID
     resource_id: UUID
     expected_revision: int
     expires_at: datetime
@@ -30,7 +31,9 @@ class RenewResourceLeaseHandler:
         self.repository = repository
 
     async def execute(self, command: RenewResourceLeaseCommand) -> GetResourceResult:
-        resource = await self.repository.get_for_update(resource_id=command.resource_id)
+        resource = await self.repository.get_for_update(
+            resource_id=command.resource_id, project_id=command.project_id
+        )
         now = await self.repository.current_time()
         try:
             renewed = resource.renew(

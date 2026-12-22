@@ -27,7 +27,6 @@ class GetDeploymentLogsQuery(BaseModel, Query[DeploymentLogsResult]):
     )
 
     project_id: UUID
-    repository_id: UUID
     deployment_id: UUID
 
 
@@ -40,7 +39,6 @@ class GetDeploymentLogsHandler:
     async def execute(self, query: GetDeploymentLogsQuery) -> DeploymentLogsResult:
         deployment = await self._deployments.get_result(
             project_id=query.project_id,
-            repository_id=query.repository_id,
             deployment_id=query.deployment_id,
         )
         if deployment is None:
@@ -49,7 +47,7 @@ class GetDeploymentLogsHandler:
             )
         content = await self._logs.get_logs(
             project_id=query.project_id,
-            repository_id=query.repository_id,
+            repository_id=deployment.repository_id,
             deployment_id=query.deployment_id,
         )
         return DeploymentLogsResult(
@@ -79,26 +77,24 @@ class ManagedDeploymentResult(BaseModel):
     failure_code: str | None
 
 
-class GetManagedDeploymentQuery(BaseModel, Query[ManagedDeploymentResult]):
+class GetDeploymentQuery(BaseModel, Query[ManagedDeploymentResult]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="delivery.deployments.get", resource="repository"
     )
 
     project_id: UUID
-    repository_id: UUID
     deployment_id: UUID
 
 
-@query_handler(GetManagedDeploymentQuery)
-class GetManagedDeploymentHandler:
+@query_handler(GetDeploymentQuery)
+class GetDeploymentHandler:
     def __init__(self, reader: DeploymentReader) -> None:
         self._reader = reader
 
-    async def execute(self, query: GetManagedDeploymentQuery) -> ManagedDeploymentResult:
+    async def execute(self, query: GetDeploymentQuery) -> ManagedDeploymentResult:
         result = await self._reader.get_result(
             project_id=query.project_id,
-            repository_id=query.repository_id,
             deployment_id=query.deployment_id,
         )
         if result is None:
@@ -108,13 +104,13 @@ class GetManagedDeploymentHandler:
         return result
 
 
-class ListManagedDeploymentsResult(BaseModel):
+class ListDeploymentsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[ManagedDeploymentResult, ...]
 
 
-class ListManagedDeploymentsQuery(BaseModel, Query[ListManagedDeploymentsResult]):
+class ListDeploymentsQuery(BaseModel, Query[ListDeploymentsResult]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="delivery.deployments.list", resource="repository"
@@ -125,15 +121,15 @@ class ListManagedDeploymentsQuery(BaseModel, Query[ListManagedDeploymentsResult]
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@query_handler(ListManagedDeploymentsQuery)
-class ListManagedDeploymentsHandler:
+@query_handler(ListDeploymentsQuery)
+class ListDeploymentsHandler:
     def __init__(self, reader: DeploymentReader) -> None:
         self._reader = reader
 
-    async def execute(self, query: ListManagedDeploymentsQuery) -> ListManagedDeploymentsResult:
+    async def execute(self, query: ListDeploymentsQuery) -> ListDeploymentsResult:
         results = await self._reader.list_results(
             project_id=query.project_id,
             repository_id=query.repository_id,
             limit=query.limit,
         )
-        return ListManagedDeploymentsResult(items=results)
+        return ListDeploymentsResult(items=results)

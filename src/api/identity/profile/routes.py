@@ -47,12 +47,13 @@ async def get_profile(
 
 @router.patch(
     "/me/profile",
+    operation_id="update_profile",
     response_model=ProfileResponse,
     tags=["identity"],
     responses=error_responses(400, 401, 403, 422, 503),
 )
 @inject
-async def patch_profile(
+async def update_profile(
     body: UpdateProfileRequest,
     _credentials: BrowserIdentity,
     response: Response,

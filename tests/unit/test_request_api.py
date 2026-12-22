@@ -34,13 +34,13 @@ from hub.application.projects.update_environment_policy import (
     EnvironmentPolicyUpdated,
     UpdateEnvironmentPolicyCommand,
 )
-from hub.application.resources.get_operation import (
-    GetOperationQuery,
-    GetOperationResult,
-)
 from hub.application.resources.get_resource import (
     GetResourceQuery,
     GetResourceResult,
+)
+from hub.application.resources.get_resource_operation import (
+    GetResourceOperationQuery,
+    GetResourceOperationResult,
 )
 from hub.application.resources.list_resources import ListResourcesQuery, ListResourcesResult
 from hub.application.resources.request_resource import (  # noqa: E501
@@ -170,17 +170,17 @@ class FakePlatformQueries:
         resource = self._resource()
         return ListResourcesResult(items=(GetResourceResult(**resource.model_dump()),))
 
-    async def resource(self, actor_id, resource_id) -> GetResourceResult:
+    async def resource(self, actor_id, project_id, resource_id) -> GetResourceResult:
         self._authorize(actor_id)
         self._raise_error("resource")
-        self.calls.append(("resource", actor_id, resource_id))
+        self.calls.append(("resource", actor_id, project_id, resource_id))
         return self._resource()
 
-    async def operation(self, actor_id, operation_id) -> GetOperationResult:
+    async def operation(self, actor_id, operation_id) -> GetResourceOperationResult:
         self._authorize(actor_id)
         self._raise_error("operation")
         self.calls.append(("operation", actor_id, operation_id))
-        return GetOperationResult(
+        return GetResourceOperationResult(
             id=OPERATION_ID,
             resource_id=RESOURCE_ID,
             action="provision",
@@ -256,16 +256,18 @@ class FakePlatformQueries:
                 await self.resources(OWNER_ID, query.project_id, query.after, query.limit)
             )
         if isinstance(query, GetResourceQuery):
-            return Result.ok(await self.resource(OWNER_ID, query.resource_id))
-        if isinstance(query, GetOperationQuery):
+            return Result.ok(await self.resource(OWNER_ID, query.project_id, query.resource_id))
+        if isinstance(query, GetResourceOperationQuery):
             return Result.ok(await self.operation(OWNER_ID, query.operation_id))
         raise AssertionError(type(query))
 
-    async def stream_operation_progress(self, operation_id):
+    async def stream_operation_progress(self, project_id, operation_id):
         self.subscription_calls += 1
         while True:
             await asyncio.sleep(1.0)
-            result = await self.query(GetOperationQuery(operation_id=operation_id))
+            result = await self.query(
+                GetResourceOperationQuery(project_id=project_id, operation_id=operation_id)
+            )
             if result.is_fail:
                 yield result
                 return
@@ -310,15 +312,15 @@ def test_request_resource_returns_accepted_operation_and_forwards_private_inputs
             )
 
         assert response.status_code == 202
-        assert response.headers["location"] == f"/api/v1/operations/{OPERATION_ID}"
+        status_url = f"/api/v1/projects/{PROJECT_ID}/resource-operations/{OPERATION_ID}"
+        events_url = f"{status_url}/events"
+        assert response.headers["location"] == status_url
         assert response.json() == {
-            "work_id": str(OPERATION_ID),
-            "work_type": "resource_operation",
             "resource_id": str(RESOURCE_ID),
             "operation_id": str(OPERATION_ID),
             "status": "pending",
-            "status_url": f"/api/v1/operations/{OPERATION_ID}",
-            "events_url": f"/api/v1/operations/{OPERATION_ID}/events",
+            "status_url": status_url,
+            "events_url": events_url,
             "replayed": False,
         }
         name, actor_id, project_id, command, forwarded_key = queries.calls[0]
@@ -415,8 +417,13 @@ def test_platform_read_routes_return_project_resource_page_and_operation_schemas
             project = client.get(f"/api/v1/projects/{PROJECT_ID}", headers=headers)
             project_summary = client.get(f"/api/v1/projects/{PROJECT_ID}/summary", headers=headers)
             page = client.get(f"/api/v1/projects/{PROJECT_ID}/resources?limit=10", headers=headers)
-            resource = client.get(f"/api/v1/resources/{RESOURCE_ID}", headers=headers)
-            operation = client.get(f"/api/v1/operations/{OPERATION_ID}", headers=headers)
+            resource = client.get(
+                f"/api/v1/projects/{PROJECT_ID}/resources/{RESOURCE_ID}", headers=headers
+            )
+            operation = client.get(
+                f"/api/v1/projects/{PROJECT_ID}/resource-operations/{OPERATION_ID}",
+                headers=headers,
+            )
 
         assert project.status_code == project_summary.status_code == 200
         assert page.status_code == resource.status_code == 200
@@ -540,7 +547,7 @@ def test_operation_events_stream_committed_snapshots_then_terminal_without_open_
         transaction_open = True
         queries._authorize(actor_id)
         queries.calls.append(("operation", actor_id, operation_id))
-        result = GetOperationResult(
+        result = GetResourceOperationResult(
             id=OPERATION_ID,
             resource_id=RESOURCE_ID,
             action="provision",
@@ -557,12 +564,12 @@ def test_operation_events_stream_committed_snapshots_then_terminal_without_open_
     async def sleep(_delay):
         assert transaction_open is False
 
-    monkeypatch.setattr("api.hub.operations.routes.asyncio.sleep", sleep)
+    monkeypatch.setattr("tests.unit.test_request_api.asyncio.sleep", sleep)
     client, container = _client(queries)
     try:
         with client:
             response = client.get(
-                f"/api/v1/operations/{OPERATION_ID}/events",
+                f"/api/v1/projects/{PROJECT_ID}/resource-operations/{OPERATION_ID}/events",
                 headers=browser_headers(),
             )
 

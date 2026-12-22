@@ -580,7 +580,7 @@ asyncio.run(probe())
                 assert response.status_code == 202, "Packaged resource request failed"
                 resource = response.json()["resource_id"]
                 for _ in range(80):
-                    data = client.get("/api/v1/resources/" + resource).json()
+                    data = client.get(f"/api/v1/projects/{project_id}/resources/" + resource).json()
                     if data.get("status") == "ready":
                         break
                     time.sleep(0.5)
@@ -596,16 +596,19 @@ asyncio.run(probe())
                 assert data.get("status") == "ready", "Packaged worker did not provision"
                 assert (
                     client.post(
-                        "/api/v1/resources/" + resource + "/connection", headers=headers
+                        f"/api/v1/projects/{project_id}/resources/" + resource + "/connection",
+                        headers=headers,
                     ).status_code
                     == 200
                 )
                 assert (
-                    client.delete("/api/v1/resources/" + resource, headers=headers).status_code
+                    client.delete(
+                        f"/api/v1/projects/{project_id}/resources/" + resource, headers=headers
+                    ).status_code
                     == 202
                 )
                 for _ in range(40):
-                    data = client.get("/api/v1/resources/" + resource).json()
+                    data = client.get(f"/api/v1/projects/{project_id}/resources/" + resource).json()
                     if data.get("status") == "deleted":
                         break
                     time.sleep(0.5)

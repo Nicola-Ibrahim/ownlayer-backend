@@ -29,7 +29,8 @@ router = APIRouter()
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/builds",
+    "/projects/{project_id}/builds",
+    operation_id="list_builds",
     response_model=list[BuildView],
     responses=error_responses(401, 403, 404, 422, 503),
 )
@@ -50,21 +51,20 @@ async def list_builds(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/builds/{build_id}",
+    "/projects/{project_id}/builds/{build_id}",
+    operation_id="get_build",
     response_model=BuildView,
     responses=error_responses(401, 403, 404, 422, 503),
 )
 @inject
 async def get_build(
     project_id: UUID,
-    repository_id: UUID,
     build_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> BuildView:
     query = GetBuildQuery(
         project_id=project_id,
-        repository_id=repository_id,
         build_id=build_id,
     )
     result = await module.query(query)
@@ -74,21 +74,20 @@ async def get_build(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/logs",
+    "/projects/{project_id}/builds/{build_id}/logs",
+    operation_id="get_build_logs",
     response_model=BuildLogsView,
     responses=error_responses(401, 403, 404, 503),
 )
 @inject
 async def get_build_logs(
     project_id: UUID,
-    repository_id: UUID,
     build_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> BuildLogsView:
     query = GetBuildLogsQuery(
         project_id=project_id,
-        repository_id=repository_id,
         build_id=build_id,
     )
     result = await module.query(query)
@@ -98,21 +97,20 @@ async def get_build_logs(
 
 
 @router.post(
-    "/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/cancel",
+    "/projects/{project_id}/builds/{build_id}/cancel",
+    operation_id="cancel_build",
     response_model=BuildActionView,
     responses=error_responses(401, 403, 404, 409, 422, 503),
 )
 @inject
 async def cancel_build(
     project_id: UUID,
-    repository_id: UUID,
     build_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> BuildActionView:
     command = CancelBuildCommand(
         project_id=project_id,
-        repository_id=repository_id,
         build_id=build_id,
     )
     result = await module.execute(command)
@@ -122,21 +120,20 @@ async def cancel_build(
 
 
 @router.post(
-    "/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/retry",
+    "/projects/{project_id}/builds/{build_id}/retry",
+    operation_id="retry_build",
     response_model=BuildActionView,
     responses=error_responses(401, 403, 404, 409, 422, 503),
 )
 @inject
 async def retry_build(
     project_id: UUID,
-    repository_id: UUID,
     build_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> BuildActionView:
     command = RetryBuildCommand(
         project_id=project_id,
-        repository_id=repository_id,
         build_id=build_id,
     )
     result = await module.execute(command)
@@ -146,7 +143,8 @@ async def retry_build(
 
 
 @router.post(
-    "/projects/{project_id}/repositories/{repository_id}/builds",
+    "/projects/{project_id}/builds",
+    operation_id="request_build",
     response_model=BuildAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(401, 403, 404, 422, 503),
@@ -154,14 +152,13 @@ async def retry_build(
 @inject
 async def request_build(
     project_id: UUID,
-    repository_id: UUID,
     body: BuildRequest,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> BuildAcceptedView:
     command = RequestBuildCommand(
         project_id=project_id,
-        repository_id=repository_id,
+        repository_id=body.repository_id,
         service_id=body.service_id,
         source_commit_sha=body.source_commit_sha,
         dockerfile_path=body.dockerfile_path,

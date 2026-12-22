@@ -27,6 +27,7 @@ class DeleteResourceCommand(BaseModel, Command[ResourceDeletionRequested]):
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
+    project_id: UUID
     resource_id: UUID
 
 
@@ -37,7 +38,9 @@ class DeleteResourceHandler:
         self.outbox = outbox
 
     async def execute(self, command: DeleteResourceCommand) -> ResourceDeletionRequested:
-        resource = await self.repository.get_for_update(resource_id=command.resource_id)
+        resource = await self.repository.get_for_update(
+            resource_id=command.resource_id, project_id=command.project_id
+        )
         now = await self.repository.current_time()
         existing = await self.repository.load_deletion_operation(
             resource_id=resource.id,

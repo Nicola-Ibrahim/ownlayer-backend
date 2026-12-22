@@ -10,7 +10,6 @@ from api.hub.delivery.routes import router as delivery_router
 from api.hub.environments.routes import router as environments_router
 from api.hub.hosting.routes import router as onboarding_router
 from api.hub.infrastructure.routes import router as infrastructure_router
-from api.hub.operations.routes import router as operations_router
 from api.hub.organizations.routes import router as organizations_router
 from api.hub.projects.routes import router as projects_router
 from api.hub.resources.routes import router as resources_router
@@ -52,5 +51,4 @@ hub_router.include_router(environments_router)
 hub_router.include_router(catalog_router)
 hub_router.include_router(resources_router)
 hub_router.include_router(services_router)
-hub_router.include_router(operations_router)
 router.include_router(hub_router)

@@ -82,6 +82,7 @@ class RepositoryMemberView(Contract):
 
 
 class SourcePreparationRequest(Contract):
+    repository_id: UUID
     ref: str = Field(min_length=1, max_length=255)
     application_module: str | None = Field(
         default=None,

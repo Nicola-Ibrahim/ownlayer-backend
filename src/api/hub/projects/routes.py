@@ -32,12 +32,13 @@ router = APIRouter()
 
 @router.get(
     "/projects/{project_id}/summary",
+    operation_id="get_project_summary",
     response_model=GetProjectSummaryResult,
     responses=error_responses(400, 401, 403, 404, 503),
     tags=["projects"],
 )
 @inject
-async def project_summary(
+async def get_project_summary(
     project_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
@@ -128,12 +129,13 @@ async def update_project(
 
 @router.get(
     "/projects/{project_id}",
+    operation_id="get_project",
     response_model=ProjectView,
     responses=error_responses(400, 401, 403, 404, 409, 422, 503),
     tags=["projects"],
 )
 @inject
-async def project(
+async def get_project(
     project_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
@@ -147,12 +149,13 @@ async def project(
 
 @router.get(
     "/projects",
+    operation_id="list_projects",
     response_model=list[ProjectView],
     responses=error_responses(400, 401, 403, 503),
     tags=["projects"],
 )
 @inject
-async def projects(
+async def list_projects(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> list[ProjectView]:

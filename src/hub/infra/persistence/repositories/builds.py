@@ -81,6 +81,15 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 
+    async def get_in_project(self, *, project_id: UUID, build_id: UUID) -> Build | None:
+        try:
+            row = await self._session.scalar(
+                select(BuildRow).where(BuildRow.id == build_id, BuildRow.project_id == project_id)
+            )
+            return None if row is None else build_from_row(row)
+        except SQLAlchemyError as error:
+            raise ledger_unavailable() from error
+
     async def list(self, *, project_id: UUID, repository_id: UUID, limit: int) -> tuple[Build, ...]:
         try:
             rows = await self._session.scalars(

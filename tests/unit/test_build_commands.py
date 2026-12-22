@@ -67,6 +67,11 @@ class BuildRepositoryFake(BuildRepository):
             return self.build
         return None
 
+    async def get_in_project(self, *, project_id, build_id):
+        if self.build.id == build_id and self.build.project_id == project_id:
+            return self.build
+        return None
+
     async def list(self, *, project_id, repository_id, limit):
         return ()
 
@@ -108,7 +113,6 @@ class EnvironmentRepositoryFake:
 def command(build: Build):
     return {
         "project_id": build.project_id,
-        "repository_id": build.repository_id,
         "build_id": build.id,
     }
 
@@ -321,7 +325,7 @@ def test_retry_build_does_not_reopen_an_environment_failed_for_another_reason():
     assert scheduler.scheduled == []
 
 
-def test_retry_build_rejects_another_repository():
+def test_retry_build_rejects_another_project():
     failed = accepted_build().start(
         generation=1,
         provider_reference="remote-build",
@@ -338,7 +342,7 @@ def test_retry_build_rejects_another_repository():
     repository = BuildRepositoryFake(failed)
     scheduler = SchedulerFake()
     data = command(failed)
-    data["repository_id"] = uuid4()
+    data["project_id"] = uuid4()
 
     with pytest.raises(HubApplicationError, match="Build was not found"):
         asyncio.run(

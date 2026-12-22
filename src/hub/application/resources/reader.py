@@ -10,8 +10,8 @@ from hub.application.interfaces.resources import ResourceConnectionSecret
 from hub.domain.resources.resource import ResourceStatus
 
 if TYPE_CHECKING:
-    from hub.application.resources.get_operation import GetOperationResult
     from hub.application.resources.get_resource import GetResourceResult
+    from hub.application.resources.get_resource_operation import GetResourceOperationResult
     from hub.application.resources.list_resources import ListResourcesResult
 
 
@@ -32,10 +32,16 @@ class ResourceReader(ABC):
     ) -> ListResourcesResult: ...
 
     @abstractmethod
-    async def find_resource(self, resource_id: UUID) -> GetResourceResult | None: ...
+    async def find_resource(
+        self, resource_id: UUID, *, project_id: UUID
+    ) -> GetResourceResult | None: ...
 
     @abstractmethod
-    async def find_operation(self, operation_id: UUID) -> GetOperationResult | None: ...
+    async def find_operation(
+        self, operation_id: UUID, *, project_id: UUID
+    ) -> GetResourceOperationResult | None: ...
 
     @abstractmethod
-    async def connection(self, *, resource_id: UUID) -> ResourceConnectionSecret | None: ...
+    async def connection(
+        self, *, project_id: UUID, resource_id: UUID
+    ) -> ResourceConnectionSecret | None: ...

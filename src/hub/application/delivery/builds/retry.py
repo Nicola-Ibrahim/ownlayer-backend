@@ -31,7 +31,6 @@ class RetryBuildCommand(BaseModel, Command[BuildRetried]):
     )
 
     project_id: UUID
-    repository_id: UUID
     build_id: UUID
 
 
@@ -52,10 +51,8 @@ class RetryBuildHandler:
         self._retry_policy = retry_policy
 
     async def execute(self, command: RetryBuildCommand) -> BuildRetried:
-        build = await self._repository.get(
-            project_id=command.project_id,
-            repository_id=command.repository_id,
-            build_id=command.build_id,
+        build = await self._repository.get_in_project(
+            project_id=command.project_id, build_id=command.build_id
         )
         if build is None:
             raise HubApplicationError("build_not_found", "Build was not found", kind="not_found")

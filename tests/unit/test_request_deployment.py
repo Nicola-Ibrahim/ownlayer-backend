@@ -6,8 +6,8 @@ import pytest
 
 from hub.application.delivery.deployments.request import (
     DeploymentVariableInput,
-    RequestDeploymentCommand,
-    RequestDeploymentHandler,
+    RequestPreviewDeploymentCommand,
+    RequestPreviewDeploymentHandler,
 )
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
@@ -180,7 +180,7 @@ def handler_for(project, instance, build, target, capacity=None):
         capacity = DeploymentCapacity(0, 0, 0, target.capacity)
     stores = Stores(project, instance, build, capacity)
     catalog = ApprovedResourceCatalog(targets=(target,))
-    handler = RequestDeploymentHandler(
+    handler = RequestPreviewDeploymentHandler(
         builds=stores.build_repository,
         deployments=stores.deployment_repository,
         environments=stores.environment_repository,
@@ -192,7 +192,7 @@ def handler_for(project, instance, build, target, capacity=None):
 
 
 def command(project, instance, build, target):
-    return RequestDeploymentCommand(
+    return RequestPreviewDeploymentCommand(
         project_id=project.id,
         repository_id=build.repository_id,
         build_id=build.id,

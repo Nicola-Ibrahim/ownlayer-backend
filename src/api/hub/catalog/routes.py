@@ -21,12 +21,13 @@ router = APIRouter()
 
 @router.get(
     "/projects/{project_id}/catalog",
+    operation_id="list_resource_catalog",
     response_model=CatalogResponse,
     responses=error_responses(400, 401, 403, 409, 422, 503),
     tags=["catalog"],
 )
 @inject
-async def catalog(
+async def list_resource_catalog(
     project_id: UUID, _credentials: ProjectCredentials, module: FromDishka[HubFacade]
 ) -> CatalogResponse:
     query = ListCatalogQuery(project_id=project_id)

@@ -22,7 +22,7 @@ from hub.application.delivery.builds.queries import (
     GetBuildQuery,
 )
 from hub.application.delivery.deployments.queries import (
-    GetManagedDeploymentQuery,
+    GetDeploymentQuery,
 )
 from hub.contracts import HubFacade
 
@@ -33,7 +33,8 @@ _POLL_INTERVAL_SECONDS = 1.0
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}/events",
+    "/projects/{project_id}/deployments/{deployment_id}/events",
+    operation_id="stream_deployment_events",
     response_class=StreamingResponse,
     response_model=None,
     responses={
@@ -50,18 +51,16 @@ _POLL_INTERVAL_SECONDS = 1.0
     ),
 )
 @inject
-async def managed_deployment_events(
+async def stream_deployment_events(
     project_id: UUID,
-    repository_id: UUID,
     deployment_id: UUID,
     request: Request,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
 ) -> StreamingResponse:
-    query = GetManagedDeploymentQuery(
+    query = GetDeploymentQuery(
         project_id=project_id,
-        repository_id=repository_id,
         deployment_id=deployment_id,
     )
 
@@ -80,7 +79,8 @@ async def managed_deployment_events(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/events",
+    "/projects/{project_id}/builds/{build_id}/events",
+    operation_id="stream_build_events",
     response_class=StreamingResponse,
     response_model=None,
     responses={
@@ -97,16 +97,15 @@ async def managed_deployment_events(
     ),
 )
 @inject
-async def build_events(
+async def stream_build_events(
     project_id: UUID,
-    repository_id: UUID,
     build_id: UUID,
     request: Request,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
 ) -> StreamingResponse:
-    query = GetBuildQuery(project_id=project_id, repository_id=repository_id, build_id=build_id)
+    query = GetBuildQuery(project_id=project_id, build_id=build_id)
 
     async def fetch_snapshot() -> BuildView:
         result = await module.query(query)

@@ -11,8 +11,8 @@ from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
 )
 from hub.application.projects.get_project_summary import GetProjectSummaryQuery
-from hub.application.resources.get_operation import (
-    GetOperationQuery,
+from hub.application.resources.get_resource_operation import (
+    GetResourceOperationQuery,
     OperationProgressReader,
 )
 from hub.application.services.list_services import ListServicesQuery
@@ -81,13 +81,15 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
         return await self._execute(query)
 
     async def stream_operation_progress(
-        self, operation_id: UUID
+        self, project_id: UUID, operation_id: UUID
     ) -> AsyncIterator[Result[dict[str, JsonValue]]]:
         progress_reader = await self._container.get(OperationProgressReader)
-        async with progress_reader.subscribe(operation_id) as subscription:
+        async with progress_reader.subscribe(project_id, operation_id) as subscription:
             while True:
                 await subscription.wait(1.0)
-                result = await self.query(GetOperationQuery(operation_id=operation_id))
+                result = await self.query(
+                    GetResourceOperationQuery(project_id=project_id, operation_id=operation_id)
+                )
                 if result.is_fail:
                     yield Result.fail(result.failure.error, details=result.failure.details)
                     return

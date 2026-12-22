@@ -440,7 +440,7 @@ class ResourceDeletionRepositoryFake:
     def __init__(self, scenario):
         self.scenario = scenario
 
-    async def get_for_update(self, *, resource_id):
+    async def get_for_update(self, *, resource_id, project_id, shared_lock=False):
         return await self.scenario.get_resource_for_update(resource_id=resource_id)
 
     async def load_deletion_operation(self, **kwargs):

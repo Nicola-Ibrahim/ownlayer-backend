@@ -5,10 +5,10 @@ from uuid import uuid4
 import pytest
 
 from hub.application.delivery.deployments.queries import (
-    GetManagedDeploymentHandler,
-    GetManagedDeploymentQuery,
-    ListManagedDeploymentsHandler,
-    ListManagedDeploymentsQuery,
+    GetDeploymentHandler,
+    GetDeploymentQuery,
+    ListDeploymentsHandler,
+    ListDeploymentsQuery,
     ManagedDeploymentResult,
 )
 from hub.application.shared.errors import HubApplicationError
@@ -50,13 +50,12 @@ class DeploymentReaderStub:
         return (self.value,) if self.value is not None else ()
 
 
-def test_get_managed_deployment_uses_project_repository_scoped_read():
+def test_get_deployment_uses_project_scoped_read():
     deployment = result(endpoint="https://preview.example.test")
     reader = DeploymentReaderStub(deployment)
-    handler = GetManagedDeploymentHandler(reader)
-    query = GetManagedDeploymentQuery(
+    handler = GetDeploymentHandler(reader)
+    query = GetDeploymentQuery(
         project_id=deployment.project_id,
-        repository_id=deployment.repository_id,
         deployment_id=deployment.id,
     )
 
@@ -68,7 +67,6 @@ def test_get_managed_deployment_uses_project_repository_scoped_read():
             "get",
             {
                 "project_id": deployment.project_id,
-                "repository_id": deployment.repository_id,
                 "deployment_id": deployment.id,
             },
         )
@@ -78,8 +76,8 @@ def test_get_managed_deployment_uses_project_repository_scoped_read():
 def test_managed_deployment_list_is_scoped_and_limited():
     deployment = result()
     reader = DeploymentReaderStub(deployment)
-    handler = ListManagedDeploymentsHandler(reader)
-    query = ListManagedDeploymentsQuery(
+    handler = ListDeploymentsHandler(reader)
+    query = ListDeploymentsQuery(
         project_id=deployment.project_id,
         repository_id=deployment.repository_id,
         limit=12,
@@ -100,13 +98,12 @@ def test_managed_deployment_list_is_scoped_and_limited():
     ]
 
 
-def test_get_managed_deployment_returns_not_found_for_other_repository():
+def test_get_deployment_returns_not_found_for_other_project():
     deployment = result()
     reader = DeploymentReaderStub(None)
-    handler = GetManagedDeploymentHandler(reader)
-    query = GetManagedDeploymentQuery(
-        project_id=deployment.project_id,
-        repository_id=deployment.repository_id,
+    handler = GetDeploymentHandler(reader)
+    query = GetDeploymentQuery(
+        project_id=uuid4(),
         deployment_id=deployment.id,
     )
 

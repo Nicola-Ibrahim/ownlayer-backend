@@ -9,9 +9,9 @@ import psycopg
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from hub.application.resources.get_operation import (
-    GetOperationQuery,
-    GetOperationResult,
+from hub.application.resources.get_resource_operation import (
+    GetResourceOperationQuery,
+    GetResourceOperationResult,
     OperationProgressReader,
     OperationProgressSubscription,
 )
@@ -30,13 +30,16 @@ class CurrentOperationProgressReader(OperationProgressReader):
 
     async def read(
         self,
+        project_id: UUID,
         operation_id: UUID,
-    ) -> Result[GetOperationResult]:
-        query = GetOperationQuery(operation_id=operation_id)
+    ) -> Result[GetResourceOperationResult]:
+        query = GetResourceOperationQuery(project_id=project_id, operation_id=operation_id)
         return await self._module.query(query)
 
     @asynccontextmanager
-    async def subscribe(self, operation_id: UUID) -> AsyncIterator[OperationProgressSubscription]:
+    async def subscribe(
+        self, project_id: UUID, operation_id: UUID
+    ) -> AsyncIterator[OperationProgressSubscription]:
         """LISTEN before the initial state read, avoiding a missed-update race."""
         dsn = URL.create(
             "postgresql",

@@ -171,6 +171,9 @@ class BuildRepository(ABC):
     ) -> Build | None: ...
 
     @abstractmethod
+    async def get_in_project(self, *, project_id: UUID, build_id: UUID) -> Build | None: ...
+
+    @abstractmethod
     async def list(
         self, *, project_id: UUID, repository_id: UUID, limit: int
     ) -> tuple[Build, ...]: ...
@@ -527,7 +530,7 @@ class DeploymentReader(ABC):
 
     @abstractmethod
     async def get_result(
-        self, *, project_id: UUID, repository_id: UUID, deployment_id: UUID
+        self, *, project_id: UUID, deployment_id: UUID
     ) -> ManagedDeploymentResult | None: ...
 
     @abstractmethod

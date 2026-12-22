@@ -3,7 +3,7 @@
 import asyncio
 from uuid import uuid4
 
-from hub.application.delivery.deployments.request import RequestDeploymentCommand
+from hub.application.delivery.deployments.request import RequestPreviewDeploymentCommand
 from hub.application.delivery.deployments.request_persistent import (
     RequestPersistentDeploymentCommand,
 )
@@ -38,6 +38,6 @@ def test_equivalent_project_and_deployment_commands_reuse_business_authorization
         authorization_action_for(UpdateEnvironmentPolicyCommand),
     } == {"projects.update"}
     assert {
-        authorization_action_for(RequestDeploymentCommand),
+        authorization_action_for(RequestPreviewDeploymentCommand),
         authorization_action_for(RequestPersistentDeploymentCommand),
     } == {"delivery.deployments.request"}

@@ -33,7 +33,8 @@ router = APIRouter()
 
 
 @router.post(
-    "/projects/{project_id}/repositories/{repository_id}/source-preparations",
+    "/projects/{project_id}/source-preparations",
+    operation_id="request_source_preparation",
     response_model=SourcePreparationView,
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(401, 403, 404, 409, 422, 503),
@@ -41,14 +42,13 @@ router = APIRouter()
 @inject
 async def request_source_preparation(
     project_id: UUID,
-    repository_id: UUID,
     body: SourcePreparationRequest,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> SourcePreparationView:
     command = RequestSourcePreparationCommand(
         project_id=project_id,
-        repository_id=repository_id,
+        repository_id=body.repository_id,
         ref=body.ref,
         application_module=body.application_module,
         dependency_manifest_path=body.dependency_manifest_path,
@@ -62,6 +62,7 @@ async def request_source_preparation(
 
 @router.get(
     "/projects/{project_id}/source-preparations/{preparation_id}",
+    operation_id="get_source_preparation",
     response_model=SourcePreparationView,
     responses=error_responses(401, 403, 404, 503),
 )

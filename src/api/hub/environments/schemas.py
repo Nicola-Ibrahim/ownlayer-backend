@@ -73,6 +73,7 @@ class PreviewDeploymentRequest(Contract):
 
 
 class PreviewEnvironmentRequest(Contract):
+    repository_id: UUID
     environment_definition_id: UUID
     pull_request_number: int = Field(gt=0)
     request_id: UUID

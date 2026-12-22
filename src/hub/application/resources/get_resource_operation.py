@@ -12,7 +12,7 @@ from shared.mediator import AuthorizationMetadata, Query, query_handler
 from shared.result import Result
 
 
-class GetOperationResult(BaseModel):
+class GetResourceOperationResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     id: UUID
@@ -33,31 +33,36 @@ class OperationProgressSubscription(ABC):
 
 class OperationProgressReader(ABC):
     @abstractmethod
-    async def read(self, operation_id: UUID) -> Result[GetOperationResult]: ...
+    async def read(
+        self, project_id: UUID, operation_id: UUID
+    ) -> Result[GetResourceOperationResult]: ...
 
     @abstractmethod
     def subscribe(
-        self, operation_id: UUID
+        self, project_id: UUID, operation_id: UUID
     ) -> AbstractAsyncContextManager[OperationProgressSubscription]: ...
 
 
-class GetOperationQuery(BaseModel, Query[GetOperationResult]):
+class GetResourceOperationQuery(BaseModel, Query[GetResourceOperationResult]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="resources.operations.get", resource="resource"
     )
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
+    project_id: UUID
     operation_id: UUID
 
 
-@query_handler(GetOperationQuery)
-class GetOperationHandler:
+@query_handler(GetResourceOperationQuery)
+class GetResourceOperationHandler:
     def __init__(self, repository: ResourceReader) -> None:
         self.repository = repository
 
-    async def execute(self, query: GetOperationQuery) -> GetOperationResult:
-        result = await self.repository.find_operation(query.operation_id)
+    async def execute(self, query: GetResourceOperationQuery) -> GetResourceOperationResult:
+        result = await self.repository.find_operation(
+            query.operation_id, project_id=query.project_id
+        )
         if result is None:
             raise resource_not_found()
         return result

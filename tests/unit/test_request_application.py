@@ -35,15 +35,15 @@ from hub.application.resources.catalog import (
     ResourceSize,
     VirtualMachineOption,
 )
-from hub.application.resources.get_operation import (
-    GetOperationHandler,
-    GetOperationQuery,
-    GetOperationResult,
-)
 from hub.application.resources.get_resource import (
     GetResourceHandler,
     GetResourceQuery,
     GetResourceResult,
+)
+from hub.application.resources.get_resource_operation import (
+    GetResourceOperationHandler,
+    GetResourceOperationQuery,
+    GetResourceOperationResult,
 )
 from hub.application.resources.idempotency import request_fingerprint
 from hub.application.resources.list_resources import (
@@ -115,7 +115,7 @@ class FakePlatformLedgerRepository:
         self.project: GetProjectResult | None = None
         self.domain_project: Project | None = None
         self.resource: GetResourceResult | None = None
-        self.operation: GetOperationResult | None = None
+        self.operation: GetResourceOperationResult | None = None
 
     async def get(self, project_id):
         self.calls.append(("get", project_id))
@@ -239,11 +239,11 @@ class FakePlatformLedgerRepository:
         self.calls.append(("list_resources", project_id, after, limit, status))
         return ListResourcesResult(items=())
 
-    async def find_resource(self, resource_id):
+    async def find_resource(self, resource_id, *, project_id):
         self.calls.append(("find_resource", resource_id))
         return self.resource
 
-    async def find_operation(self, operation_id):
+    async def find_operation(self, operation_id, *, project_id):
         self.calls.append(("find_operation", operation_id))
         return self.operation
 
@@ -991,10 +991,12 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HubApplicationError):
             await GetProjectHandler(repository).execute(GetProjectQuery(project_id=PROJECT_ID))
         with self.assertRaises(HubApplicationError) as resource_error:
-            await GetResourceHandler(repository).execute(GetResourceQuery(resource_id=RESOURCE_ID))
+            await GetResourceHandler(repository).execute(
+                GetResourceQuery(project_id=PROJECT_ID, resource_id=RESOURCE_ID)
+            )
         with self.assertRaises(HubApplicationError) as operation_error:
-            await GetOperationHandler(repository).execute(
-                GetOperationQuery(operation_id=OPERATION_ID)
+            await GetResourceOperationHandler(repository).execute(
+                GetResourceOperationQuery(project_id=PROJECT_ID, operation_id=OPERATION_ID)
             )
 
         self.assertEqual(

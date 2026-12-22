@@ -18,6 +18,7 @@ class WorkflowView(Contract):
 
 
 class BuildRequest(Contract):
+    repository_id: UUID
     service_id: UUID | None = None
     source_commit_sha: str = Field(pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
     dockerfile_path: str = Field(default="Dockerfile", min_length=1, max_length=255)
@@ -55,7 +56,10 @@ class DeploymentDeletionView(Contract):
     generation: int
 
 
-class DeploymentRequest(Contract):
+class PreviewDeploymentRequest(Contract):
+    kind: Literal["preview"]
+    repository_id: UUID
+    build_id: UUID
     environment_id: UUID
     target_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,99}$")
     service_name: str = Field(min_length=1, max_length=63)
@@ -65,6 +69,14 @@ class DeploymentRequest(Contract):
     cpu_millis: int = Field(gt=0)
     memory_bytes: int = Field(gt=0)
     environment: tuple["DeploymentEnvironmentVariable", ...] = ()
+
+
+class PersistentDeploymentRequest(Contract):
+    kind: Literal["persistent"]
+    repository_id: UUID
+    service_id: UUID
+    build_id: UUID
+    environment_id: UUID
 
 
 class DeploymentEnvironmentVariable(Contract):

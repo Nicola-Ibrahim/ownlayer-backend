@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
+from hub.application.delivery.builds.queries import GetBuildQuery
 from hub.application.delivery.deployments.delete import DeleteDeploymentCommand
 from hub.application.environments.delete_instance import (
     DeleteEnvironmentInstanceCommand,
@@ -440,6 +441,22 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             assert authorization_facts.repository_role == "editor"
             assert authorization_facts.target_exists is True
 
+            build_facts = await facts_reader.read(
+                subject_id=user_id,
+                operation=GetBuildQuery(project_id=project_id, build_id=build.id),
+            )
+            assert build_facts.project_id == project_id
+            assert build_facts.repository_role == "editor"
+            assert build_facts.target_exists is True
+            cross_project_build_facts = await facts_reader.read(
+                subject_id=user_id,
+                operation=GetBuildQuery(project_id=uuid4(), build_id=build.id),
+            )
+            assert cross_project_build_facts.project_id == project_id
+            assert cross_project_build_facts.requested_project_id != project_id
+            assert cross_project_build_facts.repository_role == "editor"
+            assert cross_project_build_facts.target_exists is True
+
             cross_project_facts = await facts_reader.read(
                 subject_id=user_id,
                 operation=DeleteDeploymentCommand(
@@ -506,7 +523,6 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             deployment_reader = SQLAlchemyDeploymentRepository(session)
             managed_result = await deployment_reader.get_result(
                 project_id=project_id,
-                repository_id=repository_id,
                 deployment_id=deployment_id,
             )
             assert restored_environment == environment_state
@@ -549,8 +565,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             )
             assert (
                 await deployment_reader.get_result(
-                    project_id=project_id,
-                    repository_id=uuid4(),
+                    project_id=uuid4(),
                     deployment_id=deployment_id,
                 )
                 is None

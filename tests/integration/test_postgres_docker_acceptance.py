@@ -194,7 +194,9 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 SecureDatabaseCredentialGenerator(),
             )
             assert asyncio.run(restarted.tick())
-            resource_response = client.get(f"/api/v1/resources/{resource_id}", headers=headers)
+            resource_response = client.get(
+                f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
+            )
             assert resource_response.status_code == 200, resource_response.text
             view = resource_response.json()
             assert view["status"] == "ready"
@@ -215,30 +217,36 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             # must persist its new observed endpoint before returning connection info.
             asyncio.run(restarted.reconcile())
             assert asyncio.run(restarted.tick())
-            connection = client.post(f"/api/v1/resources/{resource_id}/connection", headers=headers)
+            connection = client.post(
+                f"/api/v1/projects/{project['project_id']}/resources/{resource_id}/connection",
+                headers=headers,
+            )
             assert connection.status_code == 200
             assert "no-store" in connection.headers["cache-control"]
             assert (
                 foreign_client.post(
-                    f"/api/v1/resources/{resource_id}/connection", headers=foreign_headers
+                    f"/api/v1/projects/{project['project_id']}/resources/{resource_id}/connection",
+                    headers=foreign_headers,
                 ).status_code
                 == 403
             )
             assert (
                 foreign_client.get(
-                    f"/api/v1/resources/{resource_id}", headers=foreign_headers
+                    f"/api/v1/projects/{project['project_id']}/resources/{resource_id}",
+                    headers=foreign_headers,
                 ).status_code
                 == 403
             )
             assert (
                 foreign_client.delete(
-                    f"/api/v1/resources/{resource_id}", headers=foreign_headers
+                    f"/api/v1/projects/{project['project_id']}/resources/{resource_id}",
+                    headers=foreign_headers,
                 ).status_code
                 == 403
             )
             assert (
                 foreign_client.post(
-                    f"/api/v1/resources/{resource_id}/renew",
+                    f"/api/v1/projects/{project['project_id']}/resources/{resource_id}/renew",
                     headers=foreign_headers,
                     json={
                         "expected_revision": view["revision"],
@@ -266,13 +274,17 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             }
             assert (
                 client.post(
-                    f"/api/v1/resources/{resource_id}/renew", json=renewal, headers=headers
+                    f"/api/v1/projects/{project['project_id']}/resources/{resource_id}/renew",
+                    json=renewal,
+                    headers=headers,
                 ).status_code
                 == 200
             )
             assert (
                 client.post(
-                    f"/api/v1/resources/{resource_id}/renew", json=renewal, headers=headers
+                    f"/api/v1/projects/{project['project_id']}/resources/{resource_id}/renew",
+                    json=renewal,
+                    headers=headers,
                 ).status_code
                 == 409
             )
@@ -282,15 +294,22 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                     row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
                 assert asyncio.run(restarted.expire_resources()) == 1
                 assert asyncio.run(restarted.tick())
-            deletion = client.delete(f"/api/v1/resources/{resource_id}", headers=headers)
+            deletion = client.delete(
+                f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
+            )
             assert deletion.status_code == 202
             assert (
-                client.delete(f"/api/v1/resources/{resource_id}", headers=headers).json()
+                client.delete(
+                    f"/api/v1/projects/{project['project_id']}/resources/{resource_id}",
+                    headers=headers,
+                ).json()
                 == deletion.json()
             )
             if cleanup_reason == "explicit":
                 assert asyncio.run(restarted.tick())
-            resource_response = client.get(f"/api/v1/resources/{resource_id}", headers=headers)
+            resource_response = client.get(
+                f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
+            )
             assert resource_response.status_code == 200, resource_response.text
             assert resource_response.json()["status"] == "deleted", resource_response.text
             assert asyncio.run(provider.discover(installation)) == ()

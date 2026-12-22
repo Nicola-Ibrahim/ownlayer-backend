@@ -35,6 +35,7 @@ class GetDatabaseConnectionQuery(BaseModel, Query[DatabaseConnection]):
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
+    project_id: UUID
     resource_id: UUID
 
 
@@ -54,7 +55,7 @@ class GetDatabaseConnectionHandler:
                 "credentials_unavailable", "Resource access is unavailable", kind="unavailable"
             )
         resource = await self.repository.get_for_update(
-            resource_id=query.resource_id, shared_lock=True
+            resource_id=query.resource_id, project_id=query.project_id, shared_lock=True
         )
         if not isinstance(resource.specification, DatabaseSpecification):
             raise HubApplicationError(
@@ -69,7 +70,9 @@ class GetDatabaseConnectionHandler:
             raise HubApplicationError(
                 "resource_not_ready", "Resource access is not available", kind="conflict"
             ) from error
-        secret = await self.reader.connection(resource_id=query.resource_id)
+        secret = await self.reader.connection(
+            project_id=query.project_id, resource_id=query.resource_id
+        )
         if secret is None:
             raise HubApplicationError(
                 "resource_not_ready", "Resource access is not available", kind="conflict"

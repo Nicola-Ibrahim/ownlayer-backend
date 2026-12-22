@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.resources import ResourceRepository
-from hub.application.shared.errors import HubApplicationError, resource_not_found
+from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import ResourceNotReady
 from hub.domain.resources.specification import VirtualMachineSpecification
 from shared.mediator import AuthorizationMetadata, Query, query_handler
@@ -39,10 +39,8 @@ class GetVirtualMachineEndpointHandler:
 
     async def execute(self, query: GetVirtualMachineEndpointQuery) -> VirtualMachineEndpointResult:
         resource = await self._repository.get_for_update(
-            resource_id=query.resource_id, shared_lock=True
+            resource_id=query.resource_id, project_id=query.project_id, shared_lock=True
         )
-        if resource.project_id != query.project_id:
-            raise resource_not_found()
         if not isinstance(resource.specification, VirtualMachineSpecification):
             raise HubApplicationError(
                 "resource_type_unsupported",

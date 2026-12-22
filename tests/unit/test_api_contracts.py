@@ -90,11 +90,13 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
             == 16_384
         )
         assert "private_key" not in spec["components"]["schemas"][response_schema]["properties"]
-        verification_path = "/api/v1/organizations/{organization_id}/servers/{server_id}/verify"
+        verification_path = (
+            "/api/v1/organizations/{organization_id}/servers/{server_id}/verification"
+        )
         assert spec["paths"][verification_path]["post"]["responses"]["202"]
         status_path = "/api/v1/organizations/{organization_id}/servers/{server_id}/verification"
         assert spec["paths"][status_path]["get"]["responses"]["200"]
-        configure_path = "/api/v1/organizations/{organization_id}/servers/{server_id}/configure"
+        configure_path = "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration"
         assert spec["paths"][configure_path]["post"]["responses"]["202"]
         configuration_path = (
             "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration"
@@ -111,14 +113,12 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         ]
         assert ownership_transfer["post"]["responses"]["200"]
         assert spec["paths"]["/api/v1/projects/{project_id}/resources"]["post"]["responses"]["202"]
-        build_path = "/api/v1/projects/{project_id}/repositories/{repository_id}/builds"
+        build_path = "/api/v1/projects/{project_id}/builds"
         build_request_ref = spec["paths"][build_path]["post"]["requestBody"]["content"][
             "application/json"
         ]["schema"]["$ref"].rsplit("/", 1)[-1]
         assert "service_id" in spec["components"]["schemas"][build_request_ref]["properties"]
-        build_path_view = (
-            "/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}"
-        )
+        build_path_view = "/api/v1/projects/{project_id}/builds/{build_id}"
         build_response_ref = spec["paths"][build_path_view]["get"]["responses"]["200"]["content"][
             "application/json"
         ]["schema"]["$ref"].rsplit("/", 1)[-1]
@@ -141,7 +141,7 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         workflow_run_fields = spec["components"]["schemas"][workflow_run_ref]["properties"]
         assert {"operation_id", "build_id"}.issubset(workflow_run_fields)
         provider_deployments_path = (
-            "/api/v1/projects/{project_id}/repositories/{repository_id}/deployments"
+            "/api/v1/projects/{project_id}/repositories/{repository_id}/provider-deployments"
         )
         provider_deployment_ref = spec["paths"][provider_deployments_path]["get"]["responses"][
             "200"
@@ -198,12 +198,12 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         assert spec["paths"][disconnect_delivery_path]["delete"]["responses"]["200"]
         service_schema = spec["components"]["schemas"]["ServiceResult"]["properties"]
         assert "active_releases" in service_schema
-        assert spec["paths"][
-            "/api/v1/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/events"
-        ]["get"]["responses"]["200"]["content"]["text/event-stream"]
-        assert spec["paths"][
-            "/api/v1/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}/events"
-        ]["get"]["responses"]["200"]["content"]["text/event-stream"]
+        assert spec["paths"]["/api/v1/projects/{project_id}/builds/{build_id}/events"]["get"][
+            "responses"
+        ]["200"]["content"]["text/event-stream"]
+        assert spec["paths"]["/api/v1/projects/{project_id}/deployments/{deployment_id}/events"][
+            "get"
+        ]["responses"]["200"]["content"]["text/event-stream"]
         assert (
             spec["paths"]["/api/v1/projects/{project_id}/resources"]["post"]["responses"]["202"][
                 "headers"
@@ -215,9 +215,9 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         ]["200"].get("headers", {})
         assert (
             "Location"
-            in spec["paths"]["/api/v1/resources/{resource_id}"]["delete"]["responses"]["202"][
-                "headers"
-            ]
+            in spec["paths"]["/api/v1/projects/{project_id}/resources/{resource_id}"]["delete"][
+                "responses"
+            ]["202"]["headers"]
         )
         assert client.get("/health/ready").status_code == 503
 
@@ -229,11 +229,60 @@ def test_hub_routes_inherit_credential_processing_except_signed_webhook():
         ("/api/v1/projects/{project_id}", "get"),
         ("/api/v1/organizations/{organization_id}/members", "get"),
         ("/api/v1/projects/{project_id}/resources", "post"),
-        ("/api/v1/projects/{project_id}/repositories/{repository_id}/builds", "post"),
+        ("/api/v1/projects/{project_id}/builds", "post"),
     )
     for path, method in protected_operations:
         assert specification["paths"][path][method]["security"] == [{"BrowserSession": []}]
     assert specification["paths"]["/api/v1/webhooks/github"]["post"].get("security") is None
+
+
+def test_business_api_paths_have_unique_operation_ids_and_no_legacy_aliases():
+    specification = configured_app().openapi()
+    operations = [
+        operation
+        for path in specification["paths"].values()
+        for operation in path.values()
+        if isinstance(operation, dict) and "operationId" in operation
+    ]
+    operation_ids = [operation["operationId"] for operation in operations]
+    assert len(operation_ids) == len(set(operation_ids))
+    assert all(operation_id for operation_id in operation_ids)
+    assert any(operation_id == "list_resource_catalog" for operation_id in operation_ids)
+    assert any(operation_id == "list_available_repositories" for operation_id in operation_ids)
+    assert any(operation_id == "list_my_organization_invitations" for operation_id in operation_ids)
+
+    paths = specification["paths"]
+    assert "/api/v1/resources/{resource_id}" not in paths
+    assert "/api/v1/operations/{operation_id}" not in paths
+    assert "/api/v1/projects/{project_id}/resources/{resource_id}" in paths
+    assert "/api/v1/projects/{project_id}/resource-operations/{operation_id}" in paths
+    assert "/api/v1/projects/{project_id}/builds/{build_id}" in paths
+    assert "/api/v1/projects/{project_id}/deployments/{deployment_id}" in paths
+    assert (
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/provider-deployments" in paths
+    )
+
+    build_request = paths["/api/v1/projects/{project_id}/builds"]["post"]
+    body_schema = build_request["requestBody"]["content"]["application/json"]["schema"]
+    assert body_schema["$ref"].endswith("/BuildRequest")
+    build_filter = paths["/api/v1/projects/{project_id}/builds"]["get"]["parameters"]
+    assert any(parameter["name"] == "repository_id" for parameter in build_filter)
+    build_detail = paths["/api/v1/projects/{project_id}/builds/{build_id}"]["get"]
+    assert not any(parameter["name"] == "repository_id" for parameter in build_detail["parameters"])
+    deployment_detail = paths["/api/v1/projects/{project_id}/deployments/{deployment_id}"]["get"]
+    assert not any(
+        parameter["name"] == "repository_id" for parameter in deployment_detail["parameters"]
+    )
+
+    deployment_request = paths["/api/v1/projects/{project_id}/deployments"]["post"]
+    request_schema = deployment_request["requestBody"]["content"]["application/json"]["schema"]
+    assert request_schema["discriminator"]["propertyName"] == "kind"
+    assert {"preview", "persistent"} == set(request_schema["discriminator"]["mapping"])
+
+    resource_acceptance_schema = specification["components"]["schemas"]["AcceptedResourceOperation"]
+    assert "operation_id" in resource_acceptance_schema["properties"]
+    assert "work_id" not in resource_acceptance_schema["properties"]
+    assert "work_type" not in resource_acceptance_schema["properties"]
 
 
 def test_customer_terraform_api_is_disabled_until_execution_is_enabled():

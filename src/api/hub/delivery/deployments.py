@@ -5,6 +5,7 @@ from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Query, status
+from pydantic import Field
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
@@ -12,9 +13,10 @@ from api.hub.delivery.schemas import (
     DeploymentAcceptedView,
     DeploymentDeletionView,
     DeploymentLogsView,
-    DeploymentRequest,
     DeploymentView,
     ManagedDeploymentView,
+    PersistentDeploymentRequest,
+    PreviewDeploymentRequest,
     PromoteDeploymentRequest,
 )
 from hub.application.delivery.deployments.delete import DeleteDeploymentCommand
@@ -25,32 +27,38 @@ from hub.application.delivery.deployments.provider_queries import (
 )
 from hub.application.delivery.deployments.queries import (
     GetDeploymentLogsQuery,
-    GetManagedDeploymentQuery,
-    ListManagedDeploymentsQuery,
+    GetDeploymentQuery,
+    ListDeploymentsQuery,
 )
-from hub.application.delivery.deployments.request import RequestDeploymentCommand
+from hub.application.delivery.deployments.request import (
+    DeploymentAccepted,
+    DeploymentVariableInput,
+    RequestPreviewDeploymentCommand,
+)
 from hub.application.delivery.deployments.request_persistent import (
     RequestPersistentDeploymentCommand,
 )
 from hub.contracts import HubFacade
+from shared.mediator import Command
 
 router = APIRouter()
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/managed-deployments",
+    "/projects/{project_id}/deployments",
+    operation_id="list_deployments",
     response_model=list[ManagedDeploymentView],
     responses=error_responses(401, 403, 404, 422, 503),
 )
 @inject
-async def list_managed_deployments(
+async def list_deployments(
     project_id: UUID,
     repository_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[ManagedDeploymentView]:
-    query = ListManagedDeploymentsQuery(
+    query = ListDeploymentsQuery(
         project_id=project_id,
         repository_id=repository_id,
         limit=limit,
@@ -65,21 +73,20 @@ async def list_managed_deployments(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}",
+    "/projects/{project_id}/deployments/{deployment_id}",
+    operation_id="get_deployment",
     response_model=ManagedDeploymentView,
     responses=error_responses(401, 403, 404, 422, 503),
 )
 @inject
-async def get_managed_deployment(
+async def get_deployment(
     project_id: UUID,
-    repository_id: UUID,
     deployment_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> ManagedDeploymentView:
-    query = GetManagedDeploymentQuery(
+    query = GetDeploymentQuery(
         project_id=project_id,
-        repository_id=repository_id,
         deployment_id=deployment_id,
     )
     result = await module.query(query)
@@ -90,21 +97,20 @@ async def get_managed_deployment(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/managed-deployments/{deployment_id}/logs",
+    "/projects/{project_id}/deployments/{deployment_id}/logs",
+    operation_id="get_deployment_logs",
     response_model=DeploymentLogsView,
     responses=error_responses(401, 403, 404, 422, 503),
 )
 @inject
-async def get_managed_deployment_logs(
+async def get_deployment_logs(
     project_id: UUID,
-    repository_id: UUID,
     deployment_id: UUID,
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentLogsView:
     query = GetDeploymentLogsQuery(
         project_id=project_id,
-        repository_id=repository_id,
         deployment_id=deployment_id,
     )
     result = await module.query(query)
@@ -116,12 +122,13 @@ async def get_managed_deployment_logs(
 
 @router.delete(
     "/projects/{project_id}/deployments/{deployment_id}",
+    operation_id="delete_deployment",
     response_model=DeploymentDeletionView,
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(401, 403, 404, 409, 422, 503),
 )
 @inject
-async def delete_managed_deployment(
+async def delete_deployment(
     project_id: UUID,
     deployment_id: UUID,
     _credentials: ProjectCredentials,
@@ -136,56 +143,48 @@ async def delete_managed_deployment(
 
 
 @router.post(
-    "/projects/{project_id}/repositories/{repository_id}/builds/{build_id}/deployments",
+    "/projects/{project_id}/deployments",
+    operation_id="request_deployment",
     response_model=DeploymentAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(401, 403, 404, 409, 422, 503),
 )
 @inject
-async def request_managed_deployment(
+async def request_deployment(
     project_id: UUID,
-    repository_id: UUID,
-    build_id: UUID,
-    request: DeploymentRequest,
+    request: Annotated[
+        PreviewDeploymentRequest | PersistentDeploymentRequest,
+        Field(discriminator="kind"),
+    ],
     _credentials: ProjectCredentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentAcceptedView:
-    command = RequestDeploymentCommand(
-        project_id=project_id,
-        repository_id=repository_id,
-        build_id=build_id,
-        **request.model_dump(),
-    )
-    result = await module.execute(command)
-    return result.on_match(
-        lambda value: DeploymentAcceptedView.model_validate(value.model_dump()),
-        raise_application_error,
-    )
-
-
-@router.post(
-    "/projects/{project_id}/repositories/{repository_id}/services/{service_id}/builds/{build_id}/environments/{environment_id}/deployments",
-    response_model=DeploymentAcceptedView,
-    status_code=status.HTTP_202_ACCEPTED,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
-)
-@inject
-async def request_persistent_deployment(
-    project_id: UUID,
-    repository_id: UUID,
-    service_id: UUID,
-    build_id: UUID,
-    environment_id: UUID,
-    _credentials: ProjectCredentials,
-    module: FromDishka[HubFacade],
-) -> DeploymentAcceptedView:
-    command = RequestPersistentDeploymentCommand(
-        project_id=project_id,
-        repository_id=repository_id,
-        service_id=service_id,
-        build_id=build_id,
-        environment_id=environment_id,
-    )
+    command: Command[DeploymentAccepted]
+    if isinstance(request, PreviewDeploymentRequest):
+        command = RequestPreviewDeploymentCommand(
+            project_id=project_id,
+            repository_id=request.repository_id,
+            build_id=request.build_id,
+            environment_id=request.environment_id,
+            target_id=request.target_id,
+            service_name=request.service_name,
+            port=request.port,
+            health_check_path=request.health_check_path,
+            health_check_timeout_seconds=request.health_check_timeout_seconds,
+            cpu_millis=request.cpu_millis,
+            memory_bytes=request.memory_bytes,
+            environment=tuple(
+                DeploymentVariableInput(**item.model_dump()) for item in request.environment
+            ),
+        )
+    else:
+        command = RequestPersistentDeploymentCommand(
+            project_id=project_id,
+            repository_id=request.repository_id,
+            service_id=request.service_id,
+            build_id=request.build_id,
+            environment_id=request.environment_id,
+        )
     result = await module.execute(command)
     return result.on_match(
         lambda value: DeploymentAcceptedView.model_validate(value.model_dump()),
@@ -195,6 +194,7 @@ async def request_persistent_deployment(
 
 @router.post(
     "/projects/{project_id}/deployments/{deployment_id}/promote",
+    operation_id="promote_deployment",
     response_model=DeploymentAcceptedView,
     status_code=status.HTTP_202_ACCEPTED,
     responses=error_responses(401, 403, 404, 409, 422, 503),
@@ -220,12 +220,13 @@ async def promote_deployment(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/deployments",
+    "/projects/{project_id}/repositories/{repository_id}/provider-deployments",
+    operation_id="list_provider_deployments",
     response_model=list[DeploymentView],
     responses=error_responses(401, 403, 404, 503),
 )
 @inject
-async def list_deployments(
+async def list_provider_deployments(
     project_id: UUID,
     repository_id: UUID,
     _credentials: ProjectCredentials,
@@ -242,12 +243,13 @@ async def list_deployments(
 
 
 @router.get(
-    "/projects/{project_id}/repositories/{repository_id}/deployments/{deployment_id}",
+    "/projects/{project_id}/repositories/{repository_id}/provider-deployments/{deployment_id}",
+    operation_id="get_provider_deployment",
     response_model=DeploymentView,
     responses=error_responses(401, 403, 404, 503),
 )
 @inject
-async def get_deployment(
+async def get_provider_deployment(
     project_id: UUID,
     repository_id: UUID,
     deployment_id: str,

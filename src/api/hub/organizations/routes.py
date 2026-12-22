@@ -210,12 +210,13 @@ async def transfer_organization_ownership(
 
 @router.get(
     "/organization-invitations",
+    operation_id="list_my_organization_invitations",
     response_model=list[OrganizationInvitationResult],
     responses=error_responses(401, 403, 503),
     tags=["organizations"],
 )
 @inject
-async def my_organization_invitations(
+async def list_my_organization_invitations(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> list[OrganizationInvitationResult]:

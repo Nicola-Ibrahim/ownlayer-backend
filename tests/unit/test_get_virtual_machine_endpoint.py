@@ -65,7 +65,15 @@ class ConnectedRepository:
         self.value = value
 
     async def get_for_update(self, **kwargs) -> Resource:
-        assert kwargs == {"resource_id": self.value.id, "shared_lock": True}
+        if kwargs["project_id"] != self.value.project_id:
+            raise HubApplicationError(
+                "resource_not_found", "Resource was not found", kind="not_found"
+            )
+        assert kwargs == {
+            "resource_id": self.value.id,
+            "project_id": self.value.project_id,
+            "shared_lock": True,
+        }
         return self.value
 
     async def current_time(self) -> datetime:

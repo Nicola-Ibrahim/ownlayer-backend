@@ -6,6 +6,8 @@ Ownlayer is a Python modular monolith with Identity and Hub bounded contexts, a 
 
 | View | Documentation |
 | --- | --- |
+| Public API route and handler map | [API execution map](api/route-map.md) |
+| Removed endpoint migration | [Frontend API migration](api/frontend-migration.md) |
 | Domain boundaries | [Bounded contexts](architecture/bounded-contexts.md) |
 | Command and query execution | [Application execution](architecture/application-execution.md) |
 | Dependency lifetimes | [Dependency injection](architecture/dependency-injection.md) |

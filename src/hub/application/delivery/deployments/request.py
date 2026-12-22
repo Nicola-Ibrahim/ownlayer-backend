@@ -55,7 +55,7 @@ class DeploymentVariableInput(BaseModel):
         return self
 
 
-class RequestDeploymentCommand(BaseModel, Command[DeploymentAccepted]):
+class RequestPreviewDeploymentCommand(BaseModel, Command[DeploymentAccepted]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="delivery.deployments.request", resource="repository"
@@ -75,14 +75,14 @@ class RequestDeploymentCommand(BaseModel, Command[DeploymentAccepted]):
     environment: tuple[DeploymentVariableInput, ...] = ()
 
     @model_validator(mode="after")
-    def require_unique_environment_names(self) -> "RequestDeploymentCommand":
+    def require_unique_environment_names(self) -> "RequestPreviewDeploymentCommand":
         if len({variable.name for variable in self.environment}) != len(self.environment):
             raise ValueError("Deployment environment variable names must be unique")
         return self
 
 
-@command_handler(RequestDeploymentCommand)
-class RequestDeploymentHandler:
+@command_handler(RequestPreviewDeploymentCommand)
+class RequestPreviewDeploymentHandler:
     def __init__(
         self,
         builds: BuildRepository,
@@ -99,7 +99,7 @@ class RequestDeploymentHandler:
         self._outbox = outbox
         self._catalog = catalog
 
-    async def execute(self, command: RequestDeploymentCommand) -> DeploymentAccepted:
+    async def execute(self, command: RequestPreviewDeploymentCommand) -> DeploymentAccepted:
         project = await self._projects.get(command.project_id)
         if project is None:
             raise HubApplicationError(

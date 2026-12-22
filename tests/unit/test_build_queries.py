@@ -36,6 +36,16 @@ class BuildReaderFake:
             None,
         )
 
+    async def get_in_project(self, *, project_id, build_id):
+        return next(
+            (
+                build
+                for build in self.builds
+                if build.project_id == project_id and build.id == build_id
+            ),
+            None,
+        )
+
     async def list(self, *, project_id, repository_id, limit):
         self.list_request = (project_id, repository_id, limit)
         return tuple(
@@ -72,7 +82,7 @@ def build(*, project_id=None, repository_id=None) -> Build:
     )
 
 
-def test_get_build_is_scoped_to_project_and_repository():
+def test_get_build_is_scoped_to_project_and_build():
     project_id, repository_id = uuid4(), uuid4()
     accepted = build(project_id=project_id, repository_id=repository_id)
     reader = BuildReaderFake((accepted,))
@@ -82,7 +92,6 @@ def test_get_build_is_scoped_to_project_and_repository():
         handler.execute(
             GetBuildQuery(
                 project_id=project_id,
-                repository_id=repository_id,
                 build_id=accepted.id,
             )
         )
@@ -93,21 +102,13 @@ def test_get_build_is_scoped_to_project_and_repository():
     assert result.artifact_digest is None
 
 
-def test_get_build_does_not_expose_a_build_under_another_repository():
-    project_id, repository_id = uuid4(), uuid4()
+def test_get_build_does_not_expose_a_build_under_another_project():
+    project_id = uuid4()
     accepted = build(project_id=project_id, repository_id=uuid4())
     handler = GetBuildHandler(BuildReaderFake((accepted,)))
 
     with pytest.raises(HubApplicationError, match="Build was not found"):
-        asyncio.run(
-            handler.execute(
-                GetBuildQuery(
-                    project_id=project_id,
-                    repository_id=repository_id,
-                    build_id=accepted.id,
-                )
-            )
-        )
+        asyncio.run(handler.execute(GetBuildQuery(project_id=uuid4(), build_id=accepted.id)))
 
 
 def test_list_builds_uses_project_repository_and_bounded_limit():
@@ -134,7 +135,6 @@ def test_get_build_logs_is_project_and_repository_scoped():
         GetBuildLogsHandler(reader, reader).execute(
             GetBuildLogsQuery(
                 project_id=project_id,
-                repository_id=repository_id,
                 build_id=accepted.id,
             )
         )
@@ -146,7 +146,7 @@ def test_get_build_logs_is_project_and_repository_scoped():
     assert reader.log_request == (project_id, repository_id, accepted.id)
 
 
-def test_get_build_logs_rejects_builds_outside_the_repository():
+def test_get_build_logs_rejects_builds_outside_the_project():
     accepted = build()
     reader = BuildReaderFake((accepted,))
 
@@ -154,8 +154,7 @@ def test_get_build_logs_rejects_builds_outside_the_repository():
         asyncio.run(
             GetBuildLogsHandler(reader, reader).execute(
                 GetBuildLogsQuery(
-                    project_id=accepted.project_id,
-                    repository_id=uuid4(),
+                    project_id=uuid4(),
                     build_id=accepted.id,
                 )
             )

@@ -22,7 +22,7 @@ class HubFacade(ABC):
 
     @abstractmethod
     def stream_operation_progress(
-        self, operation_id: UUID
+        self, project_id: UUID, operation_id: UUID
     ) -> AsyncIterator[Result[dict[str, JsonValue]]]: ...
 
 

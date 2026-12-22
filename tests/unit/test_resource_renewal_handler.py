@@ -43,6 +43,7 @@ def test_lease_renewal_orchestrates_domain_transition_and_persistence() -> None:
     repository.current_time.return_value = now + timedelta(minutes=5)
     repository.save_renewal.return_value = None
     command = RenewResourceLeaseCommand(
+        project_id=lifecycle.project_id,
         resource_id=lifecycle.id,
         expected_revision=1,
         expires_at=now + timedelta(hours=1),
@@ -57,6 +58,7 @@ def test_lease_renewal_orchestrates_domain_transition_and_persistence() -> None:
     assert renewed.lease.expires_at == now + timedelta(hours=1)
     repository.get_for_update.assert_awaited_once_with(
         resource_id=lifecycle.id,
+        project_id=lifecycle.project_id,
     )
     repository.save_renewal.assert_awaited_once_with(renewed)
 
@@ -68,6 +70,7 @@ def test_lease_renewal_maps_revision_conflict_without_persisting() -> None:
     repository.get_for_update.return_value = lifecycle
     repository.current_time.return_value = now
     command = RenewResourceLeaseCommand(
+        project_id=lifecycle.project_id,
         resource_id=lifecycle.id,
         expected_revision=ResourceRevision(2).value,
         expires_at=now + timedelta(hours=1),
@@ -87,6 +90,7 @@ def test_delete_handler_applies_domain_transition_before_durable_persistence() -
     repository.current_time.return_value = now
     repository.load_deletion_operation.return_value = None
     command = DeleteResourceCommand(
+        project_id=lifecycle.project_id,
         resource_id=lifecycle.id,
     )
 
@@ -125,7 +129,7 @@ def test_repeated_delete_does_not_persist_or_schedule_an_already_pending_operati
 
     result = asyncio.run(
         DeleteResourceHandler(repository, scheduler).execute(
-            DeleteResourceCommand(resource_id=lifecycle.id)
+            DeleteResourceCommand(project_id=lifecycle.project_id, resource_id=lifecycle.id)
         )
     )
 

@@ -48,10 +48,11 @@ router = APIRouter()
 
 @router.get(
     "/projects/{project_id}/connectors/{connector_id}/repositories/available",
+    operation_id="list_available_repositories",
     response_model=list[AvailableRepositoryView],
 )
 @inject
-async def available_repositories(
+async def list_available_repositories(
     project_id: UUID,
     connector_id: UUID,
     _credentials: ProjectCredentials,

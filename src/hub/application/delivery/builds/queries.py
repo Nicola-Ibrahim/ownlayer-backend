@@ -68,7 +68,6 @@ class GetBuildQuery(BaseModel, Query[BuildResult]):
     )
 
     project_id: UUID
-    repository_id: UUID
     build_id: UUID
 
 
@@ -78,10 +77,8 @@ class GetBuildHandler:
         self._repository = repository
 
     async def execute(self, query: GetBuildQuery) -> BuildResult:
-        build = await self._repository.get(
-            project_id=query.project_id,
-            repository_id=query.repository_id,
-            build_id=query.build_id,
+        build = await self._repository.get_in_project(
+            project_id=query.project_id, build_id=query.build_id
         )
         if build is None:
             raise HubApplicationError("build_not_found", "Build was not found", kind="not_found")
@@ -103,7 +100,6 @@ class GetBuildLogsQuery(BaseModel, Query[BuildLogsResult]):
     )
 
     project_id: UUID
-    repository_id: UUID
     build_id: UUID
 
 
@@ -114,16 +110,14 @@ class GetBuildLogsHandler:
         self._logs = logs
 
     async def execute(self, query: GetBuildLogsQuery) -> BuildLogsResult:
-        build = await self._builds.get(
-            project_id=query.project_id,
-            repository_id=query.repository_id,
-            build_id=query.build_id,
+        build = await self._builds.get_in_project(
+            project_id=query.project_id, build_id=query.build_id
         )
         if build is None:
             raise HubApplicationError("build_not_found", "Build was not found", kind="not_found")
         content = await self._logs.get_logs(
             project_id=query.project_id,
-            repository_id=query.repository_id,
+            repository_id=build.repository_id,
             build_id=query.build_id,
         )
         return BuildLogsResult(
