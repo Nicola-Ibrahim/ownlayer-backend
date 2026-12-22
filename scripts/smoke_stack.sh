@@ -6,6 +6,11 @@ unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES
 # Keep this infrastructure-only smoke stack independent of any developer .env
 # file or GitHub authorization while leaving runtime validation strict.
 export BACKEND_GITHUB_CALLBACK_URL=
+# PostgreSQL and Redis are only accessed on the private Compose network. Let
+# Docker choose host ports so this isolated stack cannot collide with a local
+# development instance or another service.
+export POSTGRES_HOST_PORT=0
+export TASKIQ_REDIS_HOST_PORT=0
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 workspace="$(mktemp -d)"

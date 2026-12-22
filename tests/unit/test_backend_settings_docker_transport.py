@@ -15,6 +15,7 @@ from hub.domain.resources.target import TargetCapability
 from hub.module import HubModule
 from shared.mediator import HandlerRegistry
 from worker.composition import WorkerBackendSettings
+from worker.infrastructure_settings import InfrastructureWorkerSettings
 from worker.providers import ApplicationWorkerProvider
 
 
@@ -108,6 +109,17 @@ def test_customer_server_credential_key_is_optional_but_paired_and_has_safe_key_
     )
     assert configured.customer_server_credential_key is not None
     assert configured.customer_server_credential_key_id == "customer-ssh-v1"
+    assert not configured.customer_server_execution_enabled
+    enabled = BackendSettings(
+        **values(
+            customer_server_credential_key=credential_key,
+            customer_server_credential_key_id="customer-ssh-v1",
+            customer_server_execution_enabled=True,
+        )
+    )
+    assert enabled.customer_server_execution_enabled
+    with pytest.raises(ValidationError, match="Enabled customer server execution"):
+        BackendSettings(**values(customer_server_execution_enabled=True))
     with pytest.raises(ValidationError, match="configured together"):
         BackendSettings(**values(customer_server_credential_key=credential_key))
     with pytest.raises(ValidationError, match="key ID is invalid"):
@@ -117,6 +129,37 @@ def test_customer_server_credential_key_is_optional_but_paired_and_has_safe_key_
                 customer_server_credential_key_id="invalid key id",
             )
         )
+
+
+def test_infrastructure_worker_server_capability_must_have_decryption_key():
+    assert not InfrastructureWorkerSettings().customer_server_execution_enabled
+    key = Fernet.generate_key().decode()
+    enabled = InfrastructureWorkerSettings(
+        customer_server_execution_enabled=True,
+        customer_server_credential_key=key,
+        customer_server_credential_key_id="customer-ssh-v1",
+    )
+    assert enabled.customer_server_execution_enabled
+    with pytest.raises(ValidationError, match="requires the credential key"):
+        InfrastructureWorkerSettings(customer_server_execution_enabled=True)
+
+
+def test_aws_connection_credentials_are_optional_but_must_be_complete():
+    default = BackendSettings(**values())
+    assert default.aws_connection_access_key_id is None
+    configured = BackendSettings(
+        **values(
+            aws_connection_access_key_id="verification-access-key",
+            aws_connection_secret_access_key="verification-secret-key",
+            aws_connection_session_token="verification-session-token",
+        )
+    )
+    assert configured.aws_connection_access_key_id is not None
+    assert configured.aws_connection_secret_access_key is not None
+    with pytest.raises(ValidationError, match="must be configured together"):
+        BackendSettings(**values(aws_connection_access_key_id="incomplete"))
+    with pytest.raises(ValidationError, match="session token requires access key"):
+        BackendSettings(**values(aws_connection_session_token="incomplete"))
 
 
 def test_docker_target_identity_is_operator_configurable() -> None:

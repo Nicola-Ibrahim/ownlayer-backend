@@ -123,6 +123,10 @@ x-api-settings: &api-settings
   BACKEND_TOKEN_PEPPER:
   BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
   BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
+  BACKEND_AWS_CONNECTION_ACCESS_KEY_ID:
+  BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY:
+  BACKEND_AWS_CONNECTION_SESSION_TOKEN:
   BACKEND_GITHUB_APP_SLUG:
   BACKEND_GITHUB_CLIENT_ID:
   BACKEND_GITHUB_CLIENT_SECRET:
@@ -156,8 +160,11 @@ x-worker-provider-settings: &worker-provider-settings
 x-application-worker-settings: &application-worker-settings
   TASKIQ_RECOVERY_REARM_SECONDS:
 
-x-backend-image: &backend-image
-  image: ${BACKEND_IMAGE:-ownlayer/backend:local}
+x-api-image: &api-image
+  image: ${API_IMAGE:-ownlayer/api:local}
+
+x-worker-image: &worker-image
+  image: ${WORKER_IMAGE:-ownlayer/worker:local}
 
 x-process: &process-settings
   <<: *application-security
@@ -206,7 +213,7 @@ services:
       retries: 10
 
   migrate:
-    <<: [*process-settings, *backend-image]
+    <<: [*process-settings, *api-image]
     restart: "no"
     environment:
       <<: *database-settings
@@ -239,11 +246,11 @@ services:
       retries: 5
 
   api:
-    <<: [*process-settings, *backend-image]
+    <<: [*process-settings, *api-image]
     build:
       context: .
       dockerfile: Dockerfile
-      target: backend-runtime
+      target: api-runtime
     stop_grace_period: 30s
     environment:
       <<: [*database-settings, *backend-settings, *api-settings]
@@ -270,8 +277,14 @@ services:
       start_period: 10s
 
   worker:
-    <<: [*process-settings, *backend-image]
+    <<: [*process-settings, *worker-image]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker-runtime
     stop_grace_period: 60s
+    group_add:
+      - "${DOCKER_SOCKET_GID:-0}"
     environment:
       <<:
         [
@@ -281,7 +294,26 @@ services:
           *application-worker-settings,
           *broker-settings,
         ]
-    command: ["taskiq", "worker", "worker.runtime:broker"]
+    command:
+      [
+        "taskiq",
+        "worker",
+        "--workers",
+        "1",
+        "--max-async-tasks",
+        "10",
+        "--max-prefetch",
+        "0",
+        "--ack-type",
+        "when_saved",
+        "--wait-tasks-timeout",
+        "60",
+        "--shutdown-timeout",
+        "60",
+        "worker.runtime:broker",
+      ]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -295,7 +327,7 @@ services:
       start_period: 30s
 
   scheduler:
-    <<: [*process-settings, *backend-image]
+    <<: [*process-settings, *worker-image]
     stop_grace_period: 30s
     environment:
       <<: *broker-settings
@@ -311,7 +343,7 @@ services:
       start_period: 30s
 
   outbox-relay:
-    <<: [*process-settings, *backend-image]
+    <<: [*process-settings, *worker-image]
     stop_grace_period: 30s
     environment:
       <<: [*database-settings, *broker-settings]
@@ -347,8 +379,31 @@ services:
       <<: [*database-settings, *broker-settings]
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+      BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       BACKEND_TERRAFORM_EXECUTION_ENABLED:
-    command: ["taskiq", "worker", "worker.infrastructure_runtime:broker"]
+      AWS_ACCESS_KEY_ID:
+      AWS_SECRET_ACCESS_KEY:
+      AWS_SESSION_TOKEN:
+      AWS_REGION:
+      AWS_DEFAULT_REGION:
+    command:
+      [
+        "taskiq",
+        "worker",
+        "--workers",
+        "1",
+        "--max-async-tasks",
+        "2",
+        "--max-prefetch",
+        "0",
+        "--ack-type",
+        "when_saved",
+        "--wait-tasks-timeout",
+        "60",
+        "--shutdown-timeout",
+        "60",
+        "worker.infrastructure_runtime:broker",
+      ]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -362,7 +417,7 @@ services:
       start_period: 30s
 
   infrastructure-scheduler:
-    <<: [*process-settings, *backend-image]
+    <<: [*process-settings, *worker-image]
     profiles: [infrastructure]
     stop_grace_period: 30s
     environment:

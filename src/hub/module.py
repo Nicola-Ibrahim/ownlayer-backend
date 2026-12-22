@@ -195,7 +195,8 @@ class HubModule(Provider):
     @provide(scope=Scope.APP, provides=ServerCredentialCipher | None)
     def server_credential_cipher(self, settings: BackendSettings) -> ServerCredentialCipher | None:
         if (
-            settings.customer_server_credential_key is None
+            not settings.customer_server_execution_enabled
+            or settings.customer_server_credential_key is None
             or settings.customer_server_credential_key_id is None
         ):
             return None
@@ -213,8 +214,20 @@ class HubModule(Provider):
         return OpenSshVpsVerifier()
 
     @provide(scope=Scope.APP, provides=AwsConnectionVerifier)
-    def aws_connection_verifier(self) -> AwsConnectionVerifier:
-        return AwsCustomerAccountVerifier()
+    def aws_connection_verifier(self, settings: BackendSettings) -> AwsConnectionVerifier:
+        access_key_id = settings.aws_connection_access_key_id
+        secret_access_key = settings.aws_connection_secret_access_key
+        credentials = None
+        if access_key_id is not None and secret_access_key is not None:
+            credentials = {
+                "aws_access_key_id": access_key_id.get_secret_value(),
+                "aws_secret_access_key": secret_access_key.get_secret_value(),
+            }
+            if settings.aws_connection_session_token is not None:
+                credentials["aws_session_token"] = (
+                    settings.aws_connection_session_token.get_secret_value()
+                )
+        return AwsCustomerAccountVerifier(base_credentials=credentials)
 
     @provide(scope=Scope.APP)
     def approved_catalog(self, settings: BackendSettings) -> ApprovedResourceCatalog:

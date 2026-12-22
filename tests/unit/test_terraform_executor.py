@@ -75,7 +75,7 @@ def test_docker_build_context_includes_the_customer_terraform_blueprint() -> Non
     assert "!src/" in dockerignore
     assert "!src/**" in dockerignore
     assert "**/build" in dockerignore
-    infrastructure_stage = dockerfile.split("FROM backend-runtime AS infrastructure-runtime", 1)[1]
+    infrastructure_stage = dockerfile.split("FROM python-base AS infrastructure-runtime", 1)[1]
     assert (
         "COPY src/worker/templates/terraform/aws-customer-vps/1.0.0/ "
         "/app/worker/templates/terraform/aws-customer-vps/1.0.0/"
@@ -84,7 +84,7 @@ def test_docker_build_context_includes_the_customer_terraform_blueprint() -> Non
         "COPY src/worker/templates/ansible/customer-vps/1.0.0/ "
         "/app/worker/templates/ansible/customer-vps/1.0.0/"
     ) in infrastructure_stage
-    assert "FROM backend-runtime AS infrastructure-runtime" in dockerfile
+    assert "FROM python-base AS infrastructure-runtime" in dockerfile
 
 
 def test_plan_summary_returns_only_allowlisted_resource_actions(tmp_path: Path) -> None:

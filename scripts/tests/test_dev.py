@@ -34,10 +34,14 @@ class DeveloperCommandTests(unittest.TestCase):
         mock = self.root / "bin/docker"
         mock.write_text(
             '#!/bin/sh\nprintf "%s\\n" "$*" >> "$DOCKER_TEST_LOG"\n'
+            'if [ "$1" = compose ]; then printf "local-images:%s:%s:%s\\n" '
+            '"$API_IMAGE" "$WORKER_IMAGE" "$INFRASTRUCTURE_WORKER_IMAGE" '
+            '>> "$DOCKER_TEST_LOG"; fi\n'
             'if [ "$1" = info ]; then exit "${DOCKER_TEST_INFO:-0}"; fi\n'
             'if [ "$1" = volume ]; then exit 0; fi\n'
             'case " $* " in *" config --format json "*) '
-            'printf \'{"services":{"api":{"image":"ownlayer/backend:local"},'
+            'printf \'{"services":{"api":{"image":"ownlayer/api:local"},'
+            '"worker":{"image":"ownlayer/worker:local"},'
             '"opa":{"image":"ownlayer/opa:local"}}}\\n\';; esac\n'
             "exit 0\n"
         )
@@ -60,7 +64,10 @@ class DeveloperCommandTests(unittest.TestCase):
             '>> "$DOPPLER_TEST_LOG"\n'
             '  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done\n'
             '  [ "$#" -gt 0 ] && shift\n'
-            '  exec "$@"\n'
+            "  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED="
+            '"${DOPPLER_TEST_CUSTOMER_SERVER_ENABLED:-false}" '
+            'BACKEND_TERRAFORM_EXECUTION_ENABLED="${DOPPLER_TEST_TERRAFORM_ENABLED:-false}" '
+            'exec "$@"\n'
             "fi\n"
             'if [ "$1" = login ]; then exit "${DOPPLER_TEST_LOGIN:-0}"; fi\n'
             "exit 0\n"
@@ -135,6 +142,11 @@ class DeveloperCommandTests(unittest.TestCase):
             "--project-name devops-hub up --build",
             calls,
         )
+        self.assertIn(
+            "local-images:ownlayer/api:local:ownlayer/worker:local:"
+            "ownlayer/infrastructure-worker:local",
+            calls,
+        )
         self.assertIn("--env-file /dev/null", calls)
         self.assertNotIn("build --tag", calls)
         doppler_calls = (self.root / "doppler.calls").read_text()
@@ -153,14 +165,24 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertFalse(self.log.exists())
         self.assertFalse((self.root / ".env").exists())
 
-    def test_backend_image_uses_non_root_user_and_packages_taskiq_entrypoints(self):
+    def test_api_and_worker_images_use_non_root_users_and_package_taskiq_entrypoints(self):
         dockerfile = (SOURCE.parent / "Dockerfile").read_text()
         package_config = (SOURCE.parent / "pyproject.toml").read_text()
         self.assertIn("USER 10001:10001", dockerfile)
-        self.assertIn("FROM python-base AS backend-runtime", dockerfile)
-        self.assertIn("FROM backend-runtime AS infrastructure-runtime", dockerfile)
+        self.assertIn("FROM python-base AS api-runtime", dockerfile)
+        self.assertIn("FROM python-base AS worker-runtime", dockerfile)
+        self.assertIn("FROM python-base AS infrastructure-runtime", dockerfile)
         self.assertIn("FROM openpolicyagent/opa:1.0.1-static AS opa-runtime", dockerfile)
         self.assertIn('CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]', dockerfile)
+        self.assertIn('"--max-async-tasks", "10"', dockerfile)
+        self.assertIn('"--max-async-tasks", "2"', dockerfile)
+        self.assertIn('"--max-prefetch", "0"', dockerfile)
+        self.assertIn('"--ack-type", "when_saved"', dockerfile)
+        self.assertIn('"--wait-tasks-timeout", "60"', dockerfile)
+        compose = (SOURCE.parent / "compose.yaml").read_text()
+        self.assertIn('"worker.runtime:broker"', compose)
+        self.assertIn('"worker.infrastructure_runtime:broker"', compose)
+        self.assertEqual(compose.count('"--max-async-tasks"'), 2)
         self.assertNotIn("ENTRYPOINT", dockerfile)
         self.assertNotIn("util-linux", dockerfile)
         self.assertNotIn("setpriv", dockerfile)
@@ -171,6 +193,26 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.log.read_text()
         self.assertIn("--profile infrastructure up --build", calls)
+
+    def test_smoke_stack_uses_ephemeral_database_and_redis_host_ports(self):
+        smoke = (SOURCE / "smoke_stack.sh").read_text()
+        self.assertIn("export POSTGRES_HOST_PORT=0", smoke)
+        self.assertIn("export TASKIQ_REDIS_HOST_PORT=0", smoke)
+
+    def test_enabled_infrastructure_capabilities_require_the_infrastructure_profile(self):
+        for setting in (
+            {"DOPPLER_TEST_CUSTOMER_SERVER_ENABLED": "true"},
+            {"DOPPLER_TEST_TERRAFORM_ENABLED": "true"},
+        ):
+            self.log.unlink(missing_ok=True)
+            result = self.run_command("up", **setting)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("up --infrastructure", result.stderr)
+            self.assertFalse(self.log.exists())
+
+            result = self.run_command("up", "--infrastructure", **setting)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("--profile infrastructure up --build", self.log.read_text())
 
     def test_clean_is_preview_first_and_refuses_symlink(self):
         cache = self.root / ".pytest_cache"

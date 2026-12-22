@@ -28,6 +28,7 @@ from hub.application.interfaces.infrastructure import (
     VpsVerificationError,
     VpsVerificationProvider,
 )
+from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.infrastructure.server import (
     CustomerServerStatus,
@@ -285,7 +286,7 @@ def test_server_verification_is_persisted_and_scheduled_durably():
     repository.key_id = cipher.key_id
     verifications = FakeServerVerificationRepository()
     scheduler = FakeServerVerificationScheduler()
-    handler = VerifyServerHandler(repository, verifications, scheduler)
+    handler = VerifyServerHandler(repository, verifications, scheduler, cipher)
     command = VerifyServerCommand(organization_id=server.organization_id, server_id=server.id)
 
     result = asyncio.run(handler.execute(command))
@@ -301,6 +302,21 @@ def test_server_verification_is_persisted_and_scheduled_durably():
     assert repeated.operation_id == result.operation_id
     assert len(verifications.operations) == 1
     assert len(scheduler.scheduled) == 1
+
+
+def test_server_verification_rejects_disabled_capability_before_persisting_work():
+    repository = FakeCustomerVpsRepository()
+    verifications = FakeServerVerificationRepository()
+    scheduler = FakeServerVerificationScheduler()
+    handler = VerifyServerHandler(repository, verifications, scheduler, None)
+
+    with pytest.raises(HubApplicationError, match="not enabled"):
+        asyncio.run(
+            handler.execute(VerifyServerCommand(organization_id=uuid4(), server_id=uuid4()))
+        )
+
+    assert verifications.operations == {}
+    assert scheduler.scheduled == []
 
 
 def test_server_verification_domain_fences_claims_and_retries_with_a_bound():

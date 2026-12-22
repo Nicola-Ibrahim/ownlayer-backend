@@ -1,6 +1,26 @@
 #!/usr/bin/env bash
 # Local Compose operations and interactive service routing.
 
+require_infrastructure_profile_when_enabled() {
+  local enabled server_enabled terraform_enabled
+  enabled="$(doppler run --config dev --preserve-env=false -- bash -c \
+    'printf "%s\\n%s\\n" "${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}" "${BACKEND_TERRAFORM_EXECUTION_ENABLED:-false}"')" \
+    || { fail 'Could not read infrastructure capability settings from Doppler.'; return 1; }
+  IFS=$' \t\n' read -r server_enabled terraform_enabled <<< "${enabled//$'\n'/ }"
+  case "$server_enabled" in
+    true|True|TRUE|1|yes|Yes|YES|on|On|ON|t|T|y|Y) ;;
+    *) server_enabled=false ;;
+  esac
+  case "$terraform_enabled" in
+    true|True|TRUE|1|yes|Yes|YES|on|On|ON|t|T|y|Y) ;;
+    *) terraform_enabled=false ;;
+  esac
+  if [[ "$server_enabled" == true || "$terraform_enabled" == true ]]; then
+    fail 'Doppler enables customer infrastructure execution. Start with `scripts/dev.sh up --infrastructure`.'
+    return 1
+  fi
+}
+
 docker_start() {
   local with_infrastructure=false
   if [[ $# -eq 1 && "$1" == '--infrastructure' ]]; then
@@ -10,6 +30,9 @@ docker_start() {
     return $?
   fi
   require_doppler_ready || return 1
+  if [[ "$with_infrastructure" != true ]]; then
+    require_infrastructure_profile_when_enabled || return 1
+  fi
   require_local_docker || return 1
   if [[ "$with_infrastructure" == true ]]; then
     local_compose --profile infrastructure up --build

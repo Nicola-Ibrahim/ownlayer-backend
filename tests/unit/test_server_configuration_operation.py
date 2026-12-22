@@ -181,6 +181,25 @@ def test_configure_server_handler_requires_verified_target_and_schedules_operati
     assert scheduler.scheduled == [(result.operation_id, NOW)]
 
 
+def test_configure_server_rejects_disabled_capability_before_loading_server() -> None:
+    class UnavailableRepository:
+        def __getattr__(self, _name):
+            raise AssertionError("disabled server execution must not access persistence")
+
+    handler = ConfigureServerHandler(
+        UnavailableRepository(),  # type: ignore[arg-type]
+        UnavailableRepository(),  # type: ignore[arg-type]
+        UnavailableRepository(),  # type: ignore[arg-type]
+        None,
+        Ed25519DeploymentKeyGenerator(),
+    )
+
+    with pytest.raises(HubApplicationError, match="not enabled"):
+        asyncio.run(
+            handler.execute(ConfigureServerCommand(organization_id=uuid4(), server_id=uuid4()))
+        )
+
+
 def test_configure_server_is_idempotent_after_a_successful_runtime_install() -> None:
     verified_server = CustomerVps.register(
         server_id=uuid4(),
@@ -232,7 +251,7 @@ def test_configure_server_is_idempotent_after_a_successful_runtime_install() -> 
         Servers(),
         Configurations(),
         Scheduler(),
-        None,
+        FernetServerCredentialCipher(Fernet.generate_key().decode(), "key-1"),
         Ed25519DeploymentKeyGenerator(),
     )
 
@@ -280,7 +299,7 @@ def test_configure_server_handler_rejects_unverified_vps_without_scheduling() ->
         Servers(),
         Configurations(),
         Scheduler(),
-        None,
+        FernetServerCredentialCipher(Fernet.generate_key().decode(), "key-1"),
         Ed25519DeploymentKeyGenerator(),
     )
     with pytest.raises(HubApplicationError, match="Verify the server"):

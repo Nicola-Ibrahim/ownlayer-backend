@@ -92,6 +92,7 @@ def test_packaged_stack():
                 "BACKEND_POSTGRES_IMAGE": "postgres:16",
                 "BACKEND_POSTGRES_VERSION": "16",
                 "BACKEND_ADVERTISED_HOST": "127.0.0.1",
+                "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED": "false",
                 "BACKEND_LOCAL_PROVIDER_ENABLED": "true",
                 "BACKEND_LOCAL_TARGET_MAX_RESOURCES": "10",
                 "BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS": "10000",
@@ -132,7 +133,8 @@ def test_packaged_stack():
                 "TASKIQ_RETRY_DELAY_SECONDS": "5",
                 "TASKIQ_RETRY_MAX_DELAY_SECONDS": "120",
                 "API_PORT": str(api_port),
-                "BACKEND_IMAGE": "ownlayer/backend:local",
+                "API_IMAGE": "ownlayer/api:local",
+                "WORKER_IMAGE": "ownlayer/worker:local",
                 "INFRASTRUCTURE_WORKER_IMAGE": "ownlayer/infrastructure-worker:local",
                 "OPA_IMAGE": "ownlayer/opa:local",
                 "POSTGRES_IMAGE": "postgres:16.6",
@@ -187,7 +189,8 @@ def test_packaged_stack():
         ]
         model["services"]["worker"]["group_add"] = [docker_socket_group]
         assert model["services"]["worker"]["group_add"] == [docker_socket_group]
-        backend_image = os.environ.get("PLATFORM_TEST_BACKEND_IMAGE", "ownlayer/backend:local")
+        api_image = os.environ.get("PLATFORM_TEST_API_IMAGE", "ownlayer/api:local")
+        worker_image = os.environ.get("PLATFORM_TEST_WORKER_IMAGE", "ownlayer/worker:local")
         infrastructure_image = os.environ.get(
             "PLATFORM_TEST_INFRASTRUCTURE_IMAGE", "ownlayer/infrastructure-worker:local"
         )
@@ -195,28 +198,18 @@ def test_packaged_stack():
         for name, service in model["services"].items():
             service.pop("build", None)
             service["pull_policy"] = "missing"
-            if name in {
-                "migrate",
-                "api",
-                "worker",
-                "scheduler",
-                "outbox-relay",
-                "infrastructure-scheduler",
-            }:
-                service["image"] = backend_image
+            if name in {"migrate", "api"}:
+                service["image"] = api_image
+            if name in {"worker", "scheduler", "outbox-relay", "infrastructure-scheduler"}:
+                service["image"] = worker_image
             if name == "infrastructure-worker":
                 service["image"] = infrastructure_image
             if name == "opa":
                 service["image"] = opa_image
-        for name in (
-            "migrate",
-            "api",
-            "worker",
-            "scheduler",
-            "outbox-relay",
-            "infrastructure-scheduler",
-        ):
-            assert model["services"][name]["image"] == backend_image
+        for name in ("migrate", "api"):
+            assert model["services"][name]["image"] == api_image
+        for name in ("worker", "scheduler", "outbox-relay", "infrastructure-scheduler"):
+            assert model["services"][name]["image"] == worker_image
         assert model["services"]["infrastructure-worker"]["image"] == infrastructure_image
         assert model["services"]["opa"]["image"] == opa_image
         override = path / "compose.json"
@@ -311,19 +304,45 @@ def test_packaged_stack():
                 raise RuntimeError(
                     "The packaged infrastructure image is missing customer templates"
                 )
-            backend_assets = subprocess.run(
+            for runtime_image in (api_image, worker_image):
+                customer_assets = subprocess.run(
+                    [
+                        *docker_cli,
+                        "run",
+                        "--rm",
+                        "--entrypoint",
+                        "python",
+                        runtime_image,
+                        "-c",
+                        "from pathlib import Path; import worker; "
+                        "import shutil; root = Path(worker.__file__).parent; "
+                        "assert all(not (root / path).exists() for path in ("
+                        "'templates/terraform/aws-customer-vps/1.0.0/main.tf', "
+                        "'templates/ansible/customer-vps/1.0.0/configure_docker.yml')); "
+                        "assert all(shutil.which(name) is None for name in "
+                        "('terraform', 'ansible-playbook', 'ssh'))",
+                    ],
+                    cwd=path,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if customer_assets.returncode:
+                    raise RuntimeError(
+                        "A general application image unexpectedly contains customer tooling"
+                    )
+            infrastructure_tools = subprocess.run(
                 [
                     *docker_cli,
                     "run",
                     "--rm",
                     "--entrypoint",
                     "python",
-                    backend_image,
+                    infrastructure_image,
                     "-c",
-                    "from pathlib import Path; import worker; root = Path(worker.__file__).parent; "
-                    "assert all(not (root / path).exists() for path in ("
-                    "'templates/terraform/aws-customer-vps/1.0.0/main.tf', "
-                    "'templates/ansible/customer-vps/1.0.0/configure_docker.yml'))",
+                    "import shutil; assert all(shutil.which(name) for name in "
+                    "('terraform', 'ansible-playbook', 'ssh'))",
                 ],
                 cwd=path,
                 env=env,
@@ -331,8 +350,8 @@ def test_packaged_stack():
                 text=True,
                 check=False,
             )
-            if backend_assets.returncode:
-                raise RuntimeError("The backend image unexpectedly contains customer templates")
+            if infrastructure_tools.returncode:
+                raise RuntimeError("The infrastructure image is missing required execution tools")
             api = run(compose + ["ps", "-q", "api"])
             written = subprocess.run(
                 [

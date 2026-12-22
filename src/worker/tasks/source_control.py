@@ -1,4 +1,4 @@
-"""TaskIQ subscribers for repository source preparation use cases."""
+"""TaskIQ registrations for repository source preparation use cases."""
 
 from datetime import timedelta
 from uuid import UUID

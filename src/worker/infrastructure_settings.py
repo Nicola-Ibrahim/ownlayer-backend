@@ -21,6 +21,7 @@ class InfrastructureWorkerSettings(BaseSettings):
     customer_server_credential_key_id: str | None = Field(
         default=None, min_length=1, max_length=100
     )
+    customer_server_execution_enabled: bool = False
     terraform_execution_enabled: bool = False
     terraform_binary_path: Path = Path("/usr/local/bin/terraform")
     terraform_blueprint_path: Path = Path("/app/worker/templates/terraform/aws-customer-vps/1.0.0")
@@ -39,6 +40,12 @@ class InfrastructureWorkerSettings(BaseSettings):
         key_id = self.customer_server_credential_key_id
         if key_id is not None and not all(char.isalnum() or char in "._:-" for char in key_id):
             raise ValueError("Customer server credential key ID is invalid")
+        if self.customer_server_execution_enabled and (
+            self.customer_server_credential_key is None or key_id is None
+        ):
+            raise ValueError(
+                "Enabled customer server execution requires the credential key and key ID"
+            )
         if self.terraform_execution_enabled and (
             not self.terraform_binary_path.is_file()
             or not os.access(self.terraform_binary_path, os.X_OK)

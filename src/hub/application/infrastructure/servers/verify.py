@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
+    ServerCredentialCipher,
     ServerVerificationRepository,
 )
 from hub.application.interfaces.outbox import TransactionalOutbox
@@ -50,12 +51,20 @@ class VerifyServerHandler:
         servers: CustomerVpsRepository,
         verifications: ServerVerificationRepository,
         outbox: TransactionalOutbox,
+        server_cipher: ServerCredentialCipher | None,
     ) -> None:
         self._servers = servers
         self._verifications = verifications
         self._outbox = outbox
+        self._server_cipher = server_cipher
 
     async def execute(self, command: VerifyServerCommand) -> ServerVerificationResult:
+        if self._server_cipher is None:
+            raise HubApplicationError(
+                "server_execution_disabled",
+                "Customer server execution is not enabled",
+                kind="unavailable",
+            )
         server = await self._servers.get(
             organization_id=command.organization_id,
             server_id=command.server_id,

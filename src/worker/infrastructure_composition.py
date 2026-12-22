@@ -45,11 +45,13 @@ class InfrastructureWorkerProvider(Provider):
         settings: InfrastructureWorkerSettings,
         verifier: VpsVerificationProvider,
     ) -> ProcessServerVerificationHandler | None:
+        if not settings.customer_server_execution_enabled:
+            return None
         if (
             settings.customer_server_credential_key is None
             or settings.customer_server_credential_key_id is None
         ):
-            return None
+            raise RuntimeError("Enabled customer server execution has no credential key")
         cipher = FernetServerCredentialCipher(
             settings.customer_server_credential_key.get_secret_value(),
             settings.customer_server_credential_key_id,
@@ -71,11 +73,13 @@ class InfrastructureWorkerProvider(Provider):
         settings: InfrastructureWorkerSettings,
         configurator: ServerConfigurator,
     ) -> ProcessServerConfigurationHandler | None:
+        if not settings.customer_server_execution_enabled:
+            return None
         if (
             settings.customer_server_credential_key is None
             or settings.customer_server_credential_key_id is None
         ):
-            return None
+            raise RuntimeError("Enabled customer server execution has no credential key")
         cipher = FernetServerCredentialCipher(
             settings.customer_server_credential_key.get_secret_value(),
             settings.customer_server_credential_key_id,
@@ -118,6 +122,12 @@ def make_infrastructure_worker_container() -> AsyncContainer:
 
 async def validate_infrastructure_worker(container: AsyncContainer) -> None:
     settings = await container.get(InfrastructureWorkerSettings)
+    verification_handler = await container.get(ProcessServerVerificationHandler | None)
+    configuration_handler = await container.get(ProcessServerConfigurationHandler | None)
     handler = await container.get(ProcessTerraformRunHandler | None)
+    if settings.customer_server_execution_enabled and (
+        verification_handler is None or configuration_handler is None
+    ):
+        raise RuntimeError("Customer server execution was enabled but has no handler")
     if settings.terraform_execution_enabled and handler is None:
         raise RuntimeError("Customer Terraform execution was enabled but has no handler")

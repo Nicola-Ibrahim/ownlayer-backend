@@ -160,20 +160,25 @@ def test_only_the_infrastructure_worker_gets_ansible_and_ssh_tools() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text()
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
+    application_worker = compose["services"]["worker"]
     worker = compose["services"]["infrastructure-worker"]
     scheduler = compose["services"]["infrastructure-scheduler"]
 
+    assert application_worker["build"]["target"] == "worker-runtime"
+    assert application_worker["build"]["dockerfile"] == "Dockerfile"
     assert worker["build"]["target"] == "infrastructure-runtime"
     assert worker["build"]["dockerfile"] == "Dockerfile"
     assert "INFRASTRUCTURE_WORKER_IMAGE" in worker["image"]
-    assert scheduler["image"].startswith("${BACKEND_IMAGE")
-    backend_runtime, infrastructure_stage = dockerfile.split(
-        "FROM backend-runtime AS infrastructure-runtime", 1
+    assert scheduler["image"].startswith("${WORKER_IMAGE")
+    api_and_worker, infrastructure_stage = dockerfile.split(
+        "FROM python-base AS infrastructure-runtime", 1
     )
-    backend_runtime = backend_runtime.split("FROM python-base AS backend-runtime", 1)[1]
-    assert "ansible" not in backend_runtime.lower()
-    assert "terraform" not in backend_runtime.lower()
-    assert "openssh-client" not in backend_runtime
+    api_runtime, worker_stage = api_and_worker.split("FROM python-base AS worker-runtime", 1)
+    api_runtime = api_runtime.split("FROM python-base AS api-runtime", 1)[1]
+    for ordinary_runtime in (api_runtime, worker_stage):
+        assert "ansible" not in ordinary_runtime.lower()
+        assert "terraform" not in ordinary_runtime.lower()
+        assert "openssh-client" not in ordinary_runtime
     assert "--extra customer-infrastructure" in dockerfile
     assert "openssh-client" in infrastructure_stage
     assert "terraform_1.10.5" in infrastructure_stage
@@ -222,14 +227,18 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
     assert services["infrastructure-worker"]["profiles"] == ["infrastructure"]
     assert services["infrastructure-scheduler"]["profiles"] == ["infrastructure"]
     assert services["migrate"]["restart"] == "no"
-    assert services["migrate"]["image"].startswith("${BACKEND_IMAGE")
-    assert services["api"]["image"].startswith("${BACKEND_IMAGE")
-    assert services["worker"]["image"].startswith("${BACKEND_IMAGE")
-    assert services["scheduler"]["image"].startswith("${BACKEND_IMAGE")
-    assert services["outbox-relay"]["image"].startswith("${BACKEND_IMAGE")
-    assert services["infrastructure-scheduler"]["image"].startswith("${BACKEND_IMAGE")
+    assert services["migrate"]["image"].startswith("${API_IMAGE")
+    assert services["api"]["image"].startswith("${API_IMAGE")
+    assert services["worker"]["image"].startswith("${WORKER_IMAGE")
+    assert services["scheduler"]["image"].startswith("${WORKER_IMAGE")
+    assert services["outbox-relay"]["image"].startswith("${WORKER_IMAGE")
+    assert services["infrastructure-scheduler"]["image"].startswith("${WORKER_IMAGE")
     assert "INFRASTRUCTURE_WORKER_IMAGE" in services["infrastructure-worker"]["image"]
     assert "OPA_IMAGE" in services["opa"]["image"]
+    assert services["worker"]["volumes"] == ["/var/run/docker.sock:/var/run/docker.sock"]
+    assert services["worker"]["group_add"] == ["${DOCKER_SOCKET_GID:-0}"]
+    assert "volumes" not in services["api"]
+    assert "volumes" not in services["infrastructure-worker"]
     assert all(
         "profiles" not in service
         for name, service in services.items()
@@ -242,12 +251,24 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
     worker_environment = services["worker"]["environment"]
     infrastructure_environment = services["infrastructure-worker"]["environment"]
     relay_environment = services["outbox-relay"]["environment"]
+    for service_name in ("scheduler", "infrastructure-scheduler"):
+        scheduler_environment = services[service_name]["environment"]
+        assert not any(
+            name.startswith(("BACKEND_", "AWS_", "API_")) for name in scheduler_environment
+        )
+        assert "volumes" not in services[service_name]
     assert "BACKEND_GITHUB_CLIENT_SECRET" in api_environment
     assert "BACKEND_GITHUB_WEBHOOK_SECRET" in api_environment
     assert "BACKEND_TOKEN_PEPPER" in api_environment
+    assert "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED" in api_environment
+    assert "BACKEND_AWS_CONNECTION_ACCESS_KEY_ID" in api_environment
+    assert "BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY" in api_environment
+    assert "AWS_ACCESS_KEY_ID" not in api_environment
+    assert "AWS_SECRET_ACCESS_KEY" not in api_environment
     assert "BACKEND_GITHUB_CLIENT_SECRET" not in worker_environment
     assert "BACKEND_GITHUB_WEBHOOK_SECRET" not in worker_environment
     assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY" not in worker_environment
+    assert "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED" not in worker_environment
     assert "BACKEND_BUILD_REGISTRY_PASSWORD" in worker_environment
     assert "AWS_SECRET_ACCESS_KEY" in worker_environment
     assert "TASKIQ_RECOVERY_REARM_SECONDS" in worker_environment
@@ -273,7 +294,13 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
         "TASKIQ_RETRY_MAX_DELAY_SECONDS",
         "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY",
         "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID",
+        "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED",
         "BACKEND_TERRAFORM_EXECUTION_ENABLED",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
     }
     assert not any(key.startswith(("BACKEND_", "API_", "AWS_")) for key in relay_environment)
     assert "TASKIQ_OUTBOX_POLL_INTERVAL_SECONDS" in relay_environment

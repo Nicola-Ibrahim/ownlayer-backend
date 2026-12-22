@@ -2,7 +2,7 @@
 
 from hub.application.messages.resources import RESOURCE_OPERATION, RESOURCE_PROVIDER_RECONCILIATION
 from worker.brokers import application_broker as broker
-from worker.subscribers.resources import (
+from worker.tasks.resources import (
     process_resource_operation,
     reconcile_provider_state,
 )

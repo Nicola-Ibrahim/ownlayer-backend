@@ -75,12 +75,12 @@ from worker.composition import (
 from worker.outbox_publisher import TaskiqOutboxPublisher
 from worker.scheduler import scheduler
 from worker.settings import TaskiqSettings
-from worker.subscribers import builds as _build_subscribers
-from worker.subscribers import deployments as _deployment_subscribers
-from worker.subscribers import infrastructure as _infrastructure_subscribers
-from worker.subscribers import resources as _resource_subscribers
-from worker.subscribers import source_control as _source_control_subscribers
-from worker.subscribers.resources import process_resource_operation
+from worker.tasks import builds as _build_tasks
+from worker.tasks import deployments as _deployment_tasks
+from worker.tasks import infrastructure as _infrastructure_tasks
+from worker.tasks import resources as _resource_tasks
+from worker.tasks import source_control as _source_control_tasks
+from worker.tasks.resources import process_resource_operation
 
 BACKEND = Path(__file__).parents[2]
 SRC = BACKEND / "src"
@@ -306,6 +306,42 @@ def test_infrastructure_worker_starts_without_general_worker_or_customer_credent
     asyncio.run(cycle())
 
 
+def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> None:
+    from cryptography.fernet import Fernet
+
+    from hub.application.infrastructure.servers.process_configuration import (
+        ProcessServerConfigurationHandler,
+    )
+    from hub.application.infrastructure.servers.process_verification import (
+        ProcessServerVerificationHandler,
+    )
+    from worker.composition import close_worker, start_worker
+    from worker.infrastructure_composition import (
+        make_infrastructure_worker_container,
+        validate_infrastructure_worker,
+    )
+
+    monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", "test-server-v1")
+
+    async def cycle() -> None:
+        container = make_infrastructure_worker_container()
+        await start_worker(container)
+        assert isinstance(
+            await container.get(ProcessServerVerificationHandler | None),
+            ProcessServerVerificationHandler,
+        )
+        assert isinstance(
+            await container.get(ProcessServerConfigurationHandler | None),
+            ProcessServerConfigurationHandler,
+        )
+        await validate_infrastructure_worker(container)
+        await close_worker(container)
+
+    asyncio.run(cycle())
+
+
 def test_isolated_infrastructure_taskiq_entrypoints_are_in_the_runtime_wheel() -> None:
     pyproject = tomllib.loads((BACKEND / "pyproject.toml").read_text())
     included = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["only-include"]
@@ -434,9 +470,9 @@ def test_terraform_outbox_recovery_uses_a_new_dispatch_generation() -> None:
 
 
 def test_shared_stream_broker_and_scheduler_register_subdomain_tasks() -> None:
-    _ = _build_subscribers, _deployment_subscribers, _infrastructure_subscribers
-    _ = _resource_subscribers
-    _ = _source_control_subscribers
+    _ = _build_tasks, _deployment_tasks, _infrastructure_tasks
+    _ = _resource_tasks
+    _ = _source_control_tasks
     assert isinstance(broker, RedisStreamBroker)
     assert isinstance(scheduler.sources[0], ListRedisScheduleSource)
     assert broker.find_task(RESOURCE_OPERATION) is not None
@@ -467,13 +503,13 @@ def test_shared_stream_broker_and_scheduler_register_subdomain_tasks() -> None:
 
 
 def test_customer_vps_verification_uses_its_own_stream_and_registered_task() -> None:
-    _ = _infrastructure_subscribers
+    _ = _infrastructure_tasks
     assert infrastructure_broker.queue_name != broker.queue_name
     assert infrastructure_broker.consumer_group_name != broker.consumer_group_name
     assert infrastructure_broker.find_task(CUSTOMER_VPS_VERIFICATION) is not None
 
 
-def test_resource_operation_subscriber_retries_when_required_worker_is_unavailable() -> None:
+def test_resource_operation_task_retries_when_required_worker_is_unavailable() -> None:
     class Container:
         def __call__(self, scope):
             assert scope is Scope.REQUEST

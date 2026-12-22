@@ -1,4 +1,4 @@
-"""TaskIQ subscribers for resource operation use cases."""
+"""TaskIQ registrations for resource operation use cases."""
 
 from datetime import timedelta
 from uuid import UUID

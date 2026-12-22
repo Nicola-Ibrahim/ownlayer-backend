@@ -1,4 +1,4 @@
-"""Task registrations for isolated customer infrastructure execution."""
+"""TaskIQ registrations for isolated customer infrastructure execution."""
 
 from uuid import UUID
 

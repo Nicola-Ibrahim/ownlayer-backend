@@ -427,7 +427,7 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
         ("identity.infra.persistence", "from backend import settings", True),
         (
             "worker.scheduler",
-            "from worker.subscribers import resources",
+            "from worker.tasks import resources",
             False,
         ),
         (

@@ -6,7 +6,7 @@ from worker.infrastructure_composition import (
     validate_infrastructure_worker,
 )
 from worker.runtime_hooks import bind_worker_runtime
-from worker.subscribers import infrastructure
+from worker.tasks import infrastructure
 
 _ = infrastructure
 container = make_infrastructure_worker_container()

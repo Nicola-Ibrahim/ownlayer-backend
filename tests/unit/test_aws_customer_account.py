@@ -119,6 +119,37 @@ def test_verifier_assumes_customer_role_and_checks_state_bucket_controls() -> No
     assert head_bucket["ExpectedBucketOwner"] == "123456789012"
 
 
+def test_verifier_uses_api_scoped_credentials_only_for_initial_role_assumption() -> None:
+    ambient_sts = StubClient()
+    customer_sts = StubClient()
+    s3 = StubClient()
+    sessions: list[dict[str, object] | None] = []
+
+    def factory(region: str, credentials: Mapping[str, object] | None) -> StubSession:
+        assert region == "eu-central-1"
+        sessions.append(None if credentials is None else dict(credentials))
+        return StubSession({"sts": ambient_sts if len(sessions) == 1 else customer_sts, "s3": s3})
+
+    verifier = AwsCustomerAccountVerifier(
+        factory,
+        base_credentials={
+            "aws_access_key_id": "api-verification-key",
+            "aws_secret_access_key": "api-verification-secret",
+        },
+    )
+    asyncio.run(verifier.verify(connection()))
+
+    assert sessions[0] == {
+        "aws_access_key_id": "api-verification-key",
+        "aws_secret_access_key": "api-verification-secret",
+    }
+    assert sessions[1] == {
+        "aws_access_key_id": "temporary-access-key",
+        "aws_secret_access_key": "temporary-secret",
+        "aws_session_token": "temporary-session",
+    }
+
+
 def test_verifier_fails_closed_when_bucket_controls_are_missing() -> None:
     ambient_sts = StubClient()
     customer_sts = StubClient()

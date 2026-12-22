@@ -875,7 +875,7 @@ src/shared/outbox/
 src/shared/taskiq/publisher.py
 src/hub/application/messages/
 src/worker/relay.py
-src/worker/subscribers/
+src/worker/tasks/
 ```
 
 And the existing application worker patterns.
@@ -894,7 +894,7 @@ Outbox relay
     ↓
 Redis / Taskiq
     ↓
-Worker subscriber
+TaskIQ task
     ↓
 Application orchestration
     ↓

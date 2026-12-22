@@ -36,7 +36,7 @@ async def make_outbox_relay() -> tuple[AsyncContainer, OutboxRelay, TaskiqSettin
         },
     )
     settings = TaskiqSettings()  # type: ignore[call-arg]
-    from worker.subscribers import (
+    from worker.tasks import (
         builds,
         deployments,
         environments,

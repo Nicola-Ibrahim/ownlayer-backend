@@ -1,4 +1,4 @@
-"""TaskIQ subscribers for build and customer workflow use cases."""
+"""TaskIQ registrations for build and customer workflow use cases."""
 
 from datetime import timedelta
 from uuid import UUID

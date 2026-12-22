@@ -22,10 +22,16 @@ _AWS_CALL_CONFIG = Config(
 
 
 class AwsCustomerAccountVerifier(AwsConnectionVerifier):
-    """Use the worker's AWS identity to assume a customer-managed role."""
+    """Use this runtime's AWS identity to assume a customer-managed role."""
 
-    def __init__(self, session_factory: Callable[..., Any] | None = None) -> None:
+    def __init__(
+        self,
+        session_factory: Callable[..., Any] | None = None,
+        *,
+        base_credentials: Mapping[str, str] | None = None,
+    ) -> None:
         self._session_factory = session_factory or self._default_session
+        self._base_credentials = base_credentials
 
     async def verify(self, connection: AwsCustomerConnection) -> str:
         try:
@@ -40,7 +46,7 @@ class AwsCustomerAccountVerifier(AwsConnectionVerifier):
             ) from error
 
     def _verify(self, connection: AwsCustomerConnection) -> str:
-        base_session = self._session_factory(connection.region, None)
+        base_session = self._session_factory(connection.region, self._base_credentials)
         sts = base_session.client("sts", config=_AWS_CALL_CONFIG)
         assumed = cast(
             Mapping[str, object],

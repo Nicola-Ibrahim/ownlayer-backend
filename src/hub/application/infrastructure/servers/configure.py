@@ -64,6 +64,12 @@ class ConfigureServerHandler:
         self._deployment_key_generator = deployment_key_generator
 
     async def execute(self, command: ConfigureServerCommand) -> ServerConfigurationResult:
+        if self._server_cipher is None:
+            raise HubApplicationError(
+                "server_execution_disabled",
+                "Customer server execution is not enabled",
+                kind="unavailable",
+            )
         record = await self._servers.get_for_update(
             organization_id=command.organization_id,
             server_id=command.server_id,
@@ -96,12 +102,6 @@ class ConfigureServerHandler:
         if latest is not None and latest.status is ServerConfigurationStatus.SUCCEEDED:
             return server_configuration_result(latest)
         now = await self._servers.current_time()
-        if self._server_cipher is None:
-            raise HubApplicationError(
-                "server_credentials_unavailable",
-                "Customer server credential resolution is not configured",
-                kind="unavailable",
-            )
         key_pair = self._deployment_key_generator.generate()
         try:
             deployment_ciphertext = self._server_cipher.encrypt(

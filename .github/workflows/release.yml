@@ -66,23 +66,37 @@ jobs:
           set -euo pipefail
           prefix="ghcr.io/${OWNER,,}"
           {
-            echo "backend=$prefix/ownlayer-backend"
+            echo "api=$prefix/ownlayer-api"
+            echo "worker=$prefix/ownlayer-worker"
             echo "infrastructure=$prefix/ownlayer-infrastructure-worker"
             echo "opa=$prefix/ownlayer-opa"
             echo "candidate=candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           } >> "$GITHUB_OUTPUT"
-      - name: Build multi-architecture backend image
-        id: backend
+      - name: Build multi-architecture API image
+        id: api
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile
-          target: backend-runtime
+          target: api-runtime
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.names.outputs.backend }}:${{ steps.names.outputs.candidate }}
-          cache-from: type=gha,scope=release-backend
-          cache-to: type=gha,mode=max,scope=release-backend
+          tags: ${{ steps.names.outputs.api }}:${{ steps.names.outputs.candidate }}
+          cache-from: type=gha,scope=release-api
+          cache-to: type=gha,mode=max,scope=release-api
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+      - name: Build multi-architecture worker image
+        id: worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          target: worker-runtime
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.names.outputs.worker }}:${{ steps.names.outputs.candidate }}
+          cache-from: type=gha,scope=release-worker
+          cache-to: type=gha,mode=max,scope=release-worker
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
       - name: Build multi-architecture customer infrastructure image
         id: infrastructure
@@ -115,12 +129,13 @@ jobs:
           version: v0.77.0
       - name: Scan both architectures for vulnerabilities and secrets
         env:
-          BACKEND: ${{ steps.names.outputs.backend }}@${{ steps.backend.outputs.digest }}
+          API: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}
+          WORKER: ${{ steps.names.outputs.worker }}@${{ steps.worker.outputs.digest }}
           INFRASTRUCTURE: ${{ steps.names.outputs.infrastructure }}@${{ steps.infrastructure.outputs.digest }}
           OPA: ${{ steps.names.outputs.opa }}@${{ steps.opa.outputs.digest }}
         run: |
           set -euo pipefail
-          for image in "$BACKEND" "$INFRASTRUCTURE" "$OPA"; do
+          for image in "$API" "$WORKER" "$INFRASTRUCTURE" "$OPA"; do
             for platform in linux/amd64 linux/arm64; do
               trivy image --image-src remote --platform "$platform" \
                 --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
@@ -136,17 +151,20 @@ jobs:
         env:
           PLATFORM_RUN_PACKAGED_ACCEPTANCE: "1"
           PLATFORM_TEST_DOCKER_URL: unix:///var/run/docker.sock
-          PLATFORM_TEST_BACKEND_IMAGE: ${{ steps.names.outputs.backend }}@${{ steps.backend.outputs.digest }}
+          PLATFORM_TEST_API_IMAGE: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}
+          PLATFORM_TEST_WORKER_IMAGE: ${{ steps.names.outputs.worker }}@${{ steps.worker.outputs.digest }}
           PLATFORM_TEST_INFRASTRUCTURE_IMAGE: ${{ steps.names.outputs.infrastructure }}@${{ steps.infrastructure.outputs.digest }}
           PLATFORM_TEST_OPA_IMAGE: ${{ steps.names.outputs.opa }}@${{ steps.opa.outputs.digest }}
         run: uv run --frozen pytest -q tests/acceptance
       - name: Promote verified image digests to the release version
         env:
-          BACKEND: ${{ steps.names.outputs.backend }}@${{ steps.backend.outputs.digest }}
+          API: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}
+          WORKER: ${{ steps.names.outputs.worker }}@${{ steps.worker.outputs.digest }}
           INFRASTRUCTURE: ${{ steps.names.outputs.infrastructure }}@${{ steps.infrastructure.outputs.digest }}
           OPA: ${{ steps.names.outputs.opa }}@${{ steps.opa.outputs.digest }}
         run: |
           set -euo pipefail
-          docker buildx imagetools create --tag "${BACKEND%@*}:$GITHUB_REF_NAME" "$BACKEND"
+          docker buildx imagetools create --tag "${API%@*}:$GITHUB_REF_NAME" "$API"
+          docker buildx imagetools create --tag "${WORKER%@*}:$GITHUB_REF_NAME" "$WORKER"
           docker buildx imagetools create --tag "${INFRASTRUCTURE%@*}:$GITHUB_REF_NAME" "$INFRASTRUCTURE"
           docker buildx imagetools create --tag "${OPA%@*}:$GITHUB_REF_NAME" "$OPA"

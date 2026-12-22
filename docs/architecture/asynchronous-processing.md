@@ -2,7 +2,7 @@
 
 [Architecture index](../README.md)
 
-Hub records durable operation state and typed execution messages in one PostgreSQL transaction. An independent relay claims committed outbox rows, publishes them to Redis Streams through Taskiq, and records the publication outcome. Taskiq subscribers resolve application execution handlers through Dishka; handlers enforce lifecycle rules and call provider adapters outside database transactions. PostgreSQL remains the source of truth for execution state.
+Hub records durable operation state and typed execution messages in one PostgreSQL transaction. An independent relay claims committed outbox rows, publishes them to Redis Streams through Taskiq, and records the publication outcome. TaskIQ tasks resolve application execution handlers through Dishka; handlers enforce lifecycle rules and call provider adapters outside database transactions. PostgreSQL remains the source of truth for execution state.
 
 ```mermaid
 flowchart LR
@@ -11,13 +11,15 @@ flowchart LR
     Persist --> PostgreSQL[(PostgreSQL)]
     PostgreSQL --> Relay[Independent relay]
     Relay --> Redis[(Redis Streams)]
-    Redis --> Subscriber[Taskiq subscriber]
-    Subscriber --> Handler[Application execution handler]
+    Redis --> Task[TaskIQ task]
+    Task --> Handler[Application execution handler]
     Handler --> Adapter[Provider adapter]
     Handler --> Persist
 ```
 
 The API transaction ends before publication or provider work starts. The relay has database and broker settings only and does not load customer credentials. The ordinary worker runtime handles resource, build, deployment, environment, and source-control messages. A separate infrastructure worker and scheduler retain their own broker and credential settings for customer VPS and Terraform execution. Both runtimes are execution processes, not bounded contexts.
+
+The Worker image starts each TaskIQ worker as a separate container process. General workers use one child process with at most ten asynchronous tasks and no extra prefetch; the specialized infrastructure worker is capped at two tasks. Both acknowledge Redis Stream deliveries after TaskIQ saves the result and allow up to 60 seconds for shutdown. Redis pending-message reclamation and PostgreSQL operation recovery remain in place, so duplicate delivery is possible and external effects rely on the existing claim, generation, and idempotency guards.
 
 ## Atomic resource acceptance
 

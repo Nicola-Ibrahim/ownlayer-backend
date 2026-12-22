@@ -26,6 +26,10 @@ class BackendSettings(BaseSettings):
     resource_key_id: str
     customer_server_credential_key: SecretStr | None = None
     customer_server_credential_key_id: str | None = None
+    customer_server_execution_enabled: bool = False
+    aws_connection_access_key_id: SecretStr | None = None
+    aws_connection_secret_access_key: SecretStr | None = None
+    aws_connection_session_token: SecretStr | None = None
     terraform_execution_enabled: bool = False
     github_app_id: str | None = None
     github_app_private_key: SecretStr | None = None
@@ -324,7 +328,7 @@ class BackendSettings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def customer_server_credential_configuration_is_complete(self) -> "BackendSettings":
+    def runtime_credential_configuration_is_complete(self) -> "BackendSettings":
         if (self.customer_server_credential_key is None) != (
             self.customer_server_credential_key_id is None
         ):
@@ -335,6 +339,24 @@ class BackendSettings(BaseSettings):
             r"[A-Za-z0-9._:-]{1,100}", self.customer_server_credential_key_id
         ):
             raise ValueError("Customer server credential key ID is invalid")
+        if self.customer_server_execution_enabled and (
+            self.customer_server_credential_key is None
+            or self.customer_server_credential_key_id is None
+        ):
+            raise ValueError(
+                "Enabled customer server execution requires the credential key and key ID"
+            )
+        if (self.aws_connection_access_key_id is None) != (
+            self.aws_connection_secret_access_key is None
+        ):
+            raise ValueError(
+                "AWS connection access key ID and secret access key must be configured together"
+            )
+        if self.aws_connection_session_token is not None and (
+            self.aws_connection_access_key_id is None
+            or self.aws_connection_secret_access_key is None
+        ):
+            raise ValueError("AWS connection session token requires access key credentials")
         return self
 
     @model_validator(mode="after")
