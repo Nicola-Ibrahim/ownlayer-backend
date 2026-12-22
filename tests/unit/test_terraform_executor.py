@@ -67,24 +67,13 @@ def test_customer_terraform_blueprint_locks_provider_for_readonly_initialization
 
 def test_docker_build_context_includes_the_customer_terraform_blueprint() -> None:
     dockerignore = Path(".dockerignore").read_text().splitlines()
-    dockerfile = Path("Dockerfile").read_text()
+    dockerfile = Path("src/worker/Dockerfile").read_text()
 
-    assert "!Dockerfile" in dockerignore
-    assert "!policies/" in dockerignore
-    assert "!policies/*.rego" in dockerignore
     assert "!src/" in dockerignore
     assert "!src/**" in dockerignore
     assert "**/build" in dockerignore
-    infrastructure_stage = dockerfile.split("FROM python-base AS infrastructure-runtime", 1)[1]
-    assert (
-        "COPY src/worker/templates/terraform/aws-customer-vps/1.0.0/ "
-        "/app/worker/templates/terraform/aws-customer-vps/1.0.0/"
-    ) in infrastructure_stage
-    assert (
-        "COPY src/worker/templates/ansible/customer-vps/1.0.0/ "
-        "/app/worker/templates/ansible/customer-vps/1.0.0/"
-    ) in infrastructure_stage
-    assert "FROM python-base AS infrastructure-runtime" in dockerfile
+    assert ("COPY src/worker/templates/terraform/ /app/worker/templates/terraform/") in dockerfile
+    assert ("COPY src/worker/templates/ansible/ /app/worker/templates/ansible/") in dockerfile
 
 
 def test_plan_summary_returns_only_allowlisted_resource_actions(tmp_path: Path) -> None:

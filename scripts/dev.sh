@@ -12,7 +12,7 @@ usage() {
 Usage:
   scripts/dev.sh [menu]
   scripts/dev.sh help
-  scripts/dev.sh up [--infrastructure]
+  scripts/dev.sh up [--infrastructure] [--local-docker] [--no-build]
   scripts/dev.sh down | status | logs SERVICE
   scripts/dev.sh db [ACTION]
   scripts/db.sh [menu]

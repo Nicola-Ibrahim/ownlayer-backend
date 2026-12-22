@@ -24,6 +24,13 @@ from hub.application.environments.process_preview_deployment import (
     ProcessPreviewDeploymentHandler,
     RecoverPreviewDeploymentsHandler,
 )
+from hub.application.infrastructure.servers.process_configuration import (
+    ProcessServerConfigurationHandler,
+)
+from hub.application.infrastructure.servers.process_verification import (
+    ProcessServerVerificationHandler,
+)
+from hub.application.infrastructure.terraform.process import ProcessTerraformRunHandler
 from hub.application.interfaces.delivery import (
     BuildExecutionQueue,
     BuildSourceProvider,
@@ -34,6 +41,11 @@ from hub.application.interfaces.delivery import (
     DeploymentExecutionQueue,
     DeploymentRuntimeEnvironmentReader,
     ImageBuilder,
+)
+from hub.application.interfaces.infrastructure import (
+    ServerConfigurator,
+    TerraformExecutor,
+    VpsVerificationProvider,
 )
 from hub.application.interfaces.outbox import OutboxRecovery
 from hub.application.interfaces.provisioning import (
@@ -75,6 +87,8 @@ from hub.infra.delivery.registry_auth import (
     aws_ecr_registry_identity,
 )
 from hub.infra.delivery.runtime_environment import SQLAlchemyDeploymentRuntimeEnvironmentReader
+from hub.infra.infrastructure.openssh import AnsibleCustomerVpsConfigurator, OpenSshVpsVerifier
+from hub.infra.infrastructure.terraform_executor import AwsTerraformExecutor
 from hub.infra.persistence.execution.builds import SQLAlchemyBuildExecutionQueue
 from hub.infra.persistence.execution.deployments import (
     SQLAlchemyDeploymentExecutionQueue,
@@ -84,6 +98,11 @@ from hub.infra.persistence.execution.effect_guards import (
     PostgresResourceEffectGuard,
 )
 from hub.infra.persistence.execution.environments import SQLAlchemyPreviewCleanupExecution
+from hub.infra.persistence.execution.infrastructure import (
+    SQLAlchemyServerConfigurationExecution,
+    SQLAlchemyServerVerificationExecution,
+    SQLAlchemyTerraformExecution,
+)
 from hub.infra.persistence.execution.outbox_recovery import SQLAlchemyOutboxRecovery
 from hub.infra.persistence.execution.provisioning import (
     SQLAlchemyProvisioningQueue,
@@ -99,10 +118,12 @@ from hub.infra.provisioning.adapters.aws_ec2_vm import AwsEc2VirtualMachineProvi
 from hub.infra.provisioning.adapters.aws_rds_postgres import AwsRdsPostgresProvider
 from hub.infra.provisioning.adapters.docker_postgres import DockerPostgresProvider
 from hub.infra.security.credentials import SecureDatabaseCredentialGenerator
+from hub.infra.security.server_credentials import FernetServerCredentialCipher
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from hub.infra.source_control.github.client import GitHubClient
 from hub.infra.source_control.github.delivery import GitHubDelivery
 from hub.infra.source_control.github.source import GitHubSource
+from worker.settings import InfrastructureWorkerSettings
 
 
 def _registry_authenticator(
@@ -649,3 +670,81 @@ class WorkerExecutionProvider(Provider):
             yield RecoverPreviewDeploymentsHandler(
                 SQLAlchemyEnvironmentInstanceRepository(session), recovery
             )
+
+
+class InfrastructureWorkerProvider(Provider):
+    """Infrastructure-provider adapters and durable execution handlers."""
+
+    @provide(scope=Scope.APP, provides=VpsVerificationProvider)
+    def vps_verifier(self) -> VpsVerificationProvider:
+        return OpenSshVpsVerifier()
+
+    @provide(scope=Scope.REQUEST)
+    def verification_handler(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        settings: InfrastructureWorkerSettings,
+        verifier: VpsVerificationProvider,
+    ) -> ProcessServerVerificationHandler | None:
+        if not settings.customer_server_execution_enabled:
+            return None
+        if (
+            settings.customer_server_credential_key is None
+            or settings.customer_server_credential_key_id is None
+        ):
+            raise RuntimeError("Enabled customer server execution has no credential key")
+        cipher = FernetServerCredentialCipher(
+            settings.customer_server_credential_key.get_secret_value(),
+            settings.customer_server_credential_key_id,
+        )
+        return ProcessServerVerificationHandler(
+            SQLAlchemyServerVerificationExecution(sessions),
+            cipher,
+            verifier,
+        )
+
+    @provide(scope=Scope.APP, provides=ServerConfigurator)
+    def server_configurator(self, settings: InfrastructureWorkerSettings) -> ServerConfigurator:
+        return AnsibleCustomerVpsConfigurator(settings.customer_vps_playbook_path)
+
+    @provide(scope=Scope.REQUEST)
+    def configuration_handler(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        settings: InfrastructureWorkerSettings,
+        configurator: ServerConfigurator,
+    ) -> ProcessServerConfigurationHandler | None:
+        if not settings.customer_server_execution_enabled:
+            return None
+        if (
+            settings.customer_server_credential_key is None
+            or settings.customer_server_credential_key_id is None
+        ):
+            raise RuntimeError("Enabled customer server execution has no credential key")
+        cipher = FernetServerCredentialCipher(
+            settings.customer_server_credential_key.get_secret_value(),
+            settings.customer_server_credential_key_id,
+        )
+        return ProcessServerConfigurationHandler(
+            SQLAlchemyServerConfigurationExecution(sessions),
+            cipher,
+            configurator,
+        )
+
+    @provide(scope=Scope.APP, provides=TerraformExecutor)
+    def terraform_executor(self, settings: InfrastructureWorkerSettings) -> TerraformExecutor:
+        return AwsTerraformExecutor(
+            terraform_binary=str(settings.terraform_binary_path),
+            blueprint_directory=settings.terraform_blueprint_path,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def terraform_handler(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        executor: TerraformExecutor,
+        settings: InfrastructureWorkerSettings,
+    ) -> ProcessTerraformRunHandler | None:
+        if not settings.terraform_execution_enabled:
+            return None
+        return ProcessTerraformRunHandler(SQLAlchemyTerraformExecution(sessions), executor)

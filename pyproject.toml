@@ -48,6 +48,8 @@ only-include = [
     "src/worker",
 ]
 exclude = [
+    "src/api/Dockerfile",
+    "src/worker/Dockerfile",
     "src/worker/templates/ansible/**",
     "src/worker/templates/terraform/**",
 ]

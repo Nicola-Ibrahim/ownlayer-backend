@@ -176,23 +176,12 @@ jobs:
           docker run --rm --volume "$GITHUB_WORKSPACE/policies:/policies:ro" \
             openpolicyagent/opa:1.0.1-static test /policies
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build and validate customer infrastructure worker
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: Dockerfile
-          target: infrastructure-runtime
-          load: true
-          tags: ownlayer/infrastructure-worker:local
-          cache-from: type=gha,scope=ci-infrastructure
-          cache-to: type=gha,mode=max,scope=ci-infrastructure
       - name: Build API image for container acceptance
         if: ${{ !inputs.skip_packaged_stack }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: Dockerfile
-          target: api-runtime
+          file: src/api/Dockerfile
           load: true
           tags: ownlayer/api:local
           cache-from: type=gha,scope=ci-api
@@ -202,8 +191,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: Dockerfile
-          target: worker-runtime
+          file: src/worker/Dockerfile
           load: true
           tags: ownlayer/worker:local
           cache-from: type=gha,scope=ci-worker
@@ -212,9 +200,8 @@ jobs:
         if: ${{ !inputs.skip_packaged_stack }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
+          context: policies
           file: Dockerfile
-          target: opa-runtime
           load: true
           tags: ownlayer/opa:local
           cache-from: type=gha,scope=ci-opa
@@ -225,25 +212,5 @@ jobs:
           PLATFORM_RUN_PACKAGED_ACCEPTANCE: "1"
           PLATFORM_TEST_API_IMAGE: ownlayer/api:local
           PLATFORM_TEST_WORKER_IMAGE: ownlayer/worker:local
-          PLATFORM_TEST_INFRASTRUCTURE_IMAGE: ownlayer/infrastructure-worker:local
           PLATFORM_TEST_OPA_IMAGE: ownlayer/opa:local
         run: uv run --frozen pytest -q tests/acceptance
-      - name: Start stack from a clean directory and verify worker execution
-        if: ${{ !inputs.skip_packaged_stack }}
-        env:
-          POSTGRES_DB: platform
-          POSTGRES_USER: platform
-          POSTGRES_PASSWORD: ci-test-password
-          DATABASE_URL: postgresql+psycopg://platform:ci-test-password@postgres:5432/platform
-          BACKEND_POSTGRES_VERSION: "16"
-          BACKEND_LOCAL_TARGET_MAX_RESOURCES: "10"
-          BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS: "10000"
-          BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES: "10737418240"
-          BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES: "107374182400"
-          API_IMAGE: ownlayer/api:local
-          WORKER_IMAGE: ownlayer/worker:local
-          INFRASTRUCTURE_WORKER_IMAGE: ownlayer/infrastructure-worker:local
-          OPA_IMAGE: ownlayer/opa:local
-          API_ALLOWED_ORIGINS: '["http://127.0.0.1:8000"]'
-        run: |
-          bash scripts/smoke_stack.sh

@@ -65,17 +65,13 @@ def test_packaged_stack():
             "platform_resource_key_id": "acceptance",
             "platform_metrics_token": secrets.token_hex(48),
         }
-        for name, value in values.items():
-            (path / name).write_text(value + "\n")
-            (path / name).chmod(0o600)
         login_password = secrets.token_hex(24)
-        (path / "password").write_text(login_password)
-        (path / "password").chmod(0o600)
+        env = acceptance_environment(docker_url)
+        env["ACCEPTANCE_PASSWORD"] = login_password
         docker_socket_gid = str(Path(docker_url.removeprefix("unix://")).stat().st_gid)
         # Docker Desktop exposes the host socket inside its Linux VM as root:root,
         # while native Linux preserves the daemon socket's host group.
         docker_socket_group = "0" if sys.platform == "darwin" else docker_socket_gid
-        env = acceptance_environment(docker_url)
         env.update(
             {
                 "POSTGRES_DB": "platform",
@@ -135,15 +131,12 @@ def test_packaged_stack():
                 "API_PORT": str(api_port),
                 "API_IMAGE": "ownlayer/api:local",
                 "WORKER_IMAGE": "ownlayer/worker:local",
-                "INFRASTRUCTURE_WORKER_IMAGE": "ownlayer/infrastructure-worker:local",
                 "OPA_IMAGE": "ownlayer/opa:local",
                 "POSTGRES_IMAGE": "postgres:16.6",
                 "REDIS_IMAGE": "redis:7.4-alpine",
-                "TASKIQ_REDIS_MAX_MEMORY": "256mb",
             }
         )
         docker_cli = ["docker", "--host", docker_url]
-        env["DOCKER_SOCKET_GID"] = docker_socket_gid
         rendered = subprocess.run(
             [
                 *docker_cli,
@@ -172,6 +165,39 @@ def test_packaged_stack():
                 "Cannot render isolated acceptance Compose model; private output suppressed"
             )
         model = json.loads(rendered.stdout)
+
+        def direct_environment(*prefixes):
+            return {name: "${" + name + "}" for name in env if name.startswith(prefixes)}
+
+        model["services"]["postgres"]["environment"] = {
+            name: "${" + name + "}"
+            for name in ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")
+        }
+        model["services"]["migrate"]["environment"] = direct_environment("DATABASE_")
+        model["services"]["api"]["environment"] = direct_environment(
+            "API_", "BACKEND_", "DATABASE_"
+        )
+        model["services"]["worker"]["environment"] = {
+            **direct_environment("BACKEND_", "DATABASE_", "TASKIQ_"),
+            "WORKER_ROLE": "application",
+        }
+        for name, role in (
+            ("scheduler", "application"),
+            ("provisioning-scheduler", "provisioning"),
+        ):
+            model["services"][name]["environment"] = {
+                **direct_environment("TASKIQ_"),
+                "WORKER_ROLE": role,
+            }
+        model["services"]["outbox-relay"]["environment"] = direct_environment(
+            "DATABASE_", "TASKIQ_"
+        )
+        model["services"]["provisioning-worker"]["environment"] = {
+            **direct_environment(
+                "DATABASE_", "TASKIQ_", "AWS_", "BACKEND_CUSTOMER_SERVER_", "BACKEND_TERRAFORM_"
+            ),
+            "WORKER_ROLE": "provisioning",
+        }
         # The acceptance project is isolated on the Docker network and never
         # connects through the host. Do not claim the developer PostgreSQL port.
         model["services"]["postgres"].pop("ports", None)
@@ -188,29 +214,36 @@ def test_packaged_stack():
             }
         ]
         model["services"]["worker"]["group_add"] = [docker_socket_group]
+        model["services"]["worker"]["environment"]["OWNLAYER_KEEP_SUPPLEMENTARY_GROUPS"] = "true"
         assert model["services"]["worker"]["group_add"] == [docker_socket_group]
         api_image = os.environ.get("PLATFORM_TEST_API_IMAGE", "ownlayer/api:local")
         worker_image = os.environ.get("PLATFORM_TEST_WORKER_IMAGE", "ownlayer/worker:local")
-        infrastructure_image = os.environ.get(
-            "PLATFORM_TEST_INFRASTRUCTURE_IMAGE", "ownlayer/infrastructure-worker:local"
-        )
         opa_image = os.environ.get("PLATFORM_TEST_OPA_IMAGE", "ownlayer/opa:local")
         for name, service in model["services"].items():
             service.pop("build", None)
             service["pull_policy"] = "missing"
             if name in {"migrate", "api"}:
                 service["image"] = api_image
-            if name in {"worker", "scheduler", "outbox-relay", "infrastructure-scheduler"}:
+            if name in {
+                "worker",
+                "scheduler",
+                "outbox-relay",
+                "provisioning-worker",
+                "provisioning-scheduler",
+            }:
                 service["image"] = worker_image
-            if name == "infrastructure-worker":
-                service["image"] = infrastructure_image
             if name == "opa":
                 service["image"] = opa_image
         for name in ("migrate", "api"):
             assert model["services"][name]["image"] == api_image
-        for name in ("worker", "scheduler", "outbox-relay", "infrastructure-scheduler"):
+        for name in (
+            "worker",
+            "scheduler",
+            "outbox-relay",
+            "provisioning-worker",
+            "provisioning-scheduler",
+        ):
             assert model["services"][name]["image"] == worker_image
-        assert model["services"]["infrastructure-worker"]["image"] == infrastructure_image
         assert model["services"]["opa"]["image"] == opa_image
         override = path / "compose.json"
         override.write_text(json.dumps(model))
@@ -277,8 +310,8 @@ def test_packaged_stack():
                     "worker",
                     "scheduler",
                     "outbox-relay",
-                    "infrastructure-worker",
-                    "infrastructure-scheduler",
+                    "provisioning-worker",
+                    "provisioning-scheduler",
                 ]
             )
             image_assets = subprocess.run(
@@ -288,7 +321,7 @@ def test_packaged_stack():
                     "--rm",
                     "--entrypoint",
                     "python",
-                    infrastructure_image,
+                    worker_image,
                     "-c",
                     "from pathlib import Path; assert all(Path(path).is_file() for path in ("
                     "'/app/worker/templates/terraform/aws-customer-vps/1.0.0/main.tf', "
@@ -301,37 +334,35 @@ def test_packaged_stack():
                 check=False,
             )
             if image_assets.returncode:
+                raise RuntimeError("The packaged Worker image is missing customer templates")
+            runtime_image = api_image
+            customer_assets = subprocess.run(
+                [
+                    *docker_cli,
+                    "run",
+                    "--rm",
+                    "--entrypoint",
+                    "python",
+                    runtime_image,
+                    "-c",
+                    "from pathlib import Path; import worker; "
+                    "import shutil; root = Path(worker.__file__).parent; "
+                    "assert all(not (root / path).exists() for path in ("
+                    "'templates/terraform/aws-customer-vps/1.0.0/main.tf', "
+                    "'templates/ansible/customer-vps/1.0.0/configure_docker.yml')); "
+                    "assert all(shutil.which(name) is None for name in "
+                    "('terraform', 'ansible-playbook', 'ssh'))",
+                ],
+                cwd=path,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if customer_assets.returncode:
                 raise RuntimeError(
-                    "The packaged infrastructure image is missing customer templates"
+                    "The API image unexpectedly contains customer tooling or templates"
                 )
-            for runtime_image in (api_image, worker_image):
-                customer_assets = subprocess.run(
-                    [
-                        *docker_cli,
-                        "run",
-                        "--rm",
-                        "--entrypoint",
-                        "python",
-                        runtime_image,
-                        "-c",
-                        "from pathlib import Path; import worker; "
-                        "import shutil; root = Path(worker.__file__).parent; "
-                        "assert all(not (root / path).exists() for path in ("
-                        "'templates/terraform/aws-customer-vps/1.0.0/main.tf', "
-                        "'templates/ansible/customer-vps/1.0.0/configure_docker.yml')); "
-                        "assert all(shutil.which(name) is None for name in "
-                        "('terraform', 'ansible-playbook', 'ssh'))",
-                    ],
-                    cwd=path,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if customer_assets.returncode:
-                    raise RuntimeError(
-                        "A general application image unexpectedly contains customer tooling"
-                    )
             infrastructure_tools = subprocess.run(
                 [
                     *docker_cli,
@@ -339,7 +370,7 @@ def test_packaged_stack():
                     "--rm",
                     "--entrypoint",
                     "python",
-                    infrastructure_image,
+                    worker_image,
                     "-c",
                     "import shutil; assert all(shutil.which(name) for name in "
                     "('terraform', 'ansible-playbook', 'ssh'))",
@@ -351,38 +382,10 @@ def test_packaged_stack():
                 check=False,
             )
             if infrastructure_tools.returncode:
-                raise RuntimeError("The infrastructure image is missing required execution tools")
+                raise RuntimeError("The Worker image is missing required execution tools")
             api = run(compose + ["ps", "-q", "api"])
-            written = subprocess.run(
-                [
-                    *docker_cli,
-                    "exec",
-                    "-i",
-                    api,
-                    "sh",
-                    "-c",
-                    "umask 077; cat > /tmp/acceptance_password",
-                ],
-                check=False,
-                cwd=path,
-                env=env,
-                input=login_password,
-                text=True,
-                capture_output=True,
-            )
-            assert written.returncode == 0, "Private test password delivery failed"
-            run(
-                [
-                    *docker_cli,
-                    "exec",
-                    api,
-                    "chmod",
-                    "600",
-                    "/tmp/acceptance_password",
-                ]
-            )
             seed_fixture = r"""
-import asyncio, json
+import asyncio, json, os
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -402,9 +405,7 @@ async def seed():
     container = make_api_container(BackendSettings(), DatabaseSettings())
     try:
         async with container() as request_scope:
-            password = (
-                Path("/tmp/acceptance_password").read_text().strip()
-            )
+            password = os.environ["ACCEPTANCE_PASSWORD"]
             identity = await request_scope.get(IdentityFacade)
             created_user = await identity.execute_internal(
                 CreateUserCommand(username="demo", password=password)
@@ -455,7 +456,16 @@ async def seed():
 asyncio.run(seed())
             """
             seeded = subprocess.run(
-                [*docker_cli, "exec", "-i", api, "python", "-"],
+                [
+                    *docker_cli,
+                    "exec",
+                    "--env",
+                    "ACCEPTANCE_PASSWORD",
+                    "-i",
+                    api,
+                    "python",
+                    "-",
+                ],
                 cwd=path,
                 env=env,
                 text=True,
@@ -550,8 +560,6 @@ asyncio.run(probe())
                 compose
                 + [
                     "run",
-                    "--env",
-                    "BACKEND_TOKEN_PEPPER=" + values["platform_token_pepper"],
                     "--rm",
                     "--no-deps",
                     "-T",

@@ -76,9 +76,7 @@ HUB_IDENTITY_PRINCIPAL_IMPORTS = {
 # task modules without granting shared infrastructure general domain knowledge.
 TASKIQ_HOST_COMPOSITION_MODULES = {
     "worker.runtime",
-    "worker.infrastructure_runtime",
     "worker.scheduler",
-    "worker.infrastructure_scheduler",
 }
 
 # These exact shared modules compose providers across bounded contexts. They may
@@ -86,7 +84,6 @@ TASKIQ_HOST_COMPOSITION_MODULES = {
 PROCESS_COMPOSITION_MODULES = {
     "api.composition",
     "worker.composition",
-    "worker.infrastructure_composition",
 }
 
 

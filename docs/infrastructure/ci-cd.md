@@ -2,7 +2,7 @@
 
 [Architecture index](../README.md)
 
-GitHub Actions validates code and publishes immutable API, worker, infrastructure-worker and OPA images. Application deployment and platform infrastructure provisioning are separate lifecycles. Neither is performed by the current CI or release workflows.
+GitHub Actions validates code and publishes immutable API, Worker, and OPA images. Application deployment and platform infrastructure provisioning are separate lifecycles. Neither is performed by the current CI or release workflows.
 
 ## Continuous integration
 
@@ -35,7 +35,7 @@ config:
 ---
 flowchart TD
     Tag["Semantic Version Tag"] --> Auth["Verify Release Authorization"]
-    Auth --> CI["Reusable CI Workflow"] --> Build["Build API, Worker, Infrastructure Worker<br/>and OPA Images for AMD64 and ARM64"]
+    Auth --> CI["Reusable CI Workflow"] --> Build["Build API, Worker and OPA Images<br/>for AMD64 and ARM64"]
     Build --> Scan["Scan Immutable Image Digests"]
     Scan --> Test["Packaged Acceptance"]
     Test --> Candidate["Verify Candidate Image Digests"]
@@ -60,20 +60,17 @@ flowchart LR
         API["API Image"]
         Worker["Worker Image"]
         OPA["OPA Image"]
-        Infrastructure["Infrastructure Worker Image"]
     end
     Release --> API
     Release --> Worker
     Release --> OPA
-    Release --> Infrastructure
     Future["Separately approved application deployment"] -.->|Selects immutable digests| API
     Future -.-> Worker
     Future -.-> OPA
-    Future -.-> Infrastructure
     Doppler["Doppler"] -.->|Runtime configuration| Future
 ```
 
-Runtime secrets are not baked into published artifacts. AWS image mirroring is currently disabled. The dotted deployment flow is a target lifecycle contract, not an implemented workflow. A future application deployment must select published digests, run the API image's migration command once and wait for success, then roll out the selected API, worker, relay, scheduler and OPA versions. Worker, relay and scheduler use the same compatible worker image but run as independent processes. Deployment must not run Terraform. The current EC2 deployment role and host configuration are transitional and no active job uses them.
+Runtime secrets are not baked into published artifacts. AWS image mirroring is currently disabled. The dotted deployment flow is a target lifecycle contract, not an implemented workflow. A future application deployment must select published digests, run the API image's migration command once and wait for success, then roll out the selected API, Worker, relay, scheduler and OPA versions. Worker, relay and scheduler use the same Worker image but run as independent processes. The provisioning worker also uses that image and a separate queue. Deployment must not run Terraform. The current EC2 deployment role and host configuration are transitional and no active job uses them.
 
 Platform infrastructure remains a separate operator-reviewed lifecycle: CI can validate configuration, while any future plan/apply process needs its own explicit approval and must not be triggered by an application commit or image release. There is currently no AWS provisioning job in these workflows. See the [deployment architecture](deployment.md) for the documented AWS-native runtime target and its implementation gaps.
 

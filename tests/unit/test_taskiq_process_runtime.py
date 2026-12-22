@@ -74,7 +74,7 @@ from worker.composition import (
 )
 from worker.outbox_publisher import TaskiqOutboxPublisher
 from worker.scheduler import scheduler
-from worker.settings import TaskiqSettings
+from worker.settings import TaskiqSettings, WorkerRole
 from worker.tasks import builds as _build_tasks
 from worker.tasks import deployments as _deployment_tasks
 from worker.tasks import infrastructure as _infrastructure_tasks
@@ -147,11 +147,15 @@ def _isolated_environment() -> dict[str, str]:
     return environment
 
 
-def _run_isolated_script(script: str, *arguments: str) -> None:
+def _run_isolated_script(
+    script: str, *arguments: str, worker_role: WorkerRole = WorkerRole.APPLICATION
+) -> None:
+    environment = _isolated_environment()
+    environment["WORKER_ROLE"] = worker_role.value
     result = subprocess.run(
         [sys.executable, "-I", "-c", script, str(SRC), *arguments],
         cwd=BACKEND,
-        env=_isolated_environment(),
+        env=environment,
         capture_output=True,
         text=True,
         check=False,
@@ -160,15 +164,17 @@ def _run_isolated_script(script: str, *arguments: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "entrypoint",
+    ("entrypoint", "worker_role"),
     (
-        "worker.runtime",
-        "worker.scheduler",
-        "worker.infrastructure_runtime",
-        "worker.infrastructure_scheduler",
+        ("worker.runtime", WorkerRole.APPLICATION),
+        ("worker.runtime", WorkerRole.PROVISIONING),
+        ("worker.scheduler", WorkerRole.APPLICATION),
+        ("worker.scheduler", WorkerRole.PROVISIONING),
     ),
 )
-def test_taskiq_entrypoints_do_not_import_api_or_fastapi_composition(entrypoint: str) -> None:
+def test_taskiq_entrypoints_do_not_import_api_or_fastapi_composition(
+    entrypoint: str, worker_role: WorkerRole
+) -> None:
     script = """
 import importlib,sys
 sys.path.insert(0,sys.argv[1])
@@ -183,7 +189,7 @@ forbidden = [
 ]
 assert not forbidden, f'API composition modules loaded in worker: {forbidden}'
 """
-    _run_isolated_script(script, entrypoint)
+    _run_isolated_script(script, entrypoint, worker_role=worker_role)
 
 
 def test_api_app_lifecycle_does_not_load_taskiq_or_redis() -> None:
@@ -292,15 +298,13 @@ def test_infrastructure_worker_starts_without_general_worker_or_customer_credent
         ProcessServerVerificationHandler,
     )
     from worker.composition import close_worker, start_worker
-    from worker.infrastructure_composition import (
-        make_infrastructure_worker_container,
-    )
 
     async def cycle() -> None:
-        container = make_infrastructure_worker_container()
+        container = make_worker_container(role=WorkerRole.PROVISIONING)
         await start_worker(container)
-        assert await container.get(ProcessServerVerificationHandler | None) is None
-        assert await container.get(ProcessServerConfigurationHandler | None) is None
+        async with container() as request_container:
+            assert await request_container.get(ProcessServerVerificationHandler | None) is None
+            assert await request_container.get(ProcessServerConfigurationHandler | None) is None
         await close_worker(container)
 
     asyncio.run(cycle())
@@ -315,34 +319,31 @@ def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> N
     from hub.application.infrastructure.servers.process_verification import (
         ProcessServerVerificationHandler,
     )
-    from worker.composition import close_worker, start_worker
-    from worker.infrastructure_composition import (
-        make_infrastructure_worker_container,
-        validate_infrastructure_worker,
-    )
+    from worker.composition import close_worker, start_worker, validate_worker_startup
 
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED", "true")
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", "test-server-v1")
 
     async def cycle() -> None:
-        container = make_infrastructure_worker_container()
+        container = make_worker_container(role=WorkerRole.PROVISIONING)
         await start_worker(container)
-        assert isinstance(
-            await container.get(ProcessServerVerificationHandler | None),
-            ProcessServerVerificationHandler,
-        )
-        assert isinstance(
-            await container.get(ProcessServerConfigurationHandler | None),
-            ProcessServerConfigurationHandler,
-        )
-        await validate_infrastructure_worker(container)
+        async with container() as request_container:
+            assert isinstance(
+                await request_container.get(ProcessServerVerificationHandler | None),
+                ProcessServerVerificationHandler,
+            )
+            assert isinstance(
+                await request_container.get(ProcessServerConfigurationHandler | None),
+                ProcessServerConfigurationHandler,
+            )
+        await validate_worker_startup(container)
         await close_worker(container)
 
     asyncio.run(cycle())
 
 
-def test_isolated_infrastructure_taskiq_entrypoints_are_in_the_runtime_wheel() -> None:
+def test_role_selected_taskiq_entrypoints_are_in_the_runtime_wheel() -> None:
     pyproject = tomllib.loads((BACKEND / "pyproject.toml").read_text())
     included = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["only-include"]
     assert "src/worker" in included

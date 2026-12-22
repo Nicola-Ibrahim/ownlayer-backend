@@ -136,23 +136,32 @@ Requires Docker Engine or Docker Desktop, Docker Compose v5.8.1, Bash, Python 3 
 
 ```sh
 doppler login
-doppler setup --config dev
+doppler setup --project developers-hub --config dev
 scripts/dev.sh
 ```
 
 The developer CLI disables Compose `.env` loading and injects configuration through Doppler. Pydantic validates runtime settings.
 
-Start the complete stack directly if preferred:
-
-```sh
-COMPOSE_DISABLE_ENV_FILE=true doppler run --config dev --preserve-env=false -- \
-  docker compose --env-file /dev/null --file compose.yaml up --build
-```
+The supported development flow uses `scripts/dev.sh`, which validates the repository's Doppler
+project/config and runs Compose with `.env` loading disabled. Containers use the official Doppler
+CLI entrypoint when `DOPPLER_TOKEN` is supplied. CI and deployed runtimes can inject only the
+environment variables needed by each process and do not need Doppler in the image startup path.
+For local containers, the entrypoint fetches only each process's allowlisted settings. The API
+does not fetch build/deployment endpoint credentials, application Worker does not fetch customer
+server-management keys, and Relay/Scheduler fetch only database or TaskIQ settings. Missing
+required settings fail Pydantic validation. When adding an optional integration secret to Doppler,
+add its name to the corresponding scope in `scripts/docker/doppler-entrypoint.sh` before enabling
+that integration; these role allowlists are code-owned and no remote Doppler settings are changed
+by the repository. Local Compose uses a short-lived root bootstrap with only `SETUID`, `SETGID`,
+and `SETPCAP`; `setpriv` drops application processes to UID 10001 with no capabilities, so they
+cannot read the bootstrap token from the init process environment.
 
 | Command | Purpose |
 | --- | --- |
 | `scripts/dev.sh up` | Start the workspace |
+| `scripts/dev.sh up --no-build` | Start already-built local images without rebuilding |
 | `scripts/dev.sh up --infrastructure` | Start the local stack with customer infrastructure execution enabled |
+| `scripts/dev.sh up --local-docker` | Use the isolated local worker profile with the host Docker socket |
 | `scripts/dev.sh down` | Stop services; preserve data volumes |
 | `scripts/db.sh psql` | PostgreSQL shell |
 | `scripts/db.sh history` | Migration history |
@@ -170,20 +179,23 @@ API documentation: <http://127.0.0.1:8000/docs> · Readiness: <http://127.0.0.1:
 | `redis` | Persistent task broker |
 | `outbox-relay` | Continuously publishes committed PostgreSQL outbox messages to Redis Streams |
 | `worker` | Recovery and resource, build, deployment, environment and source-control execution |
-| `infrastructure-worker` | Isolated customer VPS and Terraform execution |
+| `local-docker-worker` | Explicit local-only Docker-backed resource execution profile |
+| `provisioning-worker` | Isolated customer VPS and Terraform execution, using the Worker image |
 | `scheduler` | Periodic task scheduling |
-| `infrastructure-scheduler` | Periodic recovery for isolated customer infrastructure operations |
+| `provisioning-scheduler` | Periodic recovery for isolated customer infrastructure operations |
 | `migrate` | Alembic schema upgrades |
 
-The API and migration job use the `api-runtime` target and `API_IMAGE` (locally `ownlayer/api:local`). The worker, scheduler and outbox relay use the `worker-runtime` target and the same `WORKER_IMAGE` (locally `ownlayer/worker:local`) but run as independent containers with different commands. The optional `infrastructure-worker` uses `infrastructure-runtime`, which alone contains Terraform, Ansible, SSH tooling and customer provisioning assets; its scheduler uses the general worker image and receives no customer credentials. The relay receives database and broker configuration only. PostgreSQL and Redis volumes retain the `devops-hub` project name so existing local data remains attached.
+The component-owned `src/api/Dockerfile`, `src/worker/Dockerfile`, and `policies/Dockerfile` build the API, Worker, and OPA images independently. The migration job shares the API image. Worker, provisioning worker, scheduler, provisioning scheduler, and relay share one Worker image but remain separate processes. The Worker image contains Terraform, Ansible, SSH tooling, and customer templates; the API image does not. The provisioning worker uses a distinct Redis stream and is enabled with `scripts/dev.sh up --infrastructure`. PostgreSQL and Redis volumes retain the `devops-hub` project name so existing local data remains attached.
 
-Local provisioning requires `BACKEND_LOCAL_PROVIDER_ENABLED=true`, an installation ID, resource encryption configuration, suitable Docker access, and positive local target limits: `BACKEND_LOCAL_TARGET_MAX_RESOURCES`, `BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS`, `BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES`, and `BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES`. Only the local `worker` service receives the Docker socket. Docker Desktop uses the default socket group `0`; on Linux, set `DOCKER_SOCKET_GID` in Doppler to the socket group from `stat -c '%g' /var/run/docker.sock`. The target quota row is initialized on the first valid resource request; an existing quota row remains authoritative and is never overwritten by application startup. Configure `BACKEND_GITHUB_WEBHOOK_SECRET` with the GitHub App webhook secret to enable signed pull request close events; verified events commit a deduplicated cleanup message to the transactional outbox, while the scheduled poller remains a recovery path. Restrict Docker daemon access to trusted operators: container environment variables may contain secrets.
+For prebuilt or immutable images, set `API_IMAGE`, `WORKER_IMAGE`, and `OPA_IMAGE` to the desired image references, then run `scripts/dev.sh up --no-build`. The script preserves those references through Doppler and Compose; all three must resolve locally or be pullable by Docker.
+
+Local Docker-backed provisioning requires `BACKEND_LOCAL_PROVIDER_ENABLED=true`, an installation ID, resource encryption configuration, and positive local target limits. Run `scripts/dev.sh up --local-docker`; this enables the isolated `local-docker-worker` profile and scales the default Worker to zero so only one process consumes the application queue. The Docker socket is never mounted into default services. Docker Desktop uses socket group `0`. On Linux, set `DOCKER_SOCKET_GID` to the Docker socket's group ID for the command, for example `DOCKER_SOCKET_GID="$(stat -c %g /var/run/docker.sock)" scripts/dev.sh up --local-docker`. Only the isolated worker retains that supplementary group after dropping its other privileges. Restrict Docker daemon access to trusted operators because control of the socket is equivalent to host-level control. The target quota row is initialized on the first valid resource request; an existing quota row remains authoritative and is never overwritten by application startup. Configure `BACKEND_GITHUB_WEBHOOK_SECRET` with the GitHub App webhook secret to enable signed pull request close events; verified events commit a deduplicated cleanup message to the transactional outbox, while the scheduled poller remains a recovery path.
 
 Ownlayer login remains password and invitation based. GitHub is used only for repository authorization. Project administrators start the connection from the project; GitHub handles App installation and authorization, and Ownlayer verifies the callback before it records the installation. Customers never submit tokens or installation IDs. See [local GitHub App setup](docs/infrastructure/github-app-local-development.md).
 
 ## Runtime images
 
-Release builds publish separate immutable Ownlayer API, worker, infrastructure-worker and OPA images for `linux/amd64` and `linux/arm64`. Compose is a local development and integration-test stack only. Runtime configuration remains in Doppler and is never baked into an image. AWS deployment is a separate lifecycle; the existing EC2 host Terraform is transitional and is not the final runtime architecture.
+Release builds publish immutable Ownlayer API, Worker, and OPA images for `linux/amd64` and `linux/arm64`. Compose is a local development and integration-test stack only. Runtime configuration remains in Doppler for local development and is never baked into an image. Production processes receive role-specific environment variables through their deployment runtime. AWS deployment is a separate lifecycle; the existing EC2 host Terraform is transitional and is not the final runtime architecture.
 
 ## Code quality
 

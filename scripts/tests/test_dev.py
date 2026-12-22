@@ -35,7 +35,7 @@ class DeveloperCommandTests(unittest.TestCase):
         mock.write_text(
             '#!/bin/sh\nprintf "%s\\n" "$*" >> "$DOCKER_TEST_LOG"\n'
             'if [ "$1" = compose ]; then printf "local-images:%s:%s:%s\\n" '
-            '"$API_IMAGE" "$WORKER_IMAGE" "$INFRASTRUCTURE_WORKER_IMAGE" '
+            '"$API_IMAGE" "$WORKER_IMAGE" "$OPA_IMAGE" '
             '>> "$DOCKER_TEST_LOG"; fi\n'
             'if [ "$1" = info ]; then exit "${DOCKER_TEST_INFO:-0}"; fi\n'
             'if [ "$1" = volume ]; then exit 0; fi\n'
@@ -62,11 +62,13 @@ class DeveloperCommandTests(unittest.TestCase):
             'if [ "$1" = run ]; then\n'
             '  printf "COMPOSE_DISABLE_ENV_FILE=%s\\n" "$COMPOSE_DISABLE_ENV_FILE" '
             '>> "$DOPPLER_TEST_LOG"\n'
+            '  [ "${DOPPLER_TEST_RUN_EXIT:-0}" = 0 ] || exit "$DOPPLER_TEST_RUN_EXIT"\n'
             '  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done\n'
             '  [ "$#" -gt 0 ] && shift\n'
             "  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED="
             '"${DOPPLER_TEST_CUSTOMER_SERVER_ENABLED:-false}" '
             'BACKEND_TERRAFORM_EXECUTION_ENABLED="${DOPPLER_TEST_TERRAFORM_ENABLED:-false}" '
+            'BACKEND_LOCAL_PROVIDER_ENABLED="${DOPPLER_TEST_LOCAL_PROVIDER_ENABLED:-false}" '
             'exec "$@"\n'
             "fi\n"
             'if [ "$1" = login ]; then exit "${DOPPLER_TEST_LOGIN:-0}"; fi\n'
@@ -108,6 +110,18 @@ class DeveloperCommandTests(unittest.TestCase):
             capture_output=True,
         )
 
+    def mock_root_entrypoint(self):
+        uid = self.root / "bin/id"
+        uid.write_text('#!/bin/sh\nprintf "0\\n"\n')
+        uid.chmod(0o755)
+        setpriv = self.root / "bin/setpriv"
+        setpriv.write_text(
+            '#!/bin/sh\nprintf "setpriv:%s\\n" "$*" >> "$DOPPLER_TEST_LOG"\n'
+            'while [ "$#" -gt 0 ] && [ "$1" != env ]; do shift; done\n'
+            'exec "$@"\n'
+        )
+        setpriv.chmod(0o755)
+
     def test_help_and_invalid_options_have_no_docker_or_env_effects(self):
         self.assertEqual(self.run_command("help").returncode, 0)
         self.assertEqual(self.run_command("up", "--unknown").returncode, 2)
@@ -134,6 +148,95 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("must use Doppler project `developers-hub`", result.stderr)
         self.assertFalse(self.log.exists())
 
+    def test_doppler_container_entrypoint_handles_direct_and_secret_runtime_configuration(self):
+        self.mock_root_entrypoint()
+        entrypoint = SOURCE / "docker" / "doppler-entrypoint.sh"
+        command = [
+            "sh",
+            str(entrypoint),
+            "sh",
+            "-c",
+            '[ -z "${DOPPLER_TOKEN:-}" ] && [ -z "${DOPPLER_PROJECT:-}" ] '
+            '&& [ -z "${DOPPLER_CONFIG:-}" ] && [ "$APP_RUNTIME_VALUE" = "available" ]',
+        ]
+        direct = subprocess.run(
+            command,
+            env=dict(
+                self.env,
+                DOPPLER_TOKEN="",
+                DOPPLER_PROJECT="developers-hub",
+                DOPPLER_CONFIG="dev",
+                APP_RUNTIME_VALUE="available",
+                OWNLAYER_KEEP_SUPPLEMENTARY_GROUPS="true",
+            ),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(direct.returncode, 0, direct.stderr)
+
+        doppler = subprocess.run(
+            command,
+            env=dict(
+                self.env,
+                DOPPLER_TOKEN="unprinted-test-token",
+                DOPPLER_PROJECT="developers-hub",
+                DOPPLER_CONFIG="dev",
+                DOPPLER_SCOPE="database",
+                APP_RUNTIME_VALUE="available",
+                OWNLAYER_KEEP_SUPPLEMENTARY_GROUPS="true",
+            ),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(doppler.returncode, 0, doppler.stderr)
+        self.assertNotIn("unprinted-test-token", doppler.stdout + doppler.stderr)
+        self.assertIn("--only-secrets", (self.root / "doppler.calls").read_text())
+        self.assertIn("-u DOPPLER_SCOPE", (self.root / "doppler.calls").read_text())
+        self.assertIn("--reuid=10001", (self.root / "doppler.calls").read_text())
+        self.assertIn("--keep-groups", (self.root / "doppler.calls").read_text())
+        self.assertIn("-u OWNLAYER_KEEP_SUPPLEMENTARY_GROUPS", (self.root / "doppler.calls").read_text())
+
+    def test_doppler_runtime_failure_is_nonzero_and_does_not_log_bootstrap_secrets(self):
+        self.mock_root_entrypoint()
+        entrypoint = SOURCE / "docker" / "doppler-entrypoint.sh"
+        result = subprocess.run(
+            ["sh", str(entrypoint), "sh", "-c", "exit 0"],
+            env=dict(
+                self.env,
+                DOPPLER_TOKEN="unprinted-test-token",
+                DOPPLER_PROJECT="developers-hub",
+                DOPPLER_CONFIG="dev",
+                DOPPLER_SCOPE="database",
+                DOPPLER_TEST_RUN_EXIT="19",
+            ),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 19)
+        self.assertNotIn("unprinted-test-token", result.stdout + result.stderr)
+
+    def test_doppler_entrypoint_rejects_unknown_role_scope(self):
+        entrypoint = SOURCE / "docker" / "doppler-entrypoint.sh"
+        result = subprocess.run(
+            ["sh", str(entrypoint), "sh", "-c", "exit 0"],
+            env=dict(
+                self.env,
+                DOPPLER_TOKEN="unprinted-test-token",
+                DOPPLER_PROJECT="developers-hub",
+                DOPPLER_CONFIG="dev",
+                DOPPLER_SCOPE="unknown",
+            ),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Unsupported Doppler scope", result.stderr)
+        self.assertNotIn("unprinted-test-token", result.stdout + result.stderr)
+
     def test_up_and_down_run_full_platform_and_preserve_volumes(self):
         result = self.run_command("up")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -143,21 +246,59 @@ class DeveloperCommandTests(unittest.TestCase):
             calls,
         )
         self.assertIn(
-            "local-images:ownlayer/api:local:ownlayer/worker:local:"
-            "ownlayer/infrastructure-worker:local",
+            "local-images:ownlayer/api:local:ownlayer/worker:local:ownlayer/opa:local",
             calls,
         )
         self.assertIn("--env-file /dev/null", calls)
         self.assertNotIn("build --tag", calls)
         doppler_calls = (self.root / "doppler.calls").read_text()
-        self.assertIn("run --config dev --preserve-env=false --", doppler_calls)
+        self.assertIn(
+            "--preserve-env=DOPPLER_TOKEN,DOPPLER_PROJECT,DOPPLER_CONFIG,API_IMAGE,WORKER_IMAGE,OPA_IMAGE --",
+            doppler_calls,
+        )
+        self.assertIn(
+            "--only-secrets=POSTGRES_DB,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_IMAGE,"
+            "REDIS_IMAGE,API_PORT",
+            doppler_calls,
+        )
         self.assertIn("COMPOSE_DISABLE_ENV_FILE=true", doppler_calls)
         self.assertEqual(self.run_command("down").returncode, 0)
         self.assertIn(
-            "--project-name devops-hub --profile infrastructure down --remove-orphans",
+            "--project-name devops-hub --profile infrastructure --profile local-docker down --remove-orphans",
             self.log.read_text(),
         )
         self.assertNotIn("--volumes", self.log.read_text())
+
+    def test_no_build_preserves_explicit_immutable_image_references(self):
+        result = self.run_command(
+            "up",
+            "--no-build",
+            API_IMAGE="ghcr.io/acme/ownlayer-api@sha256:api-digest",
+            WORKER_IMAGE="ghcr.io/acme/ownlayer-worker@sha256:worker-digest",
+            OPA_IMAGE="ghcr.io/acme/ownlayer-opa@sha256:opa-digest",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text()
+        self.assertIn("--project-name devops-hub up --no-build", calls)
+        self.assertIn(
+            "local-images:ghcr.io/acme/ownlayer-api@sha256:api-digest:"
+            "ghcr.io/acme/ownlayer-worker@sha256:worker-digest:"
+            "ghcr.io/acme/ownlayer-opa@sha256:opa-digest",
+            calls,
+        )
+
+    def test_no_build_is_supported_with_the_local_docker_profile(self):
+        result = self.run_command(
+            "up",
+            "--local-docker",
+            "--no-build",
+            DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "--profile local-docker up --no-build --scale worker=0",
+            self.log.read_text(),
+        )
 
     def test_removed_worker_flags_are_rejected_before_docker_or_env(self):
         for args in (("up", "--resources"), ("up", "--application-delivery")):
@@ -166,26 +307,51 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertFalse((self.root / ".env").exists())
 
     def test_api_and_worker_images_use_non_root_users_and_package_taskiq_entrypoints(self):
-        dockerfile = (SOURCE.parent / "Dockerfile").read_text()
+        api_dockerfile = (SOURCE.parent / "src/api/Dockerfile").read_text()
+        worker_dockerfile = (SOURCE.parent / "src/worker/Dockerfile").read_text()
+        opa_dockerfile = (SOURCE.parent / "policies/Dockerfile").read_text()
+        worker_start = (SOURCE.parent / "scripts/docker/worker-start.sh").read_text()
         package_config = (SOURCE.parent / "pyproject.toml").read_text()
-        self.assertIn("USER 10001:10001", dockerfile)
-        self.assertIn("FROM python-base AS api-runtime", dockerfile)
-        self.assertIn("FROM python-base AS worker-runtime", dockerfile)
-        self.assertIn("FROM python-base AS infrastructure-runtime", dockerfile)
-        self.assertIn("FROM openpolicyagent/opa:1.0.1-static AS opa-runtime", dockerfile)
-        self.assertIn('CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]', dockerfile)
-        self.assertIn('"--max-async-tasks", "10"', dockerfile)
-        self.assertIn('"--max-async-tasks", "2"', dockerfile)
-        self.assertIn('"--max-prefetch", "0"', dockerfile)
-        self.assertIn('"--ack-type", "when_saved"', dockerfile)
-        self.assertIn('"--wait-tasks-timeout", "60"', dockerfile)
+        self.assertIn("USER 10001:10001", api_dockerfile)
+        self.assertIn("USER 10001:10001", worker_dockerfile)
+        self.assertIn('CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]', api_dockerfile)
+        self.assertIn('CMD ["/usr/local/bin/ownlayer-worker-start"]', worker_dockerfile)
+        self.assertIn('FROM openpolicyagent/opa:1.0.1-static', opa_dockerfile)
+        self.assertIn("max_async_tasks=10", worker_start)
+        self.assertIn("max_async_tasks=2", worker_start)
+        self.assertIn("--max-prefetch 0", worker_start)
+        self.assertIn("--ack-type when_saved", worker_start)
+        self.assertIn("--wait-tasks-timeout 60", worker_start)
         compose = (SOURCE.parent / "compose.yaml").read_text()
-        self.assertIn('"worker.runtime:broker"', compose)
-        self.assertIn('"worker.infrastructure_runtime:broker"', compose)
-        self.assertEqual(compose.count('"--max-async-tasks"'), 2)
-        self.assertNotIn("ENTRYPOINT", dockerfile)
-        self.assertNotIn("util-linux", dockerfile)
-        self.assertNotIn("setpriv", dockerfile)
+        self.assertIn("WORKER_ROLE: application", compose)
+        self.assertIn("DOPPLER_SCOPE: api", compose)
+        self.assertIn("DOPPLER_SCOPE: application-worker", compose)
+        self.assertIn("DOPPLER_SCOPE: relay", compose)
+        self.assertIn("DOPPLER_SCOPE: scheduler", compose)
+        self.assertIn('user: "0:0"', compose)
+        self.assertIn("cap_add: [SETUID, SETGID, SETPCAP]", compose)
+        entrypoint = (SOURCE / "docker" / "doppler-entrypoint.sh").read_text()
+        relay_scope = entrypoint.split("        relay)", 1)[1].split("        provisioning-worker)", 1)[0]
+        scheduler_scope = entrypoint.split("        scheduler)", 1)[1].split("        relay)", 1)[0]
+        provisioning_scope = entrypoint.split("        provisioning-worker)", 1)[1].split("        api)", 1)[0]
+        api_scope = entrypoint.split("        api)", 1)[1].split("        application-worker)", 1)[0]
+        worker_scope = entrypoint.split("        application-worker)", 1)[1].split("        *)", 1)[0]
+        self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", relay_scope)
+        self.assertNotIn("BACKEND_", scheduler_scope)
+        self.assertNotIn("BACKEND_BUILD_", provisioning_scope)
+        self.assertNotIn("BACKEND_DEPLOYMENT_", provisioning_scope)
+        self.assertNotIn("BACKEND_BUILD_TLS_", api_scope)
+        self.assertNotIn("BACKEND_DEPLOYMENT_TLS_", api_scope)
+        self.assertNotIn("AWS_ACCESS_KEY_ID", api_scope)
+        self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", worker_scope)
+        self.assertNotIn("BACKEND_AWS_CONNECTION_", worker_scope)
+        self.assertNotIn("worker.infrastructure_runtime", compose)
+        self.assertIn("local-docker-worker", compose)
+        worker_service = compose.split("\n  worker:\n", 1)[1].split("\n  local-docker-worker:", 1)[0]
+        self.assertNotIn("/var/run/docker.sock", worker_service)
+        self.assertNotIn("terraform", api_dockerfile.lower())
+        self.assertNotIn("ansible-core", api_dockerfile.lower())
+        self.assertIn("openssh-client", worker_dockerfile)
         self.assertIn('"src/worker"', package_config)
 
     def test_infrastructure_execution_is_an_optional_compose_profile(self):
@@ -194,10 +360,24 @@ class DeveloperCommandTests(unittest.TestCase):
         calls = self.log.read_text()
         self.assertIn("--profile infrastructure up --build", calls)
 
-    def test_smoke_stack_uses_ephemeral_database_and_redis_host_ports(self):
-        smoke = (SOURCE / "smoke_stack.sh").read_text()
-        self.assertIn("export POSTGRES_HOST_PORT=0", smoke)
-        self.assertIn("export TASKIQ_REDIS_HOST_PORT=0", smoke)
+    def test_local_docker_execution_is_isolated_and_requires_explicit_selection(self):
+        result = self.run_command("up", DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("up --local-docker", result.stderr)
+        self.assertFalse(self.log.exists())
+
+        result = self.run_command(
+            "up", "--local-docker", DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text()
+        self.assertIn("--profile local-docker up --build --scale worker=0", calls)
+
+        self.log.unlink()
+        result = self.run_command("up", "--local-docker")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("BACKEND_LOCAL_PROVIDER_ENABLED=true", result.stderr)
+        self.assertFalse(self.log.exists())
 
     def test_enabled_infrastructure_capabilities_require_the_infrastructure_profile(self):
         for setting in (

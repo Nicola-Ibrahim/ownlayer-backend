@@ -156,35 +156,38 @@ def test_rootless_subordinate_id_ranges_skip_ranges_assigned_to_other_users(
     }
 
 
-def test_only_the_infrastructure_worker_gets_ansible_and_ssh_tools() -> None:
-    dockerfile = (ROOT / "Dockerfile").read_text()
+def test_component_images_keep_customer_infrastructure_tools_in_the_worker_image() -> None:
+    api_dockerfile = (ROOT / "src/api/Dockerfile").read_text()
+    worker_dockerfile = (ROOT / "src/worker/Dockerfile").read_text()
+    opa_dockerfile = (ROOT / "policies/Dockerfile").read_text()
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
     application_worker = compose["services"]["worker"]
-    worker = compose["services"]["infrastructure-worker"]
-    scheduler = compose["services"]["infrastructure-scheduler"]
+    provisioning_worker = compose["services"]["provisioning-worker"]
+    provisioning_scheduler = compose["services"]["provisioning-scheduler"]
 
-    assert application_worker["build"]["target"] == "worker-runtime"
-    assert application_worker["build"]["dockerfile"] == "Dockerfile"
-    assert worker["build"]["target"] == "infrastructure-runtime"
-    assert worker["build"]["dockerfile"] == "Dockerfile"
-    assert "INFRASTRUCTURE_WORKER_IMAGE" in worker["image"]
-    assert scheduler["image"].startswith("${WORKER_IMAGE")
-    api_and_worker, infrastructure_stage = dockerfile.split(
-        "FROM python-base AS infrastructure-runtime", 1
+    assert application_worker["build"]["dockerfile"] == "src/worker/Dockerfile"
+    assert provisioning_worker["build"]["dockerfile"] == "src/worker/Dockerfile"
+    assert application_worker["build"]["context"] == "."
+    assert provisioning_worker["image"] == application_worker["image"]
+    assert provisioning_scheduler["image"] == application_worker["image"]
+    assert provisioning_worker["environment"]["WORKER_ROLE"] == "provisioning"
+    assert not (ROOT / "Dockerfile").exists()
+    assert "--extra customer-infrastructure" in worker_dockerfile
+    assert "openssh-client" in worker_dockerfile
+    assert "terraform_1.10.5" in worker_dockerfile
+    assert "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local" in worker_dockerfile
+    assert "ansible" not in api_dockerfile.lower()
+    assert "terraform" not in api_dockerfile.lower()
+    assert "openssh-client" not in api_dockerfile
+    assert "EXPOSE 8000" in api_dockerfile
+    assert "FROM openpolicyagent/opa:1.0.1-static" in opa_dockerfile
+    assert "*.rego /policies/" in opa_dockerfile
+    assert "tests" not in opa_dockerfile
+    assert (
+        "uv sync --frozen --python 3.12 --extra customer-infrastructure"
+        in ci["jobs"]["backend"]["steps"][2]["run"]
     )
-    api_runtime, worker_stage = api_and_worker.split("FROM python-base AS worker-runtime", 1)
-    api_runtime = api_runtime.split("FROM python-base AS api-runtime", 1)[1]
-    for ordinary_runtime in (api_runtime, worker_stage):
-        assert "ansible" not in ordinary_runtime.lower()
-        assert "terraform" not in ordinary_runtime.lower()
-        assert "openssh-client" not in ordinary_runtime
-    assert "--extra customer-infrastructure" in dockerfile
-    assert "openssh-client" in infrastructure_stage
-    assert "terraform_1.10.5" in infrastructure_stage
-    assert "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local" in dockerfile
-    assert "FROM openpolicyagent/opa:1.0.1-static AS opa-runtime" in dockerfile
-    assert "--extra customer-infrastructure" in ci["jobs"]["backend"]["steps"][2]["run"]
     syntax_check = next(
         step
         for step in ci["jobs"]["backend"]["steps"]
@@ -197,12 +200,46 @@ def test_only_the_infrastructure_worker_gets_ansible_and_ssh_tools() -> None:
     )
 
 
-def test_migration_service_has_no_legacy_organization_backfill_settings() -> None:
+def test_migration_service_uses_runtime_configuration_source() -> None:
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
     migrate_environment = compose["services"]["migrate"]["environment"]
 
-    assert "DATABASE_URL" in migrate_environment
+    assert "DOPPLER_TOKEN" in migrate_environment
+    assert "DATABASE_URL" not in migrate_environment
     assert not any(name.startswith("LEGACY_ORGANIZATION_") for name in migrate_environment)
+
+
+def test_ci_and_release_build_only_component_owned_images() -> None:
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
+    build_action = "docker/build-push-action"
+
+    ci_builds = [
+        step
+        for step in ci["jobs"]["backend"]["steps"]
+        if step.get("uses", "").startswith(build_action)
+    ]
+    release_builds = [
+        step
+        for step in release["jobs"]["publish"]["steps"]
+        if step.get("uses", "").startswith(build_action)
+    ]
+    expected = {
+        (".", "src/api/Dockerfile"),
+        (".", "src/worker/Dockerfile"),
+        ("policies", "Dockerfile"),
+    }
+    for steps in (ci_builds, release_builds):
+        assert len(steps) == 3
+        assert {
+            (step["with"].get("context", "."), step["with"]["file"]) for step in steps
+        } == expected
+        assert all("target" not in step["with"] for step in steps)
+
+    workflows = (ROOT / ".github/workflows/ci.yml").read_text() + (
+        ROOT / ".github/workflows/release.yml"
+    ).read_text()
+    assert "terraform apply" not in workflows.lower()
 
 
 def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
@@ -213,8 +250,9 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
         "worker",
         "scheduler",
         "outbox-relay",
-        "infrastructure-worker",
-        "infrastructure-scheduler",
+        "local-docker-worker",
+        "provisioning-worker",
+        "provisioning-scheduler",
         "migrate",
         "opa",
         "postgres",
@@ -224,83 +262,58 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
     assert set(compose["volumes"]) == {"control_plane_data", "task_queue_data"}
     assert services["postgres"]["volumes"] == ["control_plane_data:/var/lib/postgresql/data"]
     assert services["redis"]["volumes"] == ["task_queue_data:/data"]
-    assert services["infrastructure-worker"]["profiles"] == ["infrastructure"]
-    assert services["infrastructure-scheduler"]["profiles"] == ["infrastructure"]
+    assert services["provisioning-worker"]["profiles"] == ["infrastructure"]
+    assert services["provisioning-scheduler"]["profiles"] == ["infrastructure"]
+    assert services["local-docker-worker"]["profiles"] == ["local-docker"]
     assert services["migrate"]["restart"] == "no"
     assert services["migrate"]["image"].startswith("${API_IMAGE")
+    assert services["api"]["build"]["dockerfile"] == "src/api/Dockerfile"
+    assert services["opa"]["build"] == {"context": "policies", "dockerfile": "Dockerfile"}
     assert services["api"]["image"].startswith("${API_IMAGE")
     assert services["worker"]["image"].startswith("${WORKER_IMAGE")
     assert services["scheduler"]["image"].startswith("${WORKER_IMAGE")
     assert services["outbox-relay"]["image"].startswith("${WORKER_IMAGE")
-    assert services["infrastructure-scheduler"]["image"].startswith("${WORKER_IMAGE")
-    assert "INFRASTRUCTURE_WORKER_IMAGE" in services["infrastructure-worker"]["image"]
+    assert services["provisioning-scheduler"]["image"].startswith("${WORKER_IMAGE")
     assert "OPA_IMAGE" in services["opa"]["image"]
-    assert services["worker"]["volumes"] == ["/var/run/docker.sock:/var/run/docker.sock"]
-    assert services["worker"]["group_add"] == ["${DOCKER_SOCKET_GID:-0}"]
+    assert "volumes" not in services["worker"]
+    assert services["local-docker-worker"]["volumes"] == [
+        "/var/run/docker.sock:/var/run/docker.sock"
+    ]
+    assert services["local-docker-worker"]["group_add"] == ["${DOCKER_SOCKET_GID:-0}"]
+    assert (
+        services["local-docker-worker"]["environment"]["OWNLAYER_KEEP_SUPPLEMENTARY_GROUPS"]
+        == "true"
+    )
+    assert "group_add" not in services["worker"]
     assert "volumes" not in services["api"]
-    assert "volumes" not in services["infrastructure-worker"]
+    assert "volumes" not in services["provisioning-worker"]
     assert all(
         "profiles" not in service
         for name, service in services.items()
-        if not name.startswith("infrastructure-")
+        if name not in {"provisioning-worker", "provisioning-scheduler", "local-docker-worker"}
     )
     assert all("network_mode" not in service for service in services.values())
     assert all("env_file" not in service for service in services.values())
 
-    api_environment = services["api"]["environment"]
-    worker_environment = services["worker"]["environment"]
-    infrastructure_environment = services["infrastructure-worker"]["environment"]
-    relay_environment = services["outbox-relay"]["environment"]
-    for service_name in ("scheduler", "infrastructure-scheduler"):
-        scheduler_environment = services[service_name]["environment"]
-        assert not any(
-            name.startswith(("BACKEND_", "AWS_", "API_")) for name in scheduler_environment
-        )
-        assert "volumes" not in services[service_name]
-    assert "BACKEND_GITHUB_CLIENT_SECRET" in api_environment
-    assert "BACKEND_GITHUB_WEBHOOK_SECRET" in api_environment
-    assert "BACKEND_TOKEN_PEPPER" in api_environment
-    assert "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED" in api_environment
-    assert "BACKEND_AWS_CONNECTION_ACCESS_KEY_ID" in api_environment
-    assert "BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY" in api_environment
-    assert "AWS_ACCESS_KEY_ID" not in api_environment
-    assert "AWS_SECRET_ACCESS_KEY" not in api_environment
-    assert "BACKEND_GITHUB_CLIENT_SECRET" not in worker_environment
-    assert "BACKEND_GITHUB_WEBHOOK_SECRET" not in worker_environment
-    assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY" not in worker_environment
-    assert "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED" not in worker_environment
-    assert "BACKEND_BUILD_REGISTRY_PASSWORD" in worker_environment
-    assert "AWS_SECRET_ACCESS_KEY" in worker_environment
-    assert "TASKIQ_RECOVERY_REARM_SECONDS" in worker_environment
-    assert "TASKIQ_OUTBOX_POLL_INTERVAL_SECONDS" in relay_environment
-    assert "TASKIQ_RECOVERY_REARM_SECONDS" not in relay_environment
-    assert not any(name.startswith(("BACKEND_", "AWS_", "API_")) for name in relay_environment)
-    assert set(infrastructure_environment) == {
-        "DATABASE_URL",
-        "DATABASE_CONNECT_TIMEOUT",
-        "DATABASE_POOL_SIZE",
-        "DATABASE_MAX_OVERFLOW",
-        "DATABASE_POOL_TIMEOUT",
-        "DATABASE_POOL_RECYCLE_SECONDS",
-        "TASKIQ_REDIS_URL",
-        "TASKIQ_QUEUE_NAME",
-        "TASKIQ_CONSUMER_GROUP",
-        "TASKIQ_MAX_CONNECTIONS",
-        "TASKIQ_STREAM_MAX_LENGTH",
-        "TASKIQ_IDLE_TIMEOUT_MS",
-        "TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS",
-        "TASKIQ_RETRY_COUNT",
-        "TASKIQ_RETRY_DELAY_SECONDS",
-        "TASKIQ_RETRY_MAX_DELAY_SECONDS",
-        "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY",
-        "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID",
-        "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED",
-        "BACKEND_TERRAFORM_EXECUTION_ENABLED",
-        "AWS_ACCESS_KEY_ID",
-        "AWS_SECRET_ACCESS_KEY",
-        "AWS_SESSION_TOKEN",
-        "AWS_REGION",
-        "AWS_DEFAULT_REGION",
+    bootstrap_environment = {
+        "DOPPLER_TOKEN",
+        "DOPPLER_PROJECT",
+        "DOPPLER_CONFIG",
+        "DOPPLER_SCOPE",
     }
-    assert not any(key.startswith(("BACKEND_", "API_", "AWS_")) for key in relay_environment)
-    assert "TASKIQ_OUTBOX_POLL_INTERVAL_SECONDS" in relay_environment
+    assert set(services["api"]["environment"]) == bootstrap_environment
+    assert set(services["migrate"]["environment"]) == bootstrap_environment
+    assert set(services["outbox-relay"]["environment"]) == bootstrap_environment
+    assert set(services["scheduler"]["environment"]) == {*bootstrap_environment, "WORKER_ROLE"}
+    assert set(services["worker"]["environment"]) == {*bootstrap_environment, "WORKER_ROLE"}
+    assert set(services["provisioning-worker"]["environment"]) == {
+        *bootstrap_environment,
+        "WORKER_ROLE",
+    }
+    assert set(services["provisioning-scheduler"]["environment"]) == {
+        *bootstrap_environment,
+        "WORKER_ROLE",
+    }
+    assert not any("container_name" in service for service in services.values())
+    local_docker = (ROOT / "scripts/shell/docker.sh").read_text()
+    assert all(f"{name}=" in local_docker for name in ("API_IMAGE", "WORKER_IMAGE", "OPA_IMAGE"))

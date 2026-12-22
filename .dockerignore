@@ -1,6 +1,5 @@
-# Keep source inputs available to the backend and infrastructure runtime targets.
+# Root contexts are used by the component-owned API and Worker images.
 *
-!Dockerfile
 !pyproject.toml
 !uv.lock
 !README.md

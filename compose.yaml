@@ -1,184 +1,42 @@
 name: devops-hub
 
-x-application-security: &application-security
+x-process: &process
+  restart: unless-stopped
+  init: true
   security_opt:
     - no-new-privileges:true
   cap_drop:
     - ALL
 
-x-database-settings: &database-settings
-  DATABASE_URL:
-  DATABASE_CONNECT_TIMEOUT:
-  DATABASE_POOL_SIZE:
-  DATABASE_MAX_OVERFLOW:
-  DATABASE_POOL_TIMEOUT:
-  DATABASE_POOL_RECYCLE_SECONDS:
-
-x-broker-settings: &broker-settings
-  TASKIQ_REDIS_URL:
-  TASKIQ_QUEUE_NAME:
-  TASKIQ_CONSUMER_GROUP:
-  TASKIQ_MAX_CONNECTIONS:
-  TASKIQ_STREAM_MAX_LENGTH:
-  TASKIQ_IDLE_TIMEOUT_MS:
-  TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS:
-  TASKIQ_RETRY_COUNT:
-  TASKIQ_RETRY_DELAY_SECONDS:
-  TASKIQ_RETRY_MAX_DELAY_SECONDS:
-
-x-backend-settings: &backend-settings
-  BACKEND_ENVIRONMENT:
-  BACKEND_INSTALLATION_ID:
-  BACKEND_RESOURCE_KEY:
-  BACKEND_RESOURCE_KEY_ID:
-  BACKEND_DOCKER_URL:
-  BACKEND_DOCKER_TARGET_ID:
-  BACKEND_DOCKER_TARGET_NAME:
-  BACKEND_DOCKER_BIND_HOST:
-  BACKEND_DOCKER_TLS_ENABLED:
-  BACKEND_POSTGRES_IMAGE:
-  BACKEND_POSTGRES_VERSION:
-  BACKEND_ADVERTISED_HOST:
-  BACKEND_LOCAL_PROVIDER_ENABLED:
-  BACKEND_LOCAL_TARGET_MAX_RESOURCES:
-  BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS:
-  BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES:
-  BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES:
-  BACKEND_RDS_PROVIDER_ENABLED:
-  BACKEND_RDS_REGION:
-  BACKEND_RDS_TARGET_ID:
-  BACKEND_RDS_TARGET_NAME:
-  BACKEND_RDS_POSTGRES_VERSION:
-  BACKEND_RDS_INSTANCE_CLASS:
-  BACKEND_RDS_STORAGE_GIB:
-  BACKEND_RDS_SUBNET_GROUP:
-  BACKEND_RDS_SECURITY_GROUP_IDS:
-  BACKEND_RDS_CPU_MILLIS:
-  BACKEND_RDS_MEMORY_BYTES:
-  BACKEND_RDS_TARGET_MAX_RESOURCES:
-  BACKEND_RDS_TARGET_MAX_CPU_MILLIS:
-  BACKEND_RDS_TARGET_MAX_MEMORY_BYTES:
-  BACKEND_RDS_TARGET_MAX_STORAGE_BYTES:
-  BACKEND_EC2_VM_PROVIDER_ENABLED:
-  BACKEND_EC2_VM_REGION:
-  BACKEND_EC2_VM_TARGET_ID:
-  BACKEND_EC2_VM_TARGET_NAME:
-  BACKEND_EC2_VM_IMAGE_ID:
-  BACKEND_EC2_VM_IMAGE_OWNER_ID:
-  BACKEND_EC2_VM_IMAGE_VERSION:
-  BACKEND_EC2_VM_INSTANCE_TYPE:
-  BACKEND_EC2_VM_SUBNET_ID:
-  BACKEND_EC2_VM_SECURITY_GROUP_IDS:
-  BACKEND_EC2_VM_ALLOWED_PEER_SECURITY_GROUP_IDS:
-  BACKEND_EC2_VM_NETWORK_PROFILE_ID:
-  BACKEND_EC2_VM_INSTANCE_PROFILE_ARN:
-  BACKEND_EC2_VM_ROOT_DEVICE_NAME:
-  BACKEND_EC2_VM_ROOT_VOLUME_GIB:
-  BACKEND_EC2_VM_CPU_MILLIS:
-  BACKEND_EC2_VM_MEMORY_BYTES:
-  BACKEND_EC2_VM_TARGET_MAX_RESOURCES:
-  BACKEND_EC2_VM_TARGET_MAX_CPU_MILLIS:
-  BACKEND_EC2_VM_TARGET_MAX_MEMORY_BYTES:
-  BACKEND_EC2_VM_TARGET_MAX_STORAGE_BYTES:
-  BACKEND_BUILD_PROVIDER_ENABLED:
-  BACKEND_BUILD_EXECUTION_TIMEOUT_SECONDS:
-  BACKEND_BUILD_TARGET_ID:
-  BACKEND_BUILD_TARGET_NAME:
-  BACKEND_BUILD_TARGET_ISOLATED:
-  BACKEND_BUILD_DOCKER_URL:
-  BACKEND_BUILD_REGISTRY:
-  BACKEND_BUILD_TARGET_MAX_RESOURCES:
-  BACKEND_BUILD_TARGET_MAX_CPU_MILLIS:
-  BACKEND_BUILD_TARGET_MAX_MEMORY_BYTES:
-  BACKEND_BUILD_TARGET_MAX_STORAGE_BYTES:
-  BACKEND_DEPLOYMENT_PROVIDER_ENABLED:
-  BACKEND_DEPLOYMENT_TARGET_ISOLATED:
-  BACKEND_DEPLOYMENT_TARGET_ID:
-  BACKEND_DEPLOYMENT_TARGET_NAME:
-  BACKEND_DEPLOYMENT_REGISTRY:
-  BACKEND_DEPLOYMENT_INGRESS_DOMAIN:
-  BACKEND_DEPLOYMENT_CONTAINER_RUNTIME:
-  BACKEND_DEPLOYMENT_TARGET_MAX_RESOURCES:
-  BACKEND_DEPLOYMENT_TARGET_MAX_CPU_MILLIS:
-  BACKEND_DEPLOYMENT_TARGET_MAX_MEMORY_BYTES:
-  BACKEND_TERRAFORM_EXECUTION_ENABLED:
-  BACKEND_OPA_URL:
-  BACKEND_GITHUB_API_URL:
-  BACKEND_GITHUB_APP_ID:
-  BACKEND_GITHUB_APP_PRIVATE_KEY:
-
-x-api-settings: &api-settings
-  API_TITLE:
-  API_VERSION:
-  API_DESCRIPTION:
-  API_OPENAPI_URL:
-  API_DOCS_URL:
-  API_REDOC_URL:
-  API_ALLOWED_ORIGINS:
-  API_TRUSTED_HOSTS:
-  API_COOKIE_SECURE:
-  API_ENVIRONMENT:
-  API_FRONTEND_ORIGIN:
-  API_METRICS_TOKEN:
-  BACKEND_TOKEN_PEPPER:
-  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
-  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
-  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
-  BACKEND_AWS_CONNECTION_ACCESS_KEY_ID:
-  BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY:
-  BACKEND_AWS_CONNECTION_SESSION_TOKEN:
-  BACKEND_GITHUB_APP_SLUG:
-  BACKEND_GITHUB_CLIENT_ID:
-  BACKEND_GITHUB_CLIENT_SECRET:
-  BACKEND_GITHUB_CALLBACK_URL:
-  BACKEND_GITHUB_WEBHOOK_SECRET:
-
-x-worker-provider-settings: &worker-provider-settings
-  BACKEND_DOCKER_TLS_CA_PEM:
-  BACKEND_DOCKER_TLS_CERTIFICATE_PEM:
-  BACKEND_DOCKER_TLS_PRIVATE_KEY_PEM:
-  BACKEND_RDS_CA_CERTIFICATE_PEM:
-  BACKEND_BUILD_TLS_CA_PEM:
-  BACKEND_BUILD_TLS_CERTIFICATE_PEM:
-  BACKEND_BUILD_TLS_PRIVATE_KEY_PEM:
-  BACKEND_BUILD_REGISTRY_USERNAME:
-  BACKEND_BUILD_REGISTRY_PASSWORD:
-  BACKEND_DEPLOYMENT_DOCKER_URL:
-  BACKEND_DEPLOYMENT_TLS_CA_PEM:
-  BACKEND_DEPLOYMENT_TLS_CERTIFICATE_PEM:
-  BACKEND_DEPLOYMENT_TLS_PRIVATE_KEY_PEM:
-  BACKEND_DEPLOYMENT_REGISTRY_USERNAME:
-  BACKEND_DEPLOYMENT_REGISTRY_PASSWORD:
-  BACKEND_DEPLOYMENT_INGRESS_CONTAINER:
-  BACKEND_DEPLOYMENT_ROUTING_KEY:
-  AWS_ACCESS_KEY_ID:
-  AWS_SECRET_ACCESS_KEY:
-  AWS_SESSION_TOKEN:
-  AWS_REGION:
-  AWS_DEFAULT_REGION:
-
-x-application-worker-settings: &application-worker-settings
-  TASKIQ_RECOVERY_REARM_SECONDS:
-
 x-api-image: &api-image
   image: ${API_IMAGE:-ownlayer/api:local}
+  build:
+    context: .
+    dockerfile: src/api/Dockerfile
 
 x-worker-image: &worker-image
   image: ${WORKER_IMAGE:-ownlayer/worker:local}
+  build:
+    context: .
+    dockerfile: src/worker/Dockerfile
 
-x-process: &process-settings
-  <<: *application-security
-  restart: unless-stopped
-  init: true
+x-doppler-environment: &doppler-environment
+  DOPPLER_TOKEN: ${DOPPLER_TOKEN:-}
+  DOPPLER_PROJECT: ${DOPPLER_PROJECT:-developers-hub}
+  DOPPLER_CONFIG: ${DOPPLER_CONFIG:-dev}
+
+x-doppler-runtime: &doppler-runtime
+  user: "0:0"
+  cap_add: [SETUID, SETGID, SETPCAP]
 
 services:
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:16.6}
     restart: unless-stopped
     environment:
-      POSTGRES_DB:
-      POSTGRES_USER:
-      POSTGRES_PASSWORD:
+      POSTGRES_DB: ${POSTGRES_DB:?Doppler must provide POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Doppler must provide POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Doppler must provide POSTGRES_PASSWORD}
     volumes:
       - control_plane_data:/var/lib/postgresql/data
     ports:
@@ -212,24 +70,16 @@ services:
       timeout: 3s
       retries: 10
 
-  migrate:
-    <<: [*process-settings, *api-image]
-    restart: "no"
-    environment:
-      <<: *database-settings
-    command: ["/usr/local/bin/ownlayer-migrate"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-
   opa:
-    <<: *application-security
     image: ${OPA_IMAGE:-ownlayer/opa:local}
     build:
-      context: .
+      context: policies
       dockerfile: Dockerfile
-      target: opa-runtime
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     healthcheck:
       test:
         - CMD
@@ -245,15 +95,23 @@ services:
       timeout: 3s
       retries: 5
 
-  api:
-    <<: [*process-settings, *api-image]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: api-runtime
-    stop_grace_period: 30s
+  migrate:
+    <<: [*process, *api-image, *doppler-runtime]
+    restart: "no"
     environment:
-      <<: [*database-settings, *backend-settings, *api-settings]
+      <<: *doppler-environment
+      DOPPLER_SCOPE: database
+    command: ["/usr/local/bin/ownlayer-migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: [*process, *api-image, *doppler-runtime]
+    environment:
+      <<: *doppler-environment
+      DOPPLER_SCOPE: api
+    stop_grace_period: 30s
     ports:
       - target: 8000
         published: ${API_PORT:-8000}
@@ -277,43 +135,12 @@ services:
       start_period: 10s
 
   worker:
-    <<: [*process-settings, *worker-image]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: worker-runtime
-    stop_grace_period: 60s
-    group_add:
-      - "${DOCKER_SOCKET_GID:-0}"
+    <<: [*process, *worker-image, *doppler-runtime]
     environment:
-      <<:
-        [
-          *database-settings,
-          *backend-settings,
-          *worker-provider-settings,
-          *application-worker-settings,
-          *broker-settings,
-        ]
-    command:
-      [
-        "taskiq",
-        "worker",
-        "--workers",
-        "1",
-        "--max-async-tasks",
-        "10",
-        "--max-prefetch",
-        "0",
-        "--ack-type",
-        "when_saved",
-        "--wait-tasks-timeout",
-        "60",
-        "--shutdown-timeout",
-        "60",
-        "worker.runtime:broker",
-      ]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      <<: *doppler-environment
+      WORKER_ROLE: application
+      DOPPLER_SCOPE: application-worker
+    stop_grace_period: 60s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -326,31 +153,36 @@ services:
       retries: 3
       start_period: 30s
 
-  scheduler:
-    <<: [*process-settings, *worker-image]
-    stop_grace_period: 30s
+  local-docker-worker:
+    <<: [*process, *worker-image, *doppler-runtime]
+    profiles: [local-docker]
     environment:
-      <<: *broker-settings
-    command: ["taskiq", "scheduler", "worker.scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
+      <<: *doppler-environment
+      WORKER_ROLE: application
+      DOPPLER_SCOPE: application-worker
+      OWNLAYER_KEEP_SUPPLEMENTARY_GROUPS: "true"
+    stop_grace_period: 60s
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
       interval: 30s
       timeout: 3s
       retries: 3
       start_period: 30s
 
   outbox-relay:
-    <<: [*process-settings, *worker-image]
-    stop_grace_period: 30s
+    <<: [*process, *worker-image, *doppler-runtime]
     environment:
-      <<: [*database-settings, *broker-settings]
-      TASKIQ_OUTBOX_BATCH_SIZE:
-      TASKIQ_OUTBOX_LEASE_SECONDS:
-      TASKIQ_OUTBOX_RETRY_DELAY_SECONDS:
-      TASKIQ_OUTBOX_POLL_INTERVAL_SECONDS:
+      <<: *doppler-environment
+      DOPPLER_SCOPE: relay
+    stop_grace_period: 30s
     command: ["python", "-m", "worker.relay"]
     depends_on:
       migrate:
@@ -364,46 +196,32 @@ services:
       retries: 3
       start_period: 10s
 
-  infrastructure-worker:
-    <<: *application-security
-    profiles: [infrastructure]
-    image: ${INFRASTRUCTURE_WORKER_IMAGE:-ownlayer/infrastructure-worker:local}
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: infrastructure-runtime
-    restart: unless-stopped
-    init: true
-    stop_grace_period: 60s
+  scheduler:
+    <<: [*process, *worker-image, *doppler-runtime]
     environment:
-      <<: [*database-settings, *broker-settings]
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
-      BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
-      BACKEND_TERRAFORM_EXECUTION_ENABLED:
-      AWS_ACCESS_KEY_ID:
-      AWS_SECRET_ACCESS_KEY:
-      AWS_SESSION_TOKEN:
-      AWS_REGION:
-      AWS_DEFAULT_REGION:
-    command:
-      [
-        "taskiq",
-        "worker",
-        "--workers",
-        "1",
-        "--max-async-tasks",
-        "2",
-        "--max-prefetch",
-        "0",
-        "--ack-type",
-        "when_saved",
-        "--wait-tasks-timeout",
-        "60",
-        "--shutdown-timeout",
-        "60",
-        "worker.infrastructure_runtime:broker",
-      ]
+      <<: *doppler-environment
+      WORKER_ROLE: application
+      DOPPLER_SCOPE: scheduler
+    stop_grace_period: 30s
+    command: ["/usr/local/bin/ownlayer-scheduler-start"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+
+  provisioning-worker:
+    <<: [*process, *worker-image, *doppler-runtime]
+    profiles: [infrastructure]
+    environment:
+      <<: *doppler-environment
+      WORKER_ROLE: provisioning
+      DOPPLER_SCOPE: provisioning-worker
+    stop_grace_period: 60s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -416,13 +234,15 @@ services:
       retries: 3
       start_period: 30s
 
-  infrastructure-scheduler:
-    <<: [*process-settings, *worker-image]
+  provisioning-scheduler:
+    <<: [*process, *worker-image, *doppler-runtime]
     profiles: [infrastructure]
-    stop_grace_period: 30s
     environment:
-      <<: *broker-settings
-    command: ["taskiq", "scheduler", "worker.infrastructure_scheduler:scheduler", "--skip-first-run", "--update-interval", "1"]
+      <<: *doppler-environment
+      WORKER_ROLE: provisioning
+      DOPPLER_SCOPE: scheduler
+    stop_grace_period: 30s
+    command: ["/usr/local/bin/ownlayer-scheduler-start"]
     depends_on:
       redis:
         condition: service_healthy

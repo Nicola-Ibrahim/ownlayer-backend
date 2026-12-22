@@ -15,8 +15,8 @@ from hub.domain.resources.target import TargetCapability
 from hub.module import HubModule
 from shared.mediator import HandlerRegistry
 from worker.composition import WorkerBackendSettings
-from worker.infrastructure_settings import InfrastructureWorkerSettings
 from worker.providers import ApplicationWorkerProvider
+from worker.settings import InfrastructureWorkerSettings
 
 
 def values(**overrides: object) -> dict[str, object]:

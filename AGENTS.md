@@ -51,19 +51,19 @@
 
 ## Configuration & Delivery
 
-- Docker for shipping; Docker Compose for local orchestration.
-- Keep `compose.yaml` as the single source for local development and integration testing; do not use it as AWS deployment configuration.
-- Preserve local build targets; use immutable image digests and `--no-build` for OCI consumers.
-- Route developer Compose and database operations through authenticated Doppler workflows.
-- Use Pydantic settings and runtime environment variables exclusively.
-- Compose forwards application settings without defaults.
-- Optional integrations default to `None` and remain disabled without credentials.
-- Keep `.env` complete for Doppler upload, ignored and never loaded by the application.
-- No custom configuration loaders, environment generators or secret mounts.
-- PostgreSQL owns initialization settings; applications receive `DATABASE_URL` at runtime.
-- Never commit secrets or resolve confidential values into release artifacts.
-- Validate candidate runtime image digests independently; promote the identical verified images.
-- Keep the Compose version aligned across documentation, CI and release validation.
+- Use component-owned `src/api/Dockerfile`, `src/worker/Dockerfile`, and `policies/Dockerfile`.
+- Publish independent API, Worker, and OPA images; all background roles share one Worker image.
+- Run Worker, outbox relay, and schedulers as independent processes with role-scoped settings and queue permissions.
+- Keep `compose.yaml` for local development and integration testing only; never use it as AWS deployment configuration.
+- Use authenticated Doppler integration for local configuration. Do not use `.env`, `env_file`, generated environment files, or secret mounts.
+- Scope Doppler container retrieval to each process role; Relay and Scheduler must not receive provider credentials.
+- Use Pydantic settings and runtime environment variables; production and CI inject only each process's required configuration directly.
+- Keep optional integrations disabled without credentials and fail startup when enabled features lack required settings.
+- Keep host Docker-socket access out of default services; enable it only for the explicit isolated local provisioning profile.
+- Keep Ownlayer deployment configuration under `deployment/` and customer Terraform/Ansible templates under `src/worker/templates/`.
+- Never commit secrets or resolve confidential values into image layers or release artifacts.
+- Validate candidate image digests independently and promote the identical verified API, Worker, and OPA images.
+- Keep the Compose version aligned across documentation, CI, and release validation.
 
 ## Agent Workflow
 
