@@ -1,4 +1,4 @@
-"""Verify local migration startup and production connection retries without a database."""
+"""Verify migration execution through direct and Doppler entry points."""
 
 import os
 import subprocess
@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "docker" / "migrate.sh"
+ENTRYPOINT = Path(__file__).resolve().parents[1] / "docker" / "doppler-entrypoint.sh"
 
 
 class MigrationStartupTests(unittest.TestCase):
@@ -30,6 +31,11 @@ class MigrationStartupTests(unittest.TestCase):
             "sleep",
             '#!/bin/sh\nprintf "sleep %s\\n" "$*" >> "$MIGRATION_TEST_LOG"\n',
         )
+        self.write_executable(
+            "doppler",
+            '#!/bin/sh\nwhile [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done\n'
+            '[ "$#" -gt 0 ] || exit 2\nshift\nexec "$@"\n',
+        )
         self.environment = {
             "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
             "MIGRATION_TEST_LOG": str(self.log),
@@ -49,11 +55,24 @@ class MigrationStartupTests(unittest.TestCase):
             check=False,
         )
 
-    def test_local_compose_migration_uses_compose_database_health_check(self) -> None:
-        result = self.run_migration(DOPPLER_RUNTIME="local")
+    def test_compose_entrypoint_runs_migration_without_connection_retry(self) -> None:
+        result = subprocess.run(
+            ["sh", str(ENTRYPOINT), "sh", str(SCRIPT)],
+            env=dict(
+                self.environment,
+                DOPPLER_RUNTIME="local",
+                DOPPLER_TOKEN="scoped-test-token",
+                MIGRATION_WAIT_FOR_DATABASE="false",
+                MIGRATION_DATABASE_READY="1",
+            ),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.log.read_text()
         self.assertEqual(calls, "alembic upgrade head\n")
+        self.assertNotIn("python\n", calls)
 
     def test_independent_migration_job_keeps_connection_retry(self) -> None:
         result = self.run_migration(MIGRATION_DATABASE_READY="0")
@@ -65,11 +84,17 @@ class MigrationStartupTests(unittest.TestCase):
     def test_independent_migration_job_reports_bounded_timeout(self) -> None:
         result = self.run_migration(MIGRATION_DATABASE_READY="1")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("after 120 seconds", result.stderr)
+        self.assertIn("after up to 118 seconds", result.stderr)
         calls = self.log.read_text().splitlines()
-        self.assertEqual(calls.count("python"), 60)
-        self.assertEqual(calls.count("sleep 2"), 60)
+        self.assertEqual(calls.count("python"), 30)
+        self.assertEqual(calls.count("sleep 2"), 29)
         self.assertNotIn("alembic upgrade head", calls)
+
+    def test_invalid_migration_wait_mode_fails_closed(self) -> None:
+        result = self.run_migration(MIGRATION_WAIT_FOR_DATABASE="sometimes")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("must be true or false", result.stderr)
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == "__main__":

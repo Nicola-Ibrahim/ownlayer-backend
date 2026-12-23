@@ -316,6 +316,7 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
     assert services["local-docker-worker"]["profiles"] == ["local-docker"]
     assert services["migrate"]["restart"] == "no"
     assert services["migrate"]["image"].startswith("${API_IMAGE")
+    assert services["migrate"]["depends_on"]["postgres"]["condition"] == "service_healthy"
     assert services["api"]["build"]["dockerfile"] == "src/api/Dockerfile"
     assert services["opa"]["build"] == {"context": "policies"}
     assert services["scheduler"]["command"] == services["provisioning-scheduler"]["command"]
@@ -355,6 +356,8 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
     for service_name, token_reference in role_tokens.items():
         environment = services[service_name]["environment"]
         expected_environment = {*runtime_environment}
+        if service_name == "migrate":
+            expected_environment.add("MIGRATION_WAIT_FOR_DATABASE")
         if service_name in {
             "worker",
             "local-docker-worker",
@@ -366,6 +369,8 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
         assert set(environment) == expected_environment
         assert environment["DOPPLER_RUNTIME"] == "local"
         assert environment["DOPPLER_TOKEN"] == f"${{{token_reference}:-}}"
+        if service_name == "migrate":
+            assert environment["MIGRATION_WAIT_FOR_DATABASE"] == "false"
         assert "DOPPLER_SCOPE" not in environment
     assert all("user" not in service for service in services.values())
     assert all("cap_add" not in service for service in services.values())

@@ -1,4 +1,4 @@
-FROM openpolicyagent/opa:1.0.1-static
+FROM openpolicyagent/opa:1.0.1-static@sha256:46e10721113652fee1f553960cc5a0d96a01164760efc5e9423bbc1cc453b31d
 COPY --chown=10001:10001 *.rego /policies/
 USER 10001:10001
 EXPOSE 8181

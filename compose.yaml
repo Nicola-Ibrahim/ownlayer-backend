@@ -99,6 +99,7 @@ services:
     environment:
       DOPPLER_RUNTIME: local
       DOPPLER_TOKEN: ${DOPPLER_DATABASE_SERVICE_TOKEN:-}
+      MIGRATION_WAIT_FOR_DATABASE: "false"
     command: ["/usr/local/bin/ownlayer-migrate"]
     depends_on:
       postgres:

@@ -40,6 +40,8 @@ class DeveloperCommandTests(unittest.TestCase):
             '>> "$DOCKER_TEST_LOG"; fi\n'
             'if [ "$1" = info ]; then exit "${DOCKER_TEST_INFO:-0}"; fi\n'
             'if [ "$1" = volume ]; then exit 0; fi\n'
+            'if [ "$1" = ps ]; then printf "test-container\\n"; exit 0; fi\n'
+            'if [ "$1" = network ] && [ "$2" = ls ]; then printf "test-network\\n"; exit 0; fi\n'
             'case " $* " in *" config --format json "*) '
             'printf \'{"services":{"api":{"image":"ownlayer/api:local"},'
             '"worker":{"image":"ownlayer/worker:local"},'
@@ -67,10 +69,25 @@ class DeveloperCommandTests(unittest.TestCase):
             '  sleep "${DOPPLER_TEST_RUN_DELAY:-0}"\n'
             '  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done\n'
             '  [ "$#" -gt 0 ] && shift\n'
-            "  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED="
-            '"${DOPPLER_TEST_CUSTOMER_SERVER_ENABLED:-false}" '
-            'BACKEND_TERRAFORM_EXECUTION_ENABLED="${DOPPLER_TEST_TERRAFORM_ENABLED:-false}" '
-            'BACKEND_LOCAL_PROVIDER_ENABLED="${DOPPLER_TEST_LOCAL_PROVIDER_ENABLED:-false}" '
+            '  server_enabled="${DOPPLER_TEST_CUSTOMER_SERVER_ENABLED:-false}"\n'
+            '  terraform_enabled="${DOPPLER_TEST_TERRAFORM_ENABLED:-false}"\n'
+            '  local_enabled="${DOPPLER_TEST_LOCAL_PROVIDER_ENABLED:-false}"\n'
+            '  case "${DOPPLER_TOKEN:-}" in\n'
+            "    api-test-token) "
+            'server_enabled="${DOPPLER_TEST_API_SERVER_ENABLED:-$server_enabled}"; '
+            'terraform_enabled="${DOPPLER_TEST_API_TERRAFORM_ENABLED:-$terraform_enabled}"; '
+            'local_enabled="${DOPPLER_TEST_API_LOCAL_ENABLED:-$local_enabled}" ;;\n'
+            '    worker-test-token) server_enabled="${DOPPLER_TEST_APP_SERVER_ENABLED:-false}"; '
+            'terraform_enabled="${DOPPLER_TEST_APP_TERRAFORM_ENABLED:-false}"; '
+            'local_enabled="${DOPPLER_TEST_APP_LOCAL_ENABLED:-$local_enabled}" ;;\n'
+            "    provisioning-test-token) "
+            'server_enabled="${DOPPLER_TEST_PROVISIONING_SERVER_ENABLED:-$server_enabled}"; '
+            'terraform_enabled="${DOPPLER_TEST_PROVISIONING_TERRAFORM_ENABLED:-'
+            '$terraform_enabled}" ;;\n'
+            "  esac\n"
+            '  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED="$server_enabled" '
+            'BACKEND_TERRAFORM_EXECUTION_ENABLED="$terraform_enabled" '
+            'BACKEND_LOCAL_PROVIDER_ENABLED="$local_enabled" '
             "DOPPLER_API_SERVICE_TOKEN=api-test-token "
             "DOPPLER_DATABASE_SERVICE_TOKEN=database-test-token "
             "DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN=worker-test-token "
@@ -82,9 +99,6 @@ class DeveloperCommandTests(unittest.TestCase):
             "API_PORT=8000 POSTGRES_IMAGE=postgres:16.6 REDIS_IMAGE=redis:7.4-alpine "
             'API_FRONTEND_ORIGIN="${DOPPLER_TEST_FRONTEND_ORIGIN:-https://frontend.test}" '
             'BACKEND_GITHUB_APP_ID="${DOPPLER_TEST_GITHUB_APP_ID:-test-github-app}" '
-            "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED="
-            '"${DOPPLER_TEST_CUSTOMER_SERVER_ENABLED:-false}" '
-            'BACKEND_TERRAFORM_EXECUTION_ENABLED="${DOPPLER_TEST_TERRAFORM_ENABLED:-false}" '
             'exec env -u "${DOPPLER_TEST_MISSING_ROLE_TOKEN:-__none__}" "$@"\n'
             "fi\n"
             'if [ "$1" = login ]; then exit "${DOPPLER_TEST_LOGIN:-0}"; fi\n'
@@ -127,6 +141,10 @@ class DeveloperCommandTests(unittest.TestCase):
             capture_output=True,
         )
 
+    def assert_compose_not_started(self):
+        calls = self.log.read_text().splitlines() if self.log.exists() else []
+        self.assertFalse(any(call.startswith("compose ") for call in calls))
+
     def test_help_and_invalid_options_have_no_docker_or_env_effects(self):
         self.assertEqual(self.run_command("help").returncode, 0)
         self.assertEqual(self.run_command("up", "--unknown").returncode, 2)
@@ -151,7 +169,9 @@ class DeveloperCommandTests(unittest.TestCase):
         result = self.run_command("up")
         self.assertEqual(result.returncode, 0, result.stderr)
         doppler_calls = (self.root / "doppler.calls").read_text().splitlines()
-        run_calls = [call for call in doppler_calls if call.startswith("run ")]
+        run_calls = [
+            call for call in doppler_calls if "--project developers-hub --config dev" in call
+        ]
         self.assertEqual(len(run_calls), 1)
         self.assertIn("--project developers-hub --config dev --no-fallback --", run_calls[0])
 
@@ -163,18 +183,46 @@ class DeveloperCommandTests(unittest.TestCase):
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            start_new_session=True,
         )
-        lock_dir = self.root / "tmp/ownlayer-compose-up.lock"
+        lock_dir = self.root / "tmp/ownlayer-compose-up-devops-hub.lock"
         deadline = time.monotonic() + 2
-        while not (lock_dir / "pid").exists() and time.monotonic() < deadline:
+        while not lock_dir.is_symlink() and time.monotonic() < deadline:
             time.sleep(0.01)
-        self.assertTrue((lock_dir / "pid").exists())
+        self.assertTrue(lock_dir.is_symlink())
         concurrent = self.run_command("up")
         self.assertNotEqual(concurrent.returncode, 0)
         self.assertIn("Another `scripts/dev.sh up` is already starting", concurrent.stderr)
         stdout, stderr = first.communicate(timeout=5)
         self.assertEqual(first.returncode, 0, stdout + stderr)
         self.assertFalse(lock_dir.exists())
+
+    def test_independent_compose_projects_have_independent_start_locks(self):
+        first = subprocess.Popen(
+            ["bash", str(self.root / "scripts/dev.sh"), "up"],
+            cwd="/",
+            env=dict(self.env, DOPPLER_TEST_RUN_DELAY="1", DEVOPS_HUB_PROJECT="project-one"),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        first_lock = self.root / "tmp/ownlayer-compose-up-project-one.lock"
+        deadline = time.monotonic() + 2
+        while not first_lock.is_symlink() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(first_lock.is_symlink())
+        second = self.run_command("up", DEVOPS_HUB_PROJECT="project-two")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        stdout, stderr = first.communicate(timeout=5)
+        self.assertEqual(first.returncode, 0, stdout + stderr)
+        self.assertFalse(first_lock.exists())
+
+    def test_new_start_clears_an_interrupted_process_lock(self):
+        lock = self.root / "tmp/ownlayer-compose-up-devops-hub.lock"
+        lock.symlink_to("99999999:interrupted-process")
+        result = self.run_command("up")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(lock.exists())
 
     def test_doppler_container_entrypoint_handles_direct_and_scoped_runtime_configuration(self):
         entrypoint = SOURCE / "docker" / "doppler-entrypoint.sh"
@@ -276,17 +324,19 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("COMPOSE_DISABLE_ENV_FILE=true", doppler_calls)
         self.assertEqual(self.run_command("down").returncode, 0)
         self.assertIn(
-            "--project-name devops-hub --profile infrastructure --profile local-docker "
-            "down --remove-orphans",
+            "label=com.docker.compose.project=devops-hub",
             self.log.read_text(),
         )
+        self.assertIn("stop --time 60 test-container", self.log.read_text())
+        self.assertIn("rm test-container", self.log.read_text())
+        self.assertIn("network rm test-network", self.log.read_text())
         self.assertNotIn("--volumes", self.log.read_text())
 
     def test_up_fails_before_docker_when_a_required_role_token_is_missing(self):
         result = self.run_command("up", DOPPLER_TEST_MISSING_ROLE_TOKEN="DOPPLER_API_SERVICE_TOKEN")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("DOPPLER_API_SERVICE_TOKEN", result.stderr)
-        self.assertFalse(self.log.exists())
+        self.assert_compose_not_started()
 
     def test_infrastructure_profile_requires_its_scoped_worker_tokens(self):
         result = self.run_command(
@@ -296,17 +346,53 @@ class DeveloperCommandTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN", result.stderr)
-        self.assertFalse(self.log.exists())
+        self.assert_compose_not_started()
 
-    def test_status_remains_available_when_runtime_tokens_are_missing(self):
+    def test_api_feature_flags_must_match_their_scoped_runtime_configuration(self):
+        result = self.run_command("up", DOPPLER_TEST_API_SERVER_ENABLED="true")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs between the host and API Doppler configurations", result.stderr)
+        self.assert_compose_not_started()
+
+    def test_application_worker_capability_must_match_the_api(self):
+        result = self.run_command(
+            "up",
+            "--local-docker",
+            DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true",
+            DOPPLER_TEST_APP_LOCAL_ENABLED="false",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs between the host and application worker", result.stderr)
+        self.assert_compose_not_started()
+
+    def test_provisioning_worker_capabilities_must_match_the_api(self):
+        result = self.run_command(
+            "up",
+            "--infrastructure",
+            DOPPLER_TEST_CUSTOMER_SERVER_ENABLED="true",
+            DOPPLER_TEST_PROVISIONING_SERVER_ENABLED="false",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs between the host and provisioning worker", result.stderr)
+        self.assert_compose_not_started()
+
+    def test_status_remains_available_when_doppler_is_unavailable(self):
+        (self.root / "bin/doppler").rename(self.root / "bin/doppler.disabled")
         result = self.run_command(
             "status", DOPPLER_TEST_MISSING_ROLE_TOKEN="DOPPLER_API_SERVICE_TOKEN"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
-            "--project-name devops-hub --profile infrastructure --profile local-docker ps",
+            "label=com.docker.compose.project=devops-hub",
             self.log.read_text(),
         )
+        self.assertIn("test-container", result.stdout)
+
+    def test_logs_and_shutdown_remain_available_when_doppler_is_unavailable(self):
+        (self.root / "bin/doppler").rename(self.root / "bin/doppler.disabled")
+        self.assertEqual(self.run_command("logs", "api").returncode, 0)
+        self.assertIn("logs --follow test-container", self.log.read_text())
+        self.assertEqual(self.run_command("down").returncode, 0)
 
     def test_no_build_preserves_explicit_immutable_image_references(self):
         result = self.run_command(
@@ -355,8 +441,12 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("USER 10001:10001", worker_dockerfile)
         self.assertIn('CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]', api_dockerfile)
         self.assertIn('CMD ["/usr/local/bin/ownlayer-worker-start"]', worker_dockerfile)
-        self.assertIn("FROM openpolicyagent/opa:1.0.1-static", opa_dockerfile)
-        self.assertNotIn("@sha256:", api_dockerfile + worker_dockerfile + opa_dockerfile)
+        self.assertIn("FROM openpolicyagent/opa:1.0.1-static@sha256:", opa_dockerfile)
+        self.assertIn("FROM python:3.12-slim@sha256:", api_dockerfile + worker_dockerfile)
+        self.assertIn("FROM ghcr.io/astral-sh/uv:0.8.6@sha256:", api_dockerfile + worker_dockerfile)
+        self.assertIn("FROM dopplerhq/cli:3.77.1@sha256:", api_dockerfile + worker_dockerfile)
+        self.assertNotIn("RUN chmod 0755 /usr/local/bin/doppler", api_dockerfile)
+        self.assertIn("COPY --chmod=0755 --from=doppler", api_dockerfile)
         self.assertIn("max_async_tasks=10", worker_start)
         self.assertIn("max_async_tasks=2", worker_start)
         self.assertIn("--max-prefetch 0", worker_start)
@@ -416,7 +506,7 @@ class DeveloperCommandTests(unittest.TestCase):
         result = self.run_command("up", DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("up --local-docker", result.stderr)
-        self.assertFalse(self.log.exists())
+        self.assert_compose_not_started()
 
         result = self.run_command(
             "up", "--local-docker", DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true"
@@ -429,7 +519,7 @@ class DeveloperCommandTests(unittest.TestCase):
         result = self.run_command("up", "--local-docker")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("BACKEND_LOCAL_PROVIDER_ENABLED=true", result.stderr)
-        self.assertFalse(self.log.exists())
+        self.assert_compose_not_started()
 
     def test_enabled_infrastructure_capabilities_require_the_infrastructure_profile(self):
         for setting in (
@@ -444,7 +534,7 @@ class DeveloperCommandTests(unittest.TestCase):
             result = self.run_command("up", **setting)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("up --infrastructure", result.stderr)
-            self.assertFalse(self.log.exists())
+            self.assert_compose_not_started()
 
             result = self.run_command("up", "--infrastructure", **setting)
             self.assertEqual(result.returncode, 0, result.stderr)
