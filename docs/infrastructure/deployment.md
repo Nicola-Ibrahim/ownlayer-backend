@@ -17,25 +17,50 @@ Do not treat customer assets as Ownlayer platform deployment configuration.
 flowchart LR
     Developer --> Doppler
     Doppler --> Compose["Local Compose"]
-    Compose --> API["API process"]
-    Compose --> Migration["One-shot migration process"]
+    subgraph Images["Images built by Compose"]
+        APIImage["API image"]
+        WorkerImage["Shared Worker image"]
+        OPAImage["OPA image"]
+    end
+    Compose --> API["API container"]
+    Compose --> Migration["One-shot migration container"]
+    APIImage -.->|runs as| API
+    APIImage -.->|runs as| Migration
+    OPAImage -.->|runs as| OPA
     Migration --> PG[("Local PostgreSQL")]
+    Migration -->|Success required before API starts| API
     API --> OPA["OPA"]
-    API --> PG[("Local PostgreSQL")]
+    API --> PG
     API --> GitHub["GitHub"]
-    Relay["Outbox relay"] -->|Claim committed messages| PG
-    Relay --> Redis[("Local Redis Streams")]
-    Redis --> Worker["Application worker"]
-    Redis --> LocalDocker["Optional local Docker worker"]
-    Redis --> Provisioning["Optional provisioning worker"]
-    Schedulers["Schedulers"] --> Redis
-    Worker --> Providers["Provider adapters"]
+    Relay["Independent outbox relay"] -->|Claim committed rows| PG
+    Relay -->|Publish durable tasks| Redis[("Local Redis Streams / TaskIQ")]
+    Redis --> Choice{"Exactly one application worker"}
+    Choice -->|Default stack| Worker["Default application worker"]
+    Choice -->|local-docker profile; scales worker to zero| LocalDocker["Alternative local Docker worker"]
+    WorkerImage -.->|runs as| Worker
+    WorkerImage -.->|runs as| LocalDocker
+    LocalDocker -->|Explicit host socket mount| HostDocker["Host Docker Engine"]
+    AppScheduler["Application scheduler"] -->|Schedule tasks| Redis
+    Redis -->|Optional infrastructure profile| Provisioning["Provisioning worker"]
+    InfraScheduler["Provisioning scheduler"] -->|Optional infrastructure profile; schedule tasks| Redis
+    WorkerImage -.->|runs as| Relay
+    WorkerImage -.->|runs as| AppScheduler
+    WorkerImage -.->|runs as| Provisioning
+    WorkerImage -.->|runs as| InfraScheduler
+    Worker --> PG
+    LocalDocker --> PG
+    Provisioning --> PG
+    Worker --> Providers["Enabled application and resource providers"]
+    LocalDocker --> Providers
     Provisioning --> Customer["Customer VPS / AWS"]
 ```
 
-`compose.yaml` is for local development and integration testing only. It builds three images: API,
-Worker, and OPA. Worker, relay, and schedulers use the same Worker image as independent processes
-with role-scoped settings. PostgreSQL and Redis are local containers with persistent volumes.
+`compose.yaml` is for local development and integration testing only. It builds API, Worker, and
+OPA images. The one-shot migration container uses the API image with a migration command. The
+default application worker and local Docker worker are mutually exclusive; the supported
+`--local-docker` startup scales the default `worker` service to zero and mounts the host Docker
+socket only into the alternative worker. Relay and each scheduler are independent containers using
+the shared Worker image. PostgreSQL and Redis are local containers with persistent volumes.
 See the [local runbook](../runbooks/local-development.md).
 
 ## Proposed AWS-native runtime
@@ -48,30 +73,37 @@ flowchart LR
             Ingress["Managed ingress / API endpoint"]
         end
         subgraph Private["Private service network"]
-            API["FastAPI runtime"] --> OPA["OPA service"]
+            API["API: authenticated requests, credential registration/encryption, and enabled connection verification"] --> OPA["OPA: policy evaluation configuration"]
             API --> DB[("Managed PostgreSQL")]
-            Relay["Outbox relay"] --> DB
+            Relay["Outbox relay: database + broker settings"] --> DB
             Relay --> Redis[("Managed Redis Streams")]
-            General["General worker pool"] --> DB
-            Infra["Isolated infrastructure worker pool"] --> DB
+            General["Application worker pool: enabled application/resource provider configuration"] --> DB
+            Infra["Provisioning worker pool: approved customer infrastructure credentials"] --> DB
             Redis --> General
             Redis --> Infra
-            Schedulers["Scheduling processes"] --> Redis
+            AppScheduler["Application scheduler: broker settings"] --> Redis
+            InfraScheduler["Provisioning scheduler: broker settings"] --> Redis
             DB -.->|Protected backups| Storage["Object storage"]
         end
         Ingress --> API
     end
     API --> GitHub["GitHub API / App"]
     General --> GitHub
-    Infra -->|Explicit customer authorization| Customer["Customer VPS / AWS"]
+    API -->|Verify registered role and bucket when enabled| Customer
+    General -->|Enabled customer resource-provider operations| Customer
+    Infra -->|Customer-approved operations| Customer["Customer VPS / AWS"]
 ```
 
 This is a target separation of processes and trust boundaries, not an implemented AWS deployment.
 Runtime network placement, IAM roles, managed service settings, storage use, task definitions, and
-deployment automation still require a separately reviewed design and implementation. Keep API,
-workers, relay, and schedulers as distinct runtime roles; managed data services stay private; only
-the provisioning pool receives customer infrastructure credentials. Doppler remains the runtime
-configuration source.
+deployment automation still require a separately reviewed design and implementation. The API gets
+only settings for authenticated requests, encrypting registered server credentials, and enabled
+connection checks. The application worker gets settings and permissions for its enabled application
+and resource providers. The provisioning worker gets customer infrastructure credentials needed by
+approved VPS and Terraform operations. Relay settings cover PostgreSQL and broker publication;
+schedulers use their broker settings, with scheduled handlers obtaining their own required runtime
+dependencies. OPA receives policy-evaluation configuration. These are responsibility boundaries,
+not specified AWS IAM policies or network rules. Doppler remains the runtime configuration source.
 
 | Image | Process roles | Runtime configuration |
 | --- | --- | --- |

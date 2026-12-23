@@ -6,21 +6,29 @@ Ansible assets live in [`src/worker/templates`](../../src/worker/templates/).
 
 ## VPS registration and verification
 
+Each accepted operation commits its state and outbox message together. The relay publishes to
+Redis Streams and TaskIQ invokes the provisioning handler as shown in the
+[durable message flow](../architecture/asynchronous-processing.md#durable-message-flow). The
+sequences below focus on operation-specific provider effects and state changes.
+
 ```mermaid
 sequenceDiagram
     participant Admin
-    participant API
-    participant DB
-    participant W as Worker
-    participant VPS
-    Admin->>API: Register host and trusted SSH fingerprint
-    API->>DB: Save server and encrypted key
-    Admin->>API: Start verification
-    API->>DB: Commit operation and outbox
-    W->>DB: Claim verification
-    W->>VPS: Pin IP, verify host key, inspect
-    VPS-->>W: Identity and runtime facts
-    W->>DB: Revalidate claim and save result
+    participant API as API / Facade / handler
+    participant PG as PostgreSQL
+    participant T as Provisioning TaskIQ worker
+    participant H as Verification handler
+    participant VPS as Customer VPS
+    Admin->>API: Register host, trusted SSH fingerprint, and key
+    API->>PG: Save server and encrypted key
+    Admin->>API: Request verification
+    API->>PG: Commit operation and outbox message
+    Note over API,T: Relay publishes through Redis Streams and TaskIQ delivers the operation ID
+    T->>H: Execute verification use case
+    H->>PG: Claim operation in short transaction
+    H->>VPS: Pin IP, verify host key, inspect
+    VPS-->>H: Identity and runtime facts
+    H->>PG: Revalidate claim and persist result
 ```
 
 The host-key fingerprint must come from an independent trusted channel. Verification rejects
@@ -45,15 +53,18 @@ encrypted management/deployment credentials, not the VPS or application.
 ```mermaid
 sequenceDiagram
     participant Admin
-    participant API
-    participant DB
-    participant W as Worker
+    participant API as API / Facade / handler
+    participant PG as PostgreSQL
+    participant T as Provisioning TaskIQ worker
+    participant H as Configuration handler
     participant VPS
     Admin->>API: Request approved configuration
-    API->>DB: Commit operation and outbox
-    W->>DB: Claim configuration
-    W->>VPS: Run pinned Ansible playbook
-    W->>DB: Save bounded result
+    API->>PG: Commit operation and outbox message
+    Note over API,T: Relay publishes through Redis Streams and TaskIQ delivers the operation ID
+    T->>H: Execute configuration use case
+    H->>PG: Claim operation in short transaction
+    H->>VPS: Run pinned Ansible playbook outside transaction
+    H->>PG: Revalidate claim and persist bounded result
 ```
 
 ## Terraform plan
@@ -61,19 +72,24 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant Admin
-    participant API
-    participant DB
-    participant W as Worker
+    participant API as API / Facade / handler
+    participant PG as PostgreSQL
+    participant T as Provisioning TaskIQ worker
+    participant H as Terraform handler
     participant AWS
     Admin->>API: Register role, external ID, bucket
-    API->>AWS: Verify role and bucket
+    API->>AWS: Verify customer role and state bucket
+    AWS-->>API: Verified account and bucket facts
+    API->>PG: Persist verified connection
     Admin->>API: Request blueprint plan
-    API->>DB: Commit run and outbox
-    W->>DB: Claim run before provider work
-    W->>AWS: Assume role with short-lived credentials
-    W->>AWS: Read state and save plan to S3
-    AWS-->>W: Plan summary and actions
-    W->>DB: Save summary and plan digest
+    API->>PG: Commit run and outbox message
+    Note over API,T: Relay publishes through Redis Streams and TaskIQ delivers the run ID
+    T->>H: Execute plan use case
+    H->>PG: Claim run in short transaction
+    H->>AWS: Assume customer role with short-lived credentials
+    H->>AWS: Read state and save plan to S3
+    AWS-->>H: Plan summary and actions
+    H->>PG: Revalidate versions and persist summary and digest
 ```
 
 ## Terraform approval and apply
@@ -81,18 +97,22 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant Admin
-    participant API
-    participant DB
-    participant W as Worker
+    participant API as API / Facade / handler
+    participant PG as PostgreSQL
+    participant T as Provisioning TaskIQ worker
+    participant H as Terraform handler
     participant AWS
     Admin->>API: Approve plan digest and charges
-    API->>DB: Persist approval
+    API->>PG: Persist approval
     Admin->>API: Apply approved plan
-    API->>DB: Commit apply operation and outbox
-    W->>DB: Claim apply operation
-    W->>AWS: Download plan from S3 and verify digest
-    W->>AWS: Apply outside database transaction
-    W->>DB: Persist result
+    API->>PG: Commit apply run and outbox message
+    Note over API,T: Relay publishes through Redis Streams and TaskIQ delivers the run ID
+    T->>H: Execute apply use case
+    H->>PG: Claim run in short transaction
+    H->>AWS: Download saved plan and verify digest
+    H->>AWS: Apply outside database transaction
+    AWS-->>H: Apply outputs
+    H->>PG: Revalidate claim and persist result
 ```
 
 Terraform execution is feature-gated and disabled by default. Hub runs only its pinned,

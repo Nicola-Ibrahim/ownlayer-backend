@@ -17,41 +17,64 @@ Ownlayer coordinates customer-owned source and infrastructure. The frontend is m
 separately. GitHub hosts source and customer delivery workflows; customer targets run workloads
 and retain application data.
 
-## Runtime containers
+## Local runtime containers and processes
 
 ```mermaid
 flowchart TB
-    Frontend["External frontend"] --> API["FastAPI container: Identity and Hub"]
-    API --> OPA["OPA policy container"]
+    Frontend["External frontend"] --> API["API container: FastAPI / Identity / Hub"]
+    API --> OPA["OPA container: policy evaluation"]
     API --> DB[("PostgreSQL control-plane state")]
     API --> GitHub["GitHub API / App"]
-    Migration["One-shot migration process"] --> DB
+    Migration["One-shot migration container"] --> DB
+    Migration -->|Must succeed before API starts| API
 
-    Relay["Outbox relay process"] -->|Claim committed messages| DB
-    Relay --> Redis[("Redis Streams / TaskIQ")]
-    Redis --> General["Application worker process"]
-    Redis --> LocalDocker["Optional local Docker worker process"]
-    Redis --> Provisioning["Provisioning worker process"]
-    Scheduler["Application scheduler"] --> Redis
-    InfraScheduler["Provisioning scheduler"] --> Redis
+    subgraph Images["Built images, not running processes"]
+        APIImage["API image"]
+        WorkerImage["Worker image"]
+        OPAImage["OPA image"]
+    end
+    APIImage -.->|runs as| API
+    APIImage -.->|runs as| Migration
+    OPAImage -.->|runs as| OPA
+
+    Relay["Outbox relay process"] -->|Claim committed outbox rows| DB
+    Relay -->|Publish durable tasks| Redis[("Redis Streams / TaskIQ")]
+    Redis --> Choice{"Choose one application worker"}
+    Choice -->|Default local stack| General["Application worker process"]
+    Choice -->|local-docker profile; worker scaled to zero| LocalDocker["Alternative local Docker worker process"]
+    WorkerImage -.->|runs as| General
+    WorkerImage -.->|runs as| LocalDocker
+    LocalDocker -->|Explicit host Docker socket mount| HostDocker["Host Docker Engine"]
+
+    Redis -->|Optional infrastructure profile| Provisioning["Provisioning worker process"]
+    AppScheduler["Application scheduler process"] -->|Schedule tasks| Redis
+    InfraScheduler["Optional provisioning scheduler process"] -->|Schedule tasks| Redis
+    WorkerImage -.->|runs as| Provisioning
+    WorkerImage -.->|runs as| Relay
+    WorkerImage -.->|runs as| AppScheduler
+    WorkerImage -.->|runs as| InfraScheduler
     General --> DB
+    LocalDocker --> DB
     Provisioning --> DB
-    General --> Providers["GitHub, Docker, registry providers"]
+    General --> Providers["Enabled application and resource providers"]
+    LocalDocker --> Providers
     Provisioning --> CustomerTargets["Customer VPS / AWS"]
     classDef runtime fill:#172b42,stroke:#60a5fa,color:#f1f5f9
     classDef data fill:#17342e,stroke:#4ade80,color:#f1f5f9
-    class API,Relay,General,LocalDocker,Provisioning,Scheduler,InfraScheduler runtime
+    class API,Migration,OPA,Relay,General,LocalDocker,Provisioning,AppScheduler,InfraScheduler runtime
     class DB,Redis data
 ```
 
-Identity and Hub are logical components inside the API process. The application worker, optional
-local-Docker worker, provisioning worker, relay, and schedulers are independent processes. Worker
-roles may use the same Worker image while retaining separate configuration, queue routing, and
-provider permissions. The default local Compose stack and profiles are defined in [`compose.yaml`](../../compose.yaml).
+Identity and Hub are logical components inside the API process. The default application worker
+and local Docker worker are alternatives: `scripts/dev.sh up --local-docker` scales `worker` to
+zero before starting the profile worker. The local Docker worker receives an explicit host socket
+mount. Provisioning roles are optional. The image nodes are build artifacts; each worker, relay,
+and scheduler shown is a separate process/container using the shared Worker image. See
+[`compose.yaml`](../../compose.yaml).
 
 | Image | Processes / responsibility |
 | --- | --- |
-| API | FastAPI; also runs the one-shot Alembic migration command |
+| API | FastAPI; the one-shot migration container uses this image with a different command |
 | Worker | TaskIQ worker roles, relay, and scheduler processes |
 | OPA | Authorization policy service |
 

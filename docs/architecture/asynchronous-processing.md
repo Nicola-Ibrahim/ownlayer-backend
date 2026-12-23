@@ -19,8 +19,9 @@ flowchart LR
 
 The API commits business state and a required outbox message atomically. The independent relay
 claims committed rows, publishes them to the application or provisioning broker, and records the
-result. It needs database and broker settings, not customer-provider credentials. Schedulers enqueue
-maintenance and recovery work; they do not publish outbox rows.
+result. It needs database and broker settings, not customer-provider credentials. Schedulers invoke
+periodic maintenance and recovery handlers. Those handlers persist retry messages when needed; the
+relay publishes the resulting outbox rows.
 
 ## Atomic resource acceptance
 
@@ -86,7 +87,7 @@ sequenceDiagram
     H->>DB: Revalidate claim and persist progress or terminal state
     alt Retryable failure or expired claim
         H->>DB: Persist bounded retry / recovery schedule
-        Note over H,DB: Scheduler or relay makes work available again
+        Note over H,DB: Recovery handler rearms eligible PostgreSQL work and relay publishes the outbox message
     else Terminal outcome
         H->>DB: Persist result and release reservations as appropriate
     end

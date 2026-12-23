@@ -4,20 +4,21 @@
 
 ```mermaid
 flowchart LR
-    Change["Pull request / main"] --> Lint["Ruff + mypy"]
-    Change --> Unit["Unit + script tests"]
-    Change --> Integration["PostgreSQL + OPA integration tests"]
-    Change --> Terraform["Terraform fmt / validate"]
-    Change --> Images["Build ARM64 API / Worker / OPA validation images"]
-    Integration --> CI["CI result"]
+    Change["Pull request / main"] --> Quality["Ruff, format, mypy"]
+    Quality --> Tests["Unit, script, PostgreSQL, and OPA tests"]
+    Tests --> AMD64["Build native AMD64 API / Worker / OPA images"]
+    AMD64 --> Acceptance["Packaged container acceptance"]
+    Change --> Terraform["Terraform format and validation"]
+    Change --> ARM64["Independent ARM64 image validation"]
+    Acceptance --> CI["Final CI result"]
     Terraform --> CI
-    Lint --> CI
-    Unit --> CI
-    Images --> CI
+    ARM64 --> CI
 ```
 
-CI validates customer templates and platform Terraform syntax without AWS credentials or apply.
-The exact gates live in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
+CI builds native AMD64 images for packaged-stack acceptance and independently validates API,
+Worker, and OPA images for ARM64. It validates customer templates and platform Terraform syntax
+without AWS credentials or apply. The exact gates live in
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
 
 ## Authorized release
 

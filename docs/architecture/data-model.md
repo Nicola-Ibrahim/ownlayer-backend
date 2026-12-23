@@ -72,11 +72,13 @@ erDiagram
     connected_repositories ||--o{ builds : source
     builds ||--o{ deployments : produces
     projects ||--o{ deployments : owns
-    project_environments ||--o{ deployments : targets
-    environment_instances ||--o{ deployments : preview
+    project_environments o|--o{ deployments : persistent_target
+    environment_instances o|--o{ deployments : ephemeral_target
 ```
 
-Builds and deployments pin accepted source/configuration and artifact identity. External GitHub
+Each deployment has zero or one FK to each target type, and the database check constraint requires
+exactly one of those two references. Builds and deployments pin accepted source/configuration and
+artifact identity. External GitHub
 workflow records are queried from GitHub; they are not duplicated as local provider-run tables.
 Execution logs are separate bounded tables. A service's active release changes only after an
 accepted successful deployment. Each deployment targets either a persistent project environment or
