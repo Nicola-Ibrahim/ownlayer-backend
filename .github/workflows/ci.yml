@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux/amd64, linux/arm64]
+        platform: [linux/arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,7 +83,6 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: policies
-          file: Dockerfile
           platforms: ${{ matrix.platform }}
 
   backend:
@@ -176,6 +175,7 @@ jobs:
         run: |
           set -euo pipefail
           opa_container=platform-ci-opa
+          opa_image='openpolicyagent/opa:1.0.1-static'
           cleanup_opa() {
             docker rm --force "$opa_container" >/dev/null 2>&1 || true
           }
@@ -183,7 +183,7 @@ jobs:
           docker run --detach --name platform-ci-opa \
             --publish 127.0.0.1:8181:8181 \
             --volume "$GITHUB_WORKSPACE/policies:/policies:ro" \
-            openpolicyagent/opa:1.0.1-static run --server --addr=0.0.0.0:8181 /policies
+            "$opa_image" run --server --addr=0.0.0.0:8181 /policies
           ready=false
           for attempt in $(seq 1 60); do
             if ! docker inspect --format '{{.State.Running}}' "$opa_container" 2>/dev/null | grep -q true; then
@@ -205,9 +205,9 @@ jobs:
           fi
           uv run --frozen pytest -q
           docker run --rm --volume "$GITHUB_WORKSPACE/policies:/policies:ro" \
-            openpolicyagent/opa:1.0.1-static check --strict /policies
+            "$opa_image" check --strict /policies
           docker run --rm --volume "$GITHUB_WORKSPACE/policies:/policies:ro" \
-            openpolicyagent/opa:1.0.1-static test /policies
+            "$opa_image" test /policies
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build API image for container acceptance
         if: ${{ !inputs.skip_packaged_stack }}
@@ -234,7 +234,6 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: policies
-          file: Dockerfile
           load: true
           tags: ownlayer/opa:local
           cache-from: type=gha,scope=ci-opa

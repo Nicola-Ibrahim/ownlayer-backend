@@ -107,17 +107,14 @@ already-running container.
 
 ## Current setup status
 
-The repository does not create remote Doppler configs, settings, or tokens. The inspected
-`developers-hub/dev` config does not currently contain the seven Service Token setting names, nor
-the GitHub App/OAuth setting names required to enable those integrations. An authorized Doppler
-project administrator must create the role configs, add the settings, create scoped tokens, and
-add the seven token values to host `dev` before restarting Compose with this per-role token flow.
-`scripts/dev.sh up` checks the standard API, migration, worker, relay and scheduler tokens before
-calling Docker, then reports any missing setting names without printing values. Provisioning-role
-tokens are checked only when `--infrastructure` is selected. `status`, `logs`, and `down` remain
-available when tokens are missing. Do not put placeholder values in Doppler. CI and deployed
-runtimes use direct role-specific environment injection and do not require these local Service
-Tokens.
+The repository does not create remote Doppler configs, settings, or tokens. A Doppler project
+administrator must create the role configs and scoped tokens shown above, then add the token values
+to the host `dev` config. Each `scripts/dev.sh` invocation targets `developers-hub/dev` explicitly;
+`up` retrieves that host config once, checks required token names without printing values, and checks
+infrastructure capability flags before starting Compose. Provisioning-role tokens are checked only
+when `--infrastructure` is selected. `status`, `logs`, and `down` remain available when tokens are
+missing. Do not put placeholder values in Doppler. CI and deployed runtimes use direct role-specific
+environment injection and do not require these local Service Tokens.
 
 The application does not load `.env` files. The local Compose and database scripts disable
 Doppler fallback-file behavior with `--no-fallback`.

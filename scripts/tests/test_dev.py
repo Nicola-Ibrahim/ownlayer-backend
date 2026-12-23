@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -15,6 +16,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        (self.root / "tmp").mkdir()
         for name in ("scripts/shell", "bin"):
             (self.root / name).mkdir(parents=True)
         shutil.copy(SOURCE / "dev.sh", self.root / "scripts/dev.sh")
@@ -23,7 +25,6 @@ class DeveloperCommandTests(unittest.TestCase):
             "menu.sh",
             "docker.sh",
             "cleanup.sh",
-            "dev-docker.sh",
             "database.sh",
         ):
             source = SOURCE / "shell" / name
@@ -63,6 +64,7 @@ class DeveloperCommandTests(unittest.TestCase):
             '  printf "COMPOSE_DISABLE_ENV_FILE=%s\\n" "$COMPOSE_DISABLE_ENV_FILE" '
             '>> "$DOPPLER_TEST_LOG"\n'
             '  [ "${DOPPLER_TEST_RUN_EXIT:-0}" = 0 ] || exit "$DOPPLER_TEST_RUN_EXIT"\n'
+            '  sleep "${DOPPLER_TEST_RUN_DELAY:-0}"\n'
             '  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done\n'
             '  [ "$#" -gt 0 ] && shift\n'
             "  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED="
@@ -110,6 +112,7 @@ class DeveloperCommandTests(unittest.TestCase):
             DOCKER_TEST_LOG=str(self.log),
             COMMAND_TEST_LOG=str(self.command_log),
             DOPPLER_TEST_LOG=str(self.root / "doppler.calls"),
+            TMPDIR=str(self.root / "tmp"),
             DOCKER_HOST="unix:///tmp/mock-docker.sock",
             DOCKER_CONTEXT="",
         )
@@ -144,11 +147,34 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertFalse(self.log.exists())
         self.assertFalse((self.root / ".env").exists())
 
-    def test_wrong_doppler_project_is_rejected_before_compose(self):
-        result = self.run_command("up", DOPPLER_TEST_PROJECT="another-project")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("must use Doppler project `developers-hub`", result.stderr)
-        self.assertFalse(self.log.exists())
+    def test_start_uses_one_explicit_authenticated_doppler_configuration(self):
+        result = self.run_command("up")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        doppler_calls = (self.root / "doppler.calls").read_text().splitlines()
+        run_calls = [call for call in doppler_calls if call.startswith("run ")]
+        self.assertEqual(len(run_calls), 1)
+        self.assertIn("--project developers-hub --config dev --no-fallback --", run_calls[0])
+
+    def test_concurrent_compose_start_is_rejected_before_container_creation(self):
+        first = subprocess.Popen(
+            ["bash", str(self.root / "scripts/dev.sh"), "up"],
+            cwd="/",
+            env=dict(self.env, DOPPLER_TEST_RUN_DELAY="1"),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        lock_dir = self.root / "tmp/ownlayer-compose-up.lock"
+        deadline = time.monotonic() + 2
+        while not (lock_dir / "pid").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue((lock_dir / "pid").exists())
+        concurrent = self.run_command("up")
+        self.assertNotEqual(concurrent.returncode, 0)
+        self.assertIn("Another `scripts/dev.sh up` is already starting", concurrent.stderr)
+        stdout, stderr = first.communicate(timeout=5)
+        self.assertEqual(first.returncode, 0, stdout + stderr)
+        self.assertFalse(lock_dir.exists())
 
     def test_doppler_container_entrypoint_handles_direct_and_scoped_runtime_configuration(self):
         entrypoint = SOURCE / "docker" / "doppler-entrypoint.sh"
@@ -243,7 +269,7 @@ class DeveloperCommandTests(unittest.TestCase):
         doppler_calls = (self.root / "doppler.calls").read_text()
         self.assertIn("--no-fallback --", doppler_calls)
         self.assertIn(
-            "run --project developers-hub --config dev --no-fallback -- env API_IMAGE=",
+            "run --project developers-hub --config dev --no-fallback -- bash ",
             doppler_calls,
         )
         self.assertNotIn("--only-secrets", doppler_calls)
@@ -330,6 +356,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn('CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]', api_dockerfile)
         self.assertIn('CMD ["/usr/local/bin/ownlayer-worker-start"]', worker_dockerfile)
         self.assertIn("FROM openpolicyagent/opa:1.0.1-static", opa_dockerfile)
+        self.assertNotIn("@sha256:", api_dockerfile + worker_dockerfile + opa_dockerfile)
         self.assertIn("max_async_tasks=10", worker_start)
         self.assertIn("max_async_tasks=2", worker_start)
         self.assertIn("--max-prefetch 0", worker_start)
@@ -360,6 +387,8 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertNotIn("setpriv", entrypoint)
         self.assertNotIn("worker.infrastructure_runtime", compose)
         self.assertIn("local-docker-worker", compose)
+        self.assertEqual(compose.count("command: *scheduler-command"), 2)
+        self.assertIn('  - "1"', compose)
         worker_service = compose.split("\n  worker:\n", 1)[1].split("\n  local-docker-worker:", 1)[
             0
         ]
@@ -406,6 +435,10 @@ class DeveloperCommandTests(unittest.TestCase):
         for setting in (
             {"DOPPLER_TEST_CUSTOMER_SERVER_ENABLED": "true"},
             {"DOPPLER_TEST_TERRAFORM_ENABLED": "true"},
+            {"DOPPLER_TEST_CUSTOMER_SERVER_ENABLED": "TRUE"},
+            {"DOPPLER_TEST_TERRAFORM_ENABLED": "1"},
+            {"DOPPLER_TEST_TERRAFORM_ENABLED": "yes"},
+            {"DOPPLER_TEST_CUSTOMER_SERVER_ENABLED": "on"},
         ):
             self.log.unlink(missing_ok=True)
             result = self.run_command("up", **setting)

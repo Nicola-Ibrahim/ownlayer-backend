@@ -20,8 +20,13 @@ x-worker-image: &worker-image
     context: .
     dockerfile: src/worker/Dockerfile
 
-x-doppler-runtime: &doppler-runtime
-  DOPPLER_RUNTIME: local
+x-scheduler-command: &scheduler-command
+  - taskiq
+  - scheduler
+  - worker.scheduler:scheduler
+  - --skip-first-run
+  - --update-interval
+  - "1"
 
 services:
   postgres:
@@ -68,7 +73,6 @@ services:
     image: ${OPA_IMAGE:-ownlayer/opa:local}
     build:
       context: policies
-      dockerfile: Dockerfile
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -93,7 +97,7 @@ services:
     <<: [*process, *api-image]
     restart: "no"
     environment:
-      <<: *doppler-runtime
+      DOPPLER_RUNTIME: local
       DOPPLER_TOKEN: ${DOPPLER_DATABASE_SERVICE_TOKEN:-}
     command: ["/usr/local/bin/ownlayer-migrate"]
     depends_on:
@@ -103,7 +107,7 @@ services:
   api:
     <<: [*process, *api-image]
     environment:
-      <<: *doppler-runtime
+      DOPPLER_RUNTIME: local
       DOPPLER_TOKEN: ${DOPPLER_API_SERVICE_TOKEN:-}
     stop_grace_period: 30s
     ports:
@@ -131,7 +135,7 @@ services:
   worker:
     <<: [*process, *worker-image]
     environment:
-      <<: *doppler-runtime
+      DOPPLER_RUNTIME: local
       DOPPLER_TOKEN: ${DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN:-}
       WORKER_ROLE: application
     stop_grace_period: 60s
@@ -151,7 +155,7 @@ services:
     <<: [*process, *worker-image]
     profiles: [local-docker]
     environment:
-      <<: *doppler-runtime
+      DOPPLER_RUNTIME: local
       DOPPLER_TOKEN: ${DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN:-}
       WORKER_ROLE: application
     stop_grace_period: 60s
@@ -173,7 +177,7 @@ services:
   outbox-relay:
     <<: [*process, *worker-image]
     environment:
-      <<: *doppler-runtime
+      DOPPLER_RUNTIME: local
       DOPPLER_TOKEN: ${DOPPLER_RELAY_SERVICE_TOKEN:-}
     stop_grace_period: 30s
     command: ["python", "-m", "worker.relay"]
@@ -192,11 +196,11 @@ services:
   scheduler:
     <<: [*process, *worker-image]
     environment:
-      <<: *doppler-runtime
+      DOPPLER_RUNTIME: local
       DOPPLER_TOKEN: ${DOPPLER_SCHEDULER_SERVICE_TOKEN:-}
       WORKER_ROLE: application
     stop_grace_period: 30s
-    command: ["/usr/local/bin/ownlayer-scheduler-start"]
+    command: *scheduler-command
     depends_on:
       redis:
         condition: service_healthy
@@ -211,7 +215,7 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: *doppler-runtime
+      DOPPLER_RUNTIME: local
       DOPPLER_TOKEN: ${DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN:-}
       WORKER_ROLE: provisioning
     stop_grace_period: 60s
@@ -231,11 +235,11 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: *doppler-runtime
+      DOPPLER_RUNTIME: local
       DOPPLER_TOKEN: ${DOPPLER_PROVISIONING_SCHEDULER_SERVICE_TOKEN:-}
       WORKER_ROLE: provisioning
     stop_grace_period: 30s
-    command: ["/usr/local/bin/ownlayer-scheduler-start"]
+    command: *scheduler-command
     depends_on:
       redis:
         condition: service_healthy

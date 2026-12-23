@@ -28,7 +28,6 @@ USAGE
 fail() { printf 'Error: %s\n' "$1" >&2; return "${2:-1}"; }
 
 source "${SHELL_DIR}/cleanup.sh"
-source "${SHELL_DIR}/dev-docker.sh"
 source "${SHELL_DIR}/database.sh"
 
 dev_menu() {
@@ -55,6 +54,9 @@ shift
 cd "$REPO_ROOT"
 
 case "$command_name" in
+  __configured-up)
+    configured_docker_start "$@"
+    ;;
   help|--help|-h) usage ;;
   menu)
     [[ $# -eq 0 ]] || { fail 'menu takes no options' 2; exit $?; }

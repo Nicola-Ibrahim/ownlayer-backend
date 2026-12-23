@@ -209,22 +209,36 @@ def test_migration_service_uses_runtime_configuration_source() -> None:
     assert not any(name.startswith("LEGACY_ORGANIZATION_") for name in migrate_environment)
 
 
+def test_dependency_layers_precede_application_source_in_api_and_worker_images() -> None:
+    for image_path, extra in (
+        (ROOT / "src/api/Dockerfile", "--no-dev --no-install-project"),
+        (
+            ROOT / "src/worker/Dockerfile",
+            "--no-dev --no-install-project --extra customer-infrastructure",
+        ),
+    ):
+        dockerfile = image_path.read_text()
+        manifest_copy = dockerfile.index("COPY pyproject.toml uv.lock ./")
+        dependency_sync = dockerfile.index(f"uv sync --frozen {extra}")
+        source_copy = dockerfile.index("COPY src ./src")
+        project_sync = dockerfile.index("uv sync --frozen --no-dev --no-editable")
+        assert manifest_copy < dependency_sync < source_copy < project_sync
+
+
 def test_ci_and_release_build_only_component_owned_images() -> None:
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     build_action = "docker/build-push-action"
 
     architecture_job = ci["jobs"]["container-architectures"]
-    assert architecture_job["strategy"]["matrix"]["platform"] == [
-        "linux/amd64",
-        "linux/arm64",
-    ]
+    assert architecture_job["strategy"]["matrix"]["platform"] == ["linux/arm64"]
     architecture_builds = [
         step for step in architecture_job["steps"] if step.get("uses", "").startswith(build_action)
     ]
     assert len(architecture_builds) == 3
     assert {
-        (step["with"].get("context", "."), step["with"]["file"]) for step in architecture_builds
+        (step["with"].get("context", "."), step["with"].get("file", "Dockerfile"))
+        for step in architecture_builds
     } == {
         (".", "src/api/Dockerfile"),
         (".", "src/worker/Dockerfile"),
@@ -235,6 +249,11 @@ def test_ci_and_release_build_only_component_owned_images() -> None:
     )
     assert all(
         "push" not in step["with"] and "load" not in step["with"] for step in architecture_builds
+    )
+    assert all(
+        "file" not in step["with"]
+        for step in architecture_builds
+        if step["with"].get("context") == "policies"
     )
 
     ci_builds = [
@@ -255,9 +274,16 @@ def test_ci_and_release_build_only_component_owned_images() -> None:
     for steps in (ci_builds, release_builds):
         assert len(steps) == 3
         assert {
-            (step["with"].get("context", "."), step["with"]["file"]) for step in steps
+            (step["with"].get("context", "."), step["with"].get("file", "Dockerfile"))
+            for step in steps
         } == expected
         assert all("target" not in step["with"] for step in steps)
+        opa_build = next(step for step in steps if step["with"].get("context") == "policies")
+        assert "file" not in opa_build["with"]
+
+    expected_opa_image = "openpolicyagent/opa:1.0.1-static"
+    assert f"FROM {expected_opa_image}" in (ROOT / "policies/Dockerfile").read_text()
+    assert f"opa_image='{expected_opa_image}'" in (ROOT / ".github/workflows/ci.yml").read_text()
 
     workflows = (ROOT / ".github/workflows/ci.yml").read_text() + (
         ROOT / ".github/workflows/release.yml"
@@ -291,7 +317,8 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
     assert services["migrate"]["restart"] == "no"
     assert services["migrate"]["image"].startswith("${API_IMAGE")
     assert services["api"]["build"]["dockerfile"] == "src/api/Dockerfile"
-    assert services["opa"]["build"] == {"context": "policies", "dockerfile": "Dockerfile"}
+    assert services["opa"]["build"] == {"context": "policies"}
+    assert services["scheduler"]["command"] == services["provisioning-scheduler"]["command"]
     assert services["api"]["image"].startswith("${API_IMAGE")
     assert services["worker"]["image"].startswith("${WORKER_IMAGE")
     assert services["scheduler"]["image"].startswith("${WORKER_IMAGE")

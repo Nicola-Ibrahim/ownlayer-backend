@@ -72,8 +72,7 @@ def test_docker_build_context_includes_the_customer_terraform_blueprint() -> Non
     assert "!src/" in dockerignore
     assert "!src/**" in dockerignore
     assert "**/build" in dockerignore
-    assert ("COPY src/worker/templates/terraform/ /app/worker/templates/terraform/") in dockerfile
-    assert ("COPY src/worker/templates/ansible/ /app/worker/templates/ansible/") in dockerfile
+    assert "COPY --chown=10001:10001 src/worker/templates/ /app/worker/templates/" in dockerfile
 
 
 def test_plan_summary_returns_only_allowlisted_resource_actions(tmp_path: Path) -> None:

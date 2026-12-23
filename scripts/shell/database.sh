@@ -36,13 +36,11 @@ db_validate_args() {
 }
 
 db_compose_alembic() {
-  require_doppler_ready || return $?
   require_local_docker || return $?
   local_compose run --rm --no-deps --pull never migrate alembic "$@"
 }
 
 db_psql() {
-  require_doppler_ready || return $?
   require_local_docker || return $?
   local exec_args=(exec --user postgres)
   [[ -t 0 ]] || exec_args+=(-T)
