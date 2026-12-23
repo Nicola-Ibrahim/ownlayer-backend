@@ -77,3 +77,15 @@
 - Run affected tests and quality checks.
 - Review regressions, security and architectural compliance.
 - Report changes, validation results and unresolved issues concisely.
+
+## Documentation
+
+- Prefer Mermaid diagrams for architecture and system flows.
+- Keep documentation concise and implementation-focused.
+- Document decisions and invariants, not generic concepts.
+- Do not duplicate source code, settings or API contracts.
+- Do not store implementation prompts or agent reports in docs.
+- Update existing documents instead of creating redundant files.
+- Keep operational runbooks separate from architecture documentation.
+- Clearly distinguish implemented and proposed architecture.
+- Remove obsolete documentation after preserving valid requirements.
