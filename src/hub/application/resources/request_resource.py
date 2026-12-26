@@ -43,6 +43,7 @@ class AcceptedResourceRequest(BaseModel):
     resource_id: UUID
     operation_id: UUID
     status: OperationStatus
+    replayed: bool = False
 
 
 @dataclass(frozen=True)
@@ -262,4 +263,5 @@ class RequestResourceHandler:
             resource_id=replay.resource_id,
             operation_id=operation.id,
             status=operation.status,
+            replayed=True,
         )

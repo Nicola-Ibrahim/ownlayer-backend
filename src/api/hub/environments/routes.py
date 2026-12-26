@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
 
-from api.core.dependencies import ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.core.pagination import (
     DEFAULT_PAGE_SIZE,
@@ -36,10 +36,11 @@ router = APIRouter(prefix="/projects/{project_id}")
 
 @router.delete(
     "/environment-instances/{instance_id}",
+    status_code=status.HTTP_202_ACCEPTED,
     response_model=EnvironmentCleanupRequestedView,
     responses={
         **error_responses(401, 403, 404, 409, 422, 503),
-        200: {"headers": {"Location": {"schema": {"type": "string"}}}},
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
     },
     tags=["environments"],
 )
@@ -49,7 +50,7 @@ async def delete_environment_instance(
     instance_id: UUID,
     request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> EnvironmentCleanupRequestedView:
     result = await module.execute(
@@ -85,7 +86,7 @@ async def request_preview_environment(
     request: PreviewEnvironmentRequest,
     http_request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> PreviewEnvironmentAcceptedView:
     command = RequestPreviewEnvironmentCommand(
@@ -117,7 +118,7 @@ async def request_preview_environment(
 @inject
 async def list_environment_instances(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     cursor: str | None = None,
     limit: PageLimit = DEFAULT_PAGE_SIZE,
@@ -155,7 +156,7 @@ async def list_environment_instances(
 async def get_environment_instance(
     project_id: UUID,
     instance_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> EnvironmentInstanceView:
     result = await module.query(
@@ -186,7 +187,7 @@ async def stream_environment_instance_events(
     project_id: UUID,
     instance_id: UUID,
     request: Request,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:

@@ -4,6 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import BigInteger, cast, func, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +13,7 @@ from hub.application.interfaces.delivery import (
     DeploymentLogReader,
     DeploymentReader,
     DeploymentRepository,
+    DeploymentRequestAttempt,
 )
 from hub.application.shared.errors import ledger_unavailable
 from hub.domain.delivery.deployment import Deployment, DeploymentCapacity, DeploymentStatus
@@ -180,6 +182,82 @@ class SQLAlchemyDeploymentRepository(DeploymentRepository, DeploymentReader, Dep
         try:
             self._session.add(deployment_row_from_state(deployment))
             await self._session.flush()
+        except SQLAlchemyError as error:
+            raise ledger_unavailable() from error
+
+    async def find_idempotent_request(
+        self, *, project_id: UUID, requester_id: UUID, kind: str, key: str
+    ) -> DeploymentRequestAttempt | None:
+        try:
+            row = await self._session.scalar(
+                select(DeploymentRow).where(
+                    DeploymentRow.project_id == project_id,
+                    DeploymentRow.requester_id == requester_id,
+                    DeploymentRow.request_kind == kind,
+                    DeploymentRow.request_key == key,
+                )
+            )
+            if row is None:
+                return None
+            if row.request_fingerprint is None:
+                raise ValueError("Persisted deployment request fingerprint is missing.")
+            return DeploymentRequestAttempt(
+                deployment=deployment_from_row(row),
+                request_fingerprint=row.request_fingerprint,
+                replayed=True,
+            )
+        except SQLAlchemyError as error:
+            raise ledger_unavailable() from error
+
+    async def add_idempotent_request(
+        self,
+        *,
+        deployment: Deployment,
+        requester_id: UUID,
+        kind: str,
+        key: str,
+        request_fingerprint: str,
+    ) -> DeploymentRequestAttempt:
+        try:
+            row = deployment_row_from_state(deployment)
+            values = {
+                column.key: getattr(row, column.key) for column in DeploymentRow.__table__.columns
+            }
+            values.update(
+                requester_id=requester_id,
+                request_kind=kind,
+                request_key=key,
+                request_fingerprint=request_fingerprint,
+            )
+            inserted_id = await self._session.scalar(
+                insert(DeploymentRow)
+                .values(**values)
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        DeploymentRow.project_id,
+                        DeploymentRow.requester_id,
+                        DeploymentRow.request_kind,
+                        DeploymentRow.request_key,
+                    ],
+                    index_where=DeploymentRow.request_key.is_not(None),
+                )
+                .returning(DeploymentRow.id)
+            )
+            if inserted_id is not None:
+                return DeploymentRequestAttempt(
+                    deployment=deployment,
+                    request_fingerprint=request_fingerprint,
+                    replayed=False,
+                )
+            existing = await self.find_idempotent_request(
+                project_id=deployment.project_id,
+                requester_id=requester_id,
+                kind=kind,
+                key=key,
+            )
+            if existing is None:
+                raise ledger_unavailable()
+            return existing
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 

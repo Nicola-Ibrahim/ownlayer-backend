@@ -56,6 +56,7 @@ class GetServerConfigurationQuery(BaseModel, Query[ServerConfigurationResult]):
 
     organization_id: UUID
     server_id: UUID
+    operation_id: UUID | None = None
 
 
 @query_handler(GetServerConfigurationQuery)
@@ -64,9 +65,17 @@ class GetServerConfigurationHandler:
         self._configurations = configurations
 
     async def execute(self, query: GetServerConfigurationQuery) -> ServerConfigurationResult:
-        operation = await self._configurations.get_latest(
-            organization_id=query.organization_id,
-            server_id=query.server_id,
+        operation = (
+            await self._configurations.get_by_id(
+                organization_id=query.organization_id,
+                server_id=query.server_id,
+                operation_id=query.operation_id,
+            )
+            if query.operation_id is not None
+            else await self._configurations.get_latest(
+                organization_id=query.organization_id,
+                server_id=query.server_id,
+            )
         )
         if operation is None:
             raise HubApplicationError(
@@ -85,6 +94,7 @@ class GetServerVerificationQuery(BaseModel, Query[ServerVerificationResult]):
 
     organization_id: UUID
     server_id: UUID
+    operation_id: UUID | None = None
 
 
 @query_handler(GetServerVerificationQuery)
@@ -93,9 +103,17 @@ class GetServerVerificationHandler:
         self._verifications = verifications
 
     async def execute(self, query: GetServerVerificationQuery) -> ServerVerificationResult:
-        operation = await self._verifications.get_latest(
-            organization_id=query.organization_id,
-            server_id=query.server_id,
+        operation = (
+            await self._verifications.get_by_id(
+                organization_id=query.organization_id,
+                server_id=query.server_id,
+                operation_id=query.operation_id,
+            )
+            if query.operation_id is not None
+            else await self._verifications.get_latest(
+                organization_id=query.organization_id,
+                server_id=query.server_id,
+            )
         )
         if operation is None:
             raise HubApplicationError(

@@ -94,6 +94,7 @@ class PreviewEnvironmentAcceptedView(Contract):
     source_commit_sha: str
     build_status: BuildStatus
     build_generation: int
+    status: EnvironmentInstanceStatus
     expires_at: datetime
     status_url: str
     events_url: str

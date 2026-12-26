@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -134,6 +135,12 @@ class BuildRow(Base):
             "AND service_configuration IS NOT NULL)",
             name="service_configuration_state",
         ),
+        CheckConstraint(
+            "(requester_id IS NULL AND request_key IS NULL AND request_fingerprint IS NULL) OR "
+            "(requester_id IS NOT NULL AND request_key IS NOT NULL "
+            "AND request_fingerprint IS NOT NULL)",
+            name="request_idempotency_state",
+        ),
         UniqueConstraint("project_id", "repository_id", "id", name="uq_build_scope_identity"),
         UniqueConstraint(
             "repository_id", "external_workflow_run_id", name="uq_builds_repository_external_run"
@@ -142,6 +149,14 @@ class BuildRow(Base):
         Index("ix_builds_repository_status", "repository_id", "status"),
         Index("ix_builds_external_recovery", "execution_strategy", "status", "created_at"),
         Index("ix_builds_status_claim_expiry_created", "status", "claim_expires_at", "created_at"),
+        Index(
+            "uq_builds_request_key",
+            "project_id",
+            "requester_id",
+            "request_key",
+            unique=True,
+            postgresql_where=text("request_key IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -154,6 +169,11 @@ class BuildRow(Base):
     service_configuration: Mapped[dict[str, object] | None] = mapped_column(
         JSONB(none_as_null=True)
     )
+    requester_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    request_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     target_id: Mapped[str] = mapped_column(String(100))
     execution_strategy: Mapped[str] = mapped_column(
         String(32), default="hub_managed", server_default="hub_managed"
@@ -181,6 +201,31 @@ class BuildRow(Base):
     artifact_digest: Mapped[str | None] = mapped_column(String(71))
     artifact_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failure_code: Mapped[str | None] = mapped_column(String(80))
+
+
+class BuildRetryRequestRow(Base):
+    __tablename__ = "build_retry_requests"
+    __table_args__ = (
+        CheckConstraint("generation >= 2", name="generation"),
+        ForeignKeyConstraint(
+            ["project_id", "build_id"],
+            ["builds.project_id", "builds.id"],
+            ondelete="CASCADE",
+            name="fk_build_retry_request_build",
+        ),
+        UniqueConstraint(
+            "project_id", "requester_id", "build_id", "request_key", name="request_key"
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column()
+    build_id: Mapped[UUID] = mapped_column()
+    requester_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    request_key: Mapped[str] = mapped_column(String(128))
+    request_fingerprint: Mapped[str] = mapped_column(String(64))
+    generation: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class BuildExecutionLogRow(Base):

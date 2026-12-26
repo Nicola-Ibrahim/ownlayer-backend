@@ -18,6 +18,7 @@ class ResourceDeletionRequested(BaseModel):
     resource_id: UUID
     operation_id: UUID
     status: OperationStatus
+    replayed: bool = False
 
 
 class DeleteResourceCommand(BaseModel, Command[ResourceDeletionRequested]):
@@ -58,7 +59,10 @@ class DeleteResourceHandler:
             ) from error
         if not enqueue:
             return ResourceDeletionRequested(
-                resource_id=deleting.id, operation_id=operation.id, status=operation.status
+                resource_id=deleting.id,
+                operation_id=operation.id,
+                status=operation.status,
+                replayed=True,
             )
         await self.repository.save_deletion(deleting, operation)
         await self.outbox.schedule(

@@ -273,6 +273,18 @@ class SQLAlchemyServerVerificationRepository(ServerVerificationRepository):
         )
         return None if row is None else _operation(row)
 
+    async def get_by_id(
+        self, *, organization_id: UUID, server_id: UUID, operation_id: UUID
+    ) -> ServerVerificationOperation | None:
+        row = await self._session.scalar(
+            select(ServerVerificationOperationRow).where(
+                ServerVerificationOperationRow.id == operation_id,
+                ServerVerificationOperationRow.organization_id == organization_id,
+                ServerVerificationOperationRow.server_id == server_id,
+            )
+        )
+        return None if row is None else _operation(row)
+
     async def get_for_update(self, operation_id: UUID) -> ServerVerificationOperation | None:
         row = await self._session.scalar(
             select(ServerVerificationOperationRow)
@@ -390,6 +402,18 @@ class SQLAlchemyServerConfigurationRepository(ServerConfigurationRepository):
             )
             .order_by(ServerConfigurationOperationRow.created_at.desc())
             .limit(1)
+        )
+        return None if row is None else _configuration(row)
+
+    async def get_by_id(
+        self, *, organization_id: UUID, server_id: UUID, operation_id: UUID
+    ) -> ServerConfigurationOperation | None:
+        row = await self._session.scalar(
+            select(ServerConfigurationOperationRow).where(
+                ServerConfigurationOperationRow.id == operation_id,
+                ServerConfigurationOperationRow.organization_id == organization_id,
+                ServerConfigurationOperationRow.server_id == server_id,
+            )
         )
         return None if row is None else _configuration(row)
 

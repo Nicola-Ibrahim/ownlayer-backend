@@ -134,3 +134,54 @@ class RepositoryAccessRow(Base):
     repository_id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(primary_key=True)
     role: Mapped[str] = mapped_column(String(20))
+
+
+class WorkflowActionRequestRow(Base):
+    __tablename__ = "workflow_action_requests"
+    __table_args__ = (
+        CheckConstraint("action IN ('trigger', 'retry', 'cancel')", name="action"),
+        CheckConstraint("state IN ('pending', 'completed', 'rejected')", name="state"),
+        CheckConstraint("run_id IS NULL OR run_id ~ '^[0-9]{1,20}$'", name="run_id"),
+        CheckConstraint(
+            "(state = 'pending' AND run_id IS NULL AND completed_at IS NULL "
+            "AND failure_code IS NULL AND failure_kind IS NULL) OR "
+            "(state = 'completed' AND completed_at IS NOT NULL AND failure_code IS NULL "
+            "AND failure_kind IS NULL) OR "
+            "(state = 'rejected' AND run_id IS NULL AND completed_at IS NOT NULL "
+            "AND failure_code IS NOT NULL AND failure_kind IS NOT NULL)",
+            name="lifecycle",
+        ),
+        CheckConstraint(
+            "failure_kind IS NULL OR failure_kind IN "
+            "('not_found', 'conflict', 'invalid', 'forbidden')",
+            name="failure_kind",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "repository_id"],
+            ["connected_repositories.project_id", "connected_repositories.id"],
+            ondelete="CASCADE",
+            name="fk_workflow_action_request_repository_project",
+        ),
+        UniqueConstraint(
+            "project_id",
+            "repository_id",
+            "actor_id",
+            "action",
+            "idempotency_key",
+            name="uq_workflow_action_request_key",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column()
+    repository_id: Mapped[UUID] = mapped_column()
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    action: Mapped[str] = mapped_column(String(20))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    run_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    failure_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    failure_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

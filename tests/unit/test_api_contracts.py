@@ -143,6 +143,17 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         ]["schema"]["$ref"].rsplit("/", 1)[-1]
         workflow_run_fields = spec["components"]["schemas"][workflow_run_ref]["properties"]
         assert {"operation_id", "build_id"}.issubset(workflow_run_fields)
+        for action_path in (
+            "/api/v1/projects/{project_id}/repositories/{repository_id}/workflows/{workflow_id}/dispatch",
+            "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/retry",
+            "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/cancel",
+        ):
+            action = spec["paths"][action_path]["post"]
+            assert "409" in action["responses"]
+            assert any(
+                parameter["in"] == "header" and parameter["name"] == "Idempotency-Key"
+                for parameter in action["parameters"]
+            )
         provider_deployments_path = (
             "/api/v1/projects/{project_id}/repositories/{repository_id}/provider-deployments"
         )
@@ -239,6 +250,69 @@ def test_hub_routes_inherit_credential_processing_except_signed_webhook():
     assert specification["paths"]["/api/v1/webhooks/github"]["post"].get("security") is None
 
 
+def test_async_delivery_contracts_require_idempotency_and_return_current_tracking_fields():
+    specification = configured_app().openapi()
+    paths = specification["paths"]
+
+    idempotency_operations = (
+        ("/api/v1/projects/{project_id}/builds", "post"),
+        ("/api/v1/projects/{project_id}/builds/{build_id}/retry", "post"),
+        ("/api/v1/projects/{project_id}/deployments", "post"),
+        ("/api/v1/projects/{project_id}/deployments/{deployment_id}/promote", "post"),
+    )
+    for path, method in idempotency_operations:
+        operation = paths[path][method]
+        key_header = next(
+            parameter
+            for parameter in operation["parameters"]
+            if parameter["in"] == "header" and parameter["name"] == "idempotency-key"
+        )
+        assert key_header["required"] is True
+        assert "202" in operation["responses"]
+        assert "Location" in operation["responses"]["202"]["headers"]
+
+    for action_path in (
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflows/{workflow_id}/dispatch",
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/retry",
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/cancel",
+    ):
+        accepted = paths[action_path]["post"]["responses"]["202"]
+        assert "Location" in accepted["headers"]
+        response_schema = accepted["content"]["application/json"]["schema"]
+        response_schema = specification["components"]["schemas"][
+            response_schema["$ref"].rsplit("/", 1)[-1]
+        ]
+        assert {"run_id", "status", "status_url"}.issubset(response_schema["properties"])
+
+    assert (
+        "current_operation" in specification["components"]["schemas"]["ResourceView"]["properties"]
+    )
+    assert "replayed" in specification["components"]["schemas"]["BuildAcceptedView"]["properties"]
+    assert "replayed" in specification["components"]["schemas"]["BuildActionView"]["properties"]
+    assert (
+        "status"
+        in specification["components"]["schemas"]["PreviewEnvironmentAcceptedView"]["properties"]
+    )
+    persistent_schema = specification["components"]["schemas"]["PersistentDeploymentRequest"][
+        "properties"
+    ]
+    assert {"build_id", "environment_id"} <= set(persistent_schema)
+    assert not {"repository_id", "service_id"} & set(persistent_schema)
+
+    for kind in ("verification", "configuration"):
+        status_path = (
+            "/api/v1/organizations/{organization_id}/servers/{server_id}/"
+            f"{kind}/operations/{{operation_id}}"
+        )
+        events_path = f"{status_path}/events"
+        legacy_events_path = (
+            f"/api/v1/organizations/{{organization_id}}/servers/{{server_id}}/{kind}/events"
+        )
+        assert paths[status_path]["get"]["operationId"].startswith("get_server_")
+        assert paths[events_path]["get"]["operationId"].startswith("stream_server_")
+        assert legacy_events_path not in paths
+
+
 def test_business_api_paths_have_unique_operation_ids_and_no_legacy_aliases():
     specification = configured_app().openapi()
     operations = [
@@ -301,8 +375,8 @@ def test_progress_stream_contracts_are_protected_and_have_accepted_links():
         "/api/v1/projects/{project_id}/deployments/{deployment_id}/events",
         "/api/v1/projects/{project_id}/source-preparations/{preparation_id}/events",
         "/api/v1/projects/{project_id}/environment-instances/{instance_id}/events",
-        "/api/v1/organizations/{organization_id}/servers/{server_id}/verification/events",
-        "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration/events",
+        "/api/v1/organizations/{organization_id}/servers/{server_id}/verification/operations/{operation_id}/events",
+        "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration/operations/{operation_id}/events",
         "/api/v1/organizations/{organization_id}/terraform-stacks/{stack_id}/runs/{run_id}/events",
     )
     for path in stream_paths:
@@ -313,11 +387,11 @@ def test_progress_stream_contracts_are_protected_and_have_accepted_links():
     accepted_paths = (
         ("/api/v1/projects/{project_id}/resources", "post", "202"),
         ("/api/v1/projects/{project_id}/builds", "post", "202"),
-        ("/api/v1/projects/{project_id}/builds/{build_id}/cancel", "post", "200"),
-        ("/api/v1/projects/{project_id}/builds/{build_id}/retry", "post", "200"),
+        ("/api/v1/projects/{project_id}/builds/{build_id}/cancel", "post", "202"),
+        ("/api/v1/projects/{project_id}/builds/{build_id}/retry", "post", "202"),
         ("/api/v1/projects/{project_id}/deployments", "post", "202"),
         ("/api/v1/projects/{project_id}/deployments/{deployment_id}", "delete", "202"),
-        ("/api/v1/projects/{project_id}/environment-instances/{instance_id}", "delete", "200"),
+        ("/api/v1/projects/{project_id}/environment-instances/{instance_id}", "delete", "202"),
         ("/api/v1/projects/{project_id}/source-preparations", "post", "202"),
         ("/api/v1/projects/{project_id}/preview-environments", "post", "202"),
         (
@@ -747,3 +821,18 @@ def test_http_transport_works_with_fake_browser_application_ports():
         )
 
     asyncio.run(container.close())
+
+
+def test_workflow_action_location_can_target_the_returned_run_id():
+    project_id, repository_id = uuid4(), uuid4()
+    with TestClient(configured_app()) as client:
+        status_url = client.app.url_path_for(
+            "get_workflow_run",
+            project_id=project_id,
+            repository_id=repository_id,
+            run_id="987654",
+        )
+
+    assert str(status_url) == (
+        f"/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/987654"
+    )

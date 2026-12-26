@@ -446,8 +446,12 @@ class Build:
         self._require_external_execution()
         if not isinstance(run_id, str) or not re.fullmatch(r"[0-9]{1,20}", run_id):
             raise DomainError("External workflow run identity is invalid.")
-        if self.external_workflow_run_id == run_id:
-            return self
+        if self.external_workflow_run_id is not None:
+            if self.external_workflow_run_id == run_id:
+                return self
+            raise TransitionViolation(
+                "An external workflow run is already recorded for this build."
+            )
         return replace(
             self,
             version=self.version + 1,

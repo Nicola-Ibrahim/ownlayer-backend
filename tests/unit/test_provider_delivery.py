@@ -13,6 +13,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from nacl.public import PrivateKey, SealedBox
 
+from hub.application.delivery.workflows.execution import (
+    TriggerWorkflowCommand,
+    TriggerWorkflowHandler,
+)
 from hub.application.interfaces.delivery import (
     GitHubBranch,
     GitHubCommit,
@@ -27,6 +31,7 @@ from hub.application.interfaces.source_control import (
     RepositoryProviderAccess,
     RepositoryProviderContext,
     SourceArchiveContent,
+    WorkflowActionRequestAttempt,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.repositories.pull_requests import (
@@ -52,6 +57,7 @@ from hub.infra.source_control.github.configuration import GitHubConfiguration
 from hub.infra.source_control.github.delivery import GitHubDelivery
 from hub.infra.source_control.github.repositories import GitHubRepositories
 from hub.infra.source_control.github.source import GitHubSource
+from identity.contracts import AuthenticatedPrincipal
 
 
 class IntegrationStoreFake:
@@ -1031,6 +1037,303 @@ def test_github_branch_listing_parses_only_valid_immutable_heads(monkeypatch):
     }
     assert branches[0].name == "main"
     assert branches[0].commit_sha == "f" * 40
+
+
+def test_github_workflow_dispatch_returns_run_id_from_create_event(monkeypatch):
+    client = GitHubClient()
+    adapter = GitHubDelivery(client)
+    calls = []
+
+    async def request(credential, method, path, *, params=None, json=None, expected=None):
+        calls.append((credential, method, path, params, json, expected))
+        return {"workflow_run_id": 987654}
+
+    monkeypatch.setattr(adapter.client, "request", request)
+    credential = GitHubInstallation(installation_id=456)
+    run_id = asyncio.run(
+        adapter.trigger_workflow(
+            credential,
+            "owner/repository",
+            "123",
+            "main",
+            {"region": "eu-central-1"},
+        )
+    )
+
+    assert run_id == "987654"
+    assert calls == [
+        (
+            credential,
+            "POST",
+            "/repos/owner/repository/actions/workflows/123/dispatches",
+            None,
+            {
+                "ref": "main",
+                "inputs": {"region": "eu-central-1"},
+                "return_run_details": True,
+            },
+            {200, 204},
+        )
+    ]
+
+
+def test_trigger_workflow_handler_preserves_provider_run_identity(monkeypatch):
+    adapter = GitHubDelivery(GitHubClient())
+    repository_id = uuid4()
+    project_id = uuid4()
+
+    class Queries:
+        async def get_repository_provider_context(self, *, project_id, repository_id):
+            return RepositoryProviderContext(
+                repository_slug="owner/repository",
+                repository_connected=True,
+                connector_connected=True,
+                installation_id=456,
+            )
+
+    async def request(_credential, _method, _path, **_kwargs):
+        return {"workflow_run_id": 987654}
+
+    monkeypatch.setattr(adapter.client, "request", request)
+
+    class RequestRepository:
+        async def reserve_workflow_action(self, **kwargs):
+            return WorkflowActionRequestAttempt(
+                id=uuid4(),
+                fingerprint=kwargs["fingerprint"],
+                state="pending",
+                run_id=None,
+                created=True,
+            )
+
+        async def complete_workflow_action(self, **_kwargs):
+            return True
+
+    handler = TriggerWorkflowHandler(
+        Queries(), RequestRepository(), adapter, AuthenticatedPrincipal(uuid4(), uuid4())
+    )
+    command = TriggerWorkflowCommand(
+        project_id=project_id,
+        repository_id=repository_id,
+        workflow_id="123",
+        branch="main",
+        idempotency_key="dispatch-1",
+    )
+    external_call = asyncio.run(handler.prepare_external(command))
+    result = asyncio.run(external_call.execute())
+
+    assert result.repository_id == repository_id
+    assert result.run_id == "987654"
+
+
+def test_trigger_workflow_handler_replays_completed_request_without_provider_call():
+    repository_id = uuid4()
+    principal = AuthenticatedPrincipal(uuid4(), uuid4())
+    command = TriggerWorkflowCommand(
+        project_id=uuid4(),
+        repository_id=repository_id,
+        workflow_id="123",
+        branch="main",
+        idempotency_key="dispatch-replay",
+    )
+
+    class Queries:
+        async def get_repository_provider_context(self, *, project_id, repository_id):
+            return RepositoryProviderContext("owner/repository", True, True, 456)
+
+    class Requests:
+        async def reserve_workflow_action(self, **kwargs):
+            return WorkflowActionRequestAttempt(
+                id=uuid4(),
+                fingerprint=kwargs["fingerprint"],
+                state="completed",
+                run_id="987654",
+                created=False,
+            )
+
+        async def complete_workflow_action(self, **_kwargs):
+            raise AssertionError("a replay does not persist provider work")
+
+    class Provider:
+        async def trigger_workflow(self, *_args):
+            raise AssertionError("a replay must not call the provider")
+
+    handler = TriggerWorkflowHandler(Queries(), Requests(), Provider(), principal)
+    call = asyncio.run(handler.prepare_external(command))
+    result = asyncio.run(call.execute())
+    assert result.run_id == "987654"
+    assert result.replayed is True
+
+
+def test_trigger_workflow_handler_rejects_reuse_with_different_payload():
+    command = TriggerWorkflowCommand(
+        project_id=uuid4(),
+        repository_id=uuid4(),
+        workflow_id="123",
+        branch="main",
+        idempotency_key="dispatch-conflict",
+    )
+
+    class Queries:
+        async def get_repository_provider_context(self, *, project_id, repository_id):
+            return RepositoryProviderContext("owner/repository", True, True, 456)
+
+    class Requests:
+        async def reserve_workflow_action(self, **kwargs):
+            return WorkflowActionRequestAttempt(
+                id=uuid4(), fingerprint="0" * 64, state="completed", run_id="987654", created=False
+            )
+
+    handler = TriggerWorkflowHandler(
+        Queries(), Requests(), object(), AuthenticatedPrincipal(uuid4(), uuid4())
+    )
+    with pytest.raises(HubApplicationError) as error:
+        asyncio.run(handler.prepare_external(command))
+    assert error.value.code == "idempotency_conflict"
+
+
+def test_trigger_workflow_handler_rejects_in_progress_duplicate_without_provider_call():
+    command = TriggerWorkflowCommand(
+        project_id=uuid4(),
+        repository_id=uuid4(),
+        workflow_id="123",
+        branch="main",
+        idempotency_key="dispatch-pending",
+    )
+
+    class Queries:
+        async def get_repository_provider_context(self, *, project_id, repository_id):
+            return RepositoryProviderContext("owner/repository", True, True, 456)
+
+    class Requests:
+        async def reserve_workflow_action(self, **kwargs):
+            return WorkflowActionRequestAttempt(
+                id=uuid4(),
+                fingerprint=kwargs["fingerprint"],
+                state="pending",
+                run_id=None,
+                created=False,
+            )
+
+    handler = TriggerWorkflowHandler(
+        Queries(), Requests(), object(), AuthenticatedPrincipal(uuid4(), uuid4())
+    )
+    with pytest.raises(HubApplicationError) as error:
+        asyncio.run(handler.prepare_external(command))
+    assert error.value.code == "workflow_action_in_progress"
+
+
+def test_workflow_action_replays_a_persisted_provider_rejection():
+    command = TriggerWorkflowCommand(
+        project_id=uuid4(),
+        repository_id=uuid4(),
+        workflow_id="123",
+        branch="main",
+        idempotency_key="dispatch-rejected",
+    )
+
+    class Queries:
+        async def get_repository_provider_context(self, *, project_id, repository_id):
+            return RepositoryProviderContext("owner/repository", True, True, 456)
+
+    class Requests:
+        async def reserve_workflow_action(self, **kwargs):
+            return WorkflowActionRequestAttempt(
+                id=uuid4(),
+                fingerprint=kwargs["fingerprint"],
+                state="rejected",
+                run_id=None,
+                created=False,
+                failure_code="providerrequest_invalid",
+                failure_kind="invalid",
+            )
+
+    handler = TriggerWorkflowHandler(
+        Queries(), Requests(), object(), AuthenticatedPrincipal(uuid4(), uuid4())
+    )
+    with pytest.raises(HubApplicationError) as error:
+        asyncio.run(handler.prepare_external(command))
+    assert error.value.code == "providerrequest_invalid"
+    assert error.value.kind == "invalid"
+
+
+def test_workflow_action_persists_only_definite_provider_rejections():
+    request_id = uuid4()
+    rejected = []
+
+    class Requests:
+        async def reserve_workflow_action(self, **kwargs):
+            return WorkflowActionRequestAttempt(
+                id=request_id,
+                fingerprint=kwargs["fingerprint"],
+                state="pending",
+                run_id=None,
+                created=False,
+            )
+
+        async def reject_workflow_action(self, **kwargs):
+            rejected.append(kwargs)
+            return True
+
+    handler = TriggerWorkflowHandler(
+        object(), Requests(), object(), AuthenticatedPrincipal(uuid4(), uuid4())
+    )
+    command = TriggerWorkflowCommand(
+        project_id=uuid4(),
+        repository_id=uuid4(),
+        workflow_id="123",
+        branch="main",
+        idempotency_key="dispatch-known-rejection",
+    )
+    asyncio.run(
+        handler.fail_external(
+            command,
+            HubApplicationError("providerrequest_invalid", "Rejected", kind="invalid"),
+        )
+    )
+    assert rejected == [
+        {
+            "request_id": request_id,
+            "failure_code": "providerrequest_invalid",
+            "failure_kind": "invalid",
+        }
+    ]
+    asyncio.run(
+        handler.fail_external(
+            command,
+            HubApplicationError("provider_unavailable", "Uncertain", kind="upstream_failure"),
+        )
+    )
+    assert len(rejected) == 1
+
+
+def test_github_workflow_dispatch_supports_providers_without_run_details(monkeypatch):
+    adapter = GitHubDelivery(GitHubClient())
+    calls = []
+
+    async def request(_credential, method, path, *, expected=None, **_kwargs):
+        calls.append((method, path, expected))
+        return {}
+
+    monkeypatch.setattr(adapter.client, "request", request)
+    run_id = asyncio.run(
+        adapter.trigger_workflow(
+            GitHubInstallation(installation_id=456),
+            "owner/repository",
+            "123",
+            "main",
+            {},
+        )
+    )
+
+    assert run_id is None
+    assert calls == [
+        (
+            "POST",
+            "/repos/owner/repository/actions/workflows/123/dispatches",
+            {200, 204},
+        )
+    ]
 
 
 def test_github_branch_listing_fails_instead_of_silently_truncating(monkeypatch):

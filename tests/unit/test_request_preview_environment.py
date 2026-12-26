@@ -239,6 +239,7 @@ def test_preview_request_resolves_open_pull_request_and_schedules_exact_commit_b
     instance = store.instances[accepted.environment_id]
     build = store.builds[accepted.build_id]
     assert github.calls == [(GitHubInstallation(installation_id=456), "owner/repo", 42)]
+    assert accepted.status is instance.status
     assert accepted.source_commit_sha == "a" * 40
     assert accepted.expires_at == instance.expires_at
     assert instance.source_repository_id == command.repository_id

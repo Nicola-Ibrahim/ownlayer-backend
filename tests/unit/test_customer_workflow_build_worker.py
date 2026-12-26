@@ -102,6 +102,7 @@ class ProviderFake:
         self.dispatched.append(item)
         if self.error is not None:
             raise self.error
+        return "98765"
 
     async def observe(self, item):
         self.observed.append(item)
@@ -129,10 +130,11 @@ def test_customer_build_is_persisted_before_workflow_dispatch_and_poll_is_durabl
 
     assert processed
     assert queue.value.status is BuildStatus.RUNNING
-    assert queue.value.external_workflow_run_id is None
+    assert queue.value.external_workflow_run_id == "98765"
     assert queue.value.claim_token is None
-    assert provider.dispatched == [queue.value]
-    assert queue.scheduled == [NOW + timedelta(seconds=15)]
+    assert len(provider.dispatched) == 1
+    assert provider.dispatched[0].external_workflow_run_id is None
+    assert queue.scheduled == [NOW + timedelta(seconds=15)] * 2
 
 
 def test_customer_build_succeeds_only_from_correlated_immutable_artifact_observation():

@@ -98,6 +98,7 @@ def test_delete_handler_applies_domain_transition_before_durable_persistence() -
     result = asyncio.run(DeleteResourceHandler(repository, scheduler).execute(command))
 
     assert result.resource_id == lifecycle.id
+    assert not result.replayed
     deleting = repository.save_deletion.await_args.args[0]
     operation = repository.save_deletion.await_args.args[1]
     assert result.operation_id == operation.id
@@ -134,5 +135,6 @@ def test_repeated_delete_does_not_persist_or_schedule_an_already_pending_operati
     )
 
     assert result.operation_id == operation.id
+    assert result.replayed
     repository.save_deletion.assert_not_awaited()
     scheduler.schedule.assert_not_awaited()

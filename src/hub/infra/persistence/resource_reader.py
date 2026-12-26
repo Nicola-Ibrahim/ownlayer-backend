@@ -2,12 +2,13 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import Subquery
 
 from hub.application.interfaces.resources import ResourceConnectionSecret
-from hub.application.resources.get_resource import GetResourceResult
+from hub.application.resources.get_resource import GetResourceResult, ResourceOperationReference
 from hub.application.resources.get_resource_operation import GetResourceOperationResult
 from hub.application.resources.list_resources import ListResourcesResult
 from hub.application.resources.reader import ResourceReader
@@ -47,13 +48,32 @@ class SQLAlchemyResourceReader(ResourceReader):
         status: ResourceStatus | None = None,
     ) -> ListResourcesResult:
         try:
-            statement = select(ResourceRow).where(ResourceRow.project_id == project_id)
+            operation = self._current_operations()
+            statement = select(
+                ResourceRow,
+                operation.c.operation_id,
+                operation.c.operation_status,
+            ).outerjoin(
+                operation,
+                and_(
+                    operation.c.resource_id == ResourceRow.id,
+                    operation.c.rank == 1,
+                ),
+            )
+            statement = statement.where(ResourceRow.project_id == project_id)
             if after is not None:
                 statement = statement.where(ResourceRow.id > after)
             if status is not None:
                 statement = statement.where(ResourceRow.status == status.value)
-            rows = await self._session.scalars(statement.order_by(ResourceRow.id).limit(limit))
-            return ListResourcesResult(items=tuple(self._resource_result(row) for row in rows))
+            rows = (
+                await self._session.execute(statement.order_by(ResourceRow.id).limit(limit))
+            ).all()
+            return ListResourcesResult(
+                items=tuple(
+                    self._resource_result(row, operation_id, operation_status)
+                    for row, operation_id, operation_status in rows
+                )
+            )
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 
@@ -61,12 +81,18 @@ class SQLAlchemyResourceReader(ResourceReader):
         self, resource_id: UUID, *, project_id: UUID
     ) -> GetResourceResult | None:
         try:
-            row = await self._session.scalar(
-                select(ResourceRow).where(
-                    ResourceRow.id == resource_id, ResourceRow.project_id == project_id
+            operation = self._current_operations()
+            row = (
+                await self._session.execute(
+                    select(ResourceRow, operation.c.operation_id, operation.c.operation_status)
+                    .outerjoin(
+                        operation,
+                        and_(operation.c.resource_id == ResourceRow.id, operation.c.rank == 1),
+                    )
+                    .where(ResourceRow.id == resource_id, ResourceRow.project_id == project_id)
                 )
-            )
-            return None if row is None else self._resource_result(row)
+            ).one_or_none()
+            return None if row is None else self._resource_result(row[0], row[1], row[2])
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 
@@ -116,7 +142,54 @@ class SQLAlchemyResourceReader(ResourceReader):
             raise ledger_unavailable() from error
 
     @staticmethod
-    def _resource_result(row: ResourceRow) -> GetResourceResult:
+    def _current_operations() -> Subquery:
+        is_ready = ResourceRow.status == "ready"
+        is_deleted = ResourceRow.desired_state == "deleted"
+        eligible = or_(
+            and_(is_deleted, Operation.action == "delete"),
+            and_(
+                ~is_deleted,
+                Operation.action == "provision",
+                ResourceRow.status != "ready",
+            ),
+            and_(
+                ~is_deleted,
+                is_ready,
+                Operation.action == "provision",
+            ),
+            and_(
+                ~is_deleted,
+                is_ready,
+                Operation.action == "reconcile",
+            ),
+        )
+        return (
+            select(
+                ResourceRow.id.label("resource_id"),
+                Operation.id.label("operation_id"),
+                Operation.status.label("operation_status"),
+                func.row_number()
+                .over(
+                    partition_by=ResourceRow.id,
+                    order_by=case((Operation.action == "reconcile", 0), else_=1),
+                )
+                .label("rank"),
+            )
+            .join(
+                Operation,
+                and_(
+                    Operation.resource_id == ResourceRow.id,
+                    Operation.resource_generation == ResourceRow.generation,
+                    eligible,
+                ),
+            )
+            .subquery()
+        )
+
+    @staticmethod
+    def _resource_result(
+        row: ResourceRow, operation_id: UUID | None, operation_status: str | None
+    ) -> GetResourceResult:
         return GetResourceResult(
             id=row.id,
             project_id=row.project_id,
@@ -132,4 +205,9 @@ class SQLAlchemyResourceReader(ResourceReader):
             created_at=row.created_at,
             expires_at=row.expires_at,
             failure_code=row.failure_code,
+            current_operation=(
+                None
+                if operation_id is None or operation_status is None
+                else ResourceOperationReference(id=operation_id, status=operation_status)
+            ),
         )

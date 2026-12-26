@@ -164,6 +164,7 @@ class ProviderFake:
         self.dispatched.append(deployment)
         if self.error is not None:
             raise self.error
+        return "9001"
 
     async def observe(self, deployment):
         self.observed.append(deployment)
@@ -186,10 +187,12 @@ def test_deployment_is_persisted_before_external_dispatch_and_poll_is_durable():
 
     assert processed
     assert queue.deployment.status is DeploymentStatus.DEPLOYING
-    assert queue.deployment.version == 2
+    assert queue.deployment.version == 3
+    assert queue.deployment.external_workflow_run_id == "9001"
     assert queue.deployment.next_observation_at == NOW + timedelta(seconds=20)
-    assert provider.dispatched == [queue.deployment]
-    assert queue.scheduled == [queue.deployment.next_observation_at]
+    assert len(provider.dispatched) == 1
+    assert provider.dispatched[0].external_workflow_run_id is None
+    assert queue.scheduled == [queue.deployment.next_observation_at] * 2
 
 
 def test_success_requires_external_run_and_verified_public_health_outcome():

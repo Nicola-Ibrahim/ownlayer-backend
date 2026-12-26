@@ -1,6 +1,7 @@
 """HTTP request and response models for provider workflows."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -45,4 +46,7 @@ class WorkflowLogView(Contract):
 
 class WorkflowActionAccepted(Contract):
     repository_id: UUID
-    accepted: bool = True
+    run_id: str | None = None
+    status: Literal["pending"]
+    status_url: str
+    replayed: bool = False

@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
 
 from api.core.dependencies import Credentials
-from api.core.errors import APIError, error_responses, raise_application_error
+from api.core.errors import error_responses, raise_application_error
 from api.core.sse import LastEventId, progress_urls, stream_progress_snapshots
 from api.hub.infrastructure.servers.schemas import (
     RegisterServerBody,
@@ -118,11 +118,14 @@ async def verify_server(
     operation = result.on_match(lambda value: value, raise_application_error)
     status_url, events_url = progress_urls(
         request,
-        status_route_name="get_server_verification",
-        events_route_name="stream_server_verification_events",
-        path_parameters={"organization_id": organization_id, "server_id": server_id},
+        status_route_name="get_server_verification_execution",
+        events_route_name="stream_server_verification_execution_events",
+        path_parameters={
+            "organization_id": organization_id,
+            "server_id": server_id,
+            "operation_id": operation.operation_id,
+        },
     )
-    events_url = f"{events_url}?operation_id={operation.operation_id}"
     response.headers["Location"] = status_url
     return ServerVerificationAcceptedView(
         **operation.model_dump(), status_url=status_url, events_url=events_url
@@ -149,13 +152,35 @@ async def get_server_verification(
 
 
 @router.get(
-    "/{server_id}/verification/events",
-    operation_id="stream_server_verification_events",
+    "/{server_id}/verification/operations/{operation_id}",
+    operation_id="get_server_verification_execution",
+    response_model=ServerVerificationResult,
+    responses=error_responses(401, 403, 404, 503),
+)
+@inject
+async def get_server_verification_execution(
+    organization_id: UUID,
+    server_id: UUID,
+    operation_id: UUID,
+    _credentials: Credentials,
+    module: FromDishka[HubFacade],
+) -> ServerVerificationResult:
+    result = await module.query(
+        GetServerVerificationQuery(
+            organization_id=organization_id, server_id=server_id, operation_id=operation_id
+        )
+    )
+    return result.on_match(lambda value: value, raise_application_error)
+
+
+@router.get(
+    "/{server_id}/verification/operations/{operation_id}/events",
+    operation_id="stream_server_verification_execution_events",
     response_class=StreamingResponse,
     response_model=None,
     responses={
         200: {
-            "description": "Current customer server verification status snapshots",
+            "description": "Status snapshots for one customer server verification execution",
             "content": {"text/event-stream": {"schema": {"type": "string"}}},
         },
         **error_responses(401, 403, 404, 422, 503),
@@ -171,13 +196,13 @@ async def stream_server_verification_events(
     module: FromDishka[HubFacade],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:
-    query = GetServerVerificationQuery(organization_id=organization_id, server_id=server_id)
+    query = GetServerVerificationQuery(
+        organization_id=organization_id, server_id=server_id, operation_id=operation_id
+    )
 
     async def fetch_snapshot() -> ServerVerificationResult:
         result = await module.query(query)
         value = result.on_match(lambda item: item, raise_application_error)
-        if value.operation_id != operation_id:
-            raise APIError(404, "verification_not_found", "Server verification was not found")
         return value
 
     return await stream_progress_snapshots(
@@ -214,11 +239,14 @@ async def configure_server(
     operation = result.on_match(lambda value: value, raise_application_error)
     status_url, events_url = progress_urls(
         request,
-        status_route_name="get_server_configuration",
-        events_route_name="stream_server_configuration_events",
-        path_parameters={"organization_id": organization_id, "server_id": server_id},
+        status_route_name="get_server_configuration_execution",
+        events_route_name="stream_server_configuration_execution_events",
+        path_parameters={
+            "organization_id": organization_id,
+            "server_id": server_id,
+            "operation_id": operation.operation_id,
+        },
     )
-    events_url = f"{events_url}?operation_id={operation.operation_id}"
     response.headers["Location"] = status_url
     return ServerConfigurationAcceptedView(
         **operation.model_dump(), status_url=status_url, events_url=events_url
@@ -245,13 +273,35 @@ async def get_server_configuration(
 
 
 @router.get(
-    "/{server_id}/configuration/events",
-    operation_id="stream_server_configuration_events",
+    "/{server_id}/configuration/operations/{operation_id}",
+    operation_id="get_server_configuration_execution",
+    response_model=ServerConfigurationResult,
+    responses=error_responses(401, 403, 404, 503),
+)
+@inject
+async def get_server_configuration_execution(
+    organization_id: UUID,
+    server_id: UUID,
+    operation_id: UUID,
+    _credentials: Credentials,
+    module: FromDishka[HubFacade],
+) -> ServerConfigurationResult:
+    result = await module.query(
+        GetServerConfigurationQuery(
+            organization_id=organization_id, server_id=server_id, operation_id=operation_id
+        )
+    )
+    return result.on_match(lambda value: value, raise_application_error)
+
+
+@router.get(
+    "/{server_id}/configuration/operations/{operation_id}/events",
+    operation_id="stream_server_configuration_execution_events",
     response_class=StreamingResponse,
     response_model=None,
     responses={
         200: {
-            "description": "Current customer server configuration status snapshots",
+            "description": "Status snapshots for one customer server configuration execution",
             "content": {"text/event-stream": {"schema": {"type": "string"}}},
         },
         **error_responses(401, 403, 404, 422, 503),
@@ -267,13 +317,13 @@ async def stream_server_configuration_events(
     module: FromDishka[HubFacade],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:
-    query = GetServerConfigurationQuery(organization_id=organization_id, server_id=server_id)
+    query = GetServerConfigurationQuery(
+        organization_id=organization_id, server_id=server_id, operation_id=operation_id
+    )
 
     async def fetch_snapshot() -> ServerConfigurationResult:
         result = await module.query(query)
         value = result.on_match(lambda item: item, raise_application_error)
-        if value.operation_id != operation_id:
-            raise APIError(404, "configuration_not_found", "Server configuration was not found")
         return value
 
     return await stream_progress_snapshots(

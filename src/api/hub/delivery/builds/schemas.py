@@ -23,13 +23,14 @@ class BuildAcceptedView(Contract):
     project_id: UUID
     repository_id: UUID
     source_commit_sha: str
-    status: Literal["queued"]
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     execution_strategy: Literal["hub_managed", "customer_github_actions"]
     generation: int
     service_id: UUID | None = None
     service_configuration_revision: int | None = None
     status_url: str
     events_url: str
+    replayed: bool = False
 
 
 class BuildActionView(Contract):
@@ -38,6 +39,7 @@ class BuildActionView(Contract):
     generation: int
     status_url: str
     events_url: str
+    replayed: bool = False
 
 
 class BuildLogsView(Contract):

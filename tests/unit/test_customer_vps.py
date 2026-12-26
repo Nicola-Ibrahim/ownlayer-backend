@@ -11,6 +11,10 @@ import pytest
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
+from hub.application.infrastructure.servers.queries import (
+    GetServerVerificationHandler,
+    GetServerVerificationQuery,
+)
 from hub.application.infrastructure.servers.register import (
     RegisterServerCommand,
     RegisterServerHandler,
@@ -188,6 +192,16 @@ class FakeServerVerificationRepository(ServerVerificationRepository):
         ]
         return max(matching, key=lambda operation: operation.created_at) if matching else None
 
+    async def get_by_id(self, *, organization_id, server_id, operation_id):
+        operation = self.operations.get(operation_id)
+        if (
+            operation is None
+            or operation.organization_id != organization_id
+            or operation.server_id != server_id
+        ):
+            return None
+        return operation
+
     async def get_for_update(self, operation_id):
         return self.operations.get(operation_id)
 
@@ -317,6 +331,43 @@ def test_server_verification_rejects_disabled_capability_before_persisting_work(
 
     assert verifications.operations == {}
     assert scheduler.scheduled == []
+
+
+def test_server_verification_status_query_keeps_the_requested_execution_identity():
+    server = registered_server()
+    verifications = FakeServerVerificationRepository()
+    earlier = ServerVerificationOperation.request(
+        operation_id=uuid4(),
+        organization_id=server.organization_id,
+        server_id=server.id,
+        expected_server_version=1,
+        now=NOW,
+    )
+    later = ServerVerificationOperation.request(
+        operation_id=uuid4(),
+        organization_id=server.organization_id,
+        server_id=server.id,
+        expected_server_version=1,
+        now=NOW + timedelta(seconds=1),
+    )
+    claim = uuid4()
+    completed = earlier.claim(token=claim, now=NOW, duration=timedelta(seconds=30)).succeed(
+        token=claim, now=NOW + timedelta(seconds=1)
+    )
+    verifications.operations[earlier.id] = completed
+    verifications.operations[later.id] = later
+
+    result = asyncio.run(
+        GetServerVerificationHandler(verifications).execute(
+            GetServerVerificationQuery(
+                organization_id=server.organization_id,
+                server_id=server.id,
+                operation_id=earlier.id,
+            )
+        )
+    )
+
+    assert result.operation_id == earlier.id
 
 
 def test_server_verification_domain_fences_claims_and_retries_with_a_bound():

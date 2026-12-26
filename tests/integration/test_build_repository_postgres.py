@@ -298,6 +298,70 @@ def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgre
     try:
         result = asyncio.run(persist())
         assert result.deployable_artifact is not None
+
+        retry_build = Build.accept(
+            build_id=uuid4(),
+            project_id=project_id,
+            repository_id=repository_id,
+            target=target,
+            source_revision=SourceRevision("b" * 40),
+            architecture="linux_amd64",
+            now=now,
+        )
+
+        async def persist_failed_retry() -> None:
+            async with AsyncSession(database) as session, session.begin():
+                repository = SQLAlchemyBuildRepository(session)
+                await repository.add(retry_build)
+                running = retry_build.start(
+                    generation=retry_build.generation,
+                    provider_reference="retry-build",
+                    claim_token=uuid4(),
+                    claim_expires_at=now + timedelta(minutes=5),
+                    now=now + timedelta(seconds=1),
+                )
+                assert await repository.save(running)
+                failed = running.fail(
+                    generation=running.generation,
+                    claim_token=running.claim_token,
+                    failure_code="builder_unavailable",
+                    now=now + timedelta(seconds=2),
+                )
+                assert await repository.save(failed)
+
+        asyncio.run(persist_failed_retry())
+
+        async def retry_concurrently():
+            async def accept_retry():
+                async with AsyncSession(database) as session, session.begin():
+                    repository = SQLAlchemyBuildRepository(session)
+                    failed = await repository.get_in_project(
+                        project_id=project_id, build_id=retry_build.id
+                    )
+                    assert failed is not None
+                    retried = failed.retry(now=now + timedelta(seconds=3), max_attempts=3)
+                    return await repository.save_retry_request(
+                        build=retried,
+                        requester_id=user_id,
+                        key="retry-concurrent-1",
+                        request_fingerprint="d" * 64,
+                    )
+
+            return await asyncio.gather(accept_retry(), accept_retry())
+
+        retry_attempts = asyncio.run(retry_concurrently())
+        assert retry_attempts.count(None) == 0
+        assert sorted(attempt.replayed for attempt in retry_attempts if attempt) == [False, True]
+        assert {attempt.generation for attempt in retry_attempts if attempt} == {2}
+
+        async def verify_generation() -> None:
+            async with AsyncSession(database) as session:
+                retried_build = await SQLAlchemyBuildRepository(session).get_in_project(
+                    project_id=project_id, build_id=retry_build.id
+                )
+                assert retried_build is not None and retried_build.generation == 2
+
+        asyncio.run(verify_generation())
     finally:
         asyncio.run(database.dispose())
 

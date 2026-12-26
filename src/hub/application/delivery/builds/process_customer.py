@@ -50,7 +50,13 @@ class CustomerWorkflowBuildWorker:
             ):
                 return False
             try:
-                await self._provider.dispatch(started)
+                run_id = await self._provider.dispatch(started)
+                if run_id is not None:
+                    await self._record_dispatched_run(
+                        build_id=started.id,
+                        generation=generation,
+                        run_id=run_id,
+                    )
             except ExternalBuildProviderFailure as error:
                 if not error.side_effect_may_have_started:
                     await self._fail_unobserved(started, error.code)
@@ -202,4 +208,17 @@ class CustomerWorkflowBuildWorker:
             expected=candidate,
             build=failed,
             next_observation_at=None,
+        )
+
+    async def _record_dispatched_run(self, *, build_id: UUID, generation: int, run_id: str) -> None:
+        candidate = await self._queue.external_candidate(build_id=build_id, generation=generation)
+        if candidate is None or candidate.build.external_workflow_run_id is not None:
+            return
+        updated = candidate.build.record_external_workflow_run(run_id=run_id)
+        if updated == candidate.build:
+            return
+        await self._queue.persist_external_transition(
+            expected=candidate,
+            build=updated,
+            next_observation_at=candidate.observed_at + _POLL_INTERVAL,
         )

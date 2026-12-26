@@ -38,7 +38,11 @@ from hub.domain.delivery.specification import (
     RuntimeVariable,
     SecretReference,
 )
-from hub.domain.environments.instance import EnvironmentDependency, EnvironmentInstance
+from hub.domain.environments.instance import (
+    EnvironmentDependency,
+    EnvironmentInstance,
+    EnvironmentInstanceStatus,
+)
 from hub.domain.projects.environment import EnvironmentLifetime
 from hub.domain.resources.target import TargetCapability
 from identity.contracts import AuthenticatedPrincipal
@@ -54,6 +58,7 @@ class PreviewEnvironmentAccepted(BaseModel):
     source_commit_sha: str
     build_status: BuildStatus
     build_generation: int
+    status: EnvironmentInstanceStatus
     expires_at: datetime
 
 
@@ -420,5 +425,6 @@ class RequestPreviewEnvironmentHandler:
             source_commit_sha=build.source_revision.commit_sha,
             build_status=build.status,
             build_generation=build.generation,
+            status=instance.status,
             expires_at=instance.expires_at,
         )

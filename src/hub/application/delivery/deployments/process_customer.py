@@ -55,7 +55,13 @@ class CustomerWorkflowDeploymentWorker:
             ):
                 return False
             try:
-                await self._provider.dispatch(started)
+                run_id = await self._provider.dispatch(started)
+                if run_id is not None:
+                    await self._record_dispatched_run(
+                        deployment_id=started.id,
+                        generation=generation,
+                        run_id=run_id,
+                    )
             except ExternalDeploymentProviderFailure as error:
                 if not error.side_effect_may_have_started and not error.retryable:
                     await self._fail_current(started, error.code)
@@ -141,6 +147,23 @@ class CustomerWorkflowDeploymentWorker:
             next_observation_at=next_observation_at,
             active_release=active_release,
             onboarding=completed_onboarding,
+        )
+
+    async def _record_dispatched_run(
+        self, *, deployment_id: UUID, generation: int, run_id: str
+    ) -> None:
+        candidate = await self._queue.external_candidate(
+            deployment_id=deployment_id, generation=generation
+        )
+        if candidate is None or candidate.deployment.external_workflow_run_id is not None:
+            return
+        updated = candidate.deployment.record_external_workflow_run(run_id=run_id)
+        if updated == candidate.deployment:
+            return
+        await self._queue.persist_external_transition(
+            expected=candidate,
+            deployment=updated,
+            next_observation_at=candidate.observed_at + _POLL_INTERVAL,
         )
 
     async def _continue_candidate(

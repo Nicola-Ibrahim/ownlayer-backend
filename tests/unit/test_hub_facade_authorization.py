@@ -12,6 +12,7 @@ from hub.application.projects.get_project_summary import (
     GetProjectSummaryHandler,
     GetProjectSummaryQuery,
 )
+from hub.application.shared.errors import HubApplicationError
 from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.connect import ConnectRepositoryCommand
 from hub.application.source_control.repositories.queries import ListRepositoriesQuery
@@ -427,5 +428,63 @@ def test_provider_result_is_persisted_in_a_new_authorized_action():
     )
 
     assert result.is_ok and result.value == "repository-view"
+    assert container.commits == 2
+    assert len(identity.credentials) == 2
+
+
+def test_external_failure_is_persisted_in_a_new_authorized_action():
+    user_id, project_id = uuid4(), uuid4()
+    identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
+    reader = _Reader(user_id, project_id)
+    authorizer = _Authorizer(True)
+    container = None
+    provider_error = HubApplicationError(
+        "providerrequest_invalid", "GitHub rejected the request", kind="invalid"
+    )
+    recorded = []
+
+    class Handler:
+        async def prepare_external(self, command):
+            assert container.action_open and container.in_transaction
+
+            async def invoke():
+                assert not container.action_open and not container.in_transaction
+                raise provider_error
+
+            return ExternalCall(invoke)
+
+        async def fail_external(self, command, error):
+            assert container.action_open and container.in_transaction
+            assert container.context[AuthenticatedPrincipal].user_id == user_id
+            recorded.append((command, error))
+
+    registry = HandlerRegistry(
+        commands=((ConnectRepositoryCommand, Handler),),
+        queries=(),
+        external_operations=((ConnectRepositoryCommand, Handler, True),),
+    )
+    container = _Container(reader, authorizer, Handler(), Handler)
+    reader.container = authorizer.container = container
+    facade = HubFacade(
+        container,
+        identity,
+        RequestCredentials(
+            SessionCredentials("browser-jwt", csrf_token="csrf", csrf_required=True)
+        ),
+        registry,
+    )
+
+    result = asyncio.run(
+        facade.execute(
+            ConnectRepositoryCommand(
+                project_id=project_id,
+                connector_id=uuid4(),
+                provider_repository_id="123",
+            )
+        )
+    )
+
+    assert result.is_fail and result.failure.error is provider_error
+    assert len(recorded) == 1 and recorded[0][1] is provider_error
     assert container.commits == 2
     assert len(identity.credentials) == 2

@@ -54,12 +54,20 @@ from hub.infra.persistence.models.resources import (
 from hub.infra.persistence.models.resources import (
     Resource as ResourceRow,
 )
+from hub.infra.persistence.models.source_control import (
+    RepositoryRow,
+    SourceControlConnectionRow,
+    WorkflowActionRequestRow,
+)
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.projects import (
     SQLAlchemyProjectRepository,
 )
 from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
+)
+from hub.infra.persistence.repositories.workflow_actions import (
+    SQLAlchemyWorkflowActionRequestRepository,
 )
 from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from identity.infra.persistence.models.user import UserRow
@@ -254,6 +262,74 @@ def test_registration_is_idempotent_and_creates_only_project_quota(postgres_engi
             budget = session.get(QuotaBudget, ("project", str(first.project_id)))
             assert (budget.max_resources, budget.max_cpu_millis) == (3, 2000)
             assert session.get(QuotaBudget, ("target", "local")) is None
+    finally:
+        asyncio.run(database.dispose())
+
+
+def test_workflow_action_request_reservation_is_scoped_and_replayable(postgres_engine):
+    user_id, organization_id = seed_identity(postgres_engine)
+    project_id, connector_id, repository_id = uuid4(), uuid4(), uuid4()
+    with Session(postgres_engine) as session, session.begin():
+        session.add(
+            ProjectRow(id=project_id, organization_id=organization_id, name="workflow-actions")
+        )
+        session.flush()
+        session.add(
+            SourceControlConnectionRow(
+                id=connector_id,
+                project_id=project_id,
+                provider="github",
+                account_login="workflow-actions",
+                installation_id=456,
+                account_id=789,
+                connected_by=user_id,
+            )
+        )
+        session.flush()
+        session.add(
+            RepositoryRow(
+                id=repository_id,
+                project_id=project_id,
+                connector_id=connector_id,
+                provider="github",
+                provider_repository_id="987654",
+                slug="workflow-actions/repository",
+                web_url="https://github.com/workflow-actions/repository",
+                default_branch="main",
+            )
+        )
+
+    database = async_engine_for(postgres_engine)
+
+    async def reserve():
+        async with AsyncSession(database) as session, session.begin():
+            return await SQLAlchemyWorkflowActionRequestRepository(session).reserve_workflow_action(
+                project_id=project_id,
+                repository_id=repository_id,
+                actor_id=user_id,
+                action="trigger",
+                idempotency_key="same-dispatch",
+                fingerprint="a" * 64,
+            )
+
+    async def scenario():
+        attempts = await asyncio.gather(reserve(), reserve())
+        assert sum(attempt.created for attempt in attempts) == 1
+        assert all(attempt.state == "pending" for attempt in attempts)
+        request_id = next(attempt.id for attempt in attempts if attempt.created)
+        async with AsyncSession(database) as session, session.begin():
+            assert await SQLAlchemyWorkflowActionRequestRepository(
+                session
+            ).complete_workflow_action(request_id=request_id, run_id="987654")
+        replay = await reserve()
+        assert not replay.created
+        assert replay.state == "completed"
+        assert replay.run_id == "987654"
+
+    try:
+        asyncio.run(scenario())
+        with Session(postgres_engine) as session:
+            assert session.query(WorkflowActionRequestRow).count() == 1
     finally:
         asyncio.run(database.dispose())
 
@@ -603,6 +679,9 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
                 operation = await reader.find_operation(accepted.id, project_id=project_ids[0])
                 assert resource is not None and resource.project_id == project_ids[0]
                 assert operation is not None and operation.resource_id == accepted.resource_id
+                assert resource.current_operation is not None
+                assert resource.current_operation.id == accepted.id
+                assert resource.current_operation.status == accepted.status.value
                 empty_resources = await reader.list_resources(project_ids[1], None, 20)
                 assert empty_resources.items == ()
 

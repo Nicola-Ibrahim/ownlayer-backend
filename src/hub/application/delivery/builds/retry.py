@@ -3,8 +3,12 @@
 from typing import ClassVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from hub.application.delivery.request_idempotency import (
+    delivery_request_fingerprint,
+    require_matching_fingerprint,
+)
 from hub.application.interfaces.delivery import BuildRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
@@ -13,6 +17,7 @@ from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildExecutionStrategy, BuildRetryPolicy, BuildStatus
 from hub.domain.errors import TransitionViolation
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -22,6 +27,7 @@ class BuildRetried(BaseModel):
     build_id: UUID
     status: BuildStatus
     generation: int
+    replayed: bool = False
 
 
 class RetryBuildCommand(BaseModel, Command[BuildRetried]):
@@ -32,6 +38,7 @@ class RetryBuildCommand(BaseModel, Command[BuildRetried]):
 
     project_id: UUID
     build_id: UUID
+    idempotency_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
 
 @command_handler(RetryBuildCommand)
@@ -43,14 +50,31 @@ class RetryBuildHandler:
         outbox: TransactionalOutbox,
         catalog: ApprovedResourceCatalog,
         retry_policy: BuildRetryPolicy,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self._repository = repository
         self._environments = environments
         self._outbox = outbox
         self._catalog = catalog
         self._retry_policy = retry_policy
+        self._principal = principal
 
     async def execute(self, command: RetryBuildCommand) -> BuildRetried:
+        fingerprint = delivery_request_fingerprint(command)
+        existing = await self._repository.find_retry_request(
+            project_id=command.project_id,
+            build_id=command.build_id,
+            requester_id=self._principal.user_id,
+            key=command.idempotency_key,
+        )
+        if existing is not None:
+            require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+            return BuildRetried(
+                build_id=command.build_id,
+                status=BuildStatus.QUEUED,
+                generation=existing.generation,
+                replayed=True,
+            )
         build = await self._repository.get_in_project(
             project_id=command.project_id, build_id=command.build_id
         )
@@ -89,9 +113,23 @@ class RetryBuildHandler:
                     "The preview environment is not eligible for this build retry",
                     kind="conflict",
                 ) from error
-        if not await self._repository.save(retried):
+        retry_attempt = await self._repository.save_retry_request(
+            build=retried,
+            requester_id=self._principal.user_id,
+            key=command.idempotency_key,
+            request_fingerprint=fingerprint,
+        )
+        if retry_attempt is None:
             raise HubApplicationError(
                 "build_changed", "Build state changed; retry the operation", kind="conflict"
+            )
+        if retry_attempt.replayed:
+            require_matching_fingerprint(retry_attempt.request_fingerprint, fingerprint)
+            return BuildRetried(
+                build_id=command.build_id,
+                status=BuildStatus.QUEUED,
+                generation=retry_attempt.generation,
+                replayed=True,
             )
         if retry_environment is not None and not await self._environments.save(retry_environment):
             raise HubApplicationError(
@@ -107,4 +145,5 @@ class RetryBuildHandler:
             build_id=retried.id,
             status=retried.status,
             generation=retried.generation,
+            replayed=False,
         )

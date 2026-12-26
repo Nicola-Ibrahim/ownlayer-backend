@@ -27,3 +27,7 @@ class ExternalResultPersistence[OperationT, ProviderResultT, PersistResultT](Pro
     async def persist_external(
         self, operation: OperationT, provider_result: ProviderResultT
     ) -> PersistResultT: ...
+
+
+class ExternalFailurePersistence[OperationT](Protocol):
+    async def fail_external(self, operation: OperationT, error: Exception) -> None: ...

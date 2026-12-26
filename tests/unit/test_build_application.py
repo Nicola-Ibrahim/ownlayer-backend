@@ -6,8 +6,10 @@ import pytest
 
 from hub.application.delivery.builds.queries import BuildResult
 from hub.application.delivery.builds.request import RequestBuildCommand, RequestBuildHandler
+from hub.application.interfaces.delivery import BuildRequestAttempt
 from hub.application.interfaces.source_control import GitHubInstallation, RepositoryProviderContext
 from hub.application.resources.catalog import ApprovedResourceCatalog
+from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildCapacity, BuildStatus
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -25,6 +27,7 @@ from hub.domain.resources.target import (
 from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
+from identity.contracts import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 
@@ -47,6 +50,9 @@ class BuildRepositoryFake:
     def __init__(self, active_builds: int = 0) -> None:
         self.added = []
         self.active_builds = active_builds
+        self.requests = {}
+        self.race_replay_after_capacity = False
+        self.idempotency_lookups = 0
 
     async def current_time(self):
         return NOW
@@ -59,6 +65,24 @@ class BuildRepositoryFake:
 
     async def add(self, build):
         self.added.append(build)
+
+    async def find_idempotent_request(self, *, project_id, requester_id, key):
+        attempt = self.requests.get((project_id, requester_id, key))
+        if self.race_replay_after_capacity:
+            self.idempotency_lookups += 1
+            if self.idempotency_lookups == 1:
+                return None
+        return attempt
+
+    async def add_idempotent_request(self, *, build, requester_id, key, request_fingerprint):
+        scope = (build.project_id, requester_id, key)
+        existing = self.requests.get(scope)
+        if existing is not None:
+            return existing
+        self.added.append(build)
+        attempt = BuildRequestAttempt(build, request_fingerprint, False)
+        self.requests[scope] = BuildRequestAttempt(build, request_fingerprint, True)
+        return attempt
 
     async def get(self, **_kwargs):
         return None
@@ -132,7 +156,12 @@ class ServiceRepositoryFake:
 
 
 def command(**overrides) -> RequestBuildCommand:
-    values = {"project_id": uuid4(), "repository_id": uuid4(), "source_commit_sha": "a" * 40}
+    values = {
+        "project_id": uuid4(),
+        "repository_id": uuid4(),
+        "source_commit_sha": "a" * 40,
+        "idempotency_key": "build-request-1",
+    }
     values.update(overrides)
     return RequestBuildCommand(**values)
 
@@ -148,6 +177,7 @@ def handler(target: InfrastructureTarget, *, active_builds: int = 0, service=Non
             scheduler,
             ApprovedResourceCatalog(targets=(target,)),
             target.id,
+            AuthenticatedPrincipal(uuid4(), uuid4()),
         ),
         repository,
         scheduler,
@@ -171,6 +201,49 @@ def test_request_build_persists_pinned_commit_then_schedules_same_generation():
     assert build.dockerfile_path == "service/Dockerfile"
     assert build.build_context == "service"
     assert build.configuration_digest != "a" * 64
+
+
+def test_repeated_build_request_replays_existing_build_without_scheduling_again():
+    request_handler, repository, scheduler = handler(build_target())
+    request = command()
+
+    first = asyncio.run(request_handler.execute(request))
+    replay = asyncio.run(request_handler.execute(request))
+
+    assert first.build_id == replay.build_id
+    assert not first.replayed
+    assert replay.replayed
+    assert len(repository.added) == 1
+    assert len(scheduler.scheduled) == 1
+
+
+def test_concurrent_build_replay_is_found_before_a_full_capacity_rejection():
+    request_handler, repository, scheduler = handler(build_target())
+    request = command()
+    first = asyncio.run(request_handler.execute(request))
+
+    repository.active_builds = 5
+    repository.race_replay_after_capacity = True
+    replay = asyncio.run(request_handler.execute(request))
+
+    assert replay.build_id == first.build_id
+    assert replay.replayed
+    assert len(repository.added) == 1
+    assert len(scheduler.scheduled) == 1
+
+
+def test_build_idempotency_key_rejects_a_different_payload():
+    request_handler, repository, scheduler = handler(build_target())
+    original = command()
+    asyncio.run(request_handler.execute(original))
+    conflicting = original.model_copy(update={"source_commit_sha": "b" * 40})
+
+    with pytest.raises(HubApplicationError) as failure:
+        asyncio.run(request_handler.execute(conflicting))
+
+    assert failure.value.code == "idempotency_conflict"
+    assert len(repository.added) == 1
+    assert len(scheduler.scheduled) == 1
 
 
 def test_request_build_pins_service_revision_and_uses_its_build_paths():

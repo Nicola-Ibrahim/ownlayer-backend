@@ -539,6 +539,8 @@ def test_customer_workflow_persistent_deployment_tracks_external_run_and_health(
 
     started = requested.start_external(generation=1, now=NOW + timedelta(seconds=5))
     observed = started.record_external_workflow_run(run_id="9002")
+    with pytest.raises(TransitionViolation, match="already recorded"):
+        observed.record_external_workflow_run(run_id="9003")
     verifying = observed.record_external_endpoint(
         endpoint=ApplicationEndpoint(
             "https://api.example.com",

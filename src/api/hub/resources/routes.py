@@ -1,6 +1,6 @@
 """Infrastructure resource request, inventory and lifecycle routes."""
 
-from typing import Annotated
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
@@ -8,7 +8,7 @@ from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
 
-from api.core.dependencies import ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.core.pagination import (
     DEFAULT_PAGE_SIZE,
@@ -20,6 +20,7 @@ from api.core.sse import LastEventId, stream_progress_snapshots
 from api.hub.resources.schemas import (
     AcceptedResourceOperation,
     ConnectionView,
+    CurrentResourceOperationView,
     RenewRequest,
     ResourceOperationView,
     ResourcePage,
@@ -31,9 +32,7 @@ from api.hub.resources.schemas import (
 from hub.application.resources.delete_resource import (
     DeleteResourceCommand,
 )
-from hub.application.resources.get_resource import (
-    GetResourceQuery,
-)
+from hub.application.resources.get_resource import GetResourceQuery, GetResourceResult
 from hub.application.resources.get_resource_operation import GetResourceOperationQuery
 from hub.application.resources.get_virtual_machine_endpoint import (
     GetVirtualMachineEndpointQuery,
@@ -76,7 +75,7 @@ async def request_resource(
     body: ResourceRequest,
     request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     idempotency_key: Annotated[
         str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
@@ -109,6 +108,7 @@ async def request_resource(
         status=operation.status,
         status_url=status_url,
         events_url=events_url,
+        replayed=operation.replayed,
     )
 
 
@@ -122,7 +122,8 @@ async def request_resource(
 @inject
 async def list_resources(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    request: Request,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     cursor: str | None = None,
     limit: PageLimit = DEFAULT_PAGE_SIZE,
@@ -138,7 +139,7 @@ async def list_resources(
     result = await module.query(query)
     return result.on_match(
         lambda result: ResourcePage(
-            items=[ResourceView.model_validate(row.model_dump()) for row in result.items[:limit]],
+            items=[_resource_view(request, row) for row in result.items[:limit]],
             next_cursor=(
                 encode_cursor(str(result.items[limit - 1].id))
                 if len(result.items) > limit
@@ -160,14 +161,13 @@ async def list_resources(
 async def get_resource(
     project_id: UUID,
     resource_id: UUID,
-    _credentials: ProjectCredentials,
+    request: Request,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ResourceView:
     query = GetResourceQuery(project_id=project_id, resource_id=resource_id)
     result = await module.query(query)
-    return result.on_match(
-        lambda value: ResourceView.model_validate(value.model_dump()), raise_application_error
-    )
+    return result.on_match(lambda value: _resource_view(request, value), raise_application_error)
 
 
 @router.get(
@@ -181,9 +181,11 @@ async def get_resource(
 async def get_virtual_machine_endpoint(
     project_id: UUID,
     resource_id: UUID,
-    _credentials: ProjectCredentials,
+    response: Response,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> VirtualMachineEndpointView:
+    response.headers["Cache-Control"] = "no-store"
     query = GetVirtualMachineEndpointQuery(project_id=project_id, resource_id=resource_id)
     result = await module.query(query)
     return result.on_match(
@@ -204,7 +206,7 @@ async def renew_resource_lease(
     project_id: UUID,
     resource_id: UUID,
     body: RenewRequest,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ResourceView:
     command = RenewResourceLeaseCommand(
@@ -236,7 +238,7 @@ async def delete_resource(
     resource_id: UUID,
     request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> AcceptedResourceOperation:
     command = DeleteResourceCommand(project_id=project_id, resource_id=resource_id)
@@ -246,6 +248,7 @@ async def delete_resource(
             resource_id=value.resource_id,
             operation_id=value.operation_id,
             status=value.status,
+            replayed=value.replayed,
             status_url=str(
                 request.app.url_path_for(
                     "get_resource_operation",
@@ -267,6 +270,34 @@ async def delete_resource(
     return accepted
 
 
+def _resource_view(request: Request, value: GetResourceResult) -> ResourceView:
+    data = value.model_dump()
+    operation = value.current_operation
+    if operation is not None:
+        data["current_operation"] = CurrentResourceOperationView(
+            id=operation.id,
+            status=cast(
+                Literal["pending", "running", "succeeded", "failed", "cancelled"],
+                operation.status,
+            ),
+            status_url=str(
+                request.app.url_path_for(
+                    "get_resource_operation",
+                    project_id=value.project_id,
+                    operation_id=operation.id,
+                )
+            ),
+            events_url=str(
+                request.app.url_path_for(
+                    "stream_resource_operation_events",
+                    project_id=value.project_id,
+                    operation_id=operation.id,
+                )
+            ),
+        )
+    return ResourceView.model_validate(data)
+
+
 @router.post(
     "/resources/{resource_id}/connection",
     operation_id="get_database_connection",
@@ -278,9 +309,11 @@ async def delete_resource(
 async def get_database_connection(
     project_id: UUID,
     resource_id: UUID,
-    _credentials: ProjectCredentials,
+    response: Response,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ConnectionView:
+    response.headers["Cache-Control"] = "no-store"
     query = GetDatabaseConnectionQuery(project_id=project_id, resource_id=resource_id)
     result = await module.query(query)
     return result.on_match(
@@ -299,7 +332,7 @@ async def get_database_connection(
 async def get_resource_operation(
     project_id: UUID,
     operation_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ResourceOperationView:
     result = await module.query(
@@ -335,7 +368,7 @@ async def stream_resource_operation_events(
     project_id: UUID,
     operation_id: UUID,
     request: Request,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:

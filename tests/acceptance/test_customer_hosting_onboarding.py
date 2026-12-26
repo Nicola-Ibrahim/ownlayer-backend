@@ -40,7 +40,9 @@ from hub.application.infrastructure.servers.configure import (
     ConfigureServerHandler,
 )
 from hub.application.interfaces.delivery import (
+    BuildRequestAttempt,
     BuildTransitionCandidate,
+    DeploymentRequestAttempt,
     DeploymentTransitionCandidate,
     ExternalBuildObservation,
     ExternalDeploymentObservation,
@@ -79,6 +81,7 @@ from hub.domain.source_control.repository import ConnectedRepository, Repository
 from hub.domain.source_control.source_preparation import SourcePreparation
 from hub.infra.hosting.renderer import FastApiVpsHostingConfigurationRenderer
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
+from identity.contracts import AuthenticatedPrincipal
 
 NOW = datetime.now(UTC)
 COMMIT = "a" * 40
@@ -353,6 +356,19 @@ class BuildStore:
             return build
         return None
 
+    async def get_in_project(self, *, project_id, build_id):
+        build = self.scenario.build
+        if build is not None and (build.project_id, build.id) == (project_id, build_id):
+            return build
+        return None
+
+    async def find_idempotent_request(self, *, project_id, requester_id, key):
+        return None
+
+    async def add_idempotent_request(self, *, build, requester_id, key, request_fingerprint):
+        self.scenario.build = build
+        return BuildRequestAttempt(build, request_fingerprint, False)
+
 
 class DeliveryScheduler:
     def __init__(self, scenario: HostingScenario) -> None:
@@ -396,9 +412,11 @@ class CustomerBuildProviderFake:
         assert build.source_revision.commit_sha == COMMIT
         assert build.service_configuration_revision == self.scenario.service.configuration_revision
         self.scenario.dispatched_builds.append(build)
+        return "501"
 
     async def observe(self, build):
-        assert build in self.scenario.dispatched_builds
+        assert any(item.id == build.id for item in self.scenario.dispatched_builds)
+        assert build.external_workflow_run_id == "501"
         return ExternalBuildObservation.from_provider(
             run_id="501",
             status="succeeded",
@@ -414,12 +432,28 @@ class CustomerBuildProviderFake:
 class DeploymentStore:
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario
+        self._requests = {}
 
     async def current_time(self):
         return self.scenario.delivery_time
 
     async def add(self, deployment):
         self.scenario.deployments[deployment.id] = deployment
+
+    async def find_idempotent_request(self, *, project_id, requester_id, kind, key):
+        return self._requests.get((project_id, requester_id, kind, key))
+
+    async def add_idempotent_request(
+        self, *, deployment, requester_id, kind, key, request_fingerprint
+    ):
+        scope = (deployment.project_id, requester_id, kind, key)
+        existing = self._requests.get(scope)
+        if existing is not None:
+            return existing
+        self.scenario.deployments[deployment.id] = deployment
+        created = DeploymentRequestAttempt(deployment, request_fingerprint, False)
+        self._requests[scope] = DeploymentRequestAttempt(deployment, request_fingerprint, True)
+        return created
 
     async def get(self, *, project_id, deployment_id):
         deployment = self.scenario.deployments.get(deployment_id)
@@ -465,6 +499,7 @@ class CustomerDeploymentProviderFake:
 
     async def dispatch(self, deployment):
         self.scenario.dispatched_deployments.append(deployment)
+        return "701" if deployment.project_environment_id == self.scenario.production_id else "601"
 
     async def observe(self, deployment):
         environment = next(
@@ -803,6 +838,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             scheduler,
             catalog=None,
             build_target_id="unused-for-customer-workflows",
+            principal=AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
         build_result = await request_build.execute(
             RequestBuildCommand(
@@ -810,6 +846,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
                 repository_id=scenario.repository_id,
                 service_id=scenario.service.id,
                 source_commit_sha=COMMIT,
+                idempotency_key="customer-hosting-build",
             )
         )
         assert build_result.source_commit_sha == COMMIT
@@ -831,15 +868,19 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
 
         deployments = DeploymentStore(scenario)
         deployment_request = RequestPersistentDeploymentHandler(
-            ProjectStore(scenario), builds, deployments, scheduler, OnboardingStore(scenario)
+            ProjectStore(scenario),
+            builds,
+            deployments,
+            scheduler,
+            OnboardingStore(scenario),
+            AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
         development_request = await deployment_request.execute(
             RequestPersistentDeploymentCommand(
                 project_id=scenario.project_id,
-                repository_id=scenario.repository_id,
-                service_id=scenario.service.id,
                 build_id=build.id,
                 environment_id=scenario.development_id,
+                idempotency_key="hosting-persistent-1",
             )
         )
         deployment_worker = CustomerWorkflowDeploymentWorker(
@@ -864,12 +905,14 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             deployments,
             scheduler,
             OnboardingStore(scenario),
+            AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
         production_request = await promote.execute(
             PromoteDeploymentCommand(
                 project_id=scenario.project_id,
                 deployment_id=development_deployment.id,
                 production_environment_id=scenario.production_id,
+                idempotency_key="hosting-promotion-1",
             )
         )
         assert production_request.build_id == build.id

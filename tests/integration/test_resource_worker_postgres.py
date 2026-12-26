@@ -43,6 +43,7 @@ from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
 )
+from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from hub.infra.security.credentials import (
     FernetResourceCredentialCipher,
     SecureDatabaseCredentialGenerator,
@@ -530,6 +531,103 @@ def test_late_provision_completion_cannot_override_delete_intent(postgres_engine
             assert deletion is not None and deletion.status == "pending"
     finally:
         asyncio.run(database.dispose())
+
+
+def test_concurrent_deletion_requests_reuse_the_generation_fenced_operation(postgres_engine):
+    _installation_id, resource_id, _, _ = seed_resource(postgres_engine, status="provisioning")
+    database = async_engine_for(postgres_engine)
+    try:
+
+        async def delete_once():
+            async with AsyncSession(database) as session, session.begin():
+                project_id = await session.scalar(
+                    select(Resource.project_id).where(Resource.id == resource_id)
+                )
+                assert project_id is not None
+                return await DeleteResourceHandler(
+                    SQLAlchemyResourceRepository(session),
+                    SQLAlchemyTransactionalOutbox(session),
+                ).execute(DeleteResourceCommand(project_id=project_id, resource_id=resource_id))
+
+        async def concurrent():
+            return await asyncio.gather(delete_once(), delete_once())
+
+        first, second = asyncio.run(concurrent())
+        assert first.operation_id == second.operation_id
+        assert sorted((first.replayed, second.replayed)) == [False, True]
+        with Session(postgres_engine) as session:
+            deletion_operations = session.scalars(
+                select(Operation).where(
+                    Operation.resource_id == resource_id, Operation.action == "delete"
+                )
+            ).all()
+            assert len(deletion_operations) == 1
+            outbox_rows = session.scalars(
+                select(OutboxMessage).where(OutboxMessage.topic == RESOURCE_OPERATION)
+            ).all()
+            assert (
+                sum(
+                    row.payload.get("operation_id") == str(first.operation_id)
+                    for row in outbox_rows
+                )
+                == 1
+            )
+    finally:
+        asyncio.run(database.dispose())
+
+
+def test_resource_discovery_prefers_the_terminal_reconciliation_for_current_generation(
+    postgres_engine,
+):
+    _installation_id, resource_id, _, created_at = seed_resource(postgres_engine, status="ready")
+    reconcile_id = uuid4()
+    with Session(postgres_engine) as session, session.begin():
+        provision = session.scalar(
+            select(Operation).where(
+                Operation.resource_id == resource_id, Operation.action == "provision"
+            )
+        )
+        assert provision is not None
+        provision.status = "succeeded"
+        provision.completed_at = created_at
+        session.add(
+            Operation(
+                id=reconcile_id,
+                resource_id=resource_id,
+                resource_generation=1,
+                action="reconcile",
+                status="succeeded",
+                attempts=1,
+                next_attempt_at=created_at,
+                deadline_at=created_at + timedelta(hours=1),
+                claim_token=None,
+                claim_expires_at=None,
+                heartbeat_at=None,
+                provider_outcome_uncertain=False,
+                error_code=None,
+                created_at=created_at + timedelta(seconds=1),
+                completed_at=created_at + timedelta(seconds=2),
+            )
+        )
+
+    async def find_resource():
+        database = async_engine_for(postgres_engine)
+        try:
+            async with AsyncSession(database) as session:
+                project_id = await session.scalar(
+                    select(Resource.project_id).where(Resource.id == resource_id)
+                )
+                assert project_id is not None
+                return await SQLAlchemyResourceReader(session).find_resource(
+                    resource_id, project_id=project_id
+                )
+        finally:
+            await database.dispose()
+
+    discovered = asyncio.run(find_resource())
+    assert discovered is not None
+    assert discovered.current_operation is not None
+    assert discovered.current_operation.id == reconcile_id
 
 
 def test_renewal_changes_lease_revision_but_does_not_fence_provision_generation(

@@ -79,6 +79,21 @@ def test_vps_verification_operation_and_outbox_share_one_transaction(postgres_en
                 server_id=server_id,
             )
             assert restored == operation
+            assert (
+                await SQLAlchemyServerVerificationRepository(session).get_by_id(
+                    organization_id=organization_id,
+                    server_id=server_id,
+                    operation_id=operation.id,
+                )
+            ) == operation
+            assert (
+                await SQLAlchemyServerVerificationRepository(session).get_by_id(
+                    organization_id=organization_id,
+                    server_id=uuid4(),
+                    operation_id=operation.id,
+                )
+                is None
+            )
             messages = await session.scalars(
                 select(OutboxMessage).where(OutboxMessage.topic == CUSTOMER_VPS_VERIFICATION)
             )
@@ -157,6 +172,21 @@ def test_vps_configuration_operation_and_outbox_share_one_transaction(postgres_e
                 server_id=server_id,
             )
             assert restored == operation
+            assert (
+                await SQLAlchemyServerConfigurationRepository(session).get_by_id(
+                    organization_id=organization_id,
+                    server_id=server_id,
+                    operation_id=operation.id,
+                )
+            ) == operation
+            assert (
+                await SQLAlchemyServerConfigurationRepository(session).get_by_id(
+                    organization_id=organization_id,
+                    server_id=uuid4(),
+                    operation_id=operation.id,
+                )
+                is None
+            )
             messages = await session.scalars(
                 select(OutboxMessage).where(OutboxMessage.topic == CUSTOMER_VPS_CONFIGURATION)
             )

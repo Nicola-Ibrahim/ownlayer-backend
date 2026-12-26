@@ -4,11 +4,11 @@ from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, Header, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
 
-from api.core.dependencies import ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.core.sse import LastEventId, progress_urls
 from api.hub.delivery.builds.schemas import (
@@ -43,7 +43,7 @@ progress_router = APIRouter()
 async def list_builds(
     project_id: UUID,
     repository_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[BuildView]:
@@ -65,7 +65,7 @@ async def list_builds(
 async def get_build(
     project_id: UUID,
     build_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> BuildView:
     query = GetBuildQuery(
@@ -88,7 +88,7 @@ async def get_build(
 async def get_build_logs(
     project_id: UUID,
     build_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> BuildLogsView:
     query = GetBuildLogsQuery(
@@ -105,9 +105,10 @@ async def get_build_logs(
     "/builds/{build_id}/cancel",
     operation_id="cancel_build",
     response_model=BuildActionView,
+    status_code=status.HTTP_202_ACCEPTED,
     responses={
         **error_responses(401, 403, 404, 409, 422, 503),
-        200: {"headers": {"Location": {"schema": {"type": "string"}}}},
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
     },
 )
 @inject
@@ -116,7 +117,7 @@ async def cancel_build(
     build_id: UUID,
     request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> BuildActionView:
     command = CancelBuildCommand(
@@ -139,9 +140,10 @@ async def cancel_build(
     "/builds/{build_id}/retry",
     operation_id="retry_build",
     response_model=BuildActionView,
+    status_code=status.HTTP_202_ACCEPTED,
     responses={
         **error_responses(401, 403, 404, 409, 422, 503),
-        200: {"headers": {"Location": {"schema": {"type": "string"}}}},
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
     },
 )
 @inject
@@ -150,12 +152,16 @@ async def retry_build(
     build_id: UUID,
     request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
+    idempotency_key: Annotated[
+        str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    ],
 ) -> BuildActionView:
     command = RetryBuildCommand(
         project_id=project_id,
         build_id=build_id,
+        idempotency_key=idempotency_key,
     )
     result = await module.execute(command)
     value = result.on_match(lambda item: item, raise_application_error)
@@ -185,8 +191,11 @@ async def request_build(
     body: BuildRequest,
     request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
+    idempotency_key: Annotated[
+        str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    ],
 ) -> BuildAcceptedView:
     command = RequestBuildCommand(
         project_id=project_id,
@@ -196,6 +205,7 @@ async def request_build(
         dockerfile_path=body.dockerfile_path,
         build_context=body.build_context,
         architecture=body.architecture,
+        idempotency_key=idempotency_key,
     )
     result = await module.execute(command)
     value = result.on_match(lambda item: item, raise_application_error)
@@ -232,7 +242,7 @@ async def stream_build_events(
     project_id: UUID,
     build_id: UUID,
     request: Request,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:

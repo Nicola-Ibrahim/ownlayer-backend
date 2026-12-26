@@ -4,12 +4,12 @@ from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, Header, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
 from pydantic import Field
 
-from api.core.dependencies import ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.core.sse import LastEventId, progress_urls
 from api.hub.delivery.deployments.schemas import (
@@ -59,7 +59,7 @@ progress_router = APIRouter()
 async def list_deployments(
     project_id: UUID,
     repository_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[ManagedDeploymentView]:
@@ -87,7 +87,7 @@ async def list_deployments(
 async def get_deployment(
     project_id: UUID,
     deployment_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ManagedDeploymentView:
     query = GetDeploymentQuery(
@@ -111,7 +111,7 @@ async def get_deployment(
 async def get_deployment_logs(
     project_id: UUID,
     deployment_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentLogsView:
     query = GetDeploymentLogsQuery(
@@ -141,7 +141,7 @@ async def delete_deployment(
     deployment_id: UUID,
     request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentDeletionView:
     command = DeleteDeploymentCommand(project_id=project_id, deployment_id=deployment_id)
@@ -178,16 +178,19 @@ async def request_deployment(
     ],
     http_request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
+    idempotency_key: Annotated[
+        str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    ],
 ) -> DeploymentAcceptedView:
     command: Command[DeploymentAccepted]
     if isinstance(request, PreviewDeploymentRequest):
         command = RequestPreviewDeploymentCommand(
             project_id=project_id,
-            repository_id=request.repository_id,
             build_id=request.build_id,
             environment_id=request.environment_id,
+            idempotency_key=idempotency_key,
             target_id=request.target_id,
             service_name=request.service_name,
             port=request.port,
@@ -202,10 +205,9 @@ async def request_deployment(
     else:
         command = RequestPersistentDeploymentCommand(
             project_id=project_id,
-            repository_id=request.repository_id,
-            service_id=request.service_id,
             build_id=request.build_id,
             environment_id=request.environment_id,
+            idempotency_key=idempotency_key,
         )
     result = await module.execute(command)
     value = result.on_match(lambda item: item, raise_application_error)
@@ -238,13 +240,17 @@ async def promote_deployment(
     request: PromoteDeploymentRequest,
     http_request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
+    idempotency_key: Annotated[
+        str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    ],
 ) -> DeploymentAcceptedView:
     command = PromoteDeploymentCommand(
         project_id=project_id,
         deployment_id=deployment_id,
         production_environment_id=request.production_environment_id,
+        idempotency_key=idempotency_key,
     )
     result = await module.execute(command)
     value = result.on_match(lambda item: item, raise_application_error)
@@ -270,7 +276,7 @@ async def promote_deployment(
 async def list_provider_deployments(
     project_id: UUID,
     repository_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> list[DeploymentView]:
     query = ListProviderDeploymentsQuery(project_id=project_id, repository_id=repository_id)
@@ -294,7 +300,7 @@ async def get_provider_deployment(
     project_id: UUID,
     repository_id: UUID,
     deployment_id: str,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentView:
     query = GetProviderDeploymentQuery(
@@ -331,7 +337,7 @@ async def stream_deployment_events(
     project_id: UUID,
     deployment_id: UUID,
     request: Request,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:

@@ -7,7 +7,7 @@ from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from api.core.dependencies import BrowserIdentity, ProjectCredentials
+from api.core.dependencies import BrowserIdentity, Credentials
 from api.core.errors import APIError, error_responses, raise_application_error
 from api.hub.source_control.connections.schemas import (
     SourceControlConnectionView,
@@ -37,7 +37,7 @@ project_router = APIRouter(prefix="/projects/{project_id}")
 @inject
 async def start_github_connection(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     cookie_policy: FromDishka[BrowserCookiePolicy],
 ) -> Response:
@@ -113,7 +113,7 @@ async def complete_github_connection(
 @project_router.get("/connectors", response_model=list[SourceControlConnectionView])
 @inject
 async def list_connectors(
-    project_id: UUID, _credentials: ProjectCredentials, module: FromDishka[HubFacade]
+    project_id: UUID, _credentials: Credentials, module: FromDishka[HubFacade]
 ) -> list[SourceControlConnectionView]:
     query = ListSourceControlConnectionsQuery(project_id=project_id)
     result = await module.query(query)
@@ -134,7 +134,7 @@ async def list_connectors(
 async def disconnect_github(
     project_id: UUID,
     connector_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> Response:
     command = DisconnectGitHubCommand(project_id=project_id, connector_id=connector_id)

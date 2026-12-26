@@ -881,6 +881,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
                 resource_id=original.resource_id,
                 operation_id=original.id,
                 status=original.status,
+                replayed=True,
             ),
         )
         self.assertEqual([call[0] for call in repository.calls], ["replay_request"])

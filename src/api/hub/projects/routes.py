@@ -5,7 +5,7 @@ from uuid import UUID
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Response
 
-from api.core.dependencies import Credentials, ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.hub.projects.schemas import (
     EnvironmentPolicyBody,
@@ -63,7 +63,7 @@ async def list_projects(
 @inject
 async def get_project_summary(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> GetProjectSummaryResult:
     query = GetProjectSummaryQuery(project_id=project_id)
@@ -82,7 +82,7 @@ async def get_project_summary(
 async def create_project_environment(
     project_id: UUID,
     body: ProjectEnvironmentCreateBody,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> EnvironmentView:
     command = CreateProjectEnvironmentCommand(
@@ -114,7 +114,7 @@ async def update_environment_policy(
     project_id: UUID,
     environment_id: UUID,
     body: EnvironmentPolicyBody,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> EnvironmentPolicyView:
     command = UpdateEnvironmentPolicyCommand(
@@ -140,7 +140,7 @@ async def update_environment_policy(
 async def update_project(
     project_id: UUID,
     body: ProjectUpdateBody,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ProjectView:
     command = UpdateProjectCommand(project_id=project_id, name=body.name)
@@ -160,7 +160,7 @@ async def update_project(
 @inject
 async def get_project(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ProjectView:
     query = GetProjectQuery(project_id=project_id)
@@ -179,7 +179,7 @@ async def get_project(
 @inject
 async def list_project_members(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     response: Response,
     module: FromDishka[HubFacade],
 ) -> list[ProjectMemberView]:
@@ -209,7 +209,7 @@ async def set_project_member(
     project_id: UUID,
     user_id: UUID,
     body: MembershipBody,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> Response:
     command = ManageProjectMembershipCommand(
@@ -232,7 +232,7 @@ async def set_project_member(
 async def remove_project_member(
     project_id: UUID,
     user_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> Response:
     command = ManageProjectMembershipCommand(

@@ -5,6 +5,10 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from hub.application.delivery.request_idempotency import (
+    delivery_request_fingerprint,
+    require_matching_fingerprint,
+)
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
@@ -29,6 +33,7 @@ from hub.domain.environments.instance import (
     EnvironmentInstanceStatus,
 )
 from hub.domain.resources.target import TargetCapability
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -40,6 +45,21 @@ class DeploymentAccepted(BaseModel):
     build_id: UUID
     status: DeploymentStatus
     generation: int
+    replayed: bool = False
+
+
+def deployment_accepted(deployment: Deployment, *, replayed: bool = False) -> DeploymentAccepted:
+    environment_id = deployment.project_environment_id or deployment.environment_id
+    if environment_id is None:
+        raise ValueError("Accepted deployment is missing its environment identity.")
+    return DeploymentAccepted(
+        deployment_id=deployment.id,
+        environment_id=environment_id,
+        build_id=deployment.build_id,
+        status=deployment.status,
+        generation=deployment.generation,
+        replayed=replayed,
+    )
 
 
 class DeploymentVariableInput(BaseModel):
@@ -62,7 +82,6 @@ class RequestPreviewDeploymentCommand(BaseModel, Command[DeploymentAccepted]):
     )
 
     project_id: UUID
-    repository_id: UUID
     build_id: UUID
     environment_id: UUID
     target_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,99}$")
@@ -73,6 +92,7 @@ class RequestPreviewDeploymentCommand(BaseModel, Command[DeploymentAccepted]):
     cpu_millis: int = Field(gt=0)
     memory_bytes: int = Field(gt=0)
     environment: tuple[DeploymentVariableInput, ...] = ()
+    idempotency_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
     @model_validator(mode="after")
     def require_unique_environment_names(self) -> "RequestPreviewDeploymentCommand":
@@ -91,6 +111,7 @@ class RequestPreviewDeploymentHandler:
         projects: ProjectRepository,
         outbox: TransactionalOutbox,
         catalog: ApprovedResourceCatalog,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self._builds = builds
         self._deployments = deployments
@@ -98,17 +119,27 @@ class RequestPreviewDeploymentHandler:
         self._projects = projects
         self._outbox = outbox
         self._catalog = catalog
+        self._principal = principal
 
     async def execute(self, command: RequestPreviewDeploymentCommand) -> DeploymentAccepted:
+        fingerprint = delivery_request_fingerprint(command)
+        existing = await self._deployments.find_idempotent_request(
+            project_id=command.project_id,
+            requester_id=self._principal.user_id,
+            kind="preview",
+            key=command.idempotency_key,
+        )
+        if existing is not None:
+            require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+            return deployment_accepted(existing.deployment, replayed=True)
+
         project = await self._projects.get(command.project_id)
         if project is None:
             raise HubApplicationError(
                 "project_not_found", "Project was not found", kind="not_found"
             )
-        build = await self._builds.get(
-            project_id=command.project_id,
-            repository_id=command.repository_id,
-            build_id=command.build_id,
+        build = await self._builds.get_in_project(
+            project_id=command.project_id, build_id=command.build_id
         )
         if build is None:
             raise HubApplicationError("build_not_found", "Build was not found", kind="not_found")
@@ -143,7 +174,7 @@ class RequestPreviewDeploymentHandler:
                 EnvironmentInstanceStatus.PREPARING,
                 EnvironmentInstanceStatus.READY,
             }
-            or instance.source_repository_id != command.repository_id
+            or instance.source_repository_id != build.repository_id
             or instance.source_revision != build.source_revision
             or (instance.build_id is not None and instance.build_id != build.id)
             or (instance.build_id is not None and not instance.build_ready)
@@ -300,7 +331,16 @@ class RequestPreviewDeploymentHandler:
                 generation=instance.generation,
                 now=now,
             )
-        await self._deployments.add(deployment)
+        persisted = await self._deployments.add_idempotent_request(
+            deployment=deployment,
+            requester_id=self._principal.user_id,
+            kind="preview",
+            key=command.idempotency_key,
+            request_fingerprint=fingerprint,
+        )
+        if persisted.replayed:
+            require_matching_fingerprint(persisted.request_fingerprint, fingerprint)
+            return deployment_accepted(persisted.deployment, replayed=True)
         if not await self._environments.save(updated_instance):
             raise HubApplicationError(
                 "environment_changed",
@@ -309,14 +349,10 @@ class RequestPreviewDeploymentHandler:
             )
         await self._outbox.schedule(
             DeploymentExecutionRequested(
-                deployment.id, deployment.generation, deployment.execution_strategy
+                persisted.deployment.id,
+                persisted.deployment.generation,
+                persisted.deployment.execution_strategy,
             ),
             available_at=now,
         )
-        return DeploymentAccepted(
-            deployment_id=deployment.id,
-            environment_id=instance.id,
-            build_id=build.id,
-            status=deployment.status,
-            generation=deployment.generation,
-        )
+        return deployment_accepted(persisted.deployment)

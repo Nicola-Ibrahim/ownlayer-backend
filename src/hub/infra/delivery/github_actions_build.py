@@ -47,12 +47,12 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
         self._sessions = sessions
         self._github = github
 
-    async def dispatch(self, build: Build) -> None:
+    async def dispatch(self, build: Build) -> str | None:
         self._require_customer_build(build)
         slug, default_branch, credential = await self._provider_access(build)
         workflow_id = await self._workflow_id(credential, slug)
         try:
-            await self._github.trigger_workflow(
+            return await self._github.trigger_workflow(
                 credential,
                 slug,
                 workflow_id,

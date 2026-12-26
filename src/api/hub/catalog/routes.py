@@ -6,7 +6,7 @@ from uuid import UUID
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter
 
-from api.core.dependencies import ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.hub.catalog.schemas import (
     CatalogResponse,
@@ -28,7 +28,7 @@ router = APIRouter(prefix="/projects/{project_id}")
 )
 @inject
 async def list_resource_catalog(
-    project_id: UUID, _credentials: ProjectCredentials, module: FromDishka[HubFacade]
+    project_id: UUID, _credentials: Credentials, module: FromDishka[HubFacade]
 ) -> CatalogResponse:
     query = ListCatalogQuery(project_id=project_id)
     result = await module.query(query)

@@ -165,6 +165,7 @@ class GitHubFake:
 
     async def trigger_workflow(self, *args):
         self.dispatched.append(args)
+        return "9002"
 
     async def list_workflow_runs(self, _credential, _repository, _workflow_id):
         return self.runs

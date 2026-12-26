@@ -5,7 +5,7 @@ from uuid import UUID
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter
 
-from api.core.dependencies import ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.hub.services.schemas import ServiceBody
 from hub.application.services.create_service import (
@@ -30,7 +30,7 @@ router = APIRouter(tags=["services"])
 async def create_service(
     project_id: UUID,
     body: ServiceBody,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ServiceResult:
     command = CreateServiceCommand(
@@ -52,7 +52,7 @@ async def update_service(
     project_id: UUID,
     service_id: UUID,
     body: ServiceBody,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ServiceResult:
     command = UpdateServiceCommand(
@@ -69,7 +69,7 @@ async def update_service(
 @inject
 async def list_services(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> list[ServiceResult]:
     result = await module.query(ListServicesQuery(project_id=project_id))
@@ -85,7 +85,7 @@ async def list_services(
 async def get_service(
     project_id: UUID,
     service_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ServiceResult:
     result = await module.query(GetServiceQuery(project_id=project_id, service_id=service_id))

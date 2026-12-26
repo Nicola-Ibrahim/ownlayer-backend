@@ -3,9 +3,13 @@
 from typing import ClassVar
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.delivery.deployments.request import DeploymentAccepted
+from hub.application.delivery.deployments.request import DeploymentAccepted, deployment_accepted
+from hub.application.delivery.request_idempotency import (
+    delivery_request_fingerprint,
+    require_matching_fingerprint,
+)
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
@@ -23,6 +27,7 @@ from hub.domain.delivery.deployment import (
 from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.projects.environment import EnvironmentLifetime
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -35,6 +40,7 @@ class PromoteDeploymentCommand(BaseModel, Command[DeploymentAccepted]):
     project_id: UUID
     deployment_id: UUID
     production_environment_id: UUID
+    idempotency_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
 
 @command_handler(PromoteDeploymentCommand)
@@ -46,14 +52,27 @@ class PromoteDeploymentHandler:
         deployments: DeploymentRepository,
         outbox: TransactionalOutbox,
         onboardings: ProjectOnboardingRepository,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self._projects = projects
         self._builds = builds
         self._deployments = deployments
         self._outbox = outbox
         self._onboardings = onboardings
+        self._principal = principal
 
     async def execute(self, command: PromoteDeploymentCommand) -> DeploymentAccepted:
+        fingerprint = delivery_request_fingerprint(command)
+        existing = await self._deployments.find_idempotent_request(
+            project_id=command.project_id,
+            requester_id=self._principal.user_id,
+            kind="promotion",
+            key=command.idempotency_key,
+        )
+        if existing is not None:
+            require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+            return deployment_accepted(existing.deployment, replayed=True)
+
         project = await self._projects.get(command.project_id)
         if project is None:
             raise HubApplicationError(
@@ -134,17 +153,22 @@ class PromoteDeploymentHandler:
             raise HubApplicationError(
                 "deployment_not_promotable", error.message, kind="conflict"
             ) from error
-        await self._deployments.add(deployment)
+        persisted = await self._deployments.add_idempotent_request(
+            deployment=deployment,
+            requester_id=self._principal.user_id,
+            kind="promotion",
+            key=command.idempotency_key,
+            request_fingerprint=fingerprint,
+        )
+        if persisted.replayed:
+            require_matching_fingerprint(persisted.request_fingerprint, fingerprint)
+            return deployment_accepted(persisted.deployment, replayed=True)
         await self._outbox.schedule(
             DeploymentExecutionRequested(
-                deployment.id, deployment.generation, deployment.execution_strategy
+                persisted.deployment.id,
+                persisted.deployment.generation,
+                persisted.deployment.execution_strategy,
             ),
             available_at=now,
         )
-        return DeploymentAccepted(
-            deployment_id=deployment.id,
-            environment_id=command.production_environment_id,
-            build_id=build.id,
-            status=DeploymentStatus.REQUESTED,
-            generation=deployment.generation,
-        )
+        return deployment_accepted(persisted.deployment)

@@ -6,7 +6,11 @@ import pytest
 
 from hub.application.delivery.builds.cancel import CancelBuildCommand, CancelBuildHandler
 from hub.application.delivery.builds.retry import RetryBuildCommand, RetryBuildHandler
-from hub.application.interfaces.delivery import BuildRepository
+from hub.application.interfaces.delivery import (
+    BuildRepository,
+    BuildRequestAttempt,
+    BuildRetryAttempt,
+)
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import Build, BuildCapacity, BuildRetryPolicy, BuildStatus
@@ -19,6 +23,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
+from identity.contracts import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
 
@@ -51,6 +56,7 @@ class BuildRepositoryFake(BuildRepository):
     def __init__(self, build: Build) -> None:
         self.build = build
         self.saved = None
+        self.retry_requests = {}
 
     async def current_time(self):
         return NOW + timedelta(seconds=10)
@@ -77,6 +83,28 @@ class BuildRepositoryFake(BuildRepository):
 
     async def add(self, build):
         self.build = build
+
+    async def find_idempotent_request(self, *, project_id, requester_id, key):
+        return None
+
+    async def add_idempotent_request(self, *, build, requester_id, key, request_fingerprint):
+        return BuildRequestAttempt(build, request_fingerprint, False)
+
+    async def find_retry_request(self, *, project_id, build_id, requester_id, key):
+        return self.retry_requests.get((project_id, build_id, requester_id, key))
+
+    async def save_retry_request(self, *, build, requester_id, key, request_fingerprint):
+        request_key = (build.project_id, build.id, requester_id, key)
+        existing = self.retry_requests.get(request_key)
+        if existing is not None:
+            return existing
+        if self.build.version + 1 != build.version:
+            return None
+        self.build = build
+        self.saved = build
+        attempt = BuildRetryAttempt(request_fingerprint, build.generation, False)
+        self.retry_requests[request_key] = attempt
+        return attempt
 
     async def save(self, build):
         if self.build.version + 1 != build.version:
@@ -209,13 +237,49 @@ def test_retry_build_persists_and_schedules_the_next_fenced_generation():
             scheduler,
             ApprovedResourceCatalog(targets=(build_target(),)),
             BuildRetryPolicy(),
-        ).execute(RetryBuildCommand(**command(failed)))
+            AuthenticatedPrincipal(uuid4(), uuid4()),
+        ).execute(RetryBuildCommand(**command(failed), idempotency_key="retry-1"))
     )
 
     assert result.status is BuildStatus.QUEUED
     assert result.generation == 2
     assert repository.saved is not None
     assert repository.saved.generation == 2
+    assert scheduler.scheduled == [(failed.id, 2, NOW + timedelta(seconds=10))]
+
+
+def test_retry_build_replays_the_same_accepted_generation_without_scheduling_again():
+    running = accepted_build().start(
+        generation=1,
+        provider_reference="remote-build",
+        claim_token=uuid4(),
+        claim_expires_at=NOW + timedelta(minutes=1),
+        now=NOW + timedelta(seconds=1),
+    )
+    failed = running.fail(
+        generation=1,
+        claim_token=running.claim_token,
+        failure_code="builder_unavailable",
+        now=NOW + timedelta(seconds=2),
+    )
+    repository = BuildRepositoryFake(failed)
+    scheduler = SchedulerFake()
+    handler = RetryBuildHandler(
+        repository,
+        EnvironmentRepositoryFake(),
+        scheduler,
+        ApprovedResourceCatalog(targets=(build_target(),)),
+        BuildRetryPolicy(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
+    )
+    retry_command = RetryBuildCommand(**command(failed), idempotency_key="retry-1")
+
+    first = asyncio.run(handler.execute(retry_command))
+    replayed = asyncio.run(handler.execute(retry_command))
+
+    assert first.generation == replayed.generation == 2
+    assert not first.replayed
+    assert replayed.replayed
     assert scheduler.scheduled == [(failed.id, 2, NOW + timedelta(seconds=10))]
 
 
@@ -263,7 +327,8 @@ def test_retry_build_reopens_matching_failed_preview_environment_atomically():
             scheduler,
             ApprovedResourceCatalog(targets=(build_target(),)),
             BuildRetryPolicy(),
-        ).execute(RetryBuildCommand(**command(failed)))
+            AuthenticatedPrincipal(uuid4(), uuid4()),
+        ).execute(RetryBuildCommand(**command(failed), idempotency_key="retry-1"))
     )
 
     assert result.generation == 2
@@ -317,7 +382,8 @@ def test_retry_build_does_not_reopen_an_environment_failed_for_another_reason():
                 scheduler,
                 ApprovedResourceCatalog(targets=(build_target(),)),
                 BuildRetryPolicy(),
-            ).execute(RetryBuildCommand(**command(failed)))
+                AuthenticatedPrincipal(uuid4(), uuid4()),
+            ).execute(RetryBuildCommand(**command(failed), idempotency_key="retry-1"))
         )
 
     assert repository.saved is None
@@ -352,7 +418,8 @@ def test_retry_build_rejects_another_project():
                 scheduler,
                 ApprovedResourceCatalog(targets=(build_target(),)),
                 BuildRetryPolicy(),
-            ).execute(RetryBuildCommand(**data))
+                AuthenticatedPrincipal(uuid4(), uuid4()),
+            ).execute(RetryBuildCommand(**data, idempotency_key="retry-1"))
         )
 
     assert scheduler.scheduled == []

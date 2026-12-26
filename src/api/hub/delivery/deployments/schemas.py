@@ -19,7 +19,6 @@ class DeploymentDeletionView(Contract):
 
 class PreviewDeploymentRequest(Contract):
     kind: Literal["preview"]
-    repository_id: UUID
     build_id: UUID
     environment_id: UUID
     target_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,99}$")
@@ -34,8 +33,6 @@ class PreviewDeploymentRequest(Contract):
 
 class PersistentDeploymentRequest(Contract):
     kind: Literal["persistent"]
-    repository_id: UUID
-    service_id: UUID
     build_id: UUID
     environment_id: UUID
 
@@ -59,10 +56,20 @@ class DeploymentAcceptedView(Contract):
     deployment_id: UUID
     environment_id: UUID
     build_id: UUID
-    status: Literal["requested"]
+    status: Literal[
+        "requested",
+        "deploying",
+        "verifying",
+        "ready",
+        "failed",
+        "cancelled",
+        "deleting",
+        "deleted",
+    ]
     generation: int
     status_url: str
     events_url: str
+    replayed: bool = False
 
 
 class ManagedDeploymentView(Contract):

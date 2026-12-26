@@ -158,6 +158,27 @@ class GitHubDeployment(BaseModel):
     customer_deployment: GitHubExternalDeploymentReference | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class BuildRequestAttempt:
+    build: Build
+    request_fingerprint: str
+    replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DeploymentRequestAttempt:
+    deployment: Deployment
+    request_fingerprint: str
+    replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class BuildRetryAttempt:
+    request_fingerprint: str
+    generation: int
+    replayed: bool
+
+
 class BuildRepository(ABC):
     @abstractmethod
     async def current_time(self) -> datetime: ...
@@ -180,6 +201,36 @@ class BuildRepository(ABC):
 
     @abstractmethod
     async def add(self, build: Build) -> None: ...
+
+    @abstractmethod
+    async def find_idempotent_request(
+        self, *, project_id: UUID, requester_id: UUID, key: str
+    ) -> BuildRequestAttempt | None: ...
+
+    @abstractmethod
+    async def add_idempotent_request(
+        self,
+        *,
+        build: Build,
+        requester_id: UUID,
+        key: str,
+        request_fingerprint: str,
+    ) -> BuildRequestAttempt: ...
+
+    @abstractmethod
+    async def find_retry_request(
+        self, *, project_id: UUID, build_id: UUID, requester_id: UUID, key: str
+    ) -> BuildRetryAttempt | None: ...
+
+    @abstractmethod
+    async def save_retry_request(
+        self,
+        *,
+        build: Build,
+        requester_id: UUID,
+        key: str,
+        request_fingerprint: str,
+    ) -> BuildRetryAttempt | None: ...
 
     @abstractmethod
     async def save(self, build: Build) -> bool: ...
@@ -427,7 +478,7 @@ class CustomerWorkflowBuildProvider(ABC):
     """Dispatch and observe customer-owned build workflows outside transactions."""
 
     @abstractmethod
-    async def dispatch(self, build: Build) -> None: ...
+    async def dispatch(self, build: Build) -> str | None: ...
 
     @abstractmethod
     async def observe(self, build: Build) -> ExternalBuildObservation: ...
@@ -484,7 +535,7 @@ class CustomerWorkflowDeploymentProvider(ABC):
     """Dispatch and observe customer-owned deployment workflows outside transactions."""
 
     @abstractmethod
-    async def dispatch(self, deployment: Deployment) -> None: ...
+    async def dispatch(self, deployment: Deployment) -> str | None: ...
 
     @abstractmethod
     async def observe(self, deployment: Deployment) -> ExternalDeploymentObservation: ...
@@ -520,6 +571,22 @@ class DeploymentRepository(ABC):
 
     @abstractmethod
     async def add(self, deployment: Deployment) -> None: ...
+
+    @abstractmethod
+    async def find_idempotent_request(
+        self, *, project_id: UUID, requester_id: UUID, kind: str, key: str
+    ) -> DeploymentRequestAttempt | None: ...
+
+    @abstractmethod
+    async def add_idempotent_request(
+        self,
+        *,
+        deployment: Deployment,
+        requester_id: UUID,
+        kind: str,
+        key: str,
+        request_fingerprint: str,
+    ) -> DeploymentRequestAttempt: ...
 
     @abstractmethod
     async def save(self, deployment: Deployment) -> bool: ...

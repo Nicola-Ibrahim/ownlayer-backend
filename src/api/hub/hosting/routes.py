@@ -5,7 +5,7 @@ from uuid import UUID
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter
 
-from api.core.dependencies import ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.hub.hosting.schemas import (
     ConfigureDeploymentEnvironmentsBody,
@@ -56,7 +56,7 @@ router = APIRouter(tags=["onboarding"])
 @inject
 async def list_hosting_blueprints(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> list[HostingBlueprintResult]:
     query = ListHostingBlueprintsQuery(project_id=project_id)
@@ -72,7 +72,7 @@ async def list_hosting_blueprints(
 @inject
 async def get_project_onboarding(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ProjectOnboardingResult:
     query = GetProjectOnboardingQuery(project_id=project_id)
@@ -88,7 +88,7 @@ async def get_project_onboarding(
 @inject
 async def get_configuration_pull_request_status(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ConfigurationPullRequestStatusResult:
     query = GetConfigurationPullRequestStatusQuery(project_id=project_id)
@@ -105,7 +105,7 @@ async def get_configuration_pull_request_status(
 async def select_hosting_blueprint(
     project_id: UUID,
     body: SelectHostingBlueprintBody,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> SelectHostingBlueprintResult:
     command = SelectHostingBlueprintCommand(
@@ -133,7 +133,7 @@ async def select_hosting_blueprint(
 @inject
 async def propose_hosting_configuration(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ProposeHostingConfigurationResult:
     command = ProposeHostingConfigurationCommand(project_id=project_id)
@@ -149,7 +149,7 @@ async def propose_hosting_configuration(
 @inject
 async def accept_merged_configuration(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> AcceptMergedConfigurationResult:
     command = AcceptMergedConfigurationCommand(project_id=project_id)
@@ -166,7 +166,7 @@ async def accept_merged_configuration(
 async def configure_deployment_environments(
     project_id: UUID,
     body: ConfigureDeploymentEnvironmentsBody,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ConfigureDeploymentEnvironmentsResult:
     command = ConfigureDeploymentEnvironmentsCommand(
@@ -185,7 +185,7 @@ async def configure_deployment_environments(
 @inject
 async def disconnect_delivery_management(
     project_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> DisconnectDeliveryResult:
     command = DisconnectDeliveryCommand(project_id=project_id)

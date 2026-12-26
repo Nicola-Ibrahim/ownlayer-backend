@@ -55,7 +55,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
         self._sessions = sessions
         self._github = github
 
-    async def dispatch(self, deployment: Deployment) -> None:
+    async def dispatch(self, deployment: Deployment) -> str | None:
         self._require_customer_deployment(deployment)
         (
             slug,
@@ -67,7 +67,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
         assert environment.domain is not None
         workflow_id = await self._workflow_id(credential, slug)
         try:
-            await self._github.trigger_workflow(
+            return await self._github.trigger_workflow(
                 credential,
                 slug,
                 workflow_id,

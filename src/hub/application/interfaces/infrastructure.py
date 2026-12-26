@@ -147,6 +147,11 @@ class ServerVerificationRepository(ABC):
     ) -> ServerVerificationOperation | None: ...
 
     @abstractmethod
+    async def get_by_id(
+        self, *, organization_id: UUID, server_id: UUID, operation_id: UUID
+    ) -> ServerVerificationOperation | None: ...
+
+    @abstractmethod
     async def get_for_update(self, operation_id: UUID) -> ServerVerificationOperation | None: ...
 
     @abstractmethod
@@ -204,6 +209,11 @@ class ServerConfigurationRepository(ABC):
     @abstractmethod
     async def get_latest(
         self, *, organization_id: UUID, server_id: UUID
+    ) -> ServerConfigurationOperation | None: ...
+
+    @abstractmethod
+    async def get_by_id(
+        self, *, organization_id: UUID, server_id: UUID, operation_id: UUID
     ) -> ServerConfigurationOperation | None: ...
 
     @abstractmethod

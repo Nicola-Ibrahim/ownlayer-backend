@@ -5,6 +5,10 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from hub.application.delivery.request_idempotency import (
+    delivery_request_fingerprint,
+    require_matching_fingerprint,
+)
 from hub.application.interfaces.delivery import BuildRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.services import ServiceRepository
@@ -18,6 +22,7 @@ from hub.application.source_control.repositories.queries import (
 from hub.domain.delivery.build import Build, BuildExecutionStrategy, BuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.resources.target import TargetCapability
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -33,6 +38,7 @@ class AcceptedBuild(BaseModel):
     generation: int
     service_id: UUID | None = None
     service_configuration_revision: int | None = None
+    replayed: bool = False
 
 
 class RequestBuildCommand(BaseModel, Command[AcceptedBuild]):
@@ -48,6 +54,7 @@ class RequestBuildCommand(BaseModel, Command[AcceptedBuild]):
     dockerfile_path: str = Field(default="Dockerfile", min_length=1, max_length=255)
     build_context: str = Field(default=".", min_length=1, max_length=255)
     architecture: Literal["linux_amd64", "linux_arm64"] = "linux_amd64"
+    idempotency_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
 
 @command_handler(RequestBuildCommand)
@@ -60,6 +67,7 @@ class RequestBuildHandler:
         outbox: TransactionalOutbox,
         catalog: ApprovedResourceCatalog,
         build_target_id: str,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self.repository = repository
         self.integrations = integrations
@@ -67,8 +75,19 @@ class RequestBuildHandler:
         self.outbox = outbox
         self.catalog = catalog
         self.build_target_id = build_target_id
+        self.principal = principal
 
     async def execute(self, command: RequestBuildCommand) -> AcceptedBuild:
+        fingerprint = delivery_request_fingerprint(command)
+        existing = await self.repository.find_idempotent_request(
+            project_id=command.project_id,
+            requester_id=self.principal.user_id,
+            key=command.idempotency_key,
+        )
+        if existing is not None:
+            require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+            return self._accepted(existing.build, replayed=True)
+
         target = None
         if command.service_id is None:
             target = self.catalog.require_target(self.build_target_id)
@@ -108,6 +127,14 @@ class RequestBuildHandler:
                 target_id=target.id,
                 capacity=target.capacity,
             )
+            existing = await self.repository.find_idempotent_request(
+                project_id=command.project_id,
+                requester_id=self.principal.user_id,
+                key=command.idempotency_key,
+            )
+            if existing is not None:
+                require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+                return self._accepted(existing.build, replayed=True)
             capacity.require_available()
         now = await self.repository.current_time()
         if target is None:
@@ -144,11 +171,27 @@ class RequestBuildHandler:
                 service_configuration=service_configuration,
                 now=now,
             )
-        await self.repository.add(build)
+        persisted = await self.repository.add_idempotent_request(
+            build=build,
+            requester_id=self.principal.user_id,
+            key=command.idempotency_key,
+            request_fingerprint=fingerprint,
+        )
+        if persisted.replayed:
+            require_matching_fingerprint(persisted.request_fingerprint, fingerprint)
+            return self._accepted(persisted.build, replayed=True)
         await self.outbox.schedule(
-            BuildExecutionRequested(build.id, build.generation, build.execution_strategy),
+            BuildExecutionRequested(
+                persisted.build.id,
+                persisted.build.generation,
+                persisted.build.execution_strategy,
+            ),
             available_at=now,
         )
+        return self._accepted(persisted.build, replayed=False)
+
+    @staticmethod
+    def _accepted(build: Build, *, replayed: bool) -> AcceptedBuild:
         return AcceptedBuild(
             build_id=build.id,
             project_id=build.project_id,
@@ -159,4 +202,5 @@ class RequestBuildHandler:
             generation=build.generation,
             service_id=build.service_id,
             service_configuration_revision=build.service_configuration_revision,
+            replayed=replayed,
         )

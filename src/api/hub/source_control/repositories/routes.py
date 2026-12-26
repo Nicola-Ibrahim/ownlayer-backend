@@ -6,7 +6,7 @@ from uuid import UUID
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Query, Response, status
 
-from api.core.dependencies import ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.hub.source_control.repositories.schemas import (
     AvailableRepositoryView,
@@ -55,7 +55,7 @@ router = APIRouter(prefix="/projects/{project_id}")
 async def list_available_repositories(
     project_id: UUID,
     connector_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> list[AvailableRepositoryView]:
     query = ListAvailableRepositoriesQuery(project_id=project_id, connector_id=connector_id)
@@ -78,7 +78,7 @@ async def list_available_repositories(
 async def connect_repository(
     project_id: UUID,
     body: ConnectRepositoryRequest,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> RepositoryView:
     command = ConnectRepositoryCommand(
@@ -102,7 +102,7 @@ async def connect_repository(
 async def create_private_repository(
     project_id: UUID,
     body: CreatePrivateRepositoryRequest,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> RepositoryView:
     command = CreatePrivateRepositoryCommand(
@@ -132,7 +132,7 @@ async def create_private_repository(
 async def list_branches(
     project_id: UUID,
     repository_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> list[BranchView]:
     query = ListBranchesQuery(project_id=project_id, repository_id=repository_id)
@@ -152,7 +152,7 @@ async def list_branches(
 async def resolve_source_revision(
     project_id: UUID,
     repository_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     ref: Annotated[str, Query(min_length=1, max_length=255)],
 ) -> SourceRevisionView:
@@ -172,7 +172,7 @@ async def resolve_source_revision(
 async def list_pull_requests(
     project_id: UUID,
     repository_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     state: Literal["open", "closed", "all"] = "open",
 ) -> list[PullRequestView]:
@@ -194,7 +194,7 @@ async def get_pull_request(
     project_id: UUID,
     repository_id: UUID,
     pull_request_number: int,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> PullRequestView:
     query = GetPullRequestQuery(
@@ -212,7 +212,7 @@ async def get_pull_request(
 @router.get("/repositories", response_model=list[RepositoryView])
 @inject
 async def list_repositories(
-    project_id: UUID, _credentials: ProjectCredentials, module: FromDishka[HubFacade]
+    project_id: UUID, _credentials: Credentials, module: FromDishka[HubFacade]
 ) -> list[RepositoryView]:
     query = ListRepositoriesQuery(project_id=project_id)
     result = await module.query(query)
@@ -229,7 +229,7 @@ async def list_repositories(
 async def get_repository(
     project_id: UUID,
     repository_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> RepositoryView:
     query = GetRepositoryQuery(project_id=project_id, repository_id=repository_id)
@@ -248,7 +248,7 @@ async def get_repository(
 async def disconnect_repository(
     project_id: UUID,
     repository_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> Response:
     command = DisconnectRepositoryCommand(project_id=project_id, repository_id=repository_id)
@@ -268,7 +268,7 @@ async def grant_repository_access(
     repository_id: UUID,
     user_id: UUID,
     body: RepositoryAccessRequest,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> Response:
     command = GrantRepositoryAccessCommand(
@@ -292,7 +292,7 @@ async def revoke_repository_access(
     project_id: UUID,
     repository_id: UUID,
     user_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> Response:
     command = RevokeRepositoryAccessCommand(
@@ -313,7 +313,7 @@ async def revoke_repository_access(
 async def list_repository_members(
     project_id: UUID,
     repository_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> list[RepositoryMemberView]:
     query = ListRepositoryMembersQuery(project_id=project_id, repository_id=repository_id)

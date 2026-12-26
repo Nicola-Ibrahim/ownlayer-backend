@@ -8,7 +8,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hub.application.interfaces.delivery import BuildLogReader, BuildRepository
+from hub.application.interfaces.delivery import (
+    BuildLogReader,
+    BuildRepository,
+    BuildRequestAttempt,
+    BuildRetryAttempt,
+)
 from hub.application.shared.errors import ledger_unavailable
 from hub.domain.delivery.build import Build, BuildCapacity, BuildStatus
 from hub.domain.resources.capacity import Capacity
@@ -17,7 +22,11 @@ from hub.infra.persistence.build_mapping import (
     build_from_row,
     build_row_from_state,
 )
-from hub.infra.persistence.models.build import BuildExecutionLogRow, BuildRow
+from hub.infra.persistence.models.build import (
+    BuildExecutionLogRow,
+    BuildRetryRequestRow,
+    BuildRow,
+)
 from hub.infra.persistence.models.resources import QuotaBudget
 
 
@@ -109,6 +118,151 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
         try:
             self._session.add(build_row_from_state(build))
             await self._session.flush()
+        except SQLAlchemyError as error:
+            raise ledger_unavailable() from error
+
+    async def find_idempotent_request(
+        self, *, project_id: UUID, requester_id: UUID, key: str
+    ) -> BuildRequestAttempt | None:
+        try:
+            row = await self._session.scalar(
+                select(BuildRow).where(
+                    BuildRow.project_id == project_id,
+                    BuildRow.requester_id == requester_id,
+                    BuildRow.request_key == key,
+                )
+            )
+            if row is None:
+                return None
+            if row.request_fingerprint is None:
+                raise ValueError("Persisted build request fingerprint is missing.")
+            return BuildRequestAttempt(
+                build=build_from_row(row),
+                request_fingerprint=row.request_fingerprint,
+                replayed=True,
+            )
+        except SQLAlchemyError as error:
+            raise ledger_unavailable() from error
+
+    async def add_idempotent_request(
+        self,
+        *,
+        build: Build,
+        requester_id: UUID,
+        key: str,
+        request_fingerprint: str,
+    ) -> BuildRequestAttempt:
+        try:
+            row = build_row_from_state(build)
+            values = {column.key: getattr(row, column.key) for column in BuildRow.__table__.columns}
+            values.update(
+                requester_id=requester_id,
+                request_key=key,
+                request_fingerprint=request_fingerprint,
+            )
+            inserted_id = await self._session.scalar(
+                insert(BuildRow)
+                .values(**values)
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        BuildRow.project_id,
+                        BuildRow.requester_id,
+                        BuildRow.request_key,
+                    ],
+                    index_where=BuildRow.request_key.is_not(None),
+                )
+                .returning(BuildRow.id)
+            )
+            if inserted_id is not None:
+                return BuildRequestAttempt(
+                    build=build, request_fingerprint=request_fingerprint, replayed=False
+                )
+            existing = await self.find_idempotent_request(
+                project_id=build.project_id, requester_id=requester_id, key=key
+            )
+            if existing is None:
+                raise ledger_unavailable()
+            return existing
+        except SQLAlchemyError as error:
+            raise ledger_unavailable() from error
+
+    async def find_retry_request(
+        self, *, project_id: UUID, build_id: UUID, requester_id: UUID, key: str
+    ) -> BuildRetryAttempt | None:
+        try:
+            row = await self._session.scalar(
+                select(BuildRetryRequestRow).where(
+                    BuildRetryRequestRow.project_id == project_id,
+                    BuildRetryRequestRow.build_id == build_id,
+                    BuildRetryRequestRow.requester_id == requester_id,
+                    BuildRetryRequestRow.request_key == key,
+                )
+            )
+            if row is None:
+                return None
+            return BuildRetryAttempt(
+                request_fingerprint=row.request_fingerprint,
+                generation=row.generation,
+                replayed=True,
+            )
+        except SQLAlchemyError as error:
+            raise ledger_unavailable() from error
+
+    async def save_retry_request(
+        self,
+        *,
+        build: Build,
+        requester_id: UUID,
+        key: str,
+        request_fingerprint: str,
+    ) -> BuildRetryAttempt | None:
+        try:
+            request_id = await self._session.scalar(
+                insert(BuildRetryRequestRow)
+                .values(
+                    project_id=build.project_id,
+                    build_id=build.id,
+                    requester_id=requester_id,
+                    request_key=key,
+                    request_fingerprint=request_fingerprint,
+                    generation=build.generation,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        BuildRetryRequestRow.project_id,
+                        BuildRetryRequestRow.requester_id,
+                        BuildRetryRequestRow.build_id,
+                        BuildRetryRequestRow.request_key,
+                    ]
+                )
+                .returning(BuildRetryRequestRow.id)
+            )
+            if request_id is None:
+                return await self.find_retry_request(
+                    project_id=build.project_id,
+                    build_id=build.id,
+                    requester_id=requester_id,
+                    key=key,
+                )
+
+            row = await self._session.scalar(
+                select(BuildRow)
+                .where(
+                    BuildRow.id == build.id,
+                    BuildRow.project_id == build.project_id,
+                    BuildRow.repository_id == build.repository_id,
+                )
+                .with_for_update()
+            )
+            if row is None or row.version + 1 != build.version:
+                return None
+            apply_build_lifecycle(row, build)
+            await self._session.flush()
+            return BuildRetryAttempt(
+                request_fingerprint=request_fingerprint,
+                generation=build.generation,
+                replayed=False,
+            )
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 

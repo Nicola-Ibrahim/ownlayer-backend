@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
 from pydantic import SecretBytes
 
-from api.core.dependencies import ProjectCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import application_error, error_responses, raise_application_error
 from api.core.sse import LastEventId, progress_urls, stream_progress_snapshots
 from api.hub.source_control.preparations.schemas import (
@@ -52,7 +52,7 @@ async def request_source_preparation(
     body: SourcePreparationRequest,
     request: Request,
     response: Response,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> SourcePreparationAcceptedView:
     command = RequestSourcePreparationCommand(
@@ -92,7 +92,7 @@ async def request_source_preparation(
 async def get_source_preparation(
     project_id: UUID,
     preparation_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> SourcePreparationView:
     query = GetSourcePreparationQuery(
@@ -124,7 +124,7 @@ async def stream_source_preparation_events(
     project_id: UUID,
     preparation_id: UUID,
     request: Request,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:
@@ -159,7 +159,7 @@ async def stream_source_preparation_events(
 async def review_source_import(
     project_id: UUID,
     connector_id: UUID,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     request: Request,
 ) -> SourceImportReviewResult:
@@ -200,7 +200,7 @@ async def publish_source_import(
     project_id: UUID,
     connector_id: UUID,
     request: Request,
-    _credentials: ProjectCredentials,
+    _credentials: Credentials,
     module: FromDishka[HubFacade],
     import_id: Annotated[UUID, Query()],
     archive_sha256: Annotated[str, Query(pattern=r"^[0-9a-f]{64}$")],

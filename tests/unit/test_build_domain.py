@@ -177,6 +177,8 @@ def test_customer_workflow_build_persists_provider_run_without_a_long_lived_clai
     observed = started.record_external_workflow_run(run_id="123456789")
     assert observed.external_workflow_run_id == "123456789"
     assert observed.record_external_workflow_run(run_id="123456789") == observed
+    with pytest.raises(TransitionViolation, match="already recorded"):
+        observed.record_external_workflow_run(run_id="987654321")
     assert build_from_row(build_row_from_state(observed)) == observed
 
     completed = observed.succeed_external(

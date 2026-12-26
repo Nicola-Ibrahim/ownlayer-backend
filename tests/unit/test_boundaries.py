@@ -571,10 +571,12 @@ def test_public_openapi_matches_versioned_ledger_contract():
 
 
 def test_initial_migration_is_a_single_explicit_snapshot():
-    migration_paths = list((BACKEND / "migrations/versions").glob("*.py"))
-    assert [path.name for path in migration_paths] == ["initial_schema.py"]
+    migrations = {
+        path.name: path.read_text() for path in (BACKEND / "migrations/versions").glob("*.py")
+    }
+    assert set(migrations) == {"initial_schema.py", "20261226_request_keys.py"}
 
-    initial = migration_paths[0].read_text()
+    initial = migrations["initial_schema.py"]
     assert 'revision: str = "initial_schema"' in initial
     assert "down_revision: str | Sequence[str] | None = None" in initial
     assert initial.count("op.create_table(") == 40
@@ -588,3 +590,8 @@ def test_initial_migration_is_a_single_explicit_snapshot():
     assert "create_all(" not in initial
     assert "drop_all(" not in initial
     assert "registered_metadata" not in initial
+
+    request_keys = migrations["20261226_request_keys.py"]
+    assert 'revision: str = "20261226_request_keys"' in request_keys
+    assert 'down_revision: str | Sequence[str] | None = "initial_schema"' in request_keys
+    assert 'op.create_table(\n        "build_retry_requests"' in request_keys

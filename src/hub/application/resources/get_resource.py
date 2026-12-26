@@ -9,6 +9,13 @@ from hub.application.shared.errors import resource_not_found
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
+class ResourceOperationReference(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    status: str
+    id: UUID
+
+
 class GetResourceResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
@@ -26,6 +33,7 @@ class GetResourceResult(BaseModel):
     created_at: datetime
     expires_at: datetime
     failure_code: str | None
+    current_operation: ResourceOperationReference | None = None
 
 
 class GetResourceQuery(BaseModel, Query[GetResourceResult]):

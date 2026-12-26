@@ -90,7 +90,7 @@ def test_authenticated_principal_contains_only_trusted_identity_identifiers():
     assert set(principal.__dataclass_fields__) == {"user_id", "session_id"}
 
 
-def test_browser_transport_ignores_project_context_and_rejects_authorization_header():
+def test_browser_transport_ignores_legacy_project_context_and_rejects_authorization_header():
     parsed = browser_credentials(request(headers=[("X-Project-ID", str(uuid4()))]))
     assert parsed.session_token is None
     with pytest.raises(APIError) as error:

@@ -9,6 +9,7 @@ from hub.application.delivery.deployments.request import (
     RequestPreviewDeploymentCommand,
     RequestPreviewDeploymentHandler,
 )
+from hub.application.interfaces.delivery import DeploymentRequestAttempt
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.artifact import OciImageArtifact
@@ -26,6 +27,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
+from identity.contracts import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 
@@ -113,6 +115,7 @@ class Stores:
     def __init__(self, project, instance, build, capacity):
         self.added = []
         self.scheduled = []
+        self.idempotent = {}
         self.project_repository = ProjectStore(project)
         self.build_repository = BuildStore(build)
         self.environment_repository = EnvironmentStore(instance)
@@ -140,6 +143,11 @@ class BuildStore:
             self.build.repository_id,
             self.build.id,
         ):
+            return self.build
+        return None
+
+    async def get_in_project(self, *, project_id, build_id):
+        if (project_id, build_id) == (self.build.project_id, self.build.id):
             return self.build
         return None
 
@@ -174,6 +182,23 @@ class DeploymentStore:
     async def add(self, deployment):
         self.stores.added.append(deployment)
 
+    async def find_idempotent_request(self, *, project_id, requester_id, kind, key):
+        return self.stores.idempotent.get((project_id, requester_id, kind, key))
+
+    async def add_idempotent_request(
+        self, *, deployment, requester_id, kind, key, request_fingerprint
+    ):
+        scope = (deployment.project_id, requester_id, kind, key)
+        existing = self.stores.idempotent.get(scope)
+        if existing is not None:
+            return existing
+        self.stores.added.append(deployment)
+        accepted = DeploymentRequestAttempt(deployment, request_fingerprint, False)
+        self.stores.idempotent[scope] = DeploymentRequestAttempt(
+            deployment, request_fingerprint, True
+        )
+        return accepted
+
 
 def handler_for(project, instance, build, target, capacity=None):
     if capacity is None:
@@ -187,6 +212,7 @@ def handler_for(project, instance, build, target, capacity=None):
         projects=stores.project_repository,
         outbox=stores,
         catalog=catalog,
+        principal=AuthenticatedPrincipal(uuid4(), uuid4()),
     )
     return handler, stores
 
@@ -194,7 +220,6 @@ def handler_for(project, instance, build, target, capacity=None):
 def command(project, instance, build, target):
     return RequestPreviewDeploymentCommand(
         project_id=project.id,
-        repository_id=build.repository_id,
         build_id=build.id,
         environment_id=instance.id,
         target_id=target.id,
@@ -203,6 +228,7 @@ def command(project, instance, build, target):
         health_check_path="/health",
         cpu_millis=500,
         memory_bytes=536_870_912,
+        idempotency_key="preview-deployment-1",
     )
 
 
@@ -218,6 +244,36 @@ def test_request_deployment_persists_aggregate_association_and_outbox_schedule()
     assert stores.environment_repository.instance.deployment_ids == (accepted.deployment_id,)
     assert stores.environment_repository.instance.status.value == "preparing"
     assert stores.scheduled == [(accepted.deployment_id, 1, NOW + timedelta(minutes=1))]
+
+
+def test_repeated_deployment_request_replays_without_duplicate_side_effects():
+    project, instance, build, target = configured()
+    handler, stores = handler_for(project, instance, build, target)
+    request = command(project, instance, build, target)
+
+    first = asyncio.run(handler.execute(request))
+    replay = asyncio.run(handler.execute(request))
+
+    assert replay.replayed
+    assert replay.deployment_id == first.deployment_id
+    assert len(stores.added) == 1
+    assert len(stores.scheduled) == 1
+    assert stores.environment_repository.instance.deployment_ids == (first.deployment_id,)
+
+
+def test_deployment_idempotency_key_rejects_a_different_payload():
+    project, instance, build, target = configured()
+    handler, stores = handler_for(project, instance, build, target)
+    request = command(project, instance, build, target)
+    asyncio.run(handler.execute(request))
+    conflicting = request.model_copy(update={"port": 9000})
+
+    with pytest.raises(HubApplicationError) as failure:
+        asyncio.run(handler.execute(conflicting))
+
+    assert failure.value.code == "idempotency_conflict"
+    assert len(stores.added) == 1
+    assert len(stores.scheduled) == 1
 
 
 def test_request_deployment_persists_public_runtime_variables_without_returning_them():

@@ -1,4 +1,4 @@
-"""Cookie and project-header parsing for internal browser authentication."""
+"""Cookie-based credential parsing for internal browser authentication."""
 
 from fastapi import Request
 
@@ -8,7 +8,6 @@ from shared.authorization.credentials import SessionCredentials
 BrowserCredentials = SessionCredentials
 
 SESSION_COOKIE = "devops_session"
-PROJECT_HEADER = "X-Project-ID"
 CSRF_HEADER = "X-CSRF-Token"
 
 

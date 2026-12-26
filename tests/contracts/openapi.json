@@ -373,6 +373,11 @@
             "title": "Project Id",
             "type": "string"
           },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
           "repository_id": {
             "format": "uuid",
             "title": "Repository Id",
@@ -406,7 +411,13 @@
             "type": "string"
           },
           "status": {
-            "const": "queued",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -444,6 +455,11 @@
           "generation": {
             "title": "Generation",
             "type": "integer"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
           },
           "status": {
             "enum": [
@@ -1091,6 +1107,43 @@
         "title": "CreateProjectResult",
         "type": "object"
       },
+      "CurrentResourceOperationView": {
+        "additionalProperties": false,
+        "properties": {
+          "events_url": {
+            "title": "Events Url",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "status_url",
+          "events_url"
+        ],
+        "title": "CurrentResourceOperationView",
+        "type": "object"
+      },
       "CustomerServerStatus": {
         "enum": [
           "pending_verification",
@@ -1230,8 +1283,22 @@
             "title": "Generation",
             "type": "integer"
           },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
           "status": {
-            "const": "requested",
+            "enum": [
+              "requested",
+              "deploying",
+              "verifying",
+              "ready",
+              "failed",
+              "cancelled",
+              "deleting",
+              "deleted"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -2573,22 +2640,10 @@
             "const": "persistent",
             "title": "Kind",
             "type": "string"
-          },
-          "repository_id": {
-            "format": "uuid",
-            "title": "Repository Id",
-            "type": "string"
-          },
-          "service_id": {
-            "format": "uuid",
-            "title": "Service Id",
-            "type": "string"
           }
         },
         "required": [
           "kind",
-          "repository_id",
-          "service_id",
           "build_id",
           "environment_id"
         ],
@@ -2703,6 +2758,9 @@
             "title": "Source Commit Sha",
             "type": "string"
           },
+          "status": {
+            "$ref": "#/components/schemas/EnvironmentInstanceStatus"
+          },
           "status_url": {
             "title": "Status Url",
             "type": "string"
@@ -2715,6 +2773,7 @@
           "source_commit_sha",
           "build_status",
           "build_generation",
+          "status",
           "expires_at",
           "status_url",
           "events_url"
@@ -3873,6 +3932,16 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "current_operation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentResourceOperationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "desired_state": {
             "$ref": "#/components/schemas/DesiredState"
@@ -5444,19 +5513,41 @@
       "WorkflowActionAccepted": {
         "additionalProperties": false,
         "properties": {
-          "accepted": {
-            "default": true,
-            "title": "Accepted",
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
             "type": "boolean"
           },
           "repository_id": {
             "format": "uuid",
             "title": "Repository Id",
             "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "const": "pending",
+            "title": "Status",
+            "type": "string"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
           }
         },
         "required": [
-          "repository_id"
+          "repository_id",
+          "status",
+          "status_url"
         ],
         "title": "WorkflowActionAccepted",
         "type": "object"
@@ -5702,11 +5793,6 @@
             "title": "Port",
             "type": "integer"
           },
-          "repository_id": {
-            "format": "uuid",
-            "title": "Repository Id",
-            "type": "string"
-          },
           "service_name": {
             "maxLength": 63,
             "minLength": 1,
@@ -5721,7 +5807,6 @@
         },
         "required": [
           "kind",
-          "repository_id",
           "build_id",
           "environment_id",
           "target_id",
@@ -8216,9 +8301,9 @@
         ]
       }
     },
-    "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration/events": {
+    "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration/operations/{operation_id}": {
       "get": {
-        "operationId": "stream_server_configuration_events",
+        "operationId": "get_server_configuration_execution",
         "parameters": [
           {
             "in": "path",
@@ -8241,7 +8326,115 @@
             }
           },
           {
-            "in": "query",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerConfigurationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Server Configuration Execution",
+        "tags": [
+          "infrastructure"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organization_id}/servers/{server_id}/configuration/operations/{operation_id}/events": {
+      "get": {
+        "operationId": "stream_server_configuration_execution_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "server_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Server Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
             "name": "operation_id",
             "required": true,
             "schema": {
@@ -8278,7 +8471,7 @@
                 }
               }
             },
-            "description": "Current customer server configuration status snapshots"
+            "description": "Status snapshots for one customer server configuration execution"
           },
           "401": {
             "content": {
@@ -8553,9 +8746,9 @@
         ]
       }
     },
-    "/api/v1/organizations/{organization_id}/servers/{server_id}/verification/events": {
+    "/api/v1/organizations/{organization_id}/servers/{server_id}/verification/operations/{operation_id}": {
       "get": {
-        "operationId": "stream_server_verification_events",
+        "operationId": "get_server_verification_execution",
         "parameters": [
           {
             "in": "path",
@@ -8578,7 +8771,115 @@
             }
           },
           {
-            "in": "query",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerVerificationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Server Verification Execution",
+        "tags": [
+          "infrastructure"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organization_id}/servers/{server_id}/verification/operations/{operation_id}/events": {
+      "get": {
+        "operationId": "stream_server_verification_execution_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "server_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Server Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
             "name": "operation_id",
             "required": true,
             "schema": {
@@ -8615,7 +8916,7 @@
                 }
               }
             },
-            "description": "Current customer server verification status snapshots"
+            "description": "Status snapshots for one customer server verification execution"
           },
           "401": {
             "content": {
@@ -9098,6 +9399,18 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -9314,7 +9627,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -9641,10 +9954,22 @@
               "title": "Build Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -10570,6 +10895,18 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -11136,6 +11473,18 @@
               "title": "Deployment Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -11406,7 +11755,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -14802,6 +15151,18 @@
               "title": "Run Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -14813,7 +15174,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -14844,6 +15212,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -15030,6 +15408,18 @@
               "title": "Run Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15041,7 +15431,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -15072,6 +15469,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -15239,6 +15646,18 @@
               "title": "Workflow Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -15260,7 +15679,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -15291,6 +15717,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {

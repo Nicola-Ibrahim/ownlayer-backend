@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
-from api.core.dependencies import ProjectCredentials, TargetCredentials
+from api.core.dependencies import Credentials
 from api.core.errors import APIError, handle_api_error, handle_validation_error
 from api.core.middlewares.request_boundary import request_boundary
 from api.core.pagination import decode_cursor, encode_cursor, parse_cursor_timestamp
@@ -65,7 +65,7 @@ def test_validation_details_hide_inputs_and_unknown_property_names():
     assert "private" not in response.text
 
 
-def test_project_credentials_validate_path_and_preserve_credentials():
+def test_authenticated_request_identity_does_not_depend_on_legacy_project_header():
     class CredentialsProvider(Provider):
         @provide(scope=Scope.REQUEST)
         def credentials(self) -> RequestCredentials:
@@ -80,11 +80,11 @@ def test_project_credentials_validate_path_and_preserve_credentials():
     app.add_exception_handler(APIError, handle_api_error)
 
     @app.get("/projects/{project_id}/items")
-    def list_items(project_id: UUID, credentials: ProjectCredentials):
+    def list_items(project_id: UUID, credentials: Credentials):
         return {"project_id": str(project_id), "credentials": credentials}
 
     @app.get("/items/{item_id}")
-    def get_item(item_id: int, credentials: TargetCredentials):
+    def get_item(item_id: int, credentials: Credentials):
         return {"item_id": item_id, "credentials": credentials}
 
     container = make_async_container(CredentialsProvider(), FastapiProvider())
@@ -106,6 +106,6 @@ def test_project_credentials_validate_path_and_preserve_credentials():
                 "lock_session": False,
             },
         }
-        conflict = client.get(path, headers={"X-Project-ID": str(uuid4())})
-        assert conflict.status_code == 400
-        assert conflict.json()["code"] == "project_context_conflict"
+        legacy_header = client.get(path, headers={"X-Project-ID": str(uuid4())})
+        assert legacy_header.status_code == 200
+        assert legacy_header.json()["project_id"] == str(requested)

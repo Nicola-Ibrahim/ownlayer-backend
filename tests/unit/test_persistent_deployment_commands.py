@@ -15,6 +15,7 @@ from hub.application.delivery.deployments.request_persistent import (
     RequestPersistentDeploymentCommand,
     RequestPersistentDeploymentHandler,
 )
+from hub.application.interfaces.delivery import DeploymentRequestAttempt
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.build import Build
@@ -36,6 +37,7 @@ from hub.domain.projects.environment import (
     EnvironmentLifetime,
     EnvironmentName,
 )
+from identity.contracts import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=UTC)
 CONFIGURATION_SHA = "c" * 40
@@ -134,11 +136,17 @@ class BuildRepositoryFake:
             return self.build
         return None
 
+    async def get_in_project(self, *, project_id, build_id):
+        if (project_id, build_id) == (self.build.project_id, self.build.id):
+            return self.build
+        return None
+
 
 class DeploymentRepositoryFake:
     def __init__(self, source=None):
         self.source = source
         self.added = []
+        self.requests = {}
 
     async def get(self, *, project_id, deployment_id):
         if self.source is not None and (project_id, deployment_id) == (
@@ -153,6 +161,21 @@ class DeploymentRepositoryFake:
 
     async def add(self, deployment):
         self.added.append(deployment)
+
+    async def find_idempotent_request(self, *, project_id, requester_id, kind, key):
+        return self.requests.get((project_id, requester_id, kind, key))
+
+    async def add_idempotent_request(
+        self, *, deployment, requester_id, kind, key, request_fingerprint
+    ):
+        request_key = (deployment.project_id, requester_id, kind, key)
+        existing = self.requests.get(request_key)
+        if existing is not None:
+            return DeploymentRequestAttempt(existing.deployment, existing.request_fingerprint, True)
+        self.added.append(deployment)
+        attempt = DeploymentRequestAttempt(deployment, request_fingerprint, False)
+        self.requests[request_key] = attempt
+        return attempt
 
 
 class SchedulerFake:
@@ -181,16 +204,16 @@ def test_persistent_deployment_constructs_aggregate_and_schedules_after_persiste
         deployments,
         scheduler,
         OnboardingRepositoryFake(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
 
     result = asyncio.run(
         handler.execute(
             RequestPersistentDeploymentCommand(
                 project_id=project.id,
-                repository_id=build.repository_id,
-                service_id=build.service_id,
                 build_id=build.id,
                 environment_id=production.id,
+                idempotency_key="persistent-deploy-1",
             )
         )
     )
@@ -202,6 +225,33 @@ def test_persistent_deployment_constructs_aggregate_and_schedules_after_persiste
     assert scheduler.scheduled == [(deployment.id, 1, NOW + timedelta(seconds=10))]
 
 
+def test_persistent_deployment_replay_does_not_schedule_a_second_execution():
+    project, build, _, production = configured_project()
+    deployments, scheduler = DeploymentRepositoryFake(), SchedulerFake()
+    handler = RequestPersistentDeploymentHandler(
+        ProjectRepositoryFake(project),
+        BuildRepositoryFake(build),
+        deployments,
+        scheduler,
+        OnboardingRepositoryFake(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
+    )
+    command = RequestPersistentDeploymentCommand(
+        project_id=project.id,
+        build_id=build.id,
+        environment_id=production.id,
+        idempotency_key="persistent-replay-1",
+    )
+
+    first = asyncio.run(handler.execute(command))
+    replay = asyncio.run(handler.execute(command))
+
+    assert first.deployment_id == replay.deployment_id
+    assert not first.replayed and replay.replayed
+    assert len(deployments.added) == 1
+    assert len(scheduler.scheduled) == 1
+
+
 def test_persistent_deployment_requires_delivery_configuration_before_persisting():
     project, build, _, production = configured_project()
     deployments = DeploymentRepositoryFake()
@@ -211,6 +261,7 @@ def test_persistent_deployment_requires_delivery_configuration_before_persisting
         deployments,
         SchedulerFake(),
         SimpleNamespace(get=lambda **_: _not_configured()),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
 
     with pytest.raises(HubApplicationError) as failure:
@@ -218,10 +269,9 @@ def test_persistent_deployment_requires_delivery_configuration_before_persisting
             handler.execute(
                 RequestPersistentDeploymentCommand(
                     project_id=project.id,
-                    repository_id=build.repository_id,
-                    service_id=build.service_id,
                     build_id=build.id,
                     environment_id=production.id,
+                    idempotency_key="persistent-deploy-2",
                 )
             )
         )
@@ -247,6 +297,7 @@ def test_promotion_reuses_the_ready_development_build_without_rebuilding():
         deployments,
         scheduler,
         OnboardingRepositoryFake(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
 
     result = asyncio.run(
@@ -255,6 +306,7 @@ def test_promotion_reuses_the_ready_development_build_without_rebuilding():
                 project_id=project.id,
                 deployment_id=source.id,
                 production_environment_id=production.id,
+                idempotency_key="promotion-1",
             )
         )
     )
@@ -265,6 +317,34 @@ def test_promotion_reuses_the_ready_development_build_without_rebuilding():
     assert promoted.project_environment_id == production.id
     assert promoted.artifact == source.artifact
     assert scheduler.scheduled[0][0] == promoted.id
+
+
+def test_promotion_replay_does_not_schedule_a_second_execution():
+    project, build, development, production = configured_project()
+    source = ready_deployment(build, development)
+    deployments, scheduler = DeploymentRepositoryFake(source), SchedulerFake()
+    handler = PromoteDeploymentHandler(
+        ProjectRepositoryFake(project),
+        BuildRepositoryFake(build),
+        deployments,
+        scheduler,
+        OnboardingRepositoryFake(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
+    )
+    command = PromoteDeploymentCommand(
+        project_id=project.id,
+        deployment_id=source.id,
+        production_environment_id=production.id,
+        idempotency_key="promotion-replay-1",
+    )
+
+    first = asyncio.run(handler.execute(command))
+    replay = asyncio.run(handler.execute(command))
+
+    assert first.deployment_id == replay.deployment_id
+    assert not first.replayed and replay.replayed
+    assert len(deployments.added) == 1
+    assert len(scheduler.scheduled) == 1
 
 
 def test_promotion_rejects_an_unhealthy_development_candidate():
@@ -281,6 +361,7 @@ def test_promotion_rejects_an_unhealthy_development_candidate():
         deployments,
         SchedulerFake(),
         OnboardingRepositoryFake(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
 
     with pytest.raises(HubApplicationError) as failure:
@@ -290,6 +371,7 @@ def test_promotion_rejects_an_unhealthy_development_candidate():
                     project_id=project.id,
                     deployment_id=failed.id,
                     production_environment_id=production.id,
+                    idempotency_key="promotion-2",
                 )
             )
         )
@@ -308,6 +390,7 @@ def test_promotion_requires_active_customer_delivery_configuration():
         deployments,
         scheduler,
         SimpleNamespace(get=lambda **_: _not_configured()),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
 
     with pytest.raises(HubApplicationError) as failure:
@@ -317,6 +400,7 @@ def test_promotion_requires_active_customer_delivery_configuration():
                     project_id=project.id,
                     deployment_id=source.id,
                     production_environment_id=production.id,
+                    idempotency_key="promotion-3",
                 )
             )
         )

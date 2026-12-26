@@ -51,6 +51,13 @@ class AcceptedResourceOperation(Contract):
     replayed: bool = False
 
 
+class CurrentResourceOperationView(Contract):
+    id: UUID
+    status: Literal["pending", "running", "succeeded", "failed", "cancelled"]
+    status_url: str
+    events_url: str
+
+
 class ResourceOperationView(Contract):
     id: UUID
     resource_id: UUID
@@ -76,6 +83,7 @@ class ResourceView(Contract):
     created_at: AwareDatetime
     expires_at: AwareDatetime
     failure_code: str | None = None
+    current_operation: CurrentResourceOperationView | None = None
 
 
 class ResourcePage(Contract):

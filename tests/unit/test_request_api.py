@@ -37,12 +37,21 @@ from hub.application.projects.update_environment_policy import (
 from hub.application.resources.get_resource import (
     GetResourceQuery,
     GetResourceResult,
+    ResourceOperationReference,
 )
 from hub.application.resources.get_resource_operation import (
     GetResourceOperationQuery,
     GetResourceOperationResult,
 )
+from hub.application.resources.get_virtual_machine_endpoint import (
+    GetVirtualMachineEndpointQuery,
+    VirtualMachineEndpointResult,
+)
 from hub.application.resources.list_resources import ListResourcesQuery, ListResourcesResult
+from hub.application.resources.read_connection import (
+    DatabaseConnection,
+    GetDatabaseConnectionQuery,
+)
 from hub.application.resources.request_resource import (  # noqa: E501
     AcceptedResourceRequest,
     RequestResourceCommand,
@@ -190,6 +199,18 @@ class FakePlatformQueries:
             error_code=None,
         )
 
+    async def connection(self, actor_id, project_id, resource_id) -> DatabaseConnection:
+        self._authorize(actor_id)
+        self.calls.append(("connection", actor_id, project_id, resource_id))
+        return DatabaseConnection(
+            connection_string="postgresql://test:secret@db.example:5432/app",
+            host="db.example",
+            port=5432,
+            database="app",
+            user="test",
+            instructions="Connect securely.",
+        )
+
     @staticmethod
     def _resource() -> GetResourceResult:
         return GetResourceResult(
@@ -259,6 +280,17 @@ class FakePlatformQueries:
             return Result.ok(await self.resource(OWNER_ID, query.project_id, query.resource_id))
         if isinstance(query, GetResourceOperationQuery):
             return Result.ok(await self.operation(OWNER_ID, query.operation_id))
+        if isinstance(query, GetDatabaseConnectionQuery):
+            return Result.ok(await self.connection(OWNER_ID, query.project_id, query.resource_id))
+        if isinstance(query, GetVirtualMachineEndpointQuery):
+            return Result.ok(
+                VirtualMachineEndpointResult(
+                    host="vm.example",
+                    port=2222,
+                    expires_at=NOW + timedelta(hours=1),
+                    instructions="Use the approved private network.",
+                )
+            )
         raise AssertionError(type(query))
 
     async def stream_operation_progress(self, project_id, operation_id):
@@ -343,7 +375,6 @@ def test_browser_provisioning_requires_csrf_header_and_origin(csrf_token, status
     headers = {
         "Origin": "http://localhost:3000",
         "Idempotency-Key": "feature-branch:42",
-        "X-Project-ID": str(PROJECT_ID),
     }
     if csrf_token is not None:
         headers["X-CSRF-Token"] = csrf_token
@@ -459,6 +490,81 @@ def test_platform_read_routes_return_project_resource_page_and_operation_schemas
             "operation",
         ]
         assert all(call[1] == OWNER_ID for call in queries.calls)
+    finally:
+        asyncio.run(container.close())
+
+
+def test_database_connection_response_disables_caching():
+    queries = FakePlatformQueries()
+    client, container = _client(queries)
+    try:
+        with client:
+            response = client.post(
+                f"/api/v1/projects/{PROJECT_ID}/resources/{RESOURCE_ID}/connection",
+                headers=browser_headers(),
+            )
+
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()["connection_string"].startswith("postgresql://")
+    finally:
+        asyncio.run(container.close())
+
+
+def test_virtual_machine_endpoint_response_disables_caching():
+    queries = FakePlatformQueries()
+    client, container = _client(queries)
+    try:
+        with client:
+            response = client.get(
+                f"/api/v1/projects/{PROJECT_ID}/resources/{RESOURCE_ID}/endpoint",
+                headers=browser_headers(),
+            )
+
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+    finally:
+        asyncio.run(container.close())
+
+
+def test_resource_detail_exposes_persisted_operation_tracking_urls(monkeypatch):
+    queries = FakePlatformQueries()
+    client, container = _client(queries)
+    resource = queries._resource().model_copy(
+        update={
+            "current_operation": ResourceOperationReference(
+                id=OPERATION_ID,
+                status="running",
+            )
+        }
+    )
+
+    async def current_resource(_actor_id, _project_id, _resource_id):
+        return resource
+
+    async def current_resources(_actor_id, _project_id, _after, _limit):
+        return ListResourcesResult(items=(resource,))
+
+    monkeypatch.setattr(queries, "resource", current_resource)
+    monkeypatch.setattr(queries, "resources", current_resources)
+    try:
+        with client:
+            response = client.get(
+                f"/api/v1/projects/{PROJECT_ID}/resources/{RESOURCE_ID}",
+                headers=browser_headers(),
+            )
+            page = client.get(f"/api/v1/projects/{PROJECT_ID}/resources", headers=browser_headers())
+        assert response.status_code == 200
+        assert response.json()["current_operation"] == {
+            "id": str(OPERATION_ID),
+            "status": "running",
+            "status_url": f"/api/v1/projects/{PROJECT_ID}/resource-operations/{OPERATION_ID}",
+            "events_url": (
+                f"/api/v1/projects/{PROJECT_ID}/resource-operations/{OPERATION_ID}/events"
+            ),
+        }
+        assert page.status_code == 200
+        assert page.json()["items"][0]["current_operation"] == response.json()["current_operation"]
     finally:
         asyncio.run(container.close())
 

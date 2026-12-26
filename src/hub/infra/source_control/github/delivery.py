@@ -274,14 +274,19 @@ class GitHubDelivery:
         workflow_id: str,
         branch: str,
         inputs: dict[str, str],
-    ) -> None:
-        await self.client.request(
+    ) -> str | None:
+        response = await self.client.request(
             credential,
-            "PUT",
+            "POST",
             f"/repos/{repository}/actions/workflows/{workflow_id}/dispatches",
-            json={"ref": branch, "inputs": inputs},
-            expected={204},
+            json={"ref": branch, "inputs": inputs, "return_run_details": True},
+            expected={200, 204},
         )
+        if response == {}:
+            return None
+        if not isinstance(response, dict):
+            raise self.client.invalid_response()
+        return self.client.identifier(response.get("workflow_run_id"))
 
     async def retry_workflow(
         self, credential: GitHubInstallation, repository: str, run_id: str

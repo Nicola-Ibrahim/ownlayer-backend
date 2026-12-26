@@ -19,6 +19,7 @@ from hub.application.services.list_services import ListServicesQuery
 from hub.application.shared.errors import HubApplicationError, ledger_unavailable
 from hub.application.shared.external_execution import (
     ExternalCall,
+    ExternalFailurePersistence,
     ExternalProviderOperation,
     ExternalResultPersistence,
 )
@@ -260,7 +261,19 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
                     lock_session=credentials.lock_session,
                 )
             )
-        provider_result = await external_call.execute()
+        try:
+            provider_result = await external_call.execute()
+        except Exception as error:
+            if registration.persists_result:
+                await self._persist_external_failure(
+                    operation,
+                    registration,
+                    principal,
+                    credentials,
+                    session_token,
+                    error,
+                )
+            raise
         if not registration.persists_result:
             return Result.ok(cast(ResultT, provider_result))
 
@@ -286,6 +299,44 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
 
             try:
                 return Result.ok(await unit.run(persist))
+            except DatabaseUnavailable as error:
+                raise ledger_unavailable() from error
+
+    async def _persist_external_failure(
+        self,
+        operation: Command[ResultT] | Query[ResultT],
+        registration: ExternalOperationRegistration,
+        principal: AuthenticatedPrincipal,
+        credentials: SessionCredentials,
+        session_token: str,
+        provider_error: Exception,
+    ) -> None:
+        if not callable(getattr(registration.handler_type, "fail_external", None)):
+            return
+        async with self._container(
+            context={AuthenticatedPrincipal: principal}, scope=Scope.ACTION
+        ) as action:
+            persistence_handler = cast(Any, await action.get(registration.handler_type))
+            fail_external = getattr(persistence_handler, "fail_external", None)
+            if not callable(fail_external):
+                return
+            facts_reader = await action.get(AuthorizationFactsReader)
+            authorizer = await action.get(AuthorizationDecisionPort)
+            unit = await action.get(SQLAlchemyUnitOfWork)
+            failure_persistence = cast(ExternalFailurePersistence[Any], persistence_handler)
+
+            async def persist_failure() -> None:
+                authorized = await self._authorized_operation(
+                    facts_reader, authorizer, operation, principal.user_id
+                )
+                if credentials.csrf_required:
+                    await self._validate_identity_in_action(
+                        action, principal, session_token, credentials
+                    )
+                await failure_persistence.fail_external(authorized, provider_error)
+
+            try:
+                await unit.run(persist_failure)
             except DatabaseUnavailable as error:
                 raise ledger_unavailable() from error
 

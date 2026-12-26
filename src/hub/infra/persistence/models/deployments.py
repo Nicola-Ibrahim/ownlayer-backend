@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -29,6 +30,13 @@ class DeploymentRow(Base):
             name="status",
         ),
         CheckConstraint("generation >= 1 AND version >= 0 AND attempts >= 0", name="lifecycle"),
+        CheckConstraint(
+            "(requester_id IS NULL AND request_kind IS NULL AND request_key IS NULL "
+            "AND request_fingerprint IS NULL) OR "
+            "(requester_id IS NOT NULL AND request_kind IS NOT NULL AND request_key IS NOT NULL "
+            "AND request_fingerprint IS NOT NULL)",
+            name="request_idempotency_state",
+        ),
         CheckConstraint(
             "(execution_strategy = 'customer_github_actions' AND claim_token IS NULL "
             "AND claim_expires_at IS NULL) OR (execution_strategy = 'hub_managed' AND "
@@ -141,11 +149,26 @@ class DeploymentRow(Base):
             "project_id", "project_environment_id", "id", name="uq_deployment_project_environment"
         ),
         Index("ix_deployments_project_created", "project_id", "created_at"),
+        Index(
+            "uq_deployments_request_key",
+            "project_id",
+            "requester_id",
+            "request_kind",
+            "request_key",
+            unique=True,
+            postgresql_where=text("request_key IS NOT NULL"),
+        ),
         Index("ix_deployments_environment_status", "environment_id", "status"),
         Index("ix_deployments_target_status", "target_id", "status"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    requester_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    request_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    request_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"))
     environment_id: Mapped[UUID | None] = mapped_column(nullable=True)
     project_environment_id: Mapped[UUID | None] = mapped_column(nullable=True)
