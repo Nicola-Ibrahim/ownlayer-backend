@@ -121,11 +121,12 @@ class FakePlatformLedgerRepository:
         self.calls.append(("get", project_id))
         return self.domain_project
 
+    async def get_for_update(self, project_id):
+        self.calls.append(("get_for_update", project_id))
+        return self.domain_project
+
     async def lock_environment_definition(self, *, project_id, environment_id):
         self.calls.append(("lock_environment_definition", project_id, environment_id))
-
-    async def lock_environment_name(self, *, project_id, name):
-        self.calls.append(("lock_environment_name", project_id, name))
 
     async def add(self, project):
         self.calls.append(("add", project))
@@ -329,7 +330,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.maximum_lifetime_seconds)
         self.assertEqual(len(repository.domain_project.environments), 1)
         self.assertEqual(repository.domain_project.environments[0].project_id, PROJECT_ID)
-        self.assertEqual(repository.calls[0][0], "lock_environment_name")
+        self.assertEqual(repository.calls[0], ("get_for_update", PROJECT_ID))
         self.assertEqual(repository.calls[-1][0], "save")
 
     def test_project_rejects_duplicate_environments(self) -> None:

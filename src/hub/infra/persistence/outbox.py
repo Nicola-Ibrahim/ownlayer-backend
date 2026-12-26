@@ -3,12 +3,10 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.messages import HubMessage
-from hub.application.shared.errors import ledger_unavailable
 from shared.outbox.repository import OutboxRepository
 
 
@@ -20,23 +18,17 @@ class SQLAlchemyTransactionalOutbox(TransactionalOutbox):
         self._repository = OutboxRepository()
 
     async def schedule(self, message: HubMessage, *, available_at: datetime | None = None) -> None:
-        try:
-            await enqueue_hub_message(self._session, message, available_at=available_at)
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+        await enqueue_hub_message(self._session, message, available_at=available_at)
 
     async def rearm(self, message: HubMessage, *, now: datetime, cooldown: timedelta) -> bool:
-        try:
-            return await self._repository.enqueue_or_rearm(
-                self._session,
-                message.topic,
-                message.payload(),
-                message.message_id,
-                now=now,
-                cooldown=cooldown,
-            )
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+        return await self._repository.enqueue_or_rearm(
+            self._session,
+            message.topic,
+            message.payload(),
+            message.message_id,
+            now=now,
+            cooldown=cooldown,
+        )
 
 
 async def enqueue_hub_message(

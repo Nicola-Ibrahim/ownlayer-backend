@@ -3,7 +3,6 @@
 from uuid import UUID
 
 from sqlalchemy import and_, case, func, or_, select
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.selectable import Subquery
 
@@ -12,7 +11,7 @@ from hub.application.resources.get_resource import GetResourceResult, ResourceOp
 from hub.application.resources.get_resource_operation import GetResourceOperationResult
 from hub.application.resources.list_resources import ListResourcesResult
 from hub.application.resources.reader import ResourceReader
-from hub.application.shared.errors import ledger_unavailable, resource_not_found
+from hub.application.shared.errors import resource_not_found
 from hub.domain.resources.resource import ResourceStatus
 from hub.infra.persistence.models.resources import Operation, ResourceSecret
 from hub.infra.persistence.models.resources import Resource as ResourceRow
@@ -25,19 +24,16 @@ class SQLAlchemyResourceReader(ResourceReader):
     async def has_active_resources_for_environment(
         self, *, project_id: UUID, environment_id: UUID
     ) -> bool:
-        try:
-            resource_id = await self._session.scalar(
-                select(ResourceRow.id)
-                .where(
-                    ResourceRow.project_id == project_id,
-                    ResourceRow.environment_id == environment_id,
-                    ResourceRow.status != "deleted",
-                )
-                .limit(1)
+        resource_id = await self._session.scalar(
+            select(ResourceRow.id)
+            .where(
+                ResourceRow.project_id == project_id,
+                ResourceRow.environment_id == environment_id,
+                ResourceRow.status != "deleted",
             )
-            return resource_id is not None
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+            .limit(1)
+        )
+        return resource_id is not None
 
     async def list_resources(
         self,
@@ -47,99 +43,85 @@ class SQLAlchemyResourceReader(ResourceReader):
         *,
         status: ResourceStatus | None = None,
     ) -> ListResourcesResult:
-        try:
-            operation = self._current_operations()
-            statement = select(
-                ResourceRow,
-                operation.c.operation_id,
-                operation.c.operation_status,
-            ).outerjoin(
-                operation,
-                and_(
-                    operation.c.resource_id == ResourceRow.id,
-                    operation.c.rank == 1,
-                ),
+        operation = self._current_operations()
+        statement = select(
+            ResourceRow,
+            operation.c.operation_id,
+            operation.c.operation_status,
+        ).outerjoin(
+            operation,
+            and_(
+                operation.c.resource_id == ResourceRow.id,
+                operation.c.rank == 1,
+            ),
+        )
+        statement = statement.where(ResourceRow.project_id == project_id)
+        if after is not None:
+            statement = statement.where(ResourceRow.id > after)
+        if status is not None:
+            statement = statement.where(ResourceRow.status == status.value)
+        rows = (await self._session.execute(statement.order_by(ResourceRow.id).limit(limit))).all()
+        return ListResourcesResult(
+            items=tuple(
+                self._resource_result(row, operation_id, operation_status)
+                for row, operation_id, operation_status in rows
             )
-            statement = statement.where(ResourceRow.project_id == project_id)
-            if after is not None:
-                statement = statement.where(ResourceRow.id > after)
-            if status is not None:
-                statement = statement.where(ResourceRow.status == status.value)
-            rows = (
-                await self._session.execute(statement.order_by(ResourceRow.id).limit(limit))
-            ).all()
-            return ListResourcesResult(
-                items=tuple(
-                    self._resource_result(row, operation_id, operation_status)
-                    for row, operation_id, operation_status in rows
-                )
-            )
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+        )
 
     async def find_resource(
         self, resource_id: UUID, *, project_id: UUID
     ) -> GetResourceResult | None:
-        try:
-            operation = self._current_operations()
-            row = (
-                await self._session.execute(
-                    select(ResourceRow, operation.c.operation_id, operation.c.operation_status)
-                    .outerjoin(
-                        operation,
-                        and_(operation.c.resource_id == ResourceRow.id, operation.c.rank == 1),
-                    )
-                    .where(ResourceRow.id == resource_id, ResourceRow.project_id == project_id)
+        operation = self._current_operations()
+        row = (
+            await self._session.execute(
+                select(ResourceRow, operation.c.operation_id, operation.c.operation_status)
+                .outerjoin(
+                    operation,
+                    and_(operation.c.resource_id == ResourceRow.id, operation.c.rank == 1),
                 )
-            ).one_or_none()
-            return None if row is None else self._resource_result(row[0], row[1], row[2])
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+                .where(ResourceRow.id == resource_id, ResourceRow.project_id == project_id)
+            )
+        ).one_or_none()
+        return None if row is None else self._resource_result(row[0], row[1], row[2])
 
     async def find_operation(
         self, operation_id: UUID, *, project_id: UUID
     ) -> GetResourceOperationResult | None:
-        try:
-            row = await self._session.scalar(
-                select(Operation)
-                .join(ResourceRow, ResourceRow.id == Operation.resource_id)
-                .where(Operation.id == operation_id, ResourceRow.project_id == project_id)
-            )
-            if row is None:
-                return None
-            return GetResourceOperationResult(
-                id=row.id,
-                resource_id=row.resource_id,
-                action=row.action,
-                status=row.status,
-                attempts=row.attempts,
-                next_attempt_at=row.next_attempt_at,
-                error_code=row.error_code,
-            )
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+        row = await self._session.scalar(
+            select(Operation)
+            .join(ResourceRow, ResourceRow.id == Operation.resource_id)
+            .where(Operation.id == operation_id, ResourceRow.project_id == project_id)
+        )
+        if row is None:
+            return None
+        return GetResourceOperationResult(
+            id=row.id,
+            resource_id=row.resource_id,
+            action=row.action,
+            status=row.status,
+            attempts=row.attempts,
+            next_attempt_at=row.next_attempt_at,
+            error_code=row.error_code,
+        )
 
     async def connection(
         self, *, project_id: UUID, resource_id: UUID
     ) -> ResourceConnectionSecret | None:
-        try:
-            resource = await self._session.scalar(
-                select(ResourceRow)
-                .where(ResourceRow.id == resource_id, ResourceRow.project_id == project_id)
-                .with_for_update(read=True)
-            )
-            if resource is None:
-                raise resource_not_found()
-            secret = await self._session.get(ResourceSecret, resource.id)
-            if secret is None:
-                return None
-            return ResourceConnectionSecret(
-                resource_id=resource.id,
-                ciphertext=secret.ciphertext,
-                key_id=secret.key_id,
-            )
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+        resource = await self._session.scalar(
+            select(ResourceRow)
+            .where(ResourceRow.id == resource_id, ResourceRow.project_id == project_id)
+            .with_for_update(read=True)
+        )
+        if resource is None:
+            raise resource_not_found()
+        secret = await self._session.get(ResourceSecret, resource.id)
+        if secret is None:
+            return None
+        return ResourceConnectionSecret(
+            resource_id=resource.id,
+            ciphertext=secret.ciphertext,
+            key_id=secret.key_id,
+        )
 
     @staticmethod
     def _current_operations() -> Subquery:

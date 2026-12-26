@@ -25,9 +25,6 @@ class LoginAttemptState:
 
 class UserRepository(ABC):
     @abstractmethod
-    async def username_exists(self, username: Username) -> bool: ...
-
-    @abstractmethod
     async def get_profile(self, user_id: UUID) -> tuple[str, str | None] | None: ...
 
     @abstractmethod

@@ -106,12 +106,13 @@ class AcceptBetaInvitationHandler:
         if invitation is None:
             raise IdentityValidationError("Beta invitation is invalid or expired")
         accepted = invitation.accept(now=datetime.now(UTC))
-        if await self._users.username_exists(invitation.username):
-            raise IdentityValidationError("Beta invitation is invalid or expired")
         user = User.register(
             uuid4(), invitation.username, accepted.accepted_at or datetime.now(UTC)
         )
-        user_id = await self._users.add(user, encoded_password)
+        try:
+            user_id = await self._users.add(user, encoded_password)
+        except IdentityValidationError as error:
+            raise IdentityValidationError("Beta invitation is invalid or expired") from error
         await self._invitations.save(accepted)
         return AcceptBetaInvitationResult(user_id=user_id, username=user.username.value)
 

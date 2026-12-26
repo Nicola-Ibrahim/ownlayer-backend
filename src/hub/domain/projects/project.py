@@ -120,10 +120,12 @@ class Project:
             raise DomainError("Environment must belong to this project.")
         if len(self.environments) >= 20:
             raise DomainError("Project cannot define more than 20 environments.")
-        if any(
-            current.id == environment.id or current.name == environment.name
-            for current in self.environments
-        ):
+        if any(current.name == environment.name for current in self.environments):
+            raise DomainError(
+                "An environment with this name already exists in the project.",
+                code="environment_name_conflict",
+            )
+        if any(current.id == environment.id for current in self.environments):
             raise DomainError("Project environment identity or name is already in use.")
         return replace(self, environments=(*self.environments, environment))
 

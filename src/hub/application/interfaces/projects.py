@@ -25,6 +25,9 @@ class ProjectRepository(ABC):
     async def get(self, project_id: UUID) -> Project | None: ...
 
     @abstractmethod
+    async def get_for_update(self, project_id: UUID) -> Project | None: ...
+
+    @abstractmethod
     async def get_by_name(self, organization_id: UUID, project_name: str) -> Project | None: ...
 
     @abstractmethod
@@ -34,9 +37,6 @@ class ProjectRepository(ABC):
     async def lock_environment_definition(
         self, *, project_id: UUID, environment_id: UUID
     ) -> None: ...
-
-    @abstractmethod
-    async def lock_environment_name(self, *, project_id: UUID, name: str) -> None: ...
 
     @abstractmethod
     async def add(self, project: Project) -> None: ...

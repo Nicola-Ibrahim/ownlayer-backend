@@ -252,6 +252,17 @@ def violation(module, target):
                 return False
             if module == "api.health.metrics_adapter" and other in {"dishka", "sqlalchemy"}:
                 return False
+        if module == "api.core.errors" and target in {
+            "shared.db.errors",
+            "shared.db.errors.DatabaseFailure",
+            "shared.db.errors.DatabaseUnavailable",
+            "shared.db.errors.DatabaseConcurrencyConflict",
+            "shared.db.errors.DatabaseUniqueViolation",
+            "shared.db.errors.DatabaseForeignKeyViolation",
+            "shared.db.errors.DatabaseCheckViolation",
+            "shared.db.errors.DatabaseIntegrityViolation",
+        }:
+            return False
         return (
             other
             in {
@@ -296,9 +307,9 @@ def test_source_import_contracts():
     assert not (SRC / "developers_hub").exists()
     assert not (SRC / "devops_hub").exists()
     assert not any((SRC / root).exists() for root in RETIRED_ROOTS)
-    assert not (SRC / "platform.py").exists(), (
-        "src/platform.py would shadow Python's platform module"
-    )
+    assert not (
+        SRC / "platform.py"
+    ).exists(), "src/platform.py would shadow Python's platform module"
     import platform
 
     assert SRC not in Path(platform.__file__).resolve().parents

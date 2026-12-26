@@ -4,7 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.source_control import (
@@ -14,7 +14,6 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
     SourceControlQueries,
 )
-from hub.application.shared.errors import ledger_unavailable
 from hub.application.source_control.connections.queries import (
     ListSourceControlConnectionsResult,
     SourceControlConnectionDetails,
@@ -41,84 +40,86 @@ class SQLAlchemySourceControlConnectionRepository(SourceControlConnectionReposit
     async def connect_source_control(
         self, *, integration: SourceControlConnection, now: datetime
     ) -> bool:
-        try:
-            row = await self.session.scalar(
-                select(SourceControlConnectionRow)
-                .where(
-                    SourceControlConnectionRow.id == integration.id,
-                    SourceControlConnectionRow.project_id == integration.project_id,
-                )
-                .with_for_update()
+        row = await self.session.scalar(
+            select(SourceControlConnectionRow)
+            .where(
+                SourceControlConnectionRow.id == integration.id,
+                SourceControlConnectionRow.project_id == integration.project_id,
             )
-            if row is None:
-                result = await self.session.execute(
-                    insert(SourceControlConnectionRow)
-                    .values(
-                        id=integration.id,
-                        project_id=integration.project_id,
-                        provider=integration.provider.value,
-                        account_login=integration.account_login,
-                        installation_id=integration.installation_id,
-                        account_id=integration.account_id,
-                        github_user_id=integration.github_user_id,
-                        github_user_login=integration.github_user_login,
-                        connected_by=integration.connected_by,
-                        connected=integration.connected,
-                        created_at=now,
+            .with_for_update()
+        )
+        if row is None:
+            try:
+                async with self.session.begin_nested():
+                    result = await self.session.execute(
+                        insert(SourceControlConnectionRow).values(
+                            id=integration.id,
+                            project_id=integration.project_id,
+                            provider=integration.provider.value,
+                            account_login=integration.account_login,
+                            installation_id=integration.installation_id,
+                            account_id=integration.account_id,
+                            github_user_id=integration.github_user_id,
+                            github_user_login=integration.github_user_login,
+                            connected_by=integration.connected_by,
+                            connected=integration.connected,
+                            created_at=now,
+                        )
                     )
-                    .on_conflict_do_nothing()
-                )
-                return bool(result.rowcount == 1)  # type: ignore[attr-defined]
-            if (
-                row.connected
-                or row.provider != integration.provider.value
-                or (row.account_id is not None and row.account_id != integration.account_id)
-            ):
-                return False
-            result = await self.session.execute(
-                update(SourceControlConnectionRow)
-                .where(
-                    SourceControlConnectionRow.id == integration.id,
-                    SourceControlConnectionRow.project_id == integration.project_id,
-                    SourceControlConnectionRow.connected.is_(False),
-                    SourceControlConnectionRow.provider == integration.provider.value,
-                    or_(
-                        SourceControlConnectionRow.account_id.is_(None),
-                        SourceControlConnectionRow.account_id == integration.account_id,
-                    ),
-                )
-                .values(
-                    account_login=integration.account_login,
-                    installation_id=integration.installation_id,
-                    account_id=integration.account_id,
-                    github_user_id=integration.github_user_id,
-                    github_user_login=integration.github_user_login,
-                    connected_by=integration.connected_by,
-                    connected=integration.connected,
-                    created_at=now,
-                )
-            )
+            except IntegrityError as error:
+                diagnostic = getattr(error.orig, "diag", None)
+                if getattr(diagnostic, "constraint_name", None) in {
+                    "uq_project_connector_account_id",
+                    "uq_project_connector_installation",
+                }:
+                    return False
+                raise
             return bool(result.rowcount == 1)  # type: ignore[attr-defined]
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+        if (
+            row.connected
+            or row.provider != integration.provider.value
+            or (row.account_id is not None and row.account_id != integration.account_id)
+        ):
+            return False
+        result = await self.session.execute(
+            update(SourceControlConnectionRow)
+            .where(
+                SourceControlConnectionRow.id == integration.id,
+                SourceControlConnectionRow.project_id == integration.project_id,
+                SourceControlConnectionRow.connected.is_(False),
+                SourceControlConnectionRow.provider == integration.provider.value,
+                or_(
+                    SourceControlConnectionRow.account_id.is_(None),
+                    SourceControlConnectionRow.account_id == integration.account_id,
+                ),
+            )
+            .values(
+                account_login=integration.account_login,
+                installation_id=integration.installation_id,
+                account_id=integration.account_id,
+                github_user_id=integration.github_user_id,
+                github_user_login=integration.github_user_login,
+                connected_by=integration.connected_by,
+                connected=integration.connected,
+                created_at=now,
+            )
+        )
+        return bool(result.rowcount == 1)  # type: ignore[attr-defined]
 
     async def disconnect_source_control(self, integration: SourceControlConnection) -> bool:
-        try:
-            result = await self.session.execute(
-                update(SourceControlConnectionRow)
-                .where(
-                    SourceControlConnectionRow.id == integration.id,
-                    SourceControlConnectionRow.project_id == integration.project_id,
-                    SourceControlConnectionRow.connected.is_(True),
-                )
-                .values(
-                    connected=integration.connected,
-                    installation_id=None,
-                )
+        result = await self.session.execute(
+            update(SourceControlConnectionRow)
+            .where(
+                SourceControlConnectionRow.id == integration.id,
+                SourceControlConnectionRow.project_id == integration.project_id,
+                SourceControlConnectionRow.connected.is_(True),
             )
-            return bool(result.rowcount == 1)  # type: ignore[attr-defined]
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+            .values(
+                connected=integration.connected,
+                installation_id=None,
+            )
+        )
+        return bool(result.rowcount == 1)  # type: ignore[attr-defined]
 
     async def get_source_control_connection(
         self, *, project_id: UUID, connector_id: UUID, for_update: bool = False

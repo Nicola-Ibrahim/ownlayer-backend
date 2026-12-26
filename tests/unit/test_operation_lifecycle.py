@@ -1,11 +1,12 @@
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
 from dishka import Provider, Scope, provide
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -19,8 +20,16 @@ from backend_settings import BackendSettings
 from identity.application.interfaces.sessions import SessionRepository
 from identity.contracts import IdentityFacade
 from identity.infra.persistence.repositories.sessions import SQLAlchemySessionRepository
+from shared.db.errors import (
+    DatabaseCheckViolation,
+    DatabaseConcurrencyConflict,
+    DatabaseFailure,
+    DatabaseForeignKeyViolation,
+    DatabaseUnavailable,
+    DatabaseUniqueViolation,
+)
 from shared.db.settings import DatabaseSettings
-from shared.db.unit_of_work import DatabaseUnavailable, SQLAlchemyUnitOfWork
+from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -107,7 +116,7 @@ def test_uow_rolls_back_on_operation_failures(failure_point):
     assert unit.committed is False
 
 
-def test_uow_translates_sqlalchemy_failure_and_records_rollback_failure():
+def test_uow_classifies_unexpected_sqlalchemy_failure_and_records_rollback_failure():
     failure = SQLAlchemyError("database detail")
     session = FakeSession(
         fail_commit=failure,
@@ -118,14 +127,58 @@ def test_uow_translates_sqlalchemy_failure_and_records_rollback_failure():
     async def action():
         return "result"
 
-    with pytest.raises(DatabaseUnavailable) as caught:
+    with pytest.raises(DatabaseFailure) as caught:
         asyncio.run(unit.run(action))
+    assert caught.value.code == "database_failure"
     assert caught.value.__cause__ is failure
     assert caught.value.__notes__ == [
         "Database rollback failed; the original failure was preserved."
     ]
     assert not hasattr(failure, "__notes__")
     assert "database detail" not in str(caught.value)
+    assert session.events == ["begin", "commit", "rollback"]
+
+
+def test_uow_classifies_invalidated_connection_as_unavailable():
+    failure = DBAPIError("INSERT", {}, RuntimeError("database detail"), connection_invalidated=True)
+    session = FakeSession(fail_commit=failure)
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
+
+    async def action():
+        return "result"
+
+    with pytest.raises(DatabaseUnavailable) as caught:
+        asyncio.run(unit.run(action))
+    assert caught.value.code == "database_unavailable"
+    assert "database detail" not in str(caught.value)
+    assert session.events == ["begin", "commit", "rollback"]
+
+
+@pytest.mark.parametrize(
+    ("sqlstate", "expected_type"),
+    [
+        ("23505", DatabaseUniqueViolation),
+        ("23503", DatabaseForeignKeyViolation),
+        ("23514", DatabaseCheckViolation),
+        ("40001", DatabaseConcurrencyConflict),
+        ("40P01", DatabaseConcurrencyConflict),
+    ],
+)
+def test_uow_uses_postgres_sqlstate_and_constraint_metadata(sqlstate, expected_type):
+    original = SimpleNamespace(
+        sqlstate=sqlstate,
+        diag=SimpleNamespace(constraint_name="uq_example"),
+    )
+    error = IntegrityError("INSERT", {}, original)
+    session = FakeSession(fail_commit=error)
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
+
+    async def action():
+        return "result"
+
+    with pytest.raises(expected_type) as caught:
+        asyncio.run(unit.run(action))
+    assert caught.value.details == {"sqlstate": sqlstate, "constraint": "uq_example"}
     assert session.events == ["begin", "commit", "rollback"]
 
 

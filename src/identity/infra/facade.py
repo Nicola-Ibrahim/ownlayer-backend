@@ -50,7 +50,8 @@ from shared.authorization.interfaces import (
     AuthorizationUnavailable,
 )
 from shared.authorization.models import AuthorizationRequest
-from shared.db.unit_of_work import DatabaseUnavailable, SQLAlchemyUnitOfWork
+from shared.db.errors import DatabaseFailure, DatabaseUnavailable
+from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.mediator import Command, HandlerRegistry, Mediator, Query
 from shared.result import Result
 
@@ -62,6 +63,7 @@ _EXPECTED_ERRORS = (
     SessionAuthenticationRejected,
     IdentityValidationError,
     IdentityUnavailable,
+    DatabaseFailure,
     AuthorizationDenied,
     AuthorizationUnavailable,
 )

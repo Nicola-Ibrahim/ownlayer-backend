@@ -5,14 +5,13 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.resources import (
     ResourceRepository,
     ResourceRequestReplay,
 )
-from hub.application.shared.errors import ledger_unavailable, resource_not_found
+from hub.application.shared.errors import resource_not_found
 from hub.domain.resources.capacity import Capacity, ResourceAdmission
 from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
@@ -35,6 +34,7 @@ from hub.infra.persistence.resource_mapping import (
     resource_operation_from_row,
     resource_row_from_state,
 )
+from shared.db.errors import DatabaseFailure
 
 
 class SQLAlchemyResourceRepository(ResourceRepository):
@@ -79,27 +79,22 @@ class SQLAlchemyResourceRepository(ResourceRepository):
     async def replay_request(
         self, *, project_id: UUID, actor_id: UUID, route: str, key: IdempotencyKey
     ) -> ResourceRequestReplay | None:
-        try:
-            prior = await self._session.scalar(
-                select(IdempotencyRecord).where(
-                    IdempotencyRecord.user_id == actor_id,
-                    IdempotencyRecord.project_id == project_id,
-                    IdempotencyRecord.route == route,
-                    IdempotencyRecord.key == key.value,
-                )
+        prior = await self._session.scalar(
+            select(IdempotencyRecord).where(
+                IdempotencyRecord.user_id == actor_id,
+                IdempotencyRecord.project_id == project_id,
+                IdempotencyRecord.route == route,
+                IdempotencyRecord.key == key.value,
             )
-            if prior is None:
-                return None
-            operation = await self._session.get(Operation, prior.operation_id)
-            return ResourceRequestReplay(
-                request_hash=prior.request_hash,
-                resource_id=prior.resource_id,
-                operation=(
-                    resource_operation_from_row(operation) if operation is not None else None
-                ),
-            )
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
+        )
+        if prior is None:
+            return None
+        operation = await self._session.get(Operation, prior.operation_id)
+        return ResourceRequestReplay(
+            request_hash=prior.request_hash,
+            resource_id=prior.resource_id,
+            operation=(resource_operation_from_row(operation) if operation is not None else None),
+        )
 
     async def get_for_update(
         self, *, resource_id: UUID, project_id: UUID, shared_lock: bool = False
@@ -165,32 +160,23 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         await self._session.flush()
 
     async def add_resource(self, resource: DomainResource) -> None:
-        try:
-            self._session.add(resource_row_from_state(resource))
-            await self._session.flush()
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
+        self._session.add(resource_row_from_state(resource))
+        await self._session.flush()
 
     async def add_operation(self, operation: ResourceOperation, *, created_at: datetime) -> None:
-        try:
-            self._session.add(operation_row_from_state(operation, created_at=created_at))
-            await self._session.flush()
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
+        self._session.add(operation_row_from_state(operation, created_at=created_at))
+        await self._session.flush()
 
     async def reserve_capacity(self, resource: DomainResource) -> None:
-        try:
-            self._session.add(
-                Reservation(
-                    resource_id=resource.id,
-                    cpu_millis=resource.specification.cpu_millis,
-                    memory_bytes=resource.specification.memory_bytes,
-                    storage_bytes=resource.specification.storage_bytes,
-                )
+        self._session.add(
+            Reservation(
+                resource_id=resource.id,
+                cpu_millis=resource.specification.cpu_millis,
+                memory_bytes=resource.specification.memory_bytes,
+                storage_bytes=resource.specification.storage_bytes,
             )
-            await self._session.flush()
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
+        )
+        await self._session.flush()
 
     async def record_idempotent_request(
         self,
@@ -202,22 +188,19 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         key: IdempotencyKey,
         request_hash: str,
     ) -> None:
-        try:
-            self._session.add(
-                IdempotencyRecord(
-                    user_id=actor_id,
-                    project_id=resource.project_id,
-                    route=route,
-                    key=key.value,
-                    request_hash=request_hash,
-                    resource_id=resource.id,
-                    operation_id=operation_id,
-                    created_at=resource.created_at,
-                )
+        self._session.add(
+            IdempotencyRecord(
+                user_id=actor_id,
+                project_id=resource.project_id,
+                route=route,
+                key=key.value,
+                request_hash=request_hash,
+                resource_id=resource.id,
+                operation_id=operation_id,
+                created_at=resource.created_at,
             )
-            await self._session.flush()
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
+        )
+        await self._session.flush()
 
     async def lock_admission(
         self,
@@ -226,93 +209,90 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         resource: DomainResource,
     ) -> ResourceAdmission:
         """Lock and return project, environment, and capacity facts for domain admission."""
-        try:
-            registration = await self._session.scalar(
-                select(ProjectRow).where(ProjectRow.id == project_id)
+        registration = await self._session.scalar(
+            select(ProjectRow).where(ProjectRow.id == project_id)
+        )
+        environment = await self._session.scalar(
+            select(ProjectEnvironmentRow)
+            .where(
+                ProjectEnvironmentRow.id == resource.environment_id,
+                ProjectEnvironmentRow.project_id == project_id,
             )
-            environment = await self._session.scalar(
-                select(ProjectEnvironmentRow)
-                .where(
-                    ProjectEnvironmentRow.id == resource.environment_id,
-                    ProjectEnvironmentRow.project_id == project_id,
-                )
-                .with_for_update(read=True)
+            .with_for_update(read=True)
+        )
+        quota_keys = sorted(
+            (("project", str(project_id)), ("target", resource.specification.target_id))
+        )
+        budgets: dict[tuple[str, str], QuotaBudget | None] = {}
+        for scope, scope_id in quota_keys:
+            budget = await self._session.scalar(
+                select(QuotaBudget)
+                .where(QuotaBudget.scope == scope, QuotaBudget.scope_id == scope_id)
+                .with_for_update()
             )
-            quota_keys = sorted(
-                (("project", str(project_id)), ("target", resource.specification.target_id))
-            )
-            budgets: dict[tuple[str, str], QuotaBudget | None] = {}
-            for scope, scope_id in quota_keys:
-                budget = await self._session.scalar(
-                    select(QuotaBudget)
-                    .where(QuotaBudget.scope == scope, QuotaBudget.scope_id == scope_id)
-                    .with_for_update()
-                )
-                budgets[(scope, scope_id)] = budget
+            budgets[(scope, scope_id)] = budget
 
-            async def usage_for(scope: str, scope_id: str) -> Capacity:
-                filters = (
-                    (ResourceRow.project_id == project_id,)
-                    if scope == "project"
-                    else (ResourceRow.target_id == resource.specification.target_id,)
-                )
-                totals = (
-                    await self._session.execute(
-                        select(
-                            func.count(ResourceRow.id),
-                            func.coalesce(func.sum(Reservation.cpu_millis), 0),
-                            func.coalesce(func.sum(Reservation.memory_bytes), 0),
-                            func.coalesce(func.sum(Reservation.storage_bytes), 0),
-                        )
-                        .select_from(Reservation)
-                        .join(ResourceRow, ResourceRow.id == Reservation.resource_id)
-                        .where(Reservation.released_at.is_(None), *filters)
-                    )
-                ).one()
-                # PostgreSQL widens SUM(bigint) to NUMERIC and psycopg returns a
-                # Decimal. The persisted quantities are integral bytes, so
-                # normalize the projection before constructing the domain value.
-                return Capacity(*(int(total) for total in totals))
-
-            project_budget = budgets[("project", str(project_id))]
-            target_budget = budgets[("target", resource.specification.target_id)]
-            project_usage = await usage_for("project", str(project_id))
-            target_usage = await usage_for("target", resource.specification.target_id)
-            accepted_at = await self._session.scalar(select(func.clock_timestamp()))
-            if not isinstance(accepted_at, datetime) or accepted_at.tzinfo is None:
-                raise ledger_unavailable()
-            return ResourceAdmission(
-                project_id=project_id,
-                environment_id=resource.environment_id,
-                target_id=resource.specification.target_id,
-                project_usage=project_usage,
-                project_exists=registration is not None,
-                environment_exists=environment is not None,
-                environment_maximum_lifetime_seconds=(
-                    environment.maximum_lifetime_seconds if environment is not None else None
-                ),
-                project_limit=(
-                    Capacity(
-                        project_budget.max_resources,
-                        project_budget.max_cpu_millis,
-                        project_budget.max_memory_bytes,
-                        project_budget.max_storage_bytes,
-                    )
-                    if project_budget is not None
-                    else None
-                ),
-                target_usage=target_usage,
-                target_limit=(
-                    Capacity(
-                        target_budget.max_resources,
-                        target_budget.max_cpu_millis,
-                        target_budget.max_memory_bytes,
-                        target_budget.max_storage_bytes,
-                    )
-                    if target_budget is not None
-                    else None
-                ),
-                accepted_at=accepted_at.astimezone(UTC),
+        async def usage_for(scope: str, scope_id: str) -> Capacity:
+            filters = (
+                (ResourceRow.project_id == project_id,)
+                if scope == "project"
+                else (ResourceRow.target_id == resource.specification.target_id,)
             )
-        except SQLAlchemyError as exc:
-            raise ledger_unavailable() from exc
+            totals = (
+                await self._session.execute(
+                    select(
+                        func.count(ResourceRow.id),
+                        func.coalesce(func.sum(Reservation.cpu_millis), 0),
+                        func.coalesce(func.sum(Reservation.memory_bytes), 0),
+                        func.coalesce(func.sum(Reservation.storage_bytes), 0),
+                    )
+                    .select_from(Reservation)
+                    .join(ResourceRow, ResourceRow.id == Reservation.resource_id)
+                    .where(Reservation.released_at.is_(None), *filters)
+                )
+            ).one()
+            # PostgreSQL widens SUM(bigint) to NUMERIC and psycopg returns a
+            # Decimal. The persisted quantities are integral bytes, so
+            # normalize the projection before constructing the domain value.
+            return Capacity(*(int(total) for total in totals))
+
+        project_budget = budgets[("project", str(project_id))]
+        target_budget = budgets[("target", resource.specification.target_id)]
+        project_usage = await usage_for("project", str(project_id))
+        target_usage = await usage_for("target", resource.specification.target_id)
+        accepted_at = await self._session.scalar(select(func.clock_timestamp()))
+        if not isinstance(accepted_at, datetime) or accepted_at.tzinfo is None:
+            raise DatabaseFailure(details={"operation": "read_database_time"})
+        return ResourceAdmission(
+            project_id=project_id,
+            environment_id=resource.environment_id,
+            target_id=resource.specification.target_id,
+            project_usage=project_usage,
+            project_exists=registration is not None,
+            environment_exists=environment is not None,
+            environment_maximum_lifetime_seconds=(
+                environment.maximum_lifetime_seconds if environment is not None else None
+            ),
+            project_limit=(
+                Capacity(
+                    project_budget.max_resources,
+                    project_budget.max_cpu_millis,
+                    project_budget.max_memory_bytes,
+                    project_budget.max_storage_bytes,
+                )
+                if project_budget is not None
+                else None
+            ),
+            target_usage=target_usage,
+            target_limit=(
+                Capacity(
+                    target_budget.max_resources,
+                    target_budget.max_cpu_millis,
+                    target_budget.max_memory_bytes,
+                    target_budget.max_storage_bytes,
+                )
+                if target_budget is not None
+                else None
+            ),
+            accepted_at=accepted_at.astimezone(UTC),
+        )

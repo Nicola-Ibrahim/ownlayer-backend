@@ -1,12 +1,12 @@
 """Map durable onboarding rows to and from the domain aggregate."""
 
-from hub.application.shared.errors import ledger_unavailable
 from hub.domain.hosting.blueprint import (
     SUPPORTED_FASTAPI_VPS_POSTGRESQL,
     HostingBlueprintParameters,
 )
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.infra.persistence.models.onboarding import ProjectOnboardingRow
+from shared.db.errors import DatabaseFailure
 
 
 def onboarding_values(onboarding: ProjectOnboarding) -> dict[str, object]:
@@ -74,7 +74,7 @@ def onboarding_from_row(row: ProjectOnboardingRow) -> ProjectOnboarding:
         or row.development_server_id is None
         or row.production_server_id is None
     ):
-        raise ledger_unavailable()
+        raise DatabaseFailure(details={"operation": "reconstruct_project_onboarding"})
     data = row.parameters
     parameters = HostingBlueprintParameters(
         service_id=row.service_id,

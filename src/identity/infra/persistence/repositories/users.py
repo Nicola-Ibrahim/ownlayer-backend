@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from identity.application.interfaces.users import (
@@ -16,6 +17,7 @@ from identity.application.interfaces.users import (
 )
 from identity.domain.authentication.login_throttle import LoginThrottle
 from identity.domain.authentication.password_setup import PasswordSetup
+from identity.domain.errors import IdentityValidationError
 from identity.domain.user.profile import DisplayName
 from identity.domain.user.user import User
 from identity.domain.user.username import Username
@@ -36,11 +38,6 @@ class SQLAlchemyUserRepository(UserRepository):
         if row is None:
             return None
         return row.username, row.display_name
-
-    async def username_exists(self, username: Username) -> bool:
-        return (
-            await self._session.scalar(select(UserRow.id).where(UserRow.username == username.value))
-        ) is not None
 
     async def get_credentials_by_username(self, username: Username) -> UserCredentials | None:
         row = await self._session.scalar(select(UserRow).where(UserRow.username == username.value))
@@ -128,7 +125,13 @@ class SQLAlchemyUserRepository(UserRepository):
         row = self._row_from_user(user)
         row.password_hash = password_hash
         self._session.add(row)
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as error:
+            diagnostic = getattr(error.orig, "diag", None)
+            if getattr(diagnostic, "constraint_name", None) == "uq_users_username":
+                raise IdentityValidationError("Username is already registered") from error
+            raise
         return row.id
 
     async def save(self, user: User) -> None:

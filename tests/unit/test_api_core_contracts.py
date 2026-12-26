@@ -10,7 +10,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
 from api.core.dependencies import Credentials
-from api.core.errors import APIError, handle_api_error, handle_validation_error
+from api.core.errors import (
+    APIError,
+    handle_api_error,
+    handle_application_error,
+    handle_validation_error,
+)
 from api.core.middlewares.request_boundary import request_boundary
 from api.core.pagination import (
     decode_cursor,
@@ -21,6 +26,7 @@ from api.core.pagination import (
 from api.core.schemas import Contract
 from api.settings.config import BrowserCookiePolicy
 from shared.authorization.credentials import RequestCredentials
+from shared.db.errors import DatabaseFailure, DatabaseUnavailable, DatabaseUniqueViolation
 
 
 @pytest.mark.parametrize("value", ["", "-", "e30", "A" * 513])
@@ -74,6 +80,34 @@ def test_validation_details_hide_inputs_and_unknown_property_names():
         {"location": ["body"], "code": "extra_forbidden"},
     ]
     assert "private" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [
+        (DatabaseUnavailable(), 503, "database_unavailable"),
+        (
+            DatabaseUniqueViolation(details={"constraint": "uq_private"}),
+            409,
+            "database_unique_violation",
+        ),
+        (DatabaseFailure(details={"sqlstate": "XX000"}), 500, "internal_error"),
+    ],
+)
+def test_database_failures_have_safe_http_translations(failure, status, code):
+    app = FastAPI()
+    app.middleware("http")(request_boundary)
+    app.add_exception_handler(DatabaseFailure, handle_application_error)
+
+    @app.get("/")
+    async def fail():
+        raise failure
+
+    response = TestClient(app, raise_server_exceptions=False).get("/")
+
+    assert response.status_code == status
+    assert response.json()["code"] == code
+    assert "uq_private" not in response.text
 
 
 def test_authenticated_request_identity_does_not_depend_on_legacy_project_header():

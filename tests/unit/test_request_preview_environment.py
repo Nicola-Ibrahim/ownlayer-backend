@@ -188,6 +188,7 @@ def configured(state="open", commit="a" * 40):
             (),
             {
                 "get": store.get_project,
+                "get_for_update": store.get_project,
                 "lock_environment_definition": store.lock_environment_definition,
             },
         )(),

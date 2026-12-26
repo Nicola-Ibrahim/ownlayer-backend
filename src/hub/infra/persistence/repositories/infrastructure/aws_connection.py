@@ -43,7 +43,7 @@ class SQLAlchemyAwsCustomerConnectionRepository(AwsCustomerConnectionRepository)
                 verified_at=connection.verified_at,
                 verified_account_id=connection.verified_account_id,
             )
-            .on_conflict_do_nothing()
+            .on_conflict_do_nothing(index_elements=[AwsCustomerConnectionRow.id])
             .returning(AwsCustomerConnectionRow.id)
         )
         return result.scalar_one_or_none() is not None

@@ -56,16 +56,9 @@ class CreateProjectEnvironmentHandler:
                 "invalid_environment_name", "Environment name is invalid", kind="invalid"
             ) from error
 
-        await self._projects.lock_environment_name(project_id=command.project_id, name=name.value)
-        project = await self._projects.get(command.project_id)
+        project = await self._projects.get_for_update(command.project_id)
         if project is None:
             raise HubApplicationError("project_not_found", "Project not found", kind="not_found")
-        if any(environment.name == name for environment in project.environments):
-            raise HubApplicationError(
-                "environment_name_conflict",
-                "An environment with this name already exists in the project",
-                kind="conflict",
-            )
         lifetime = EnvironmentLifetime(command.lifetime)
         environment = Environment(
             id=uuid4(),
@@ -77,6 +70,12 @@ class CreateProjectEnvironmentHandler:
         try:
             updated = project.add_environment(environment)
         except DomainError as error:
+            if error.code == "environment_name_conflict":
+                raise HubApplicationError(
+                    error.code,
+                    "An environment with this name already exists in the project",
+                    kind="conflict",
+                ) from error
             raise HubApplicationError(
                 "invalid_environment", "Environment cannot be added to this project", kind="invalid"
             ) from error

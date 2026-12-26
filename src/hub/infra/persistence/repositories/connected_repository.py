@@ -2,11 +2,9 @@ from uuid import UUID
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.source_control import ConnectedRepositoryRepository
-from hub.application.shared.errors import ledger_unavailable
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.repository_access import RepositoryAccess
@@ -35,61 +33,60 @@ class SQLAlchemyConnectedRepositoryRepository(ConnectedRepositoryRepository):
         return tuple(self._repository_from_row(row) for row in rows)
 
     async def connect_repository(self, repository: ConnectedRepository) -> bool:
-        try:
-            row = await self.session.scalar(
-                select(RepositoryRow)
-                .where(
-                    RepositoryRow.project_id == repository.project_id,
-                    RepositoryRow.provider == repository.provider.value,
-                    RepositoryRow.provider_repository_id == repository.provider_repository_id,
-                )
-                .with_for_update()
+        row = await self.session.scalar(
+            select(RepositoryRow)
+            .where(
+                RepositoryRow.project_id == repository.project_id,
+                RepositoryRow.provider == repository.provider.value,
+                RepositoryRow.provider_repository_id == repository.provider_repository_id,
             )
-            if row is None:
-                result = await self.session.execute(
-                    insert(RepositoryRow)
-                    .values(
-                        id=repository.id,
-                        project_id=repository.project_id,
-                        connector_id=repository.connection_id,
-                        provider=repository.provider.value,
-                        provider_repository_id=repository.provider_repository_id,
-                        slug=repository.slug.value,
-                        web_url=repository.web_url,
-                        default_branch=repository.default_branch,
-                        connected=repository.connected,
-                        connected_at=func.now(),
-                    )
-                    .on_conflict_do_nothing()
-                )
-                return bool(result.rowcount == 1)  # type: ignore[attr-defined]
-            if (
-                row.id != repository.id
-                or row.connector_id != repository.connection_id
-                or row.connected
-            ):
-                return False
+            .with_for_update()
+        )
+        if row is None:
             result = await self.session.execute(
-                update(RepositoryRow)
-                .where(
-                    RepositoryRow.id == repository.id,
-                    RepositoryRow.project_id == repository.project_id,
-                    RepositoryRow.connector_id == repository.connection_id,
-                    RepositoryRow.provider == repository.provider.value,
-                    RepositoryRow.provider_repository_id == repository.provider_repository_id,
-                    RepositoryRow.connected.is_(False),
-                )
+                insert(RepositoryRow)
                 .values(
+                    id=repository.id,
+                    project_id=repository.project_id,
+                    connector_id=repository.connection_id,
+                    provider=repository.provider.value,
+                    provider_repository_id=repository.provider_repository_id,
                     slug=repository.slug.value,
                     web_url=repository.web_url,
                     default_branch=repository.default_branch,
                     connected=repository.connected,
                     connected_at=func.now(),
                 )
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        RepositoryRow.project_id,
+                        RepositoryRow.provider,
+                        RepositoryRow.provider_repository_id,
+                    ]
+                )
             )
             return bool(result.rowcount == 1)  # type: ignore[attr-defined]
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+        if row.id != repository.id or row.connector_id != repository.connection_id or row.connected:
+            return False
+        result = await self.session.execute(
+            update(RepositoryRow)
+            .where(
+                RepositoryRow.id == repository.id,
+                RepositoryRow.project_id == repository.project_id,
+                RepositoryRow.connector_id == repository.connection_id,
+                RepositoryRow.provider == repository.provider.value,
+                RepositoryRow.provider_repository_id == repository.provider_repository_id,
+                RepositoryRow.connected.is_(False),
+            )
+            .values(
+                slug=repository.slug.value,
+                web_url=repository.web_url,
+                default_branch=repository.default_branch,
+                connected=repository.connected,
+                connected_at=func.now(),
+            )
+        )
+        return bool(result.rowcount == 1)  # type: ignore[attr-defined]
 
     async def get_repository_state(
         self, *, project_id: UUID, repository_id: UUID
@@ -200,16 +197,13 @@ class SQLAlchemyConnectedRepositoryRepository(ConnectedRepositoryRepository):
     async def find_repositories_by_provider_id(
         self, *, provider_repository_id: str
     ) -> tuple[ConnectedRepository, ...]:
-        try:
-            rows = await self.session.scalars(
-                select(RepositoryRow).where(
-                    RepositoryRow.provider == SourceControlProvider.GITHUB.value,
-                    RepositoryRow.provider_repository_id == provider_repository_id,
-                )
+        rows = await self.session.scalars(
+            select(RepositoryRow).where(
+                RepositoryRow.provider == SourceControlProvider.GITHUB.value,
+                RepositoryRow.provider_repository_id == provider_repository_id,
             )
-            return tuple(self._repository_from_row(row) for row in rows)
-        except SQLAlchemyError as error:
-            raise ledger_unavailable() from error
+        )
+        return tuple(self._repository_from_row(row) for row in rows)
 
     @staticmethod
     def _repository_from_row(row: RepositoryRow) -> ConnectedRepository:

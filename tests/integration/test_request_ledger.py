@@ -13,6 +13,10 @@ from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
 from hub.application.messages.resources import ResourceOperationRequested
+from hub.application.projects.create_environment import (
+    CreateProjectEnvironmentCommand,
+    CreateProjectEnvironmentHandler,
+)
 from hub.application.projects.register_project import (
     RegisterProjectCommand,
     RegisterProjectHandler,
@@ -364,6 +368,123 @@ def test_concurrent_project_registration_serializes_by_project_name(postgres_eng
                 )
             ).all()
             assert len(budgets) == 1
+    finally:
+        asyncio.run(database.dispose())
+
+
+def test_project_unique_constraint_maps_duplicate_create_and_rename(postgres_engine):
+    _user_id, organization_id = seed_identity(postgres_engine)
+    database = async_engine_for(postgres_engine)
+    first = Project.create(
+        project_id=uuid4(),
+        organization_id=organization_id,
+        name=ProjectName("unique-project"),
+    )
+    second = Project.create(
+        project_id=uuid4(),
+        organization_id=organization_id,
+        name=ProjectName("unique-project"),
+    )
+
+    async def insert(project):
+        async with AsyncSession(database) as session, session.begin():
+            await SQLAlchemyProjectRepository(session).add(project)
+
+    async def create_conflict():
+        try:
+            await insert(second)
+        except HubApplicationError as error:
+            return error
+        raise AssertionError("duplicate project creation should fail")
+
+    async def scenario():
+        await insert(first)
+        created_conflict = await create_conflict()
+        assert created_conflict.code == "project_exists"
+
+        other = Project.create(
+            project_id=uuid4(),
+            organization_id=organization_id,
+            name=ProjectName("rename-source"),
+        )
+        await insert(other)
+        try:
+            async with AsyncSession(database) as session, session.begin():
+                repository = SQLAlchemyProjectRepository(session)
+                loaded = await repository.get_for_update(other.id)
+                assert loaded is not None
+                await repository.save(loaded.rename(ProjectName("unique-project")))
+        except HubApplicationError as error:
+            assert error.code == "project_name_conflict"
+        else:
+            raise AssertionError("duplicate project rename should fail")
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(database.dispose())
+
+
+def test_concurrent_project_creation_relies_on_unique_constraint(postgres_engine):
+    _user_id, organization_id = seed_identity(postgres_engine)
+    database = async_engine_for(postgres_engine)
+
+    async def insert(project_id):
+        project = Project.create(
+            project_id=project_id,
+            organization_id=organization_id,
+            name=ProjectName("simultaneous-project"),
+        )
+        try:
+            async with AsyncSession(database) as session, session.begin():
+                await SQLAlchemyProjectRepository(session).add(project)
+            return "created"
+        except HubApplicationError as error:
+            return error.code
+
+    async def scenario():
+        outcomes = await asyncio.gather(insert(uuid4()), insert(uuid4()))
+        assert outcomes.count("created") == 1
+        assert outcomes.count("project_exists") == 1
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        asyncio.run(database.dispose())
+
+
+def test_concurrent_project_aggregate_changes_preserve_both_environments(postgres_engine):
+    _user_id, organization_id = seed_identity(postgres_engine)
+    project = Project.create(
+        project_id=uuid4(),
+        organization_id=organization_id,
+        name=ProjectName("aggregate-concurrency"),
+    )
+    database = async_engine_for(postgres_engine)
+
+    async def create_environment(name):
+        async with AsyncSession(database) as session, session.begin():
+            return await CreateProjectEnvironmentHandler(
+                SQLAlchemyProjectRepository(session)
+            ).execute(CreateProjectEnvironmentCommand(project_id=project.id, name=name))
+
+    async def scenario():
+        async with AsyncSession(database) as session, session.begin():
+            await SQLAlchemyProjectRepository(session).add(project)
+        results = await asyncio.gather(
+            create_environment("development"), create_environment("production")
+        )
+        assert {result.name for result in results} == {"development", "production"}
+        async with AsyncSession(database) as session:
+            loaded = await SQLAlchemyProjectRepository(session).get(project.id)
+            assert loaded is not None
+            assert {environment.name.value for environment in loaded.environments} == {
+                "development",
+                "production",
+            }
+
+    try:
+        asyncio.run(scenario())
     finally:
         asyncio.run(database.dispose())
 

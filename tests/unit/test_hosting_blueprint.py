@@ -958,6 +958,7 @@ def _selection_fixture():
     )
     projects = AsyncMock()
     projects.get.return_value = project
+    projects.get_for_update.return_value = project
     services = AsyncMock()
     services.get.return_value = service
     integrations = AsyncMock()

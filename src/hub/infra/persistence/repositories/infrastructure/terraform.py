@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -165,7 +165,12 @@ class SQLAlchemyTerraformRunRepository(TerraformRunRepository):
         result = await self._session.execute(
             insert(TerraformRunRow)
             .values(**_run_values(run))
-            .on_conflict_do_nothing()
+            .on_conflict_do_nothing(
+                index_elements=[TerraformRunRow.organization_id, TerraformRunRow.stack_id],
+                index_where=text(
+                    "status IN ('pending', 'running', 'planned', 'approved', 'applying')"
+                ),
+            )
             .returning(TerraformRunRow.id)
         )
         return result.scalar_one_or_none() is not None

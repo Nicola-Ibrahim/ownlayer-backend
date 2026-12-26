@@ -180,15 +180,15 @@ class RequestPreviewEnvironmentHandler:
                 "Only an open pull request can create a preview environment",
                 kind="conflict",
             )
-        await self._projects.lock_environment_definition(
-            project_id=command.project_id,
-            environment_id=command.environment_definition_id,
-        )
-        project = await self._projects.get(command.project_id)
+        project = await self._projects.get_for_update(command.project_id)
         if project is None:
             raise HubApplicationError(
                 "project_not_found", "Project was not found", kind="not_found"
             )
+        await self._projects.lock_environment_definition(
+            project_id=command.project_id,
+            environment_id=command.environment_definition_id,
+        )
         definition = next(
             (item for item in project.environments if item.id == command.environment_definition_id),
             None,

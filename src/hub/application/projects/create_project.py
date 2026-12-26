@@ -76,10 +76,6 @@ class CreateProjectHandler:
             organization_id=command.organization_id,
             name=ProjectName(command.name),
         )
-        await self._projects.lock_registration(command.organization_id, project.name.value)
-        current = await self._projects.get_by_name(command.organization_id, project.name.value)
-        if current is not None:
-            raise HubApplicationError("project_exists", "Project already exists", kind="conflict")
         await self._projects.add(project)
         await self._memberships.save_membership(
             ProjectMembership(self._principal.user_id, project.id, ProjectRole.ADMIN)

@@ -375,7 +375,7 @@ class DeliveryScheduler:
         self.scenario = scenario
 
     async def schedule(self, message, *, available_at=None):
-        assert isinstance(message, (BuildExecutionRequested, DeploymentExecutionRequested))
+        assert isinstance(message, BuildExecutionRequested | DeploymentExecutionRequested)
         self.scenario.scheduled_delivery = (
             message.build_id
             if isinstance(message, BuildExecutionRequested)

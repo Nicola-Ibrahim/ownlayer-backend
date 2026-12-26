@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.projects.get_project import GetProjectResult, ProjectEnvironmentResult
-from hub.application.shared.errors import HubApplicationError, resource_not_found
+from hub.application.shared.errors import resource_not_found
 from hub.domain.projects.project import ProjectName
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
@@ -26,18 +26,10 @@ class UpdateProjectHandler:
         self.repository = repository
 
     async def execute(self, command: UpdateProjectCommand) -> GetProjectResult:
-        current = await self.repository.get(command.project_id)
+        current = await self.repository.get_for_update(command.project_id)
         if current is None:
             raise resource_not_found()
         project = current.rename(ProjectName(command.name))
-        await self.repository.lock_registration(project.organization_id, project.name.value)
-        conflicting = await self.repository.get_by_name(project.organization_id, project.name.value)
-        if conflicting is not None and conflicting.id != project.id:
-            raise HubApplicationError(
-                "project_name_conflict",
-                "Project name already exists in this organization",
-                kind="conflict",
-            )
         if not await self.repository.save(project):
             raise resource_not_found()
         return GetProjectResult(

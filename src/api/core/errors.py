@@ -16,6 +16,15 @@ from shared.authorization.interfaces import (
     AuthorizationDenied,
     AuthorizationUnavailable,
 )
+from shared.db.errors import (
+    DatabaseCheckViolation,
+    DatabaseConcurrencyConflict,
+    DatabaseFailure,
+    DatabaseForeignKeyViolation,
+    DatabaseIntegrityViolation,
+    DatabaseUnavailable,
+    DatabaseUniqueViolation,
+)
 from shared.result import Failure
 
 APPLICATION_ERRORS = (
@@ -28,6 +37,7 @@ APPLICATION_ERRORS = (
     IdentityValidationError,
     AuthenticationRequired,
     DomainError,
+    DatabaseFailure,
 )
 
 
@@ -130,6 +140,18 @@ def application_error(exc: Exception) -> APIError:
             return APIError(401, "authentication_required", "A valid browser session is required")
         case IdentityUnavailable() | IdentityServiceUnavailable():
             return APIError(503, exc.code, exc.message)
+        case DatabaseUnavailable():
+            return APIError(503, exc.code, exc.message)
+        case (
+            DatabaseConcurrencyConflict()
+            | DatabaseUniqueViolation()
+            | DatabaseForeignKeyViolation()
+            | DatabaseCheckViolation()
+            | DatabaseIntegrityViolation()
+        ):
+            return APIError(409, exc.code, exc.message)
+        case DatabaseFailure():
+            return APIError(500, "internal_error", "The request could not be completed")
         case AuthorizationUnavailable():
             return APIError(
                 503, "authorization_unavailable", "Authorization is temporarily unavailable"
