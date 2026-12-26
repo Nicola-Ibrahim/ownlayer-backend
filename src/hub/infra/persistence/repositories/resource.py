@@ -263,6 +263,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         accepted_at = await self._session.scalar(select(func.clock_timestamp()))
         if not isinstance(accepted_at, datetime) or accepted_at.tzinfo is None:
             raise DatabaseFailure(details={"operation": "read_database_time"})
+        accepted_at = accepted_at.astimezone(UTC)
         return ResourceAdmission(
             project_id=project_id,
             environment_id=resource.environment_id,

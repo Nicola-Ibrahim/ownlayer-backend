@@ -78,7 +78,6 @@ class PreviewEnvironmentRequest(Contract):
     repository_id: UUID
     environment_definition_id: UUID
     pull_request_number: int = Field(gt=0)
-    request_id: UUID
     build_target_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,99}$")
     dockerfile_path: str = Field(default="Dockerfile", min_length=1, max_length=255)
     build_context: str = Field(default=".", min_length=1, max_length=255)

@@ -167,10 +167,11 @@ def test_membership_administration_enforces_role_project_and_admin_retention(pos
         assert member.get(route).status_code == 200
         members = admin.get(route)
         assert "no-store" in members.headers["cache-control"]
-        assert {item["user_id"] for item in members.json()} == {str(admin_id), str(member_id)}
+        member_items = members.json()["items"]
+        assert {item["user_id"] for item in member_items} == {str(admin_id), str(member_id)}
         assert admin.delete(f"{route}/{member_id}", headers=headers).status_code == 204
         assert member.get(route).status_code == 403
-        assert len(admin.get(route).json()) == 1
+        assert len(admin.get(route).json()["items"]) == 1
 
 
 def test_concurrent_admin_demotion_retains_one_active_project_admin(postgres_engine):

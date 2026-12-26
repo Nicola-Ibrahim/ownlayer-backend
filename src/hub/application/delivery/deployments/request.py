@@ -5,10 +5,6 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from hub.application.delivery.request_idempotency import (
-    delivery_request_fingerprint,
-    require_matching_fingerprint,
-)
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
@@ -19,6 +15,7 @@ from hub.application.interfaces.projects import ProjectRepository
 from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
+from hub.domain.delivery.build import Build
 from hub.domain.delivery.deployment import Deployment, DeploymentStatus
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -122,7 +119,6 @@ class RequestPreviewDeploymentHandler:
         self._principal = principal
 
     async def execute(self, command: RequestPreviewDeploymentCommand) -> DeploymentAccepted:
-        fingerprint = delivery_request_fingerprint(command)
         existing = await self._deployments.find_idempotent_request(
             project_id=command.project_id,
             requester_id=self._principal.user_id,
@@ -130,7 +126,14 @@ class RequestPreviewDeploymentHandler:
             key=command.idempotency_key,
         )
         if existing is not None:
-            require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+            build = await self._builds.get_in_project(
+                project_id=command.project_id, build_id=command.build_id
+            )
+            if build is None:
+                raise HubApplicationError(
+                    "build_not_found", "Build was not found", kind="not_found"
+                )
+            self._require_matching_request(existing.deployment, build, command)
             return deployment_accepted(existing.deployment, replayed=True)
 
         project = await self._projects.get(command.project_id)
@@ -307,6 +310,18 @@ class RequestPreviewDeploymentHandler:
             target_id=target.id,
             capacity=target.capacity,
         )
+        # A concurrent request with this key may have committed while this
+        # transaction waited for the shared capacity lock. Resolve replay
+        # before checking capacity, since the accepted request already owns it.
+        existing = await self._deployments.find_idempotent_request(
+            project_id=command.project_id,
+            requester_id=self._principal.user_id,
+            kind="preview",
+            key=command.idempotency_key,
+        )
+        if existing is not None:
+            self._require_matching_request(existing.deployment, build, command)
+            return deployment_accepted(existing.deployment, replayed=True)
         capacity.require_available(specification.resources)
         deployment = Deployment.request(
             deployment_id=uuid4(),
@@ -336,10 +351,9 @@ class RequestPreviewDeploymentHandler:
             requester_id=self._principal.user_id,
             kind="preview",
             key=command.idempotency_key,
-            request_fingerprint=fingerprint,
         )
         if persisted.replayed:
-            require_matching_fingerprint(persisted.request_fingerprint, fingerprint)
+            self._require_matching_request(persisted.deployment, build, command)
             return deployment_accepted(persisted.deployment, replayed=True)
         if not await self._environments.save(updated_instance):
             raise HubApplicationError(
@@ -356,3 +370,48 @@ class RequestPreviewDeploymentHandler:
             available_at=now,
         )
         return deployment_accepted(persisted.deployment)
+
+    @staticmethod
+    def _require_matching_request(
+        deployment: Deployment,
+        build: Build,
+        command: RequestPreviewDeploymentCommand,
+    ) -> None:
+        environment_id = deployment.environment_id or deployment.project_environment_id
+        specification = deployment.specification
+        matches = (
+            deployment.project_id == command.project_id
+            and deployment.build_id == command.build_id
+            and environment_id == command.environment_id
+            and specification.target_id == command.target_id
+        )
+        if build.service_configuration is None:
+            public_variables = tuple(
+                sorted(
+                    (item.name, item.public_value)
+                    for item in specification.environment
+                    if item.public_value is not None
+                )
+            )
+            requested_variables = tuple(
+                sorted((item.name, item.public_value) for item in command.environment)
+            )
+            matches = (
+                matches
+                and specification.service_name == command.service_name
+                and specification.port == command.port
+                and specification.health_check.path == command.health_check_path
+                and specification.health_check.timeout_seconds
+                == command.health_check_timeout_seconds
+                and specification.resources.cpu_millis == command.cpu_millis
+                and specification.resources.memory_bytes == command.memory_bytes
+                and public_variables == requested_variables
+            )
+        elif command.environment:
+            matches = False
+        if not matches:
+            raise HubApplicationError(
+                "idempotency_conflict",
+                "Idempotency key was already used for a different deployment request",
+                kind="conflict",
+            )

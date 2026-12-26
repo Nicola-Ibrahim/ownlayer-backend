@@ -68,6 +68,7 @@ def upgrade() -> None:
         postgresql_where=sa.text("request_key IS NOT NULL"),
     )
 
+    op.create_unique_constraint("uq_build_project_identity", "builds", ["project_id", "id"])
     op.create_table(
         "build_retry_requests",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -160,6 +161,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("workflow_action_requests")
     op.drop_table("build_retry_requests")
+    op.drop_constraint("uq_build_project_identity", "builds", type_="unique")
     op.drop_index("uq_deployments_request_key", table_name="deployments")
     op.drop_constraint("request_idempotency_state", "deployments", type_="check")
     op.drop_constraint("fk_deployments_requester_id_users", "deployments", type_="foreignkey")

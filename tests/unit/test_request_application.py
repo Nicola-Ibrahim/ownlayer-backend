@@ -125,9 +125,6 @@ class FakePlatformLedgerRepository:
         self.calls.append(("get_for_update", project_id))
         return self.domain_project
 
-    async def lock_environment_definition(self, *, project_id, environment_id):
-        self.calls.append(("lock_environment_definition", project_id, environment_id))
-
     async def add(self, project):
         self.calls.append(("add", project))
         self.domain_project = project
@@ -145,9 +142,6 @@ class FakePlatformLedgerRepository:
 
     async def initialize_target_quota(self, target_id, capacity):
         self.calls.append(("initialize_target_quota", target_id, capacity))
-
-    async def lock_registration(self, organization_id, project_name):
-        self.calls.append(("lock_registration", organization_id, project_name))
 
     async def get_by_name(self, organization_id, project_name):
         self.calls.append(("get_by_name", organization_id, project_name))
@@ -356,10 +350,9 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        self.assertEqual(repository.calls[0], ("lock_registration", ORGANIZATION_ID, "demo"))
-        self.assertEqual(repository.calls[1], ("get_by_name", ORGANIZATION_ID, "demo"))
-        self.assertEqual(repository.calls[2][0], "add")
-        self.assertEqual(repository.calls[2][1].name.value, "demo")
+        self.assertEqual(repository.calls[0], ("get_by_name", ORGANIZATION_ID, "demo"))
+        self.assertEqual(repository.calls[1][0], "add")
+        self.assertEqual(repository.calls[1][1].name.value, "demo")
 
     async def test_repeated_registration_preserves_project_and_environment_ids(self) -> None:
         repository = FakePlatformLedgerRepository()

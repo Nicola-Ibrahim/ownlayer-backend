@@ -222,7 +222,9 @@ def test_environment_preview_collections_batch_association_queries(lookup: str) 
     else:
         reconstructed = asyncio.run(
             repository.preview_instances_for_pull_request(
-                repository_id=uuid4(), pull_request_number=123
+                project_id=instances[0].project_id,
+                repository_id=uuid4(),
+                pull_request_number=123,
             )
         )
 

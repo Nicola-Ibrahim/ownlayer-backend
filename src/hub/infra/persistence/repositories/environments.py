@@ -37,12 +37,6 @@ class SQLAlchemyEnvironmentInstanceRepository(
             raise DatabaseFailure(details={"operation": "read_database_time"})
         return value
 
-    async def lock_request(self, *, project_id: UUID, instance_id: UUID) -> None:
-        lock_key = f"environment-preview:{project_id}:{instance_id}"
-        await self._session.execute(
-            select(func.pg_advisory_xact_lock(func.hashtextextended(lock_key, 0)))
-        )
-
     async def get(self, *, project_id: UUID, instance_id: UUID) -> EnvironmentInstance | None:
         row = await self._session.scalar(
             select(EnvironmentInstanceRow).where(
@@ -168,12 +162,13 @@ class SQLAlchemyEnvironmentInstanceRepository(
         return await reconstruct_environment_instances(self._session, rows)
 
     async def preview_instances_for_pull_request(
-        self, *, repository_id: UUID, pull_request_number: int
+        self, *, project_id: UUID, repository_id: UUID, pull_request_number: int
     ) -> tuple[EnvironmentInstance, ...]:
         rows = tuple(
             await self._session.scalars(
                 select(EnvironmentInstanceRow)
                 .where(
+                    EnvironmentInstanceRow.project_id == project_id,
                     EnvironmentInstanceRow.source_repository_id == repository_id,
                     EnvironmentInstanceRow.pull_request_number == pull_request_number,
                     EnvironmentInstanceRow.status.in_(

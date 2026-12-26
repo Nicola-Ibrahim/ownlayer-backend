@@ -3155,18 +3155,12 @@
             "format": "uuid",
             "title": "Repository Id",
             "type": "string"
-          },
-          "request_id": {
-            "format": "uuid",
-            "title": "Request Id",
-            "type": "string"
           }
         },
         "required": [
           "repository_id",
           "environment_definition_id",
           "pull_request_number",
-          "request_id",
           "build_target_id"
         ],
         "title": "PreviewEnvironmentRequest",

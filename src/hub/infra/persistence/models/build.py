@@ -136,11 +136,11 @@ class BuildRow(Base):
             name="service_configuration_state",
         ),
         CheckConstraint(
-            "(requester_id IS NULL AND request_key IS NULL AND request_fingerprint IS NULL) OR "
-            "(requester_id IS NOT NULL AND request_key IS NOT NULL "
-            "AND request_fingerprint IS NOT NULL)",
+            "(requester_id IS NULL AND request_key IS NULL) OR "
+            "(requester_id IS NOT NULL AND request_key IS NOT NULL)",
             name="request_idempotency_state",
         ),
+        UniqueConstraint("project_id", "id", name="uq_build_project_identity"),
         UniqueConstraint("project_id", "repository_id", "id", name="uq_build_scope_identity"),
         UniqueConstraint(
             "repository_id", "external_workflow_run_id", name="uq_builds_repository_external_run"
@@ -173,7 +173,6 @@ class BuildRow(Base):
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
     )
     request_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     target_id: Mapped[str] = mapped_column(String(100))
     execution_strategy: Mapped[str] = mapped_column(
         String(32), default="hub_managed", server_default="hub_managed"
@@ -214,7 +213,11 @@ class BuildRetryRequestRow(Base):
             name="fk_build_retry_request_build",
         ),
         UniqueConstraint(
-            "project_id", "requester_id", "build_id", "request_key", name="request_key"
+            "project_id",
+            "requester_id",
+            "build_id",
+            "request_key",
+            name="uq_build_retry_requests_request_key",
         ),
     )
 
@@ -223,7 +226,6 @@ class BuildRetryRequestRow(Base):
     build_id: Mapped[UUID] = mapped_column()
     requester_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     request_key: Mapped[str] = mapped_column(String(128))
-    request_fingerprint: Mapped[str] = mapped_column(String(64))
     generation: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 

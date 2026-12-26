@@ -186,16 +186,18 @@ class DeploymentStore:
         return self.stores.idempotent.get((project_id, requester_id, kind, key))
 
     async def add_idempotent_request(
-        self, *, deployment, requester_id, kind, key, request_fingerprint
+        self, *, deployment, requester_id, kind, key, request_fingerprint=None
     ):
         scope = (deployment.project_id, requester_id, kind, key)
         existing = self.stores.idempotent.get(scope)
         if existing is not None:
             return existing
         self.stores.added.append(deployment)
-        accepted = DeploymentRequestAttempt(deployment, request_fingerprint, False)
+        accepted = DeploymentRequestAttempt(
+            deployment, False, request_fingerprint=request_fingerprint
+        )
         self.stores.idempotent[scope] = DeploymentRequestAttempt(
-            deployment, request_fingerprint, True
+            deployment, True, request_fingerprint=request_fingerprint
         )
         return accepted
 
@@ -259,6 +261,35 @@ def test_repeated_deployment_request_replays_without_duplicate_side_effects():
     assert len(stores.added) == 1
     assert len(stores.scheduled) == 1
     assert stores.environment_repository.instance.deployment_ids == (first.deployment_id,)
+
+
+def test_concurrent_replay_resolves_after_capacity_lock_before_capacity_check():
+    project, instance, build, target = configured()
+    handler, stores = handler_for(project, instance, build, target)
+    request = command(project, instance, build, target)
+    accepted = asyncio.run(handler.execute(request))
+    original_instance = instance
+    stores.environment_repository.instance = original_instance
+    stores.deployment_repository.capacity = DeploymentCapacity(
+        target.capacity.resources, 0, 0, target.capacity
+    )
+    original_find = stores.deployment_repository.find_idempotent_request
+    find_count = 0
+
+    async def miss_until_capacity_lock(**kwargs):
+        nonlocal find_count
+        find_count += 1
+        if find_count == 1:
+            return None
+        return await original_find(**kwargs)
+
+    stores.deployment_repository.find_idempotent_request = miss_until_capacity_lock
+    replay = asyncio.run(handler.execute(request))
+
+    assert replay.replayed
+    assert replay.deployment_id == accepted.deployment_id
+    assert len(stores.added) == 1
+    assert len(stores.scheduled) == 1
 
 
 def test_deployment_idempotency_key_rejects_a_different_payload():

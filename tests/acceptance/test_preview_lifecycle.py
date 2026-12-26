@@ -125,15 +125,10 @@ class PreviewScenario:
         self.build_scheduled: list[tuple] = []
         self.deployment_scheduled: list[tuple] = []
         self.resource_scheduled: list[tuple] = []
-        self.preview_request_locks: list[tuple] = []
 
     def observed_at(self) -> datetime:
         self.clock_ticks += 1
         return self.now + timedelta(seconds=self.clock_ticks)
-
-    async def lock_environment_definition(self, *, project_id, environment_id):
-        assert project_id == self.project_id
-        assert environment_id == self.definition_id
 
     async def get(self, project_id, **identifiers):
         if not identifiers:
@@ -145,6 +140,7 @@ class PreviewScenario:
                 environment.id,
             ):
                 return None
+
             return environment
         if "repository_id" in identifiers:
             build = self.build
@@ -167,6 +163,23 @@ class PreviewScenario:
         ):
             return None
         return deployment
+
+    async def get_for_update(self, project_id):
+        return self.project if project_id == self.project_id else None
+
+    async def preview_instances_for_pull_request(
+        self, *, project_id, repository_id, pull_request_number
+    ):
+        environment = self.environment
+        if (
+            environment is None
+            or environment.project_id != project_id
+            or environment.source_repository_id != repository_id
+            or environment.pull_request_number != pull_request_number
+            or environment.status is EnvironmentInstanceStatus.DELETED
+        ):
+            return ()
+        return (environment,)
 
     async def get_repository_state(self, *, project_id, repository_id):
         assert (project_id, repository_id) == (self.project_id, self.repository_id)
@@ -222,9 +235,6 @@ class PreviewScenario:
 
     async def current_time(self):
         return self.observed_at()
-
-    async def lock_request(self, *, project_id, instance_id):
-        self.preview_request_locks.append((project_id, instance_id))
 
     async def lock_build_capacity(self, *, target_id, capacity):
         assert target_id == self.build_target.id
@@ -495,7 +505,6 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         repository_id=scenario.repository_id,
         environment_definition_id=scenario.definition_id,
         pull_request_number=12,
-        request_id=uuid4(),
         build_target_id=scenario.build_target.id,
         database_version="16",
         deployment=PreviewDeploymentInput(
@@ -645,7 +654,6 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
         repository_id=scenario.repository_id,
         environment_definition_id=scenario.definition_id,
         pull_request_number=12,
-        request_id=uuid4(),
         build_target_id=scenario.build_target.id,
     )
     external_call = asyncio.run(request_preview.prepare_external(command))

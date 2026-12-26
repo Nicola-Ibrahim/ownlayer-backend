@@ -91,6 +91,7 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
             candidates: list[EnvironmentCleanupCandidate] = []
             for repository in repositories:
                 instances = await environments.preview_instances_for_pull_request(
+                    project_id=repository.project_id,
                     repository_id=repository.id,
                     pull_request_number=pull_request_number,
                 )

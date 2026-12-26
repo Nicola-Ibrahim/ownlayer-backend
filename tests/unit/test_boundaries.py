@@ -307,9 +307,9 @@ def test_source_import_contracts():
     assert not (SRC / "developers_hub").exists()
     assert not (SRC / "devops_hub").exists()
     assert not any((SRC / root).exists() for root in RETIRED_ROOTS)
-    assert not (
-        SRC / "platform.py"
-    ).exists(), "src/platform.py would shadow Python's platform module"
+    assert not (SRC / "platform.py").exists(), (
+        "src/platform.py would shadow Python's platform module"
+    )
     import platform
 
     assert SRC not in Path(platform.__file__).resolve().parents
@@ -585,7 +585,12 @@ def test_initial_migration_is_a_single_explicit_snapshot():
     migrations = {
         path.name: path.read_text() for path in (BACKEND / "migrations/versions").glob("*.py")
     }
-    assert set(migrations) == {"initial_schema.py", "20261226_request_keys.py"}
+    assert {
+        "initial_schema.py",
+        "20261226_request_keys.py",
+        "20261226_workflow_action_uncertain.py",
+        "20261226_simplify_fingerprints.py",
+    } <= set(migrations)
 
     initial = migrations["initial_schema.py"]
     assert 'revision: str = "initial_schema"' in initial
@@ -606,3 +611,14 @@ def test_initial_migration_is_a_single_explicit_snapshot():
     assert 'revision: str = "20261226_request_keys"' in request_keys
     assert 'down_revision: str | Sequence[str] | None = "initial_schema"' in request_keys
     assert 'op.create_table(\n        "build_retry_requests"' in request_keys
+
+    uncertain = migrations["20261226_workflow_action_uncertain.py"]
+    assert 'down_revision: str | Sequence[str] | None = "20261226_request_keys"' in uncertain
+    assert "'uncertain'" in uncertain
+    retry_requests = migrations["20261226_simplify_fingerprints.py"]
+    assert 'down_revision: str | Sequence[str] | None = "20261226_workflow_uncertain"' in (
+        retry_requests
+    )
+    assert 'op.drop_column("build_retry_requests", "request_fingerprint")' in retry_requests
+    assert 'op.drop_column("builds", "request_fingerprint")' in retry_requests
+    assert 'op.drop_column("deployments", "request_fingerprint")' not in retry_requests

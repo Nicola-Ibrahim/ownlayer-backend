@@ -103,14 +103,6 @@ class SelectHostingBlueprintHandler:
         project = await self._projects.get_for_update(command.project_id)
         if project is None:
             raise HubApplicationError("project_not_found", "Project not found", kind="not_found")
-        await self._projects.lock_environment_definition(
-            project_id=command.project_id,
-            environment_id=command.development_environment_id,
-        )
-        await self._projects.lock_environment_definition(
-            project_id=command.project_id,
-            environment_id=command.production_environment_id,
-        )
         service = await self._services.get(project_id=project.id, service_id=command.service_id)
         if service is None:
             raise HubApplicationError("service_not_found", "Service not found", kind="not_found")

@@ -44,16 +44,6 @@ class SQLAlchemyProjectRepository(ProjectRepository, GetProjectReader, ListProje
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def lock_registration(self, organization_id: UUID, project_name: str) -> None:
-        """Serialize creation for the tenant-scoped project name in this transaction."""
-        await self._session.execute(
-            select(
-                func.pg_advisory_xact_lock(
-                    func.hashtextextended(f"{organization_id}:{project_name}", 0)
-                )
-            )
-        )
-
     async def get(self, project_id: UUID) -> Project | None:
         row = await self._session.get(ProjectRow, project_id)
         return await self._reconstruct(row)
@@ -66,12 +56,10 @@ class SQLAlchemyProjectRepository(ProjectRepository, GetProjectReader, ListProje
 
     async def get_by_name(self, organization_id: UUID, project_name: str) -> Project | None:
         row = await self._session.scalar(
-            select(ProjectRow)
-            .where(
+            select(ProjectRow).where(
                 ProjectRow.organization_id == organization_id,
                 ProjectRow.name == project_name,
             )
-            .with_for_update()
         )
         return None if row is None else await self.get(row.id)
 
@@ -83,22 +71,13 @@ class SQLAlchemyProjectRepository(ProjectRepository, GetProjectReader, ListProje
         )
         return int(count or 0)
 
-    async def lock_environment_definition(self, *, project_id: UUID, environment_id: UUID) -> None:
-        await self._session.execute(
-            select(ProjectEnvironmentRow.id)
-            .where(
-                ProjectEnvironmentRow.project_id == project_id,
-                ProjectEnvironmentRow.id == environment_id,
-            )
-            .with_for_update()
-        )
-
     async def add(self, project: Project) -> None:
         try:
-            self._session.add(self._project_row(project))
-            await self._session.flush()
-            self._session.add_all(self._environment_rows(project))
-            await self._session.flush()
+            async with self._session.begin_nested():
+                self._session.add(self._project_row(project))
+                await self._session.flush()
+                self._session.add_all(self._environment_rows(project))
+                await self._session.flush()
         except IntegrityError as error:
             self._raise_integrity_error(error, creating=True)
 

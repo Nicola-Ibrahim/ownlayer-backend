@@ -112,7 +112,6 @@ class RequestPreviewEnvironmentCommand(BaseModel, Command[PreviewEnvironmentAcce
     repository_id: UUID
     environment_definition_id: UUID
     pull_request_number: int = Field(gt=0)
-    request_id: UUID
     build_target_id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,99}$")
     dockerfile_path: str = Field(default="Dockerfile", min_length=1, max_length=255)
     build_context: str = Field(default=".", min_length=1, max_length=255)
@@ -172,23 +171,17 @@ class RequestPreviewEnvironmentHandler:
         command: RequestPreviewEnvironmentCommand,
         provider_result: ResolvedPreviewSource,
     ) -> PreviewEnvironmentAccepted:
-        if provider_result.state != "open" or provider_result.pull_request_number != (
-            command.pull_request_number
-        ):
+        if provider_result.pull_request_number != command.pull_request_number:
             raise HubApplicationError(
-                "pull_request_not_open",
-                "Only an open pull request can create a preview environment",
-                kind="conflict",
+                "pull_request_not_found",
+                "The resolved pull request does not match the request",
+                kind="not_found",
             )
         project = await self._projects.get_for_update(command.project_id)
         if project is None:
             raise HubApplicationError(
                 "project_not_found", "Project was not found", kind="not_found"
             )
-        await self._projects.lock_environment_definition(
-            project_id=command.project_id,
-            environment_id=command.environment_definition_id,
-        )
         definition = next(
             (item for item in project.environments if item.id == command.environment_definition_id),
             None,
@@ -207,30 +200,51 @@ class RequestPreviewEnvironmentHandler:
             )
         assert definition.maximum_lifetime_seconds is not None
         source_revision = SourceRevision(provider_result.head_commit_sha)
-        instance_id = self._environment_id(command)
+        instance_id = self._environment_id(command, source_revision)
         build_id = uuid5(instance_id, "immutable-source-build")
-        await self._environments.lock_request(
-            project_id=command.project_id,
-            instance_id=instance_id,
-        )
         existing_instance = await self._environments.get(
             project_id=command.project_id,
             instance_id=instance_id,
         )
-        existing_build = await self._builds.get(
-            project_id=command.project_id,
-            repository_id=command.repository_id,
-            build_id=build_id,
+        if existing_instance is None:
+            legacy_candidates = tuple(
+                instance
+                for instance in await self._environments.preview_instances_for_pull_request(
+                    project_id=command.project_id,
+                    repository_id=command.repository_id,
+                    pull_request_number=command.pull_request_number,
+                )
+                if instance.project_id == command.project_id
+                and instance.source_revision == source_revision
+            )
+            if len(legacy_candidates) > 1:
+                raise HubApplicationError(
+                    "preview_request_conflict",
+                    "Multiple existing previews match this pull request revision",
+                    kind="conflict",
+                )
+            if legacy_candidates:
+                existing_instance = legacy_candidates[0]
+        existing_build_id = (
+            existing_instance.build_id if existing_instance is not None else build_id
+        )
+        existing_build = (
+            await self._builds.get(
+                project_id=command.project_id,
+                repository_id=command.repository_id,
+                build_id=existing_build_id,
+            )
+            if existing_build_id is not None
+            else None
         )
         if existing_instance is not None or existing_build is not None:
             if (
                 existing_instance is None
                 or existing_build is None
                 or existing_instance.definition_id != definition.id
-                or existing_instance.build_id != build_id
+                or existing_instance.build_id != existing_build.id
                 or existing_instance.owner_id != self._principal.user_id
                 or existing_instance.source_repository_id != command.repository_id
-                or existing_instance.source_revision != source_revision
                 or existing_instance.database_version != command.database_version
                 or existing_instance.deployment_specification
                 != self._deployment_specification(
@@ -243,17 +257,24 @@ class RequestPreviewEnvironmentHandler:
                     now=existing_instance.created_at,
                     expires_at=existing_instance.expires_at,
                 )
-                or existing_build.source_revision != source_revision
                 or existing_build.dockerfile_path != command.dockerfile_path
                 or existing_build.build_context != command.build_context
                 or existing_build.architecture != command.architecture
+                or existing_build.target_id != command.build_target_id
             ):
                 raise HubApplicationError(
                     "preview_request_conflict",
-                    "This preview request identifier was already used",
+                    "This preview identity already has different deployment inputs",
                     kind="conflict",
                 )
             return self._accepted(existing_instance, existing_build, command.pull_request_number)
+
+        if provider_result.state != "open":
+            raise HubApplicationError(
+                "pull_request_not_open",
+                "Only an open pull request can create a preview environment",
+                kind="conflict",
+            )
 
         target = self._catalog.require_target(command.build_target_id)
         target.require(TargetCapability.IMAGE_BUILD)
@@ -341,11 +362,13 @@ class RequestPreviewEnvironmentHandler:
         return self._accepted(instance, build, command.pull_request_number)
 
     @staticmethod
-    def _environment_id(command: RequestPreviewEnvironmentCommand) -> UUID:
+    def _environment_id(
+        command: RequestPreviewEnvironmentCommand, source_revision: SourceRevision
+    ) -> UUID:
         return uuid5(
             NAMESPACE_URL,
             f"devhub-preview:{command.project_id}:{command.repository_id}:"
-            f"{command.pull_request_number}:{command.request_id}",
+            f"{command.pull_request_number}:{source_revision.commit_sha}",
         )
 
     def _deployment_specification(

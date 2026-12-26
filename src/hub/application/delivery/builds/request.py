@@ -5,10 +5,6 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.delivery.request_idempotency import (
-    delivery_request_fingerprint,
-    require_matching_fingerprint,
-)
 from hub.application.interfaces.delivery import BuildRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.services import ServiceRepository
@@ -78,14 +74,13 @@ class RequestBuildHandler:
         self.principal = principal
 
     async def execute(self, command: RequestBuildCommand) -> AcceptedBuild:
-        fingerprint = delivery_request_fingerprint(command)
         existing = await self.repository.find_idempotent_request(
             project_id=command.project_id,
             requester_id=self.principal.user_id,
             key=command.idempotency_key,
         )
         if existing is not None:
-            require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+            self._require_matching_request(existing.build, command)
             return self._accepted(existing.build, replayed=True)
 
         target = None
@@ -133,7 +128,7 @@ class RequestBuildHandler:
                 key=command.idempotency_key,
             )
             if existing is not None:
-                require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+                self._require_matching_request(existing.build, command)
                 return self._accepted(existing.build, replayed=True)
             capacity.require_available()
         now = await self.repository.current_time()
@@ -175,10 +170,9 @@ class RequestBuildHandler:
             build=build,
             requester_id=self.principal.user_id,
             key=command.idempotency_key,
-            request_fingerprint=fingerprint,
         )
         if persisted.replayed:
-            require_matching_fingerprint(persisted.request_fingerprint, fingerprint)
+            self._require_matching_request(persisted.build, command)
             return self._accepted(persisted.build, replayed=True)
         await self.outbox.schedule(
             BuildExecutionRequested(
@@ -189,6 +183,28 @@ class RequestBuildHandler:
             available_at=now,
         )
         return self._accepted(persisted.build, replayed=False)
+
+    @staticmethod
+    def _require_matching_request(build: Build, command: RequestBuildCommand) -> None:
+        matches = (
+            build.project_id == command.project_id
+            and build.repository_id == command.repository_id
+            and build.service_id == command.service_id
+            and build.source_revision.commit_sha == command.source_commit_sha
+            and build.architecture == command.architecture
+        )
+        if command.service_id is None:
+            matches = (
+                matches
+                and build.dockerfile_path == command.dockerfile_path
+                and build.build_context == command.build_context
+            )
+        if not matches:
+            raise HubApplicationError(
+                "idempotency_conflict",
+                "Idempotency key was already used for a different build request",
+                kind="conflict",
+            )
 
     @staticmethod
     def _accepted(build: Build, *, replayed: bool) -> AcceptedBuild:

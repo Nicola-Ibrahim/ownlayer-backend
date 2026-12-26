@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -98,21 +99,25 @@ class Store:
         self.instances = {}
         self.builds = {}
         self.scheduled = []
-        self.preview_request_locks = []
 
     async def get_project(self, project_id):
         return self.project if self.project.id == project_id else None
-
-    async def lock_environment_definition(self, *, project_id, environment_id):
-        assert self.project.id == project_id
-        assert any(item.id == environment_id for item in self.project.environments)
 
     async def get_environment(self, *, project_id, instance_id):
         instance = self.instances.get(instance_id)
         return instance if instance is not None and instance.project_id == project_id else None
 
-    async def lock_request(self, *, project_id, instance_id):
-        self.preview_request_locks.append((project_id, instance_id))
+    async def preview_instances_for_pull_request(
+        self, *, project_id, repository_id, pull_request_number
+    ):
+        return tuple(
+            instance
+            for instance in self.instances.values()
+            if instance.project_id == project_id
+            and instance.source_repository_id == repository_id
+            and instance.pull_request_number == pull_request_number
+            and instance.status is not EnvironmentInstanceStatus.DELETED
+        )
 
     async def add_environment(self, instance):
         self.instances[instance.id] = instance
@@ -189,7 +194,6 @@ def configured(state="open", commit="a" * 40):
             {
                 "get": store.get_project,
                 "get_for_update": store.get_project,
-                "lock_environment_definition": store.lock_environment_definition,
             },
         )(),
         environments=type(
@@ -198,7 +202,7 @@ def configured(state="open", commit="a" * 40):
             {
                 "get": store.get_environment,
                 "add": store.add_environment,
-                "lock_request": store.lock_request,
+                "preview_instances_for_pull_request": store.preview_instances_for_pull_request,
             },
         )(),
         builds=type(
@@ -224,7 +228,6 @@ def configured(state="open", commit="a" * 40):
         repository_id=uuid4(),
         environment_definition_id=environment_id,
         pull_request_number=42,
-        request_id=uuid4(),
         build_target_id=target.id,
     )
     return handler, command, github, store, database_requests
@@ -248,7 +251,6 @@ def test_preview_request_resolves_open_pull_request_and_schedules_exact_commit_b
     assert instance.status is EnvironmentInstanceStatus.REQUESTED
     assert build.status is BuildStatus.QUEUED
     assert store.scheduled == [(build.id, 1, NOW)]
-    assert store.preview_request_locks == [(command.project_id, accepted.environment_id)]
 
 
 def test_preview_request_atomically_includes_configured_postgres_resource():
@@ -357,7 +359,7 @@ def test_preview_rejects_database_and_deployment_on_different_targets_before_req
     assert store.builds == {}
 
 
-def test_preview_request_retry_with_same_request_id_replays_without_duplicate_build():
+def test_repeated_preview_for_same_source_replays_without_duplicate_build():
     handler, command, _github, store, _database_requests = configured()
     source = ResolvedPreviewSource(
         pull_request_number=42,
@@ -368,6 +370,31 @@ def test_preview_request_retry_with_same_request_id_replays_without_duplicate_bu
     second = asyncio.run(handler.persist_external(command, source))
 
     assert second == first
+    assert len(store.instances) == 1
+    assert len(store.builds) == 1
+    assert len(store.scheduled) == 1
+
+
+def test_preview_reuses_legacy_client_identified_environment_for_same_source():
+    handler, command, _github, store, _database_requests = configured()
+    source = ResolvedPreviewSource(
+        pull_request_number=42,
+        state="open",
+        head_commit_sha="a" * 40,
+    )
+    original = asyncio.run(handler.persist_external(command, source))
+    instance = store.instances.pop(original.environment_id)
+    build = store.builds.pop(original.build_id)
+    legacy_environment_id, legacy_build_id = uuid4(), uuid4()
+    store.instances[legacy_environment_id] = replace(
+        instance, id=legacy_environment_id, build_id=legacy_build_id
+    )
+    store.builds[legacy_build_id] = replace(build, id=legacy_build_id)
+
+    replay = asyncio.run(handler.persist_external(command, source))
+
+    assert replay.environment_id == legacy_environment_id
+    assert replay.build_id == legacy_build_id
     assert len(store.instances) == 1
     assert len(store.builds) == 1
     assert len(store.scheduled) == 1
@@ -385,24 +412,44 @@ def test_closed_pull_request_is_rejected_without_persisting_state():
     assert store.scheduled == []
 
 
-def test_same_request_id_cannot_be_reused_after_pull_request_head_changes():
+def test_changed_pull_request_head_creates_a_new_immutable_preview():
     handler, command, _github, store, _database_requests = configured()
     source = ResolvedPreviewSource(
         pull_request_number=42,
         state="open",
         head_commit_sha="a" * 40,
     )
-    asyncio.run(handler.persist_external(command, source))
+    first = asyncio.run(handler.persist_external(command, source))
     changed_source = source.model_copy(update={"head_commit_sha": "b" * 40})
 
-    with pytest.raises(HubApplicationError, match="already used"):
-        asyncio.run(handler.persist_external(command, changed_source))
+    changed = asyncio.run(handler.persist_external(command, changed_source))
 
+    assert changed.environment_id != first.environment_id
+    assert changed.build_id != first.build_id
+    assert changed.source_commit_sha == "b" * 40
+    assert len(store.instances) == 2
+    assert len(store.builds) == 2
+
+
+def test_closed_pull_request_replays_an_already_accepted_source_revision():
+    handler, command, _github, store, _database_requests = configured()
+    open_source = ResolvedPreviewSource(
+        pull_request_number=42,
+        state="open",
+        head_commit_sha="a" * 40,
+    )
+    accepted = asyncio.run(handler.persist_external(command, open_source))
+    closed_source = open_source.model_copy(update={"state": "closed"})
+
+    replay = asyncio.run(handler.persist_external(command, closed_source))
+
+    assert replay == accepted
     assert len(store.instances) == 1
     assert len(store.builds) == 1
+    assert len(store.scheduled) == 1
 
 
-def test_same_request_id_cannot_be_reused_with_different_database_dependency():
+def test_same_preview_identity_cannot_be_reused_with_different_database_dependency():
     handler, command, _github, store, database_requests = configured()
     first_command = command.model_copy(update={"database_version": "16"})
     source = ResolvedPreviewSource(
@@ -412,7 +459,7 @@ def test_same_request_id_cannot_be_reused_with_different_database_dependency():
     )
     asyncio.run(handler.persist_external(first_command, source))
 
-    with pytest.raises(HubApplicationError, match="already used"):
+    with pytest.raises(HubApplicationError, match="different deployment inputs"):
         asyncio.run(
             handler.persist_external(
                 command.model_copy(update={"database_version": "15"}),

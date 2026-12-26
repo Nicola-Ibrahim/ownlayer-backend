@@ -18,8 +18,6 @@ class EnvironmentInstanceRepository(ABC):
     async def current_time(self) -> datetime: ...
 
     @abstractmethod
-    async def lock_request(self, *, project_id: UUID, instance_id: UUID) -> None: ...
-
     @abstractmethod
     async def get(self, *, project_id: UUID, instance_id: UUID) -> EnvironmentInstance | None: ...
 
@@ -49,7 +47,7 @@ class EnvironmentInstanceRepository(ABC):
 
     @abstractmethod
     async def preview_instances_for_pull_request(
-        self, *, repository_id: UUID, pull_request_number: int
+        self, *, project_id: UUID, repository_id: UUID, pull_request_number: int
     ) -> tuple[EnvironmentInstance, ...]: ...
 
 

@@ -5,10 +5,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.delivery.request_idempotency import (
-    delivery_request_fingerprint,
-    require_matching_fingerprint,
-)
 from hub.application.interfaces.delivery import BuildRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
@@ -60,7 +56,6 @@ class RetryBuildHandler:
         self._principal = principal
 
     async def execute(self, command: RetryBuildCommand) -> BuildRetried:
-        fingerprint = delivery_request_fingerprint(command)
         existing = await self._repository.find_retry_request(
             project_id=command.project_id,
             build_id=command.build_id,
@@ -68,18 +63,30 @@ class RetryBuildHandler:
             key=command.idempotency_key,
         )
         if existing is not None:
-            require_matching_fingerprint(existing.request_fingerprint, fingerprint)
             return BuildRetried(
                 build_id=command.build_id,
                 status=BuildStatus.QUEUED,
                 generation=existing.generation,
                 replayed=True,
             )
-        build = await self._repository.get_in_project(
+        build = await self._repository.get_in_project_for_update(
             project_id=command.project_id, build_id=command.build_id
         )
         if build is None:
             raise HubApplicationError("build_not_found", "Build was not found", kind="not_found")
+        existing = await self._repository.find_retry_request(
+            project_id=command.project_id,
+            build_id=command.build_id,
+            requester_id=self._principal.user_id,
+            key=command.idempotency_key,
+        )
+        if existing is not None:
+            return BuildRetried(
+                build_id=command.build_id,
+                status=BuildStatus.QUEUED,
+                generation=existing.generation,
+                replayed=True,
+            )
         if build.execution_strategy is BuildExecutionStrategy.HUB_MANAGED:
             target = self._catalog.require_target(build.target_id)
             capacity = await self._repository.lock_build_capacity(
@@ -117,14 +124,12 @@ class RetryBuildHandler:
             build=retried,
             requester_id=self._principal.user_id,
             key=command.idempotency_key,
-            request_fingerprint=fingerprint,
         )
         if retry_attempt is None:
             raise HubApplicationError(
                 "build_changed", "Build state changed; retry the operation", kind="conflict"
             )
         if retry_attempt.replayed:
-            require_matching_fingerprint(retry_attempt.request_fingerprint, fingerprint)
             return BuildRetried(
                 build_id=command.build_id,
                 status=BuildStatus.QUEUED,

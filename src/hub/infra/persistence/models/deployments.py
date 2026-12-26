@@ -33,8 +33,7 @@ class DeploymentRow(Base):
         CheckConstraint(
             "(requester_id IS NULL AND request_kind IS NULL AND request_key IS NULL "
             "AND request_fingerprint IS NULL) OR "
-            "(requester_id IS NOT NULL AND request_kind IS NOT NULL AND request_key IS NOT NULL "
-            "AND request_fingerprint IS NOT NULL)",
+            "(requester_id IS NOT NULL AND request_kind IS NOT NULL AND request_key IS NOT NULL)",
             name="request_idempotency_state",
         ),
         CheckConstraint(

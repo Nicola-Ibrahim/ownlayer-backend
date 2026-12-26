@@ -47,7 +47,6 @@ class RegisterProjectHandler:
                 "invalid_registration", "Invalid project registration", kind="invalid"
             ) from error
 
-        await self.repository.lock_registration(command.organization_id, name.value)
         current = await self.repository.get_by_name(command.organization_id, name.value)
         if current is None:
             project = Project.register(
@@ -57,7 +56,25 @@ class RegisterProjectHandler:
                 environment_names=environment_names,
                 environment_ids=tuple(uuid4() for _ in environment_names),
             )
-            await self.repository.add(project)
+            try:
+                await self.repository.add(project)
+            except HubApplicationError as error:
+                if error.code != "project_exists":
+                    raise
+                current = await self.repository.get_by_name(command.organization_id, name.value)
+                if current is None:
+                    raise HubApplicationError(
+                        "project_registration_conflict",
+                        "Project registration changed concurrently",
+                        kind="conflict",
+                    ) from error
+                if {item.name for item in current.environments} != set(environment_names):
+                    raise HubApplicationError(
+                        "project_registration_conflict",
+                        "Project already exists with different environments",
+                        kind="conflict",
+                    ) from error
+                project = current
         else:
             if current.name != name or {item.name for item in current.environments} != set(
                 environment_names

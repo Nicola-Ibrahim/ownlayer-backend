@@ -330,10 +330,67 @@ def test_workflow_action_request_reservation_is_scoped_and_replayable(postgres_e
         assert replay.state == "completed"
         assert replay.run_id == "987654"
 
+        async with AsyncSession(database) as session, session.begin():
+            repository = SQLAlchemyWorkflowActionRequestRepository(session)
+            uncertain = await repository.reserve_workflow_action(
+                project_id=project_id,
+                repository_id=repository_id,
+                actor_id=user_id,
+                action="trigger",
+                idempotency_key="ambiguous-dispatch",
+                fingerprint="b" * 64,
+            )
+            assert uncertain.created and uncertain.state == "pending"
+            assert await repository.mark_workflow_action_uncertain(request_id=uncertain.id)
+        uncertain_replay = await reserve_key("ambiguous-dispatch", "b" * 64)
+        assert not uncertain_replay.created
+        assert uncertain_replay.state == "uncertain"
+        async with AsyncSession(database) as session, session.begin():
+            assert await SQLAlchemyWorkflowActionRequestRepository(
+                session
+            ).complete_workflow_action(request_id=uncertain_replay.id, run_id="987655")
+        resolved_replay = await reserve_key("ambiguous-dispatch", "b" * 64)
+        assert resolved_replay.state == "completed"
+        assert resolved_replay.run_id == "987655"
+
+        stale = await reserve_key("abandoned-dispatch", "c" * 64)
+        assert stale.created and stale.state == "pending"
+        async with AsyncSession(database) as session, session.begin():
+            await session.execute(
+                text(
+                    "UPDATE workflow_action_requests "
+                    "SET created_at = now() - interval '3 minutes' WHERE id = :request_id"
+                ),
+                {"request_id": stale.id},
+            )
+        recovered = await reserve_key("abandoned-dispatch", "c" * 64)
+        assert not recovered.created
+        assert recovered.state == "uncertain"
+        async with AsyncSession(database) as session, session.begin():
+            assert await SQLAlchemyWorkflowActionRequestRepository(session).reject_workflow_action(
+                request_id=recovered.id,
+                failure_code="workflow_not_found",
+                failure_kind="not_found",
+            )
+        resolved_rejection = await reserve_key("abandoned-dispatch", "c" * 64)
+        assert resolved_rejection.state == "rejected"
+        assert resolved_rejection.failure_code == "workflow_not_found"
+
+    async def reserve_key(key: str, fingerprint: str):
+        async with AsyncSession(database) as session, session.begin():
+            return await SQLAlchemyWorkflowActionRequestRepository(session).reserve_workflow_action(
+                project_id=project_id,
+                repository_id=repository_id,
+                actor_id=user_id,
+                action="trigger",
+                idempotency_key=key,
+                fingerprint=fingerprint,
+            )
+
     try:
         asyncio.run(scenario())
         with Session(postgres_engine) as session:
-            assert session.query(WorkflowActionRequestRow).count() == 1
+            assert session.query(WorkflowActionRequestRow).count() == 3
     finally:
         asyncio.run(database.dispose())
 
@@ -802,7 +859,7 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
                 assert operation is not None and operation.resource_id == accepted.resource_id
                 assert resource.current_operation is not None
                 assert resource.current_operation.id == accepted.id
-                assert resource.current_operation.status == accepted.status.value
+                assert resource.current_operation.status == accepted.status
                 empty_resources = await reader.list_resources(project_ids[1], None, 20)
                 assert empty_resources.items == ()
 
@@ -975,6 +1032,7 @@ def test_lease_starts_after_quota_lock_wait(postgres_engine):
                 async with lock_holder.begin():
                     accepted_at = await lock_holder.scalar(select(func.clock_timestamp()))
                     assert accepted_at is not None
+                    accepted_at = accepted_at.astimezone(UTC)
                     old_expiry = accepted_at + timedelta(seconds=1)
                     for scope, scope_id in sorted(
                         (("project", str(project_id)), ("target", "local"))
@@ -1010,6 +1068,8 @@ def test_lease_starts_after_quota_lock_wait(postgres_engine):
                     try:
                         async with asyncio.timeout(5):
                             while True:
+                                if request_task.done():
+                                    await request_task
                                 await lock_holder.execute(text("SELECT pg_stat_clear_snapshot()"))
                                 waiting = await lock_holder.scalar(
                                     text(

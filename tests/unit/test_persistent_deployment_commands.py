@@ -166,14 +166,16 @@ class DeploymentRepositoryFake:
         return self.requests.get((project_id, requester_id, kind, key))
 
     async def add_idempotent_request(
-        self, *, deployment, requester_id, kind, key, request_fingerprint
+        self, *, deployment, requester_id, kind, key, request_fingerprint=None
     ):
         request_key = (deployment.project_id, requester_id, kind, key)
         existing = self.requests.get(request_key)
         if existing is not None:
-            return DeploymentRequestAttempt(existing.deployment, existing.request_fingerprint, True)
+            return existing
         self.added.append(deployment)
-        attempt = DeploymentRequestAttempt(deployment, request_fingerprint, False)
+        attempt = DeploymentRequestAttempt(
+            deployment, False, request_fingerprint=request_fingerprint
+        )
         self.requests[request_key] = attempt
         return attempt
 
@@ -250,6 +252,32 @@ def test_persistent_deployment_replay_does_not_schedule_a_second_execution():
     assert not first.replayed and replay.replayed
     assert len(deployments.added) == 1
     assert len(scheduler.scheduled) == 1
+
+
+def test_persistent_deployment_key_reuse_with_different_build_is_rejected():
+    project, build, _, production = configured_project()
+    deployments = DeploymentRepositoryFake()
+    handler = RequestPersistentDeploymentHandler(
+        ProjectRepositoryFake(project),
+        BuildRepositoryFake(build),
+        deployments,
+        SchedulerFake(),
+        OnboardingRepositoryFake(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
+    )
+    command = RequestPersistentDeploymentCommand(
+        project_id=project.id,
+        build_id=build.id,
+        environment_id=production.id,
+        idempotency_key="persistent-semantic-conflict",
+    )
+    asyncio.run(handler.execute(command))
+
+    with pytest.raises(HubApplicationError) as failure:
+        asyncio.run(handler.execute(command.model_copy(update={"build_id": uuid4()})))
+
+    assert failure.value.code == "idempotency_conflict"
+    assert len(deployments.added) == 1
 
 
 def test_persistent_deployment_requires_delivery_configuration_before_persisting():
@@ -345,6 +373,33 @@ def test_promotion_replay_does_not_schedule_a_second_execution():
     assert not first.replayed and replay.replayed
     assert len(deployments.added) == 1
     assert len(scheduler.scheduled) == 1
+
+
+def test_promotion_key_reuse_with_a_different_source_is_rejected():
+    project, build, development, production = configured_project()
+    source = ready_deployment(build, development)
+    deployments = DeploymentRepositoryFake(source)
+    handler = PromoteDeploymentHandler(
+        ProjectRepositoryFake(project),
+        BuildRepositoryFake(build),
+        deployments,
+        SchedulerFake(),
+        OnboardingRepositoryFake(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
+    )
+    command = PromoteDeploymentCommand(
+        project_id=project.id,
+        deployment_id=source.id,
+        production_environment_id=production.id,
+        idempotency_key="promotion-semantic-conflict",
+    )
+    asyncio.run(handler.execute(command))
+
+    with pytest.raises(HubApplicationError) as failure:
+        asyncio.run(handler.execute(command.model_copy(update={"deployment_id": uuid4()})))
+
+    assert failure.value.code == "idempotency_conflict"
+    assert len(deployments.added) == 1
 
 
 def test_promotion_rejects_an_unhealthy_development_candidate():

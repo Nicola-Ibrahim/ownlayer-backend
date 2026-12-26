@@ -140,10 +140,12 @@ class WorkflowActionRequestRow(Base):
     __tablename__ = "workflow_action_requests"
     __table_args__ = (
         CheckConstraint("action IN ('trigger', 'retry', 'cancel')", name="action"),
-        CheckConstraint("state IN ('pending', 'completed', 'rejected')", name="state"),
+        CheckConstraint("state IN ('pending', 'completed', 'rejected', 'uncertain')", name="state"),
         CheckConstraint("run_id IS NULL OR run_id ~ '^[0-9]{1,20}$'", name="run_id"),
         CheckConstraint(
             "(state = 'pending' AND run_id IS NULL AND completed_at IS NULL "
+            "AND failure_code IS NULL AND failure_kind IS NULL) OR "
+            "(state = 'uncertain' AND run_id IS NULL AND completed_at IS NOT NULL "
             "AND failure_code IS NULL AND failure_kind IS NULL) OR "
             "(state = 'completed' AND completed_at IS NOT NULL AND failure_code IS NULL "
             "AND failure_kind IS NULL) OR "

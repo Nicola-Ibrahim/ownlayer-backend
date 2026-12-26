@@ -346,7 +346,6 @@ def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgre
                         build=retried,
                         requester_id=user_id,
                         key="retry-concurrent-1",
-                        request_fingerprint="d" * 64,
                     )
 
             return await asyncio.gather(accept_retry(), accept_retry())

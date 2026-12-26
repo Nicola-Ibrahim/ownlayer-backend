@@ -1274,6 +1274,37 @@ def test_trigger_workflow_handler_rejects_in_progress_duplicate_without_provider
     assert error.value.code == "workflow_action_in_progress"
 
 
+def test_trigger_workflow_handler_reports_uncertain_outcome_without_retrying():
+    command = TriggerWorkflowCommand(
+        project_id=uuid4(),
+        repository_id=uuid4(),
+        workflow_id="123",
+        branch="main",
+        idempotency_key="dispatch-uncertain",
+    )
+
+    class Queries:
+        async def get_repository_provider_context(self, *, project_id, repository_id):
+            return RepositoryProviderContext("owner/repository", True, True, 456)
+
+    class Requests:
+        async def reserve_workflow_action(self, **kwargs):
+            return WorkflowActionRequestAttempt(
+                id=uuid4(),
+                fingerprint=kwargs["fingerprint"],
+                state="uncertain",
+                run_id=None,
+                created=False,
+            )
+
+    handler = TriggerWorkflowHandler(
+        Queries(), Requests(), object(), AuthenticatedPrincipal(uuid4(), uuid4())
+    )
+    with pytest.raises(HubApplicationError) as error:
+        asyncio.run(handler.prepare_external(command))
+    assert error.value.code == "workflow_action_outcome_unknown"
+
+
 def test_workflow_action_replays_a_persisted_provider_rejection():
     command = TriggerWorkflowCommand(
         project_id=uuid4(),
@@ -1308,9 +1339,10 @@ def test_workflow_action_replays_a_persisted_provider_rejection():
     assert error.value.kind == "invalid"
 
 
-def test_workflow_action_persists_only_definite_provider_rejections():
+def test_workflow_action_records_uncertain_provider_outcomes_without_retrying():
     request_id = uuid4()
     rejected = []
+    uncertain = []
 
     class Requests:
         async def reserve_workflow_action(self, **kwargs):
@@ -1324,6 +1356,10 @@ def test_workflow_action_persists_only_definite_provider_rejections():
 
         async def reject_workflow_action(self, **kwargs):
             rejected.append(kwargs)
+            return True
+
+        async def mark_workflow_action_uncertain(self, **kwargs):
+            uncertain.append(kwargs)
             return True
 
     handler = TriggerWorkflowHandler(
@@ -1356,6 +1392,53 @@ def test_workflow_action_persists_only_definite_provider_rejections():
         )
     )
     assert len(rejected) == 1
+    assert uncertain == [{"request_id": request_id}]
+
+
+def test_definite_workflow_rejection_resolves_an_uncertain_request():
+    request_id = uuid4()
+    rejected = []
+
+    class Requests:
+        async def reserve_workflow_action(self, **kwargs):
+            return WorkflowActionRequestAttempt(
+                id=request_id,
+                fingerprint=kwargs["fingerprint"],
+                state="uncertain",
+                run_id=None,
+                created=False,
+            )
+
+        async def reject_workflow_action(self, **kwargs):
+            rejected.append(kwargs)
+            return True
+
+        async def mark_workflow_action_uncertain(self, **_kwargs):
+            raise AssertionError("A definite provider rejection must not remain uncertain")
+
+    handler = TriggerWorkflowHandler(
+        object(), Requests(), object(), AuthenticatedPrincipal(uuid4(), uuid4())
+    )
+    command = TriggerWorkflowCommand(
+        project_id=uuid4(),
+        repository_id=uuid4(),
+        workflow_id="123",
+        branch="main",
+        idempotency_key="dispatch-late-rejection",
+    )
+    asyncio.run(
+        handler.fail_external(
+            command,
+            HubApplicationError("workflow_not_found", "Not found", kind="not_found"),
+        )
+    )
+    assert rejected == [
+        {
+            "request_id": request_id,
+            "failure_code": "workflow_not_found",
+            "failure_kind": "not_found",
+        }
+    ]
 
 
 def test_github_workflow_dispatch_supports_providers_without_run_details(monkeypatch):

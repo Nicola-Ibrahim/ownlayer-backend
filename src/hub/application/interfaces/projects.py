@@ -19,9 +19,6 @@ class ProjectMembershipAdminFact:
 
 class ProjectRepository(ABC):
     @abstractmethod
-    async def lock_registration(self, organization_id: UUID, project_name: str) -> None: ...
-
-    @abstractmethod
     async def get(self, project_id: UUID) -> Project | None: ...
 
     @abstractmethod
@@ -32,11 +29,6 @@ class ProjectRepository(ABC):
 
     @abstractmethod
     async def count_for_organization(self, organization_id: UUID) -> int: ...
-
-    @abstractmethod
-    async def lock_environment_definition(
-        self, *, project_id: UUID, environment_id: UUID
-    ) -> None: ...
 
     @abstractmethod
     async def add(self, project: Project) -> None: ...

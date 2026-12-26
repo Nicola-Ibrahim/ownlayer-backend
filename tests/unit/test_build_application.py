@@ -74,14 +74,14 @@ class BuildRepositoryFake:
                 return None
         return attempt
 
-    async def add_idempotent_request(self, *, build, requester_id, key, request_fingerprint):
+    async def add_idempotent_request(self, *, build, requester_id, key):
         scope = (build.project_id, requester_id, key)
         existing = self.requests.get(scope)
         if existing is not None:
             return existing
         self.added.append(build)
-        attempt = BuildRequestAttempt(build, request_fingerprint, False)
-        self.requests[scope] = BuildRequestAttempt(build, request_fingerprint, True)
+        attempt = BuildRequestAttempt(build, False)
+        self.requests[scope] = BuildRequestAttempt(build, True)
         return attempt
 
     async def get(self, **_kwargs):

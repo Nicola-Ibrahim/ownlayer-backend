@@ -3,7 +3,7 @@
 from typing import Literal, cast
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,6 +51,19 @@ class SQLAlchemyWorkflowActionRequestRepository(WorkflowActionRequestRepository)
             )
             .returning(WorkflowActionRequestRow.id)
         )
+        await self._session.execute(
+            update(WorkflowActionRequestRow)
+            .where(
+                WorkflowActionRequestRow.project_id == project_id,
+                WorkflowActionRequestRow.repository_id == repository_id,
+                WorkflowActionRequestRow.actor_id == actor_id,
+                WorkflowActionRequestRow.action == action,
+                WorkflowActionRequestRow.idempotency_key == idempotency_key,
+                WorkflowActionRequestRow.state == "pending",
+                WorkflowActionRequestRow.created_at < func.now() - text("interval '2 minutes'"),
+            )
+            .values(state="uncertain", completed_at=func.now())
+        )
         row = await self._session.scalar(
             select(WorkflowActionRequestRow)
             .where(
@@ -67,7 +80,7 @@ class SQLAlchemyWorkflowActionRequestRepository(WorkflowActionRequestRepository)
         return WorkflowActionRequestAttempt(
             id=row.id,
             fingerprint=row.fingerprint,
-            state=cast(Literal["pending", "completed", "rejected"], row.state),
+            state=cast(Literal["pending", "completed", "rejected", "uncertain"], row.state),
             run_id=row.run_id,
             created=inserted_id == row.id,
             failure_code=row.failure_code,
@@ -91,9 +104,20 @@ class SQLAlchemyWorkflowActionRequestRepository(WorkflowActionRequestRepository)
             update(WorkflowActionRequestRow)
             .where(
                 WorkflowActionRequestRow.id == request_id,
-                WorkflowActionRequestRow.state == "pending",
+                WorkflowActionRequestRow.state.in_(("pending", "uncertain")),
             )
             .values(state="completed", run_id=run_id, completed_at=func.now())
+        )
+        return bool(changed.rowcount == 1)  # type: ignore[attr-defined]
+
+    async def mark_workflow_action_uncertain(self, *, request_id: UUID) -> bool:
+        changed = await self._session.execute(
+            update(WorkflowActionRequestRow)
+            .where(
+                WorkflowActionRequestRow.id == request_id,
+                WorkflowActionRequestRow.state.in_(("pending", "uncertain")),
+            )
+            .values(state="uncertain", completed_at=func.now())
         )
         return bool(changed.rowcount == 1)  # type: ignore[attr-defined]
 
@@ -108,7 +132,7 @@ class SQLAlchemyWorkflowActionRequestRepository(WorkflowActionRequestRepository)
             update(WorkflowActionRequestRow)
             .where(
                 WorkflowActionRequestRow.id == request_id,
-                WorkflowActionRequestRow.state == "pending",
+                WorkflowActionRequestRow.state.in_(("pending", "uncertain")),
             )
             .values(
                 state="rejected",

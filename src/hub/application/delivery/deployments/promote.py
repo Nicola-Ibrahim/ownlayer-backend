@@ -1,15 +1,13 @@
 """Promote the exact successful development artifact into production."""
 
+import hashlib
+import json
 from typing import ClassVar
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.delivery.deployments.request import DeploymentAccepted, deployment_accepted
-from hub.application.delivery.request_idempotency import (
-    delivery_request_fingerprint,
-    require_matching_fingerprint,
-)
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
@@ -43,6 +41,22 @@ class PromoteDeploymentCommand(BaseModel, Command[DeploymentAccepted]):
     idempotency_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
 
+def _promotion_fingerprint(command: PromoteDeploymentCommand) -> str:
+    payload = command.model_dump(mode="json", exclude={"idempotency_key"})
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _require_matching_fingerprint(actual: str | None, expected: str) -> None:
+    if actual != expected:
+        raise HubApplicationError(
+            "idempotency_conflict",
+            "Idempotency key was already used for a different promotion request",
+            kind="conflict",
+        )
+
+
 @command_handler(PromoteDeploymentCommand)
 class PromoteDeploymentHandler:
     def __init__(
@@ -62,7 +76,7 @@ class PromoteDeploymentHandler:
         self._principal = principal
 
     async def execute(self, command: PromoteDeploymentCommand) -> DeploymentAccepted:
-        fingerprint = delivery_request_fingerprint(command)
+        fingerprint = _promotion_fingerprint(command)
         existing = await self._deployments.find_idempotent_request(
             project_id=command.project_id,
             requester_id=self._principal.user_id,
@@ -70,7 +84,7 @@ class PromoteDeploymentHandler:
             key=command.idempotency_key,
         )
         if existing is not None:
-            require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+            _require_matching_fingerprint(existing.request_fingerprint, fingerprint)
             return deployment_accepted(existing.deployment, replayed=True)
 
         project = await self._projects.get(command.project_id)
@@ -161,7 +175,7 @@ class PromoteDeploymentHandler:
             request_fingerprint=fingerprint,
         )
         if persisted.replayed:
-            require_matching_fingerprint(persisted.request_fingerprint, fingerprint)
+            _require_matching_fingerprint(persisted.request_fingerprint, fingerprint)
             return deployment_accepted(persisted.deployment, replayed=True)
         await self._outbox.schedule(
             DeploymentExecutionRequested(

@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import ClassVar, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.delivery.request_idempotency import (
-    delivery_request_fingerprint,
-    require_matching_fingerprint,
-)
 from hub.application.interfaces.source_control import (
     GitHubDeliveryProvider,
     SourceControlQueries,
@@ -24,6 +22,21 @@ from hub.application.source_control.repositories.queries import (
 )
 from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+
+
+def _request_fingerprint(command: BaseModel) -> str:
+    payload = command.model_dump(mode="json", exclude={"idempotency_key"})
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _require_matching_fingerprint(actual: str, expected: str) -> None:
+    if actual != expected:
+        raise HubApplicationError(
+            "idempotency_conflict",
+            "Idempotency key was already used for a different workflow action",
+            kind="conflict",
+        )
 
 
 class WorkflowActionExecution(BaseModel):
@@ -70,7 +83,7 @@ class WorkflowActionHandler:
         *,
         action: str,
     ) -> WorkflowActionRequestAttempt:
-        fingerprint = delivery_request_fingerprint(command)
+        fingerprint = _request_fingerprint(command)
         attempt = await self.requests.reserve_workflow_action(
             project_id=command.project_id,
             repository_id=command.repository_id,
@@ -79,7 +92,7 @@ class WorkflowActionHandler:
             idempotency_key=command.idempotency_key,
             fingerprint=fingerprint,
         )
-        require_matching_fingerprint(attempt.fingerprint, fingerprint)
+        _require_matching_fingerprint(attempt.fingerprint, fingerprint)
         if attempt.state == "rejected":
             if attempt.failure_code is None or attempt.failure_kind is None:
                 raise ledger_unavailable()
@@ -87,6 +100,13 @@ class WorkflowActionHandler:
                 attempt.failure_code,
                 "GitHub rejected the previous workflow action request",
                 kind=attempt.failure_kind,
+            )
+        if attempt.state == "uncertain":
+            raise HubApplicationError(
+                "workflow_action_outcome_unknown",
+                "GitHub may have accepted the previous workflow action; verify its status "
+                "before trying again",
+                kind="conflict",
             )
         if attempt.state == "pending" and not attempt.created:
             raise HubApplicationError(
@@ -101,13 +121,12 @@ class WorkflowActionHandler:
         command: TriggerWorkflowCommand | RetryWorkflowCommand | CancelWorkflowCommand,
         error: Exception,
     ) -> None:
-        if not isinstance(error, HubApplicationError) or error.kind not in {
+        definite_rejection = isinstance(error, HubApplicationError) and error.kind in {
             "not_found",
             "conflict",
             "invalid",
             "forbidden",
-        }:
-            return
+        }
         action = (
             "trigger"
             if isinstance(command, TriggerWorkflowCommand)
@@ -121,16 +140,24 @@ class WorkflowActionHandler:
             actor_id=self.principal.user_id,
             action=action,
             idempotency_key=command.idempotency_key,
-            fingerprint=delivery_request_fingerprint(command),
+            fingerprint=_request_fingerprint(command),
         )
-        if attempt.state == "pending":
-            if not await self.requests.reject_workflow_action(
-                request_id=attempt.id,
-                failure_code=error.code,
-                failure_kind=cast(
-                    Literal["not_found", "conflict", "invalid", "forbidden"], error.kind
-                ),
-            ):
+        if attempt.state in {"pending", "uncertain"}:
+            if definite_rejection:
+                if not isinstance(error, HubApplicationError):
+                    raise ledger_unavailable()
+                persisted = await self.requests.reject_workflow_action(
+                    request_id=attempt.id,
+                    failure_code=error.code,
+                    failure_kind=cast(
+                        Literal["not_found", "conflict", "invalid", "forbidden"], error.kind
+                    ),
+                )
+            else:
+                persisted = await self.requests.mark_workflow_action_uncertain(
+                    request_id=attempt.id
+                )
+            if not persisted:
                 raise ledger_unavailable()
 
     @staticmethod

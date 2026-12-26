@@ -111,7 +111,7 @@ class RepositoryProviderContext:
 class WorkflowActionRequestAttempt:
     id: UUID
     fingerprint: str
-    state: Literal["pending", "completed", "rejected"]
+    state: Literal["pending", "completed", "rejected", "uncertain"]
     run_id: str | None
     created: bool
     failure_code: str | None = None
@@ -142,6 +142,9 @@ class WorkflowActionRequestRepository(ABC):
         failure_code: str,
         failure_kind: Literal["not_found", "conflict", "invalid", "forbidden"],
     ) -> bool: ...
+
+    @abstractmethod
+    async def mark_workflow_action_uncertain(self, *, request_id: UUID) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True)

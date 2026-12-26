@@ -309,12 +309,8 @@ class ProjectStore:
     async def get(self, project_id):
         return self.scenario.project if project_id == self.scenario.project_id else None
 
-    async def lock_environment_definition(self, *, project_id, environment_id):
-        assert project_id == self.scenario.project_id
-        assert environment_id in {
-            self.scenario.development_id,
-            self.scenario.production_id,
-        }
+    async def get_for_update(self, project_id):
+        return await self.get(project_id)
 
     async def save(self, project):
         if project.id != self.scenario.project_id:
@@ -365,9 +361,9 @@ class BuildStore:
     async def find_idempotent_request(self, *, project_id, requester_id, key):
         return None
 
-    async def add_idempotent_request(self, *, build, requester_id, key, request_fingerprint):
+    async def add_idempotent_request(self, *, build, requester_id, key):
         self.scenario.build = build
-        return BuildRequestAttempt(build, request_fingerprint, False)
+        return BuildRequestAttempt(build, False)
 
 
 class DeliveryScheduler:
@@ -444,15 +440,19 @@ class DeploymentStore:
         return self._requests.get((project_id, requester_id, kind, key))
 
     async def add_idempotent_request(
-        self, *, deployment, requester_id, kind, key, request_fingerprint
+        self, *, deployment, requester_id, kind, key, request_fingerprint=None
     ):
         scope = (deployment.project_id, requester_id, kind, key)
         existing = self._requests.get(scope)
         if existing is not None:
             return existing
         self.scenario.deployments[deployment.id] = deployment
-        created = DeploymentRequestAttempt(deployment, request_fingerprint, False)
-        self._requests[scope] = DeploymentRequestAttempt(deployment, request_fingerprint, True)
+        created = DeploymentRequestAttempt(
+            deployment, False, request_fingerprint=request_fingerprint
+        )
+        self._requests[scope] = DeploymentRequestAttempt(
+            deployment, True, request_fingerprint=request_fingerprint
+        )
         return created
 
     async def get(self, *, project_id, deployment_id):

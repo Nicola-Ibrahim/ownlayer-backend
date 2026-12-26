@@ -68,47 +68,6 @@ from identity.infra.persistence.models.user import UserRow
 pytestmark = pytest.mark.postgres
 
 
-def test_preview_request_lock_serializes_duplicate_admission(postgres_engine):
-    database = async_engine_for(postgres_engine)
-    project_id, instance_id = uuid4(), uuid4()
-
-    async def verify_lock() -> bool:
-        first_acquired = asyncio.Event()
-        release_first = asyncio.Event()
-        second_started = asyncio.Event()
-
-        async def first_transaction() -> None:
-            async with AsyncSession(database) as session, session.begin():
-                await SQLAlchemyEnvironmentInstanceRepository(session).lock_request(
-                    project_id=project_id,
-                    instance_id=instance_id,
-                )
-                first_acquired.set()
-                await release_first.wait()
-
-        async def second_transaction() -> None:
-            await first_acquired.wait()
-            async with AsyncSession(database) as session, session.begin():
-                second_started.set()
-                await SQLAlchemyEnvironmentInstanceRepository(session).lock_request(
-                    project_id=project_id,
-                    instance_id=instance_id,
-                )
-
-        first = asyncio.create_task(first_transaction())
-        second = asyncio.create_task(second_transaction())
-        try:
-            await second_started.wait()
-            await asyncio.sleep(0.05)
-            was_serialized = not second.done()
-        finally:
-            release_first.set()
-            await asyncio.gather(first, second)
-        return was_serialized
-
-    assert asyncio.run(verify_lock())
-
-
 def test_environment_cleanup_cancels_running_build_in_the_action_session(postgres_engine):
     user_id, project_id, definition_id, connector_id, repository_id = (uuid4() for _ in range(5))
     with Session(postgres_engine) as session, session.begin():
@@ -407,6 +366,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             await environments.add(environment)
             await deployments.add(deployment)
             preview_matches = await environments.preview_instances_for_pull_request(
+                project_id=project_id,
                 repository_id=repository_id,
                 pull_request_number=27,
             )

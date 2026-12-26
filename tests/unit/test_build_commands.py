@@ -78,6 +78,9 @@ class BuildRepositoryFake(BuildRepository):
             return self.build
         return None
 
+    async def get_in_project_for_update(self, *, project_id, build_id):
+        return await self.get_in_project(project_id=project_id, build_id=build_id)
+
     async def list(self, *, project_id, repository_id, after, limit):
         return ()
 
@@ -87,13 +90,13 @@ class BuildRepositoryFake(BuildRepository):
     async def find_idempotent_request(self, *, project_id, requester_id, key):
         return None
 
-    async def add_idempotent_request(self, *, build, requester_id, key, request_fingerprint):
-        return BuildRequestAttempt(build, request_fingerprint, False)
+    async def add_idempotent_request(self, *, build, requester_id, key):
+        return BuildRequestAttempt(build, False)
 
     async def find_retry_request(self, *, project_id, build_id, requester_id, key):
         return self.retry_requests.get((project_id, build_id, requester_id, key))
 
-    async def save_retry_request(self, *, build, requester_id, key, request_fingerprint):
+    async def save_retry_request(self, *, build, requester_id, key):
         request_key = (build.project_id, build.id, requester_id, key)
         existing = self.retry_requests.get(request_key)
         if existing is not None:
@@ -102,7 +105,7 @@ class BuildRepositoryFake(BuildRepository):
             return None
         self.build = build
         self.saved = build
-        attempt = BuildRetryAttempt(request_fingerprint, build.generation, False)
+        attempt = BuildRetryAttempt(build.generation, False)
         self.retry_requests[request_key] = attempt
         return attempt
 

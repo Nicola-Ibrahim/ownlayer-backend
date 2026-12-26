@@ -6,10 +6,6 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.delivery.deployments.request import DeploymentAccepted, deployment_accepted
-from hub.application.delivery.request_idempotency import (
-    delivery_request_fingerprint,
-    require_matching_fingerprint,
-)
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
@@ -58,7 +54,6 @@ class RequestPersistentDeploymentHandler:
         self._principal = principal
 
     async def execute(self, command: RequestPersistentDeploymentCommand) -> DeploymentAccepted:
-        fingerprint = delivery_request_fingerprint(command)
         existing = await self._deployments.find_idempotent_request(
             project_id=command.project_id,
             requester_id=self._principal.user_id,
@@ -66,7 +61,7 @@ class RequestPersistentDeploymentHandler:
             key=command.idempotency_key,
         )
         if existing is not None:
-            require_matching_fingerprint(existing.request_fingerprint, fingerprint)
+            self._require_matching_request(existing.deployment, command)
             return deployment_accepted(existing.deployment, replayed=True)
 
         project = await self._projects.get(command.project_id)
@@ -129,10 +124,9 @@ class RequestPersistentDeploymentHandler:
             requester_id=self._principal.user_id,
             kind="persistent",
             key=command.idempotency_key,
-            request_fingerprint=fingerprint,
         )
         if persisted.replayed:
-            require_matching_fingerprint(persisted.request_fingerprint, fingerprint)
+            self._require_matching_request(persisted.deployment, command)
             return deployment_accepted(persisted.deployment, replayed=True)
         await self._outbox.schedule(
             DeploymentExecutionRequested(
@@ -143,3 +137,18 @@ class RequestPersistentDeploymentHandler:
             available_at=now,
         )
         return deployment_accepted(persisted.deployment)
+
+    @staticmethod
+    def _require_matching_request(
+        deployment: Deployment, command: RequestPersistentDeploymentCommand
+    ) -> None:
+        if (
+            deployment.project_id != command.project_id
+            or deployment.build_id != command.build_id
+            or deployment.project_environment_id != command.environment_id
+        ):
+            raise HubApplicationError(
+                "idempotency_conflict",
+                "Idempotency key was already used for a different deployment request",
+                kind="conflict",
+            )

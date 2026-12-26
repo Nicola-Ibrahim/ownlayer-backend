@@ -192,12 +192,10 @@ class SQLAlchemyDeploymentRepository(DeploymentRepository, DeploymentReader, Dep
         )
         if row is None:
             return None
-        if row.request_fingerprint is None:
-            raise ValueError("Persisted deployment request fingerprint is missing.")
         return DeploymentRequestAttempt(
             deployment=deployment_from_row(row),
-            request_fingerprint=row.request_fingerprint,
             replayed=True,
+            request_fingerprint=row.request_fingerprint,
         )
 
     async def add_idempotent_request(
@@ -207,7 +205,7 @@ class SQLAlchemyDeploymentRepository(DeploymentRepository, DeploymentReader, Dep
         requester_id: UUID,
         kind: str,
         key: str,
-        request_fingerprint: str,
+        request_fingerprint: str | None = None,
     ) -> DeploymentRequestAttempt:
         row = deployment_row_from_state(deployment)
         values = {
@@ -236,8 +234,8 @@ class SQLAlchemyDeploymentRepository(DeploymentRepository, DeploymentReader, Dep
         if inserted_id is not None:
             return DeploymentRequestAttempt(
                 deployment=deployment,
-                request_fingerprint=request_fingerprint,
                 replayed=False,
+                request_fingerprint=request_fingerprint,
             )
         existing = await self.find_idempotent_request(
             project_id=deployment.project_id,

@@ -161,20 +161,18 @@ class GitHubDeployment(BaseModel):
 @dataclass(frozen=True, slots=True)
 class BuildRequestAttempt:
     build: Build
-    request_fingerprint: str
     replayed: bool
 
 
 @dataclass(frozen=True, slots=True)
 class DeploymentRequestAttempt:
     deployment: Deployment
-    request_fingerprint: str
     replayed: bool
+    request_fingerprint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class BuildRetryAttempt:
-    request_fingerprint: str
     generation: int
     replayed: bool
 
@@ -193,6 +191,11 @@ class BuildRepository(ABC):
 
     @abstractmethod
     async def get_in_project(self, *, project_id: UUID, build_id: UUID) -> Build | None: ...
+
+    @abstractmethod
+    async def get_in_project_for_update(
+        self, *, project_id: UUID, build_id: UUID
+    ) -> Build | None: ...
 
     @abstractmethod
     async def list(
@@ -219,7 +222,6 @@ class BuildRepository(ABC):
         build: Build,
         requester_id: UUID,
         key: str,
-        request_fingerprint: str,
     ) -> BuildRequestAttempt: ...
 
     @abstractmethod
@@ -234,7 +236,6 @@ class BuildRepository(ABC):
         build: Build,
         requester_id: UUID,
         key: str,
-        request_fingerprint: str,
     ) -> BuildRetryAttempt | None: ...
 
     @abstractmethod
@@ -590,7 +591,7 @@ class DeploymentRepository(ABC):
         requester_id: UUID,
         kind: str,
         key: str,
-        request_fingerprint: str,
+        request_fingerprint: str | None = None,
     ) -> DeploymentRequestAttempt: ...
 
     @abstractmethod

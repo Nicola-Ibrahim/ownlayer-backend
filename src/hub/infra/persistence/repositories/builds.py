@@ -86,6 +86,14 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
         )
         return None if row is None else build_from_row(row)
 
+    async def get_in_project_for_update(self, *, project_id: UUID, build_id: UUID) -> Build | None:
+        row = await self._session.scalar(
+            select(BuildRow)
+            .where(BuildRow.id == build_id, BuildRow.project_id == project_id)
+            .with_for_update()
+        )
+        return None if row is None else build_from_row(row)
+
     async def list(
         self,
         *,
@@ -127,11 +135,8 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
         )
         if row is None:
             return None
-        if row.request_fingerprint is None:
-            raise ValueError("Persisted build request fingerprint is missing.")
         return BuildRequestAttempt(
             build=build_from_row(row),
-            request_fingerprint=row.request_fingerprint,
             replayed=True,
         )
 
@@ -141,14 +146,12 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
         build: Build,
         requester_id: UUID,
         key: str,
-        request_fingerprint: str,
     ) -> BuildRequestAttempt:
         row = build_row_from_state(build)
         values = {column.key: getattr(row, column.key) for column in BuildRow.__table__.columns}
         values.update(
             requester_id=requester_id,
             request_key=key,
-            request_fingerprint=request_fingerprint,
         )
         inserted_id = await self._session.scalar(
             insert(BuildRow)
@@ -164,9 +167,7 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
             .returning(BuildRow.id)
         )
         if inserted_id is not None:
-            return BuildRequestAttempt(
-                build=build, request_fingerprint=request_fingerprint, replayed=False
-            )
+            return BuildRequestAttempt(build=build, replayed=False)
         existing = await self.find_idempotent_request(
             project_id=build.project_id, requester_id=requester_id, key=key
         )
@@ -188,7 +189,6 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
         if row is None:
             return None
         return BuildRetryAttempt(
-            request_fingerprint=row.request_fingerprint,
             generation=row.generation,
             replayed=True,
         )
@@ -199,7 +199,6 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
         build: Build,
         requester_id: UUID,
         key: str,
-        request_fingerprint: str,
     ) -> BuildRetryAttempt | None:
         request_id = await self._session.scalar(
             insert(BuildRetryRequestRow)
@@ -208,7 +207,6 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
                 build_id=build.id,
                 requester_id=requester_id,
                 request_key=key,
-                request_fingerprint=request_fingerprint,
                 generation=build.generation,
             )
             .on_conflict_do_nothing(
@@ -243,7 +241,6 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
         apply_build_lifecycle(row, build)
         await self._session.flush()
         return BuildRetryAttempt(
-            request_fingerprint=request_fingerprint,
             generation=build.generation,
             replayed=False,
         )

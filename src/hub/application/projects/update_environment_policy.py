@@ -61,10 +61,6 @@ class UpdateEnvironmentPolicyHandler:
         project = await self.repository.get_for_update(command.project_id)
         if project is None:
             raise HubApplicationError("not_found", "Project not found", kind="not_found")
-        await self.repository.lock_environment_definition(
-            project_id=command.project_id,
-            environment_id=command.environment_id,
-        )
         current = next(
             (item for item in project.environments if item.id == command.environment_id), None
         )
