@@ -391,9 +391,9 @@ def test_customer_terraform_api_is_disabled_until_execution_is_enabled():
 
 
 def test_github_manual_credential_submission_contract_is_removed():
-    from api.hub import source_control
+    from api.hub.source_control.repositories import schemas as repository_schemas
 
-    assert not hasattr(source_control.schemas, "ConnectProviderRequest")
+    assert not hasattr(repository_schemas, "ConnectProviderRequest")
 
 
 def test_nginx_sends_github_webhooks_directly_to_the_backend():

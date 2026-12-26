@@ -25,7 +25,7 @@ from api.core.errors import (
 )
 from api.core.middlewares.request_boundary import request_boundary
 from api.core.security.request_identity import request_identity
-from api.hub.infrastructure.routes import terraform_router
+from api.hub.infrastructure.terraform.routes import router as terraform_router
 from api.router import router as api_router
 from api.settings.config import APISettings, get_api_settings
 from backend_settings import BackendSettings

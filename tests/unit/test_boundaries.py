@@ -307,6 +307,7 @@ def test_source_import_contracts():
         assert not (context_path / "infra" / "composition").exists()
         assert (context_path / "module.py").is_file()
         assert (context_path / "infra" / "facade.py").is_file()
+
     sources = {
         "backend_settings": ((SRC / "backend_settings.py").read_text(), False),
     }
@@ -317,6 +318,57 @@ def test_source_import_contracts():
             module = ".".join(parts[:-1] if package else parts)
             sources[module] = (path.read_text(), package)
     assert boundary_failures(sources) == []
+
+
+def test_api_routes_are_capability_oriented():
+    api = SRC / "api"
+    required = (
+        "health/schemas.py",
+        "identity/schemas.py",
+        "hub/delivery/router.py",
+        "hub/delivery/builds/routes.py",
+        "hub/delivery/builds/schemas.py",
+        "hub/delivery/deployments/routes.py",
+        "hub/delivery/deployments/schemas.py",
+        "hub/delivery/workflows/routes.py",
+        "hub/delivery/workflows/schemas.py",
+        "hub/source_control/router.py",
+        "hub/source_control/connections/routes.py",
+        "hub/source_control/repositories/routes.py",
+        "hub/source_control/preparations/routes.py",
+        "hub/source_control/webhooks/routes.py",
+        "hub/infrastructure/servers/routes.py",
+        "hub/infrastructure/servers/schemas.py",
+        "hub/infrastructure/terraform/routes.py",
+        "hub/infrastructure/terraform/schemas.py",
+        "hub/organizations/schemas.py",
+        "hub/hosting/schemas.py",
+        "hub/services/schemas.py",
+    )
+    assert all((api / path).is_file() for path in required)
+    obsolete = (
+        "hub/delivery/routes.py",
+        "hub/delivery/schemas.py",
+        "hub/source_control/routes.py",
+        "hub/source_control/schemas.py",
+        "hub/infrastructure/routes.py",
+        "hub/infrastructure/servers.py",
+        "hub/infrastructure/terraform.py",
+        "hub/projects/memberships.py",
+        "identity/sessions/mapping.py",
+    )
+    assert all(not (api / path).exists() for path in obsolete)
+
+    for path in api.rglob("routes.py"):
+        tree = ast.parse(path.read_text())
+        assert not any(
+            isinstance(node, ast.ClassDef)
+            and any(
+                isinstance(base, ast.Name) and base.id in {"BaseModel", "Contract"}
+                for base in node.bases
+            )
+            for node in ast.walk(tree)
+        ), f"HTTP models must live in schemas.py, not {path.relative_to(api)}"
 
 
 def test_http_adapters_do_not_access_internal_execution_or_infrastructure_adapters():

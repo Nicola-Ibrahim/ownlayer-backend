@@ -20,7 +20,7 @@ from api.identity.authentication.credentials import (
     SESSION_COOKIE,
     require_cookie_session,
 )
-from api.identity.authentication.schemas import (
+from api.identity.schemas import (
     BrowserIdentityResponse,
     BrowserPrincipalIdentityResponse,
     BrowserPrincipalResponse,

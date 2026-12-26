@@ -5,17 +5,20 @@ from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
+from fastapi.sse import EventSourceResponse
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
-from api.core.sse import progress_urls
-from api.hub.delivery.schemas import (
+from api.core.sse import LastEventId, progress_urls
+from api.hub.delivery.builds.schemas import (
     BuildAcceptedView,
     BuildActionView,
     BuildLogsView,
     BuildRequest,
     BuildView,
 )
+from api.hub.delivery.progress import stream_delivery_progress
 from hub.application.delivery.builds.cancel import CancelBuildCommand
 from hub.application.delivery.builds.queries import (
     GetBuildLogsQuery,
@@ -27,6 +30,7 @@ from hub.application.delivery.builds.retry import RetryBuildCommand
 from hub.contracts import HubFacade
 
 router = APIRouter()
+progress_router = APIRouter()
 
 
 @router.get(
@@ -203,3 +207,46 @@ async def request_build(
     )
     response.headers["Location"] = status_url
     return BuildAcceptedView(**value.model_dump(), status_url=status_url, events_url=events_url)
+
+
+@progress_router.get(
+    "/builds/{build_id}/events",
+    operation_id="stream_build_events",
+    response_class=StreamingResponse,
+    response_model=None,
+    responses={
+        200: {
+            "description": "Server-sent build status snapshots",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        **error_responses(401, 403, 404, 422, 503),
+    },
+    summary="Stream build progress",
+    description=(
+        "Streams committed snapshots from the project and repository scoped Get query. "
+        "Access is rechecked on every poll; reconnects may skip intermediate states."
+    ),
+)
+@inject
+async def stream_build_events(
+    project_id: UUID,
+    build_id: UUID,
+    request: Request,
+    _credentials: ProjectCredentials,
+    module: FromDishka[HubFacade],
+    last_event_id: LastEventId = None,
+) -> EventSourceResponse:
+    query = GetBuildQuery(project_id=project_id, build_id=build_id)
+
+    async def fetch_snapshot() -> BuildView:
+        result = await module.query(query)
+        value = result.on_match(lambda item: item, raise_application_error)
+        return BuildView.model_validate(value.model_dump())
+
+    return await stream_delivery_progress(
+        request=request,
+        fetch_snapshot=fetch_snapshot,
+        terminal_statuses=frozenset({"succeeded", "failed", "cancelled"}),
+        last_event_id=last_event_id,
+        resource_name="build",
+    )

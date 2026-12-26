@@ -4,10 +4,10 @@ from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
+from api.hub.services.schemas import ServiceBody
 from hub.application.services.create_service import (
     CreateServiceCommand,
     ServiceResult,
@@ -16,15 +16,8 @@ from hub.application.services.get_service import GetServiceQuery
 from hub.application.services.list_services import ListServicesQuery
 from hub.application.services.update_service import UpdateServiceCommand
 from hub.contracts import HubFacade
-from hub.domain.delivery.specification import DeploymentSpecification
 
 router = APIRouter(tags=["services"])
-
-
-class ServiceBody(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    source_repository_id: UUID
-    specification: DeploymentSpecification
 
 
 @router.post(

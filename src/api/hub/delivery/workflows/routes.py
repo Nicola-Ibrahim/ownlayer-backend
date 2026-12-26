@@ -8,7 +8,7 @@ from fastapi import APIRouter, Query, status
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
-from api.hub.delivery.schemas import (
+from api.hub.delivery.workflows.schemas import (
     WorkflowActionAccepted,
     WorkflowDispatchRequest,
     WorkflowLogView,

@@ -5,12 +5,14 @@ from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
+from fastapi.sse import EventSourceResponse
 from pydantic import Field
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
-from api.core.sse import progress_urls
-from api.hub.delivery.schemas import (
+from api.core.sse import LastEventId, progress_urls
+from api.hub.delivery.deployments.schemas import (
     DeploymentAcceptedView,
     DeploymentDeletionView,
     DeploymentLogsView,
@@ -20,6 +22,7 @@ from api.hub.delivery.schemas import (
     PreviewDeploymentRequest,
     PromoteDeploymentRequest,
 )
+from api.hub.delivery.progress import stream_delivery_progress
 from hub.application.delivery.deployments.delete import DeleteDeploymentCommand
 from hub.application.delivery.deployments.promote import PromoteDeploymentCommand
 from hub.application.delivery.deployments.provider_queries import (
@@ -43,6 +46,7 @@ from hub.contracts import HubFacade
 from shared.mediator import Command
 
 router = APIRouter()
+progress_router = APIRouter()
 
 
 @router.get(
@@ -301,4 +305,50 @@ async def get_provider_deployment(
     result = await module.query(query)
     return result.on_match(
         lambda value: DeploymentView.model_validate(value.model_dump()), raise_application_error
+    )
+
+
+@progress_router.get(
+    "/deployments/{deployment_id}/events",
+    operation_id="stream_deployment_events",
+    response_class=StreamingResponse,
+    response_model=None,
+    responses={
+        200: {
+            "description": "Server-sent managed deployment status snapshots",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        **error_responses(401, 403, 404, 422, 503),
+    },
+    summary="Stream managed deployment progress",
+    description=(
+        "Streams committed snapshots from the project and repository scoped Get query. "
+        "Access is rechecked on every poll; reconnects may skip intermediate states."
+    ),
+)
+@inject
+async def stream_deployment_events(
+    project_id: UUID,
+    deployment_id: UUID,
+    request: Request,
+    _credentials: ProjectCredentials,
+    module: FromDishka[HubFacade],
+    last_event_id: LastEventId = None,
+) -> EventSourceResponse:
+    query = GetDeploymentQuery(
+        project_id=project_id,
+        deployment_id=deployment_id,
+    )
+
+    async def fetch_snapshot() -> ManagedDeploymentView:
+        result = await module.query(query)
+        value = result.on_match(lambda item: item, raise_application_error)
+        return ManagedDeploymentView.model_validate(value.model_dump())
+
+    return await stream_delivery_progress(
+        request=request,
+        fetch_snapshot=fetch_snapshot,
+        terminal_statuses=frozenset({"ready", "failed", "cancelled", "deleted"}),
+        last_event_id=last_event_id,
+        resource_name="deployment",
     )

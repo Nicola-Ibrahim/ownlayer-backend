@@ -12,7 +12,7 @@ from pydantic import SecretBytes
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import application_error, error_responses, raise_application_error
 from api.core.sse import LastEventId, progress_urls, stream_progress_snapshots
-from api.hub.source_control.schemas import (
+from api.hub.source_control.preparations.schemas import (
     SourcePreparationAcceptedView,
     SourcePreparationRequest,
     SourcePreparationView,

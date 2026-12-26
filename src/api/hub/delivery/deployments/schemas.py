@@ -1,4 +1,4 @@
-"""Public provider delivery views and workflow dispatch payload."""
+"""HTTP request and response models for deployments."""
 
 from datetime import datetime
 from typing import Literal
@@ -7,51 +7,6 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from api.core.schemas import Contract
-
-
-class WorkflowView(Contract):
-    id: str
-    name: str
-    path: str
-    state: str
-    html_url: str
-
-
-class BuildRequest(Contract):
-    repository_id: UUID
-    service_id: UUID | None = None
-    source_commit_sha: str = Field(pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
-    dockerfile_path: str = Field(default="Dockerfile", min_length=1, max_length=255)
-    build_context: str = Field(default=".", min_length=1, max_length=255)
-    architecture: Literal["linux_amd64", "linux_arm64"] = "linux_amd64"
-
-
-class BuildAcceptedView(Contract):
-    build_id: UUID
-    project_id: UUID
-    repository_id: UUID
-    source_commit_sha: str
-    status: Literal["queued"]
-    execution_strategy: Literal["hub_managed", "customer_github_actions"]
-    generation: int
-    service_id: UUID | None = None
-    service_configuration_revision: int | None = None
-    status_url: str
-    events_url: str
-
-
-class BuildActionView(Contract):
-    build_id: UUID
-    status: Literal["queued", "cancelled"]
-    generation: int
-    status_url: str
-    events_url: str
-
-
-class BuildLogsView(Contract):
-    build_id: UUID
-    generation: int
-    content: str = Field(max_length=65_536, repr=False)
 
 
 class DeploymentDeletionView(Contract):
@@ -143,43 +98,6 @@ class DeploymentLogsView(Contract):
     content: str = Field(max_length=65_536, repr=False)
 
 
-class BuildView(Contract):
-    id: UUID
-    project_id: UUID
-    repository_id: UUID
-    source_commit_sha: str
-    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
-    execution_strategy: Literal["hub_managed", "customer_github_actions"]
-    external_workflow_run_id: str | None
-    external_cancellation_pending: bool
-    generation: int
-    attempts: int
-    created_at: datetime
-    started_at: datetime | None
-    completed_at: datetime | None
-    failure_code: str | None
-    artifact_digest: str | None
-    service_id: UUID | None = None
-    service_configuration_revision: int | None = None
-
-
-class WorkflowRunView(Contract):
-    id: str
-    workflow_id: str
-    workflow_name: str
-    display_title: str | None = None
-    operation_id: UUID | None = None
-    build_id: UUID | None = None
-    status: str
-    conclusion: str | None
-    event: str
-    branch: str
-    commit_sha: str
-    web_url: str
-    created_at: datetime
-    updated_at: datetime
-
-
 class DeploymentView(Contract):
     id: str
     environment: str
@@ -201,16 +119,6 @@ class GitHubDeploymentReferenceView(Contract):
     image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
 
 
-class WorkflowDispatchRequest(Contract):
-    branch: str = Field(min_length=1, max_length=255, pattern=r"^[A-Za-z0-9._/-]+$")
-    inputs: dict[str, str] = Field(default_factory=dict, max_length=20)
-
-
-class WorkflowLogView(Contract):
-    name: str
-    content: str
-
-
-class WorkflowActionAccepted(Contract):
-    repository_id: UUID
-    accepted: bool = True
+# Preserve the existing OpenAPI component name after moving this request model.
+PreviewDeploymentRequest.__module__ = "api.hub.delivery.schemas"
+PreviewDeploymentRequest.model_rebuild(_types_namespace=globals())

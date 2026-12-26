@@ -1,8 +1,8 @@
-"""HTTP models for browser authentication."""
-
-from uuid import UUID
+"""HTTP request and response models for authentication."""
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+from api.identity.schemas import BrowserSessionResponse
 
 
 class LoginRequest(BaseModel):
@@ -15,25 +15,6 @@ class BetaInvitationAcceptanceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     secret: str = Field(min_length=32, max_length=256, repr=False)
     password: str = Field(min_length=1, max_length=1024, repr=False)
-
-
-class BrowserPrincipalResponse(BaseModel):
-    user_id: UUID
-    session_id: UUID
-
-
-class BrowserPrincipalIdentityResponse(BaseModel):
-    user_id: UUID
-    session_id: UUID
-
-
-class BrowserIdentityResponse(BaseModel):
-    principal: BrowserPrincipalIdentityResponse
-
-
-class BrowserSessionResponse(BaseModel):
-    csrf_token: str = Field(repr=False)
-    principal: BrowserPrincipalResponse
 
 
 class LoginResponse(BrowserSessionResponse):

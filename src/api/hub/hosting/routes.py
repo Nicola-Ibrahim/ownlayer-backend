@@ -1,14 +1,16 @@
 """Read and configure durable project onboarding."""
 
-from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
+from api.hub.hosting.schemas import (
+    ConfigureDeploymentEnvironmentsBody,
+    SelectHostingBlueprintBody,
+)
 from hub.application.hosting.accept_merged_configuration import (
     AcceptMergedConfigurationCommand,
     AcceptMergedConfigurationResult,
@@ -44,29 +46,6 @@ from hub.application.hosting.select_hosting_blueprint import (
 from hub.contracts import HubFacade
 
 router = APIRouter(tags=["onboarding"])
-
-
-class SelectHostingBlueprintBody(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-
-    blueprint_id: str = Field(min_length=1, max_length=100)
-    blueprint_version: str = Field(min_length=1, max_length=32)
-    service_id: UUID
-    source_preparation_id: UUID
-    development_environment_id: UUID
-    production_environment_id: UUID
-    development_server_id: UUID
-    production_server_id: UUID
-    development_domain: str = Field(min_length=1, max_length=253)
-    production_domain: str = Field(min_length=1, max_length=253)
-
-
-class ConfigureDeploymentEnvironmentsBody(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-
-    production_reviewer_ids: tuple[Annotated[int, Field(gt=0)], ...] = Field(
-        min_length=1, max_length=6
-    )
 
 
 @router.get(

@@ -18,6 +18,7 @@
 - Keep domain logic independent of frameworks and infrastructure.
 - Use `API → Facade → Mediator → Handler → Domain/Repository`.
 - Use Facades as bounded context entry points.
+- Organize FastAPI endpoints by capability: keep handlers in `routes.py`, HTTP models in `schemas.py`, and use `router.py` only for meaningful composition.
 - Use Modules for Dishka dependency and handler registration.
 - Enforce authorization through OPA at the Facade boundary.
 - Separate command and query handlers.
@@ -89,3 +90,13 @@
 - Keep operational runbooks separate from architecture documentation.
 - Clearly distinguish implemented and proposed architecture.
 - Remove obsolete documentation after preserving valid requirements.
+
+## Testing
+
+- Test business behavior, invariants and public contracts.
+- Avoid coupling tests to internal implementation details.
+- Preserve behavioral guarantees during refactoring.
+- Update tests when requirements or contracts intentionally change.
+- Remove obsolete tests and redundant coverage.
+- Never weaken assertions merely to make failing tests pass.
+- Do not preserve obsolete production code solely to satisfy outdated tests.

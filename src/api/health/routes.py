@@ -1,11 +1,11 @@
-from typing import Literal
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response
 
 from api.core.errors import APIError, error_responses
-from api.core.schemas import Contract
+from api.health.metrics import OperationalMetrics
+from api.health.schemas import LivenessResponse, ReadinessResponse
 from shared.application.interfaces.readiness import ReadinessProbe
 from shared.authorization.interfaces import (
     AuthorizationDecisionPort,
@@ -14,14 +14,6 @@ from shared.authorization.interfaces import (
 from shared.authorization.models import AuthorizationRequest
 
 router = APIRouter()
-
-
-class LivenessResponse(Contract):
-    status: Literal["alive"]
-
-
-class ReadinessResponse(Contract):
-    status: Literal["ready"]
 
 
 @router.get("/health/live", tags=["health"], responses=error_responses(500))
@@ -54,3 +46,14 @@ async def authorization_ready(
     if decision.allowed or decision.policy_revision != "authorization-v1":
         raise APIError(503, "authorization_not_ready", "Authorization policy not ready")
     return ReadinessResponse(status="ready")
+
+
+@router.get("/metrics", include_in_schema=False)
+@inject
+async def metrics(request: Request, service: FromDishka[OperationalMetrics]) -> Response:
+    value = await service.render(
+        request.headers.get("authorization"), request.client.host if request.client else ""
+    )
+    return Response(
+        value, media_type="text/plain; version=0.0.4", headers={"Cache-Control": "no-store"}
+    )

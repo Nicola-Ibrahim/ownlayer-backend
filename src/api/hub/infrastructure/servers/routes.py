@@ -6,11 +6,15 @@ from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from api.core.dependencies import Credentials
 from api.core.errors import APIError, error_responses, raise_application_error
 from api.core.sse import LastEventId, progress_urls, stream_progress_snapshots
+from api.hub.infrastructure.servers.schemas import (
+    RegisterServerBody,
+    ServerConfigurationAcceptedView,
+    ServerVerificationAcceptedView,
+)
 from hub.application.infrastructure.servers.configure import (
     ConfigureServerCommand,
     ServerConfigurationResult,
@@ -30,31 +34,9 @@ from hub.application.infrastructure.servers.verify import (
     ServerVerificationResult,
     VerifyServerCommand,
 )
-from hub.application.interfaces.infrastructure import MAX_SSH_PRIVATE_KEY_LENGTH
 from hub.contracts import HubFacade
 
 router = APIRouter(prefix="/organizations/{organization_id}/servers", tags=["infrastructure"])
-
-
-class RegisterServerBody(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    name: str = Field(min_length=1, max_length=100)
-    hostname: str = Field(min_length=1, max_length=253)
-    port: int = Field(default=22, ge=1, le=65535)
-    username: str = Field(min_length=1, max_length=32)
-    host_key_fingerprint: str = Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")
-    private_key: SecretStr = Field(max_length=MAX_SSH_PRIVATE_KEY_LENGTH, repr=False)
-
-
-class ServerVerificationAcceptedView(ServerVerificationResult):
-    status_url: str
-    events_url: str
-
-
-class ServerConfigurationAcceptedView(ServerConfigurationResult):
-    status_url: str
-    events_url: str
 
 
 @router.post(

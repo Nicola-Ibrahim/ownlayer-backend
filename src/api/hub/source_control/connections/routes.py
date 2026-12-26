@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 
 from api.core.dependencies import BrowserIdentity, ProjectCredentials
 from api.core.errors import APIError, error_responses, raise_application_error
-from api.hub.source_control.schemas import (
+from api.hub.source_control.connections.schemas import (
     SourceControlConnectionView,
 )
 from api.settings.config import APISettings, BrowserCookiePolicy

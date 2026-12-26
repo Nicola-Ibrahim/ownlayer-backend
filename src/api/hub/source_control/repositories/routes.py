@@ -8,7 +8,7 @@ from fastapi import APIRouter, Query, Response, status
 
 from api.core.dependencies import ProjectCredentials
 from api.core.errors import error_responses, raise_application_error
-from api.hub.source_control.schemas import (
+from api.hub.source_control.repositories.schemas import (
     AvailableRepositoryView,
     BranchView,
     ConnectRepositoryRequest,

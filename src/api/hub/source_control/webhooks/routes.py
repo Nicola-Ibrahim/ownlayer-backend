@@ -7,34 +7,15 @@ from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Header, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
 
 from api.core.errors import raise_application_error
+from api.hub.source_control.webhooks.schemas import GitHubPullRequestWebhook
 from backend_settings import BackendSettings
 from hub.contracts import GitHubWebhookProcessor
 
 _MAX_WEBHOOK_BODY_BYTES = 1_048_576
 router = APIRouter(tags=["source control"])
-
-
-class GitHubWebhookPullRequest(BaseModel):
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    number: int = Field(gt=0)
-
-
-class GitHubWebhookRepository(BaseModel):
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    id: int = Field(gt=0)
-
-
-class GitHubPullRequestWebhook(BaseModel):
-    model_config = ConfigDict(strict=True, extra="ignore")
-
-    action: str
-    repository: GitHubWebhookRepository
-    pull_request: GitHubWebhookPullRequest
 
 
 def valid_signature(*, body: bytes, signature: str | None, secret: str) -> bool:

@@ -19,7 +19,7 @@ from api.identity.authentication.schemas import (
     LoginResponse,
     LogoutAllResponse,
 )
-from api.identity.sessions.mapping import _principal
+from api.identity.schemas import BrowserPrincipalResponse
 from api.settings.config import BrowserCookiePolicy
 from identity.application.authentication.login import LoginCommand
 from identity.application.authentication.logout import LogoutCommand
@@ -77,7 +77,10 @@ async def login(
         lambda value: (
             LoginResponse(
                 csrf_token=value.csrf_token,
-                principal=_principal(value.principal),
+                principal=BrowserPrincipalResponse(
+                    user_id=value.principal.user_id,
+                    session_id=value.principal.session_id,
+                ),
                 absolute_expires_at=value.absolute_expires_at,
             ),
             value,
