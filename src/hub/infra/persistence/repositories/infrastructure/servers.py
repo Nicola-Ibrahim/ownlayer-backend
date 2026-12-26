@@ -95,12 +95,13 @@ class SQLAlchemyCustomerVpsRepository(CustomerVpsRepository):
             return None
         return _server(row), row.credential_ciphertext, row.credential_key_id
 
-    async def list(self, *, organization_id: UUID) -> tuple[CustomerVps, ...]:
-        rows = await self._session.scalars(
-            select(CustomerVpsRow)
-            .where(CustomerVpsRow.organization_id == organization_id)
-            .order_by(CustomerVpsRow.created_at, CustomerVpsRow.id)
-        )
+    async def list(
+        self, *, organization_id: UUID, after: UUID | None, limit: int
+    ) -> tuple[CustomerVps, ...]:
+        statement = select(CustomerVpsRow).where(CustomerVpsRow.organization_id == organization_id)
+        if after is not None:
+            statement = statement.where(CustomerVpsRow.id > after)
+        rows = await self._session.scalars(statement.order_by(CustomerVpsRow.id).limit(limit))
         return tuple(_server(row) for row in rows)
 
     async def save(self, server: CustomerVps, *, expected_version: int) -> bool:

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.shared.errors import HubApplicationError
@@ -109,6 +109,7 @@ class InviteOrganizationMemberHandler:
 class MyOrganizationInvitationsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     items: tuple[OrganizationInvitationResult, ...]
+    has_more: bool
 
 
 class ListMyOrganizationInvitationsQuery(BaseModel, Query[MyOrganizationInvitationsResult]):
@@ -116,11 +117,15 @@ class ListMyOrganizationInvitationsQuery(BaseModel, Query[MyOrganizationInvitati
         action="organizations.invitations.list", resource="organization"
     )
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    after: UUID | None = None
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 class OrganizationInvitationReader(ABC):
     @abstractmethod
-    async def list_my_invitations(self, user_id: UUID) -> MyOrganizationInvitationsResult: ...
+    async def list_my_invitations(
+        self, user_id: UUID, *, after: UUID | None, limit: int
+    ) -> MyOrganizationInvitationsResult: ...
 
 
 @query_handler(ListMyOrganizationInvitationsQuery)
@@ -134,7 +139,9 @@ class ListMyOrganizationInvitationsHandler:
     async def execute(
         self, query: ListMyOrganizationInvitationsQuery
     ) -> MyOrganizationInvitationsResult:
-        return await self._reader.list_my_invitations(self._principal.user_id)
+        return await self._reader.list_my_invitations(
+            self._principal.user_id, after=query.after, limit=query.limit
+        )
 
 
 class AcceptOrganizationInvitationResult(BaseModel):

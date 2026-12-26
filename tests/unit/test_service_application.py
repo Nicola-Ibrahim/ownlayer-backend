@@ -49,7 +49,7 @@ class ServiceStore:
     async def get_for_update(self, *, project_id, service_id):
         return await self.get(project_id=project_id, service_id=service_id)
 
-    async def list(self, *, project_id, user_id, visibility):
+    async def list(self, *, project_id, user_id, visibility, after, limit):
         return tuple(
             service for service in self.services.values() if service.project_id == project_id
         )

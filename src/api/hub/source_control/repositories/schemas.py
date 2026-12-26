@@ -68,3 +68,28 @@ class AvailableRepositoryView(Contract):
 class RepositoryMemberView(Contract):
     user_id: UUID
     role: str
+
+
+class RepositoryPage(Contract):
+    items: list[RepositoryView]
+    next_cursor: str | None
+
+
+class RepositoryMemberPage(Contract):
+    items: list[RepositoryMemberView]
+    next_cursor: str | None
+
+
+class AvailableRepositoryPage(Contract):
+    items: list[AvailableRepositoryView]
+    next_cursor: str | None
+
+
+class BranchPage(Contract):
+    items: list[BranchView]
+    next_cursor: str | None
+
+
+class PullRequestPage(Contract):
+    items: list[PullRequestView]
+    next_cursor: str | None

@@ -7,10 +7,14 @@ from fastapi import APIRouter
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.pagination import PageCursor, PageLimit, decode_cursor, encode_cursor
 from api.hub.organizations.schemas import (
     CreateOrganizationBody,
     InviteOrganizationMemberBody,
     OrganizationAdmissionLimitsBody,
+    OrganizationInvitationPage,
+    OrganizationMemberPage,
+    OrganizationPage,
     OrganizationProjectBody,
     TransferOrganizationOwnershipBody,
 )
@@ -27,12 +31,8 @@ from hub.application.organizations.invitations import (
 )
 from hub.application.organizations.list_organization_members import (
     ListOrganizationMembersQuery,
-    OrganizationMemberDetails,
 )
-from hub.application.organizations.list_organizations import (
-    ListOrganizationsQuery,
-    OrganizationSummary,
-)
+from hub.application.organizations.list_organizations import ListOrganizationsQuery
 from hub.application.organizations.transfer_organization_ownership import (
     TransferOrganizationOwnershipCommand,
     TransferOrganizationOwnershipResult,
@@ -92,17 +92,32 @@ async def update_organization_admission_limits(
 
 @router.get(
     "/organizations",
-    response_model=list[OrganizationSummary],
-    responses=error_responses(401, 403, 503),
+    response_model=OrganizationPage,
+    responses=error_responses(400, 401, 403, 422, 503),
     tags=["organizations"],
 )
 @inject
 async def list_organizations(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[OrganizationSummary]:
-    result = await module.query(ListOrganizationsQuery())
-    return result.on_match(lambda value: list(value.items), raise_application_error)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> OrganizationPage:
+    after = decode_cursor(cursor, UUID)
+    result = await module.query(
+        ListOrganizationsQuery(after=after[0] if after else None, limit=limit)
+    )
+    return result.on_match(
+        lambda value: OrganizationPage(
+            items=list(value.items),
+            next_cursor=(
+                encode_cursor(str(value.items[-1].organization_id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
+        raise_application_error,
+    )
 
 
 @router.post(
@@ -152,8 +167,8 @@ async def invite_organization_member(
 
 @router.get(
     "/organizations/{organization_id}/members",
-    response_model=list[OrganizationMemberDetails],
-    responses=error_responses(401, 403, 404, 503),
+    response_model=OrganizationMemberPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
     tags=["organizations"],
 )
 @inject
@@ -161,9 +176,28 @@ async def list_organization_members(
     organization_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[OrganizationMemberDetails]:
-    result = await module.query(ListOrganizationMembersQuery(organization_id=organization_id))
-    return result.on_match(lambda value: list(value.items), raise_application_error)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> OrganizationMemberPage:
+    after = decode_cursor(cursor, UUID)
+    result = await module.query(
+        ListOrganizationMembersQuery(
+            organization_id=organization_id,
+            after=after[0] if after else None,
+            limit=limit,
+        )
+    )
+    return result.on_match(
+        lambda value: OrganizationMemberPage(
+            items=list(value.items),
+            next_cursor=(
+                encode_cursor(str(value.items[-1].user_id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
+        raise_application_error,
+    )
 
 
 @router.post(
@@ -190,17 +224,32 @@ async def transfer_organization_ownership(
 @router.get(
     "/organization-invitations",
     operation_id="list_my_organization_invitations",
-    response_model=list[OrganizationInvitationResult],
-    responses=error_responses(401, 403, 503),
+    response_model=OrganizationInvitationPage,
+    responses=error_responses(400, 401, 403, 422, 503),
     tags=["organizations"],
 )
 @inject
 async def list_my_organization_invitations(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[OrganizationInvitationResult]:
-    result = await module.query(ListMyOrganizationInvitationsQuery())
-    return result.on_match(lambda value: list(value.items), raise_application_error)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> OrganizationInvitationPage:
+    after = decode_cursor(cursor, UUID)
+    result = await module.query(
+        ListMyOrganizationInvitationsQuery(after=after[0] if after else None, limit=limit)
+    )
+    return result.on_match(
+        lambda value: OrganizationInvitationPage(
+            items=list(value.items),
+            next_cursor=(
+                encode_cursor(str(value.items[-1].invitation_id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
+        raise_application_error,
+    )
 
 
 @router.post(

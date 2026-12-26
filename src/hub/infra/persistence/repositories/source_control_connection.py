@@ -266,15 +266,37 @@ class SQLAlchemySourceControlQueries(SourceControlQueries):
         )
 
     async def list_source_control_connections(
-        self, *, project_id: UUID
+        self,
+        *,
+        project_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
     ) -> ListSourceControlConnectionsResult:
-        rows = await self.session.scalars(
-            select(SourceControlConnectionRow)
-            .where(SourceControlConnectionRow.project_id == project_id)
-            .order_by(SourceControlConnectionRow.created_at, SourceControlConnectionRow.id)
+        statement = select(SourceControlConnectionRow).where(
+            SourceControlConnectionRow.project_id == project_id
         )
+        if after is not None:
+            created_at, connector_id = after
+            statement = statement.where(
+                or_(
+                    SourceControlConnectionRow.created_at > created_at,
+                    and_(
+                        SourceControlConnectionRow.created_at == created_at,
+                        SourceControlConnectionRow.id > connector_id,
+                    ),
+                )
+            )
+        rows = tuple(
+            await self.session.scalars(
+                statement.order_by(
+                    SourceControlConnectionRow.created_at, SourceControlConnectionRow.id
+                ).limit(limit + 1)
+            )
+        )
+        has_more = len(rows) > limit
         return ListSourceControlConnectionsResult(
-            items=tuple(self._provider_integration_result(row) for row in rows)
+            items=tuple(self._provider_integration_result(row) for row in rows[:limit]),
+            has_more=has_more,
         )
 
     async def get_repository(
@@ -296,6 +318,8 @@ class SQLAlchemySourceControlQueries(SourceControlQueries):
         project_id: UUID,
         user_id: UUID,
         visibility: Literal["all", "assigned"],
+        after: UUID | None,
+        limit: int,
     ) -> ListRepositoriesResult:
         statement = select(RepositoryRow).where(RepositoryRow.project_id == project_id)
         if visibility == "assigned":
@@ -307,8 +331,15 @@ class SQLAlchemySourceControlQueries(SourceControlQueries):
                 )
                 .exists()
             )
-        rows = await self.session.scalars(statement.order_by(RepositoryRow.slug, RepositoryRow.id))
-        return ListRepositoriesResult(items=tuple(self._repository_result(row) for row in rows))
+        if after is not None:
+            statement = statement.where(RepositoryRow.id > after)
+        rows = tuple(
+            await self.session.scalars(statement.order_by(RepositoryRow.id).limit(limit + 1))
+        )
+        return ListRepositoriesResult(
+            items=tuple(self._repository_result(row) for row in rows[:limit]),
+            has_more=len(rows) > limit,
+        )
 
     @staticmethod
     def _repository_result(row: RepositoryRow) -> GetRepositoryResult:
@@ -325,7 +356,12 @@ class SQLAlchemySourceControlQueries(SourceControlQueries):
         )
 
     async def list_repository_members(
-        self, *, project_id: UUID, repository_id: UUID
+        self,
+        *,
+        project_id: UUID,
+        repository_id: UUID,
+        after: UUID | None,
+        limit: int,
     ) -> ListRepositoryMembersResult | None:
         exists = await self.session.scalar(
             select(RepositoryRow.id).where(
@@ -335,13 +371,21 @@ class SQLAlchemySourceControlQueries(SourceControlQueries):
         )
         if exists is None:
             return None
-        rows = await self.session.scalars(
-            select(RepositoryAccessRow)
-            .where(RepositoryAccessRow.repository_id == repository_id)
-            .order_by(RepositoryAccessRow.user_id)
+        statement = select(RepositoryAccessRow).where(
+            RepositoryAccessRow.repository_id == repository_id
+        )
+        if after is not None:
+            statement = statement.where(RepositoryAccessRow.user_id > after)
+        rows = tuple(
+            await self.session.scalars(
+                statement.order_by(RepositoryAccessRow.user_id).limit(limit + 1)
+            )
         )
         return ListRepositoryMembersResult(
-            items=tuple(RepositoryMemberResult(user_id=row.user_id, role=row.role) for row in rows)
+            items=tuple(
+                RepositoryMemberResult(user_id=row.user_id, role=row.role) for row in rows[:limit]
+            ),
+            has_more=len(rows) > limit,
         )
 
     @staticmethod

@@ -31,6 +31,7 @@ class ListWorkflowsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[WorkflowResult, ...]
+    has_more: bool
 
 
 class ListWorkflowsQuery(BaseModel, Query[ListWorkflowsResult]):
@@ -41,6 +42,8 @@ class ListWorkflowsQuery(BaseModel, Query[ListWorkflowsResult]):
 
     project_id: UUID
     repository_id: UUID
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @external_query_handler(ListWorkflowsQuery)
@@ -57,7 +60,12 @@ class ListWorkflowsHandler:
         github = self.github
 
         async def invoke() -> ListWorkflowsResult:
-            rows = await github.list_workflows(access.installation, access.slug)
+            rows = await github.list_workflows(
+                access.installation,
+                access.slug,
+                offset=query.offset,
+                limit=query.limit + 1,
+            )
             return ListWorkflowsResult(
                 items=tuple(
                     WorkflowResult(
@@ -67,8 +75,9 @@ class ListWorkflowsHandler:
                         state=row.state,
                         html_url=row.html_url,
                     )
-                    for row in rows
-                )
+                    for row in rows[: query.limit]
+                ),
+                has_more=len(rows) > query.limit,
             )
 
         return ExternalCall(invoke)
@@ -97,6 +106,7 @@ class ListWorkflowRunsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[WorkflowRunResult, ...]
+    has_more: bool
 
 
 class ListWorkflowRunsQuery(BaseModel, Query[ListWorkflowRunsResult]):
@@ -108,6 +118,8 @@ class ListWorkflowRunsQuery(BaseModel, Query[ListWorkflowRunsResult]):
     project_id: UUID
     repository_id: UUID
     workflow_id: str | None = Field(default=None, pattern=r"^[0-9]{1,20}$")
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @external_query_handler(ListWorkflowRunsQuery)
@@ -125,7 +137,11 @@ class ListWorkflowRunsHandler:
 
         async def invoke() -> ListWorkflowRunsResult:
             rows = await github.list_workflow_runs(
-                access.installation, access.slug, query.workflow_id
+                access.installation,
+                access.slug,
+                query.workflow_id,
+                offset=query.offset,
+                limit=query.limit + 1,
             )
             return ListWorkflowRunsResult(
                 items=tuple(
@@ -145,8 +161,9 @@ class ListWorkflowRunsHandler:
                         created_at=row.created_at,
                         updated_at=row.updated_at,
                     )
-                    for row in rows
-                )
+                    for row in rows[: query.limit]
+                ),
+                has_more=len(rows) > query.limit,
             )
 
         return ExternalCall(invoke)

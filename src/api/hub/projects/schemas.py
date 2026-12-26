@@ -24,6 +24,11 @@ class ProjectView(Contract):
     environments: list[EnvironmentView]
 
 
+class ProjectPage(Contract):
+    items: list[ProjectView]
+    next_cursor: str | None
+
+
 class ProjectUpdateBody(Contract):
     name: str = Field(min_length=1, max_length=100)
 
@@ -74,3 +79,8 @@ class ProjectMemberView(Contract):
     username: str
     role: str
     is_active: bool
+
+
+class ProjectMemberPage(Contract):
+    items: list[ProjectMemberView]
+    next_cursor: str | None

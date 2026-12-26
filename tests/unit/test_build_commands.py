@@ -78,7 +78,7 @@ class BuildRepositoryFake(BuildRepository):
             return self.build
         return None
 
-    async def list(self, *, project_id, repository_id, limit):
+    async def list(self, *, project_id, repository_id, after, limit):
         return ()
 
     async def add(self, build):

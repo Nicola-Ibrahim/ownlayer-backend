@@ -3,6 +3,7 @@
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from hub.application.infrastructure.servers.configure import ServerConfigurationResult
+from hub.application.infrastructure.servers.register import CustomerVpsResult
 from hub.application.infrastructure.servers.verify import ServerVerificationResult
 from hub.application.interfaces.infrastructure import MAX_SSH_PRIVATE_KEY_LENGTH
 
@@ -26,3 +27,9 @@ class ServerVerificationAcceptedView(ServerVerificationResult):
 class ServerConfigurationAcceptedView(ServerConfigurationResult):
     status_url: str
     events_url: str
+
+
+class CustomerVpsPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[CustomerVpsResult]
+    next_cursor: str | None

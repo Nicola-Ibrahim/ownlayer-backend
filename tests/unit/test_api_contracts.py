@@ -110,7 +110,12 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         member_list_schema = organization_members["get"]["responses"]["200"]["content"][
             "application/json"
         ]["schema"]
-        assert member_list_schema["type"] == "array"
+        member_list_schema = spec["components"]["schemas"][
+            member_list_schema["$ref"].rsplit("/", 1)[-1]
+        ]
+        assert member_list_schema["type"] == "object"
+        assert "items" in member_list_schema["properties"]
+        assert "next_cursor" in member_list_schema["properties"]
         ownership_transfer = spec["paths"][
             "/api/v1/organizations/{organization_id}/ownership/transfer"
         ]
@@ -159,8 +164,13 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         )
         provider_deployment_ref = spec["paths"][provider_deployments_path]["get"]["responses"][
             "200"
-        ]["content"]["application/json"]["schema"]["items"]["$ref"].rsplit("/", 1)[-1]
-        deployment_reference_ref = spec["components"]["schemas"][provider_deployment_ref][
+        ]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
+        provider_deployment_schema = spec["components"]["schemas"][provider_deployment_ref]
+        assert "next_cursor" in provider_deployment_schema["properties"]
+        provider_deployment_item_ref = provider_deployment_schema["properties"]["items"]["items"][
+            "$ref"
+        ].rsplit("/", 1)[-1]
+        deployment_reference_ref = spec["components"]["schemas"][provider_deployment_item_ref][
             "properties"
         ]["developers_hub"]["anyOf"][0]["$ref"].rsplit("/", 1)[-1]
         assert (
@@ -265,7 +275,7 @@ def test_async_delivery_contracts_require_idempotency_and_return_current_trackin
         key_header = next(
             parameter
             for parameter in operation["parameters"]
-            if parameter["in"] == "header" and parameter["name"] == "idempotency-key"
+            if parameter["in"] == "header" and parameter["name"].lower() == "idempotency-key"
         )
         assert key_header["required"] is True
         assert "202" in operation["responses"]
@@ -343,6 +353,45 @@ def test_business_api_paths_have_unique_operation_ids_and_no_legacy_aliases():
     assert (
         "/api/v1/projects/{project_id}/repositories/{repository_id}/provider-deployments" in paths
     )
+
+    paginated_paths = (
+        "/api/v1/organization-invitations",
+        "/api/v1/projects/{project_id}/connectors",
+        "/api/v1/projects/{project_id}/connectors/{connector_id}/repositories/available",
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/branches",
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/pull-requests",
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflows",
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs",
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/provider-deployments",
+    )
+    for path in paginated_paths:
+        operation = paths[path]["get"]
+        parameter_names = {
+            parameter["name"] for parameter in operation["parameters"] if parameter["in"] == "query"
+        }
+        assert {"limit", "cursor"} <= parameter_names
+        response_schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
+        page_schema_name = response_schema["$ref"].rsplit("/", 1)[-1]
+        page_properties = specification["components"]["schemas"][page_schema_name]["properties"]
+        assert {"items", "next_cursor"} <= page_properties.keys()
+
+
+def test_conditional_terraform_collections_have_cursor_page_contracts():
+    specification = configured_app(customer_terraform_enabled=True).openapi()
+    paths = specification["paths"]
+    for path in (
+        "/api/v1/organizations/{organization_id}/terraform-stacks",
+        "/api/v1/organizations/{organization_id}/terraform-stacks/{stack_id}/runs",
+    ):
+        operation = paths[path]["get"]
+        parameter_names = {
+            parameter["name"] for parameter in operation["parameters"] if parameter["in"] == "query"
+        }
+        assert {"limit", "cursor"} <= parameter_names
+        response_schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
+        page_schema_name = response_schema["$ref"].rsplit("/", 1)[-1]
+        page_properties = specification["components"]["schemas"][page_schema_name]["properties"]
+        assert {"items", "next_cursor"} <= page_properties.keys()
 
     build_request = paths["/api/v1/projects/{project_id}/builds"]["post"]
     body_schema = build_request["requestBody"]["content"]["application/json"]["schema"]
@@ -836,3 +885,74 @@ def test_workflow_action_location_can_target_the_returned_run_id():
     assert str(status_url) == (
         f"/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/987654"
     )
+
+
+def test_openapi_documents_unique_operations_browser_csrf_and_standard_errors():
+    with TestClient(configured_app()) as client:
+        schema = client.get("/openapi.json").json()
+
+    assert {tag["name"] for tag in schema["tags"]} == {
+        "identity",
+        "organizations",
+        "projects",
+        "source control",
+        "infrastructure",
+        "customer Terraform infrastructure",
+        "onboarding",
+        "delivery",
+        "environments",
+        "catalog",
+        "resources",
+        "services",
+        "health",
+    }
+    operations = [
+        operation
+        for path_item in schema["paths"].values()
+        for method, operation in path_item.items()
+        if method in {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
+        and isinstance(operation, dict)
+    ]
+    operation_ids = [operation["operationId"] for operation in operations]
+    assert len(operation_ids) == len(set(operation_ids))
+    assert all(operation.get("summary") and operation.get("tags") for operation in operations)
+
+    for path, path_item in schema["paths"].items():
+        for method, operation in path_item.items():
+            if not isinstance(operation, dict) or method not in {"post", "put", "patch", "delete"}:
+                continue
+            parameter_names = {
+                parameter["name"].lower()
+                for parameter in operation.get("parameters", [])
+                if parameter.get("in") == "header"
+            }
+            protected = bool(operation.get("security"))
+            if protected and path != "/api/v1/me/browser/csrf":
+                assert "x-csrf-token" in parameter_names, (method, path)
+            elif not protected or path == "/api/v1/me/browser/csrf":
+                assert "x-csrf-token" not in parameter_names, (method, path)
+            if protected or path in {"/api/v1/auth/login", "/api/v1/me/browser/csrf"}:
+                assert "origin" in parameter_names, (method, path)
+            assert "500" in operation["responses"], (method, path)
+
+    create_resource = schema["paths"]["/api/v1/projects/{project_id}/resources"]["post"]
+    assert any(
+        parameter["name"].lower() == "idempotency-key" and parameter.get("description")
+        for parameter in create_resource["parameters"]
+        if parameter["in"] == "header"
+    )
+    assert schema["paths"]["/api/v1/projects/{project_id}/builds"]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]["$ref"].endswith("BuildPage")
+    assert schema["paths"]["/api/v1/projects/{project_id}/deployments"]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]["$ref"].endswith("ManagedDeploymentPage")
+    accepted_schema = create_resource["responses"]["202"]["content"]["application/json"]["schema"][
+        "$ref"
+    ]
+    assert accepted_schema.endswith("AcceptedResourceOperation")
+    assert "examples" in schema["components"]["schemas"]["ErrorResponse"]
+    stream_response = schema["paths"][
+        "/api/v1/projects/{project_id}/resource-operations/{operation_id}/events"
+    ]["get"]["responses"]["200"]
+    assert "examples" in stream_response["content"]["text/event-stream"]

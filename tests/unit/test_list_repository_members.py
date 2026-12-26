@@ -31,4 +31,6 @@ def test_missing_repository_is_translated_at_query_handler_boundary():
     repository.list_repository_members.assert_awaited_once_with(
         project_id=project_id,
         repository_id=repository_id,
+        after=None,
+        limit=50,
     )

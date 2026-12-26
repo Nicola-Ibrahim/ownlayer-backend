@@ -267,7 +267,7 @@ def test_organization_ownership_transfer_rejects_an_inactive_successor():
 def test_organization_member_list_returns_scoped_domain_membership():
     organization_id, owner_id, member_id = uuid4(), uuid4(), uuid4()
     reader = AsyncMock()
-    reader.list_members.return_value = (
+    reader.list_member_page.return_value = (
         OrganizationMembership(organization_id, owner_id, OrganizationRole.OWNER, NOW),
         OrganizationMembership(organization_id, member_id, OrganizationRole.MEMBER, NOW),
     )
@@ -281,4 +281,4 @@ def test_organization_member_list_returns_scoped_domain_membership():
         (owner_id, OrganizationRole.OWNER.value),
         (member_id, OrganizationRole.MEMBER.value),
     ]
-    reader.list_members.assert_awaited_once_with(organization_id)
+    reader.list_member_page.assert_awaited_once_with(organization_id, after=None, limit=51)

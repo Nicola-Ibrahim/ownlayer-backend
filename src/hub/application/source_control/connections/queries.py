@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import ClassVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.source_control import (
     GitHubInstallation,
@@ -63,6 +63,7 @@ class ListSourceControlConnectionsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[SourceControlConnectionDetails, ...]
+    has_more: bool
 
 
 class ListSourceControlConnectionsQuery(BaseModel, Query[ListSourceControlConnectionsResult]):
@@ -72,6 +73,8 @@ class ListSourceControlConnectionsQuery(BaseModel, Query[ListSourceControlConnec
     )
 
     project_id: UUID
+    after: tuple[datetime, UUID] | None = None
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @query_handler(ListSourceControlConnectionsQuery)
@@ -82,4 +85,8 @@ class ListSourceControlConnectionsHandler:
     async def execute(
         self, query: ListSourceControlConnectionsQuery
     ) -> ListSourceControlConnectionsResult:
-        return await self.repository.list_source_control_connections(project_id=query.project_id)
+        return await self.repository.list_source_control_connections(
+            project_id=query.project_id,
+            after=query.after,
+            limit=query.limit,
+        )

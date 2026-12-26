@@ -131,6 +131,7 @@ class ListBuildsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[BuildResult, ...]
+    has_more: bool
 
 
 class ListBuildsQuery(BaseModel, Query[ListBuildsResult]):
@@ -142,6 +143,7 @@ class ListBuildsQuery(BaseModel, Query[ListBuildsResult]):
     project_id: UUID
     repository_id: UUID
     limit: int = Field(default=50, ge=1, le=100)
+    after: tuple[datetime, UUID] | None = None
 
 
 @query_handler(ListBuildsQuery)
@@ -153,6 +155,10 @@ class ListBuildsHandler:
         builds = await self._repository.list(
             project_id=query.project_id,
             repository_id=query.repository_id,
-            limit=query.limit,
+            after=query.after,
+            limit=query.limit + 1,
         )
-        return ListBuildsResult(items=tuple(BuildResult.from_build(build) for build in builds))
+        return ListBuildsResult(
+            items=tuple(BuildResult.from_build(build) for build in builds[: query.limit]),
+            has_more=len(builds) > query.limit,
+        )

@@ -11,6 +11,7 @@ from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.core.pagination import (
     DEFAULT_PAGE_SIZE,
+    PageCursor,
     PageLimit,
     decode_cursor,
     encode_cursor,
@@ -120,7 +121,7 @@ async def list_environment_instances(
     project_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-    cursor: str | None = None,
+    cursor: PageCursor = None,
     limit: PageLimit = DEFAULT_PAGE_SIZE,
     status: str | None = None,
 ) -> EnvironmentInstancePage:

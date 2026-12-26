@@ -9,8 +9,10 @@ from fastapi.sse import EventSourceResponse
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.pagination import PageCursor, PageLimit, decode_cursor, encode_cursor
 from api.core.sse import LastEventId, progress_urls, stream_progress_snapshots
 from api.hub.infrastructure.servers.schemas import (
+    CustomerVpsPage,
     RegisterServerBody,
     ServerConfigurationAcceptedView,
     ServerVerificationAcceptedView,
@@ -61,17 +63,36 @@ async def register_server(
 @router.get(
     "",
     operation_id="list_servers",
-    response_model=list[CustomerVpsResult],
-    responses=error_responses(401, 403, 404, 503),
+    response_model=CustomerVpsPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_servers(
     organization_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[CustomerVpsResult]:
-    result = await module.query(ListServersQuery(organization_id=organization_id))
-    return result.on_match(lambda value: list(value.items), raise_application_error)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> CustomerVpsPage:
+    after = decode_cursor(cursor, UUID)
+    result = await module.query(
+        ListServersQuery(
+            organization_id=organization_id,
+            after=after[0] if after else None,
+            limit=limit,
+        )
+    )
+    return result.on_match(
+        lambda value: CustomerVpsPage(
+            items=list(value.items),
+            next_cursor=(
+                encode_cursor(str(value.items[-1].server_id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
+        raise_application_error,
+    )
 
 
 @router.get(

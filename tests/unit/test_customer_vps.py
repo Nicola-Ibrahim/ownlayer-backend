@@ -108,7 +108,7 @@ class FakeCustomerVpsRepository(CustomerVpsRepository):
             return None
         return server, self.ciphertext, self.key_id
 
-    async def list(self, *, organization_id):
+    async def list(self, *, organization_id, after, limit):
         return () if self.server is None else (self.server,)
 
     async def save(self, server, *, expected_version):

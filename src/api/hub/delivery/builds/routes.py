@@ -4,17 +4,25 @@ from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Header, Query, Request, Response, status
+from fastapi import APIRouter, Header, Request, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.pagination import (
+    PageCursor,
+    PageLimit,
+    decode_cursor,
+    encode_cursor,
+    parse_cursor_timestamp,
+)
 from api.core.sse import LastEventId, progress_urls
 from api.hub.delivery.builds.schemas import (
     BuildAcceptedView,
     BuildActionView,
     BuildLogsView,
+    BuildPage,
     BuildRequest,
     BuildView,
 )
@@ -36,7 +44,7 @@ progress_router = APIRouter()
 @router.get(
     "/builds",
     operation_id="list_builds",
-    response_model=list[BuildView],
+    response_model=BuildPage,
     responses=error_responses(401, 403, 404, 422, 503),
 )
 @inject
@@ -45,12 +53,26 @@ async def list_builds(
     repository_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[BuildView]:
-    query = ListBuildsQuery(project_id=project_id, repository_id=repository_id, limit=limit)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> BuildPage:
+    after = decode_cursor(cursor, parse_cursor_timestamp, UUID)
+    query = ListBuildsQuery(
+        project_id=project_id,
+        repository_id=repository_id,
+        limit=limit,
+        after=(after[0], after[1]) if after else None,
+    )
     result = await module.query(query)
     return result.on_match(
-        lambda value: [BuildView.model_validate(item.model_dump()) for item in value.items],
+        lambda value: BuildPage(
+            items=[BuildView.model_validate(item.model_dump()) for item in value.items],
+            next_cursor=(
+                encode_cursor(value.items[-1].created_at.isoformat(), str(value.items[-1].id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
         raise_application_error,
     )
 
@@ -155,7 +177,14 @@ async def retry_build(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
     idempotency_key: Annotated[
-        str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=128,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+            description="Stable client-generated key reused when retrying the same request.",
+        ),
     ],
 ) -> BuildActionView:
     command = RetryBuildCommand(
@@ -194,7 +223,14 @@ async def request_build(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
     idempotency_key: Annotated[
-        str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=128,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+            description="Stable client-generated key reused when retrying the same request.",
+        ),
     ],
 ) -> BuildAcceptedView:
     command = RequestBuildCommand(

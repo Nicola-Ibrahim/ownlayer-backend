@@ -8,14 +8,26 @@ from fastapi import APIRouter, Query, Response, status
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.pagination import (
+    PageCursor,
+    PageLimit,
+    decode_cursor,
+    encode_cursor,
+    parse_cursor_offset,
+)
 from api.hub.source_control.repositories.schemas import (
+    AvailableRepositoryPage,
     AvailableRepositoryView,
+    BranchPage,
     BranchView,
     ConnectRepositoryRequest,
     CreatePrivateRepositoryRequest,
+    PullRequestPage,
     PullRequestView,
     RepositoryAccessRequest,
+    RepositoryMemberPage,
     RepositoryMemberView,
+    RepositoryPage,
     RepositoryView,
     SourceRevisionView,
 )
@@ -49,7 +61,8 @@ router = APIRouter(prefix="/projects/{project_id}")
 @router.get(
     "/connectors/{connector_id}/repositories/available",
     operation_id="list_available_repositories",
-    response_model=list[AvailableRepositoryView],
+    response_model=AvailableRepositoryPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_available_repositories(
@@ -57,13 +70,28 @@ async def list_available_repositories(
     connector_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[AvailableRepositoryView]:
-    query = ListAvailableRepositoriesQuery(project_id=project_id, connector_id=connector_id)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> AvailableRepositoryPage:
+    after = decode_cursor(cursor, parse_cursor_offset)
+    query = ListAvailableRepositoriesQuery(
+        project_id=project_id,
+        connector_id=connector_id,
+        offset=after[0] if after else 0,
+        limit=limit,
+    )
     result = await module.query(query)
     return result.on_match(
-        lambda result: [
-            AvailableRepositoryView.model_validate(value.model_dump()) for value in result.items
-        ],
+        lambda result: AvailableRepositoryPage(
+            items=[
+                AvailableRepositoryView.model_validate(value.model_dump()) for value in result.items
+            ],
+            next_cursor=(
+                encode_cursor(str(result.next_offset))
+                if result.has_more and result.next_offset is not None
+                else None
+            ),
+        ),
         raise_application_error,
     )
 
@@ -125,8 +153,8 @@ async def create_private_repository(
 
 @router.get(
     "/repositories/{repository_id}/branches",
-    response_model=list[BranchView],
-    responses=error_responses(401, 403, 404, 503),
+    response_model=BranchPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_branches(
@@ -134,11 +162,24 @@ async def list_branches(
     repository_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[BranchView]:
-    query = ListBranchesQuery(project_id=project_id, repository_id=repository_id)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> BranchPage:
+    after = decode_cursor(cursor, parse_cursor_offset)
+    query = ListBranchesQuery(
+        project_id=project_id,
+        repository_id=repository_id,
+        offset=after[0] if after else 0,
+        limit=limit,
+    )
     result = await module.query(query)
     return result.on_match(
-        lambda value: [BranchView.model_validate(item.model_dump()) for item in value.items],
+        lambda value: BranchPage(
+            items=[BranchView.model_validate(item.model_dump()) for item in value.items],
+            next_cursor=(
+                encode_cursor(str(query.offset + len(value.items))) if value.has_more else None
+            ),
+        ),
         raise_application_error,
     )
 
@@ -165,8 +206,8 @@ async def resolve_source_revision(
 
 @router.get(
     "/repositories/{repository_id}/pull-requests",
-    response_model=list[PullRequestView],
-    responses=error_responses(401, 403, 404, 503),
+    response_model=PullRequestPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_pull_requests(
@@ -175,11 +216,25 @@ async def list_pull_requests(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
     state: Literal["open", "closed", "all"] = "open",
-) -> list[PullRequestView]:
-    query = ListPullRequestsQuery(project_id=project_id, repository_id=repository_id, state=state)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> PullRequestPage:
+    after = decode_cursor(cursor, parse_cursor_offset)
+    query = ListPullRequestsQuery(
+        project_id=project_id,
+        repository_id=repository_id,
+        state=state,
+        offset=after[0] if after else 0,
+        limit=limit,
+    )
     result = await module.query(query)
     return result.on_match(
-        lambda value: [PullRequestView.model_validate(item.model_dump()) for item in value.items],
+        lambda value: PullRequestPage(
+            items=[PullRequestView.model_validate(item.model_dump()) for item in value.items],
+            next_cursor=(
+                encode_cursor(str(query.offset + len(value.items))) if value.has_more else None
+            ),
+        ),
         raise_application_error,
     )
 
@@ -209,17 +264,35 @@ async def get_pull_request(
     )
 
 
-@router.get("/repositories", response_model=list[RepositoryView])
+@router.get(
+    "/repositories",
+    response_model=RepositoryPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
+)
 @inject
 async def list_repositories(
-    project_id: UUID, _credentials: Credentials, module: FromDishka[HubFacade]
-) -> list[RepositoryView]:
-    query = ListRepositoriesQuery(project_id=project_id)
+    project_id: UUID,
+    _credentials: Credentials,
+    module: FromDishka[HubFacade],
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> RepositoryPage:
+    after = decode_cursor(cursor, UUID)
+    query = ListRepositoriesQuery(
+        project_id=project_id,
+        after=after[0] if after else None,
+        limit=limit,
+    )
     result = await module.query(query)
     return result.on_match(
-        lambda result: [
-            RepositoryView.model_validate(value.model_dump()) for value in result.items
-        ],
+        lambda result: RepositoryPage(
+            items=[RepositoryView.model_validate(value.model_dump()) for value in result.items],
+            next_cursor=(
+                encode_cursor(str(result.items[-1].id))
+                if result.has_more and result.items
+                else None
+            ),
+        ),
         raise_application_error,
     )
 
@@ -307,7 +380,8 @@ async def revoke_repository_access(
 
 @router.get(
     "/repositories/{repository_id}/members",
-    response_model=list[RepositoryMemberView],
+    response_model=RepositoryMemberPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_repository_members(
@@ -315,12 +389,27 @@ async def list_repository_members(
     repository_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[RepositoryMemberView]:
-    query = ListRepositoryMembersQuery(project_id=project_id, repository_id=repository_id)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> RepositoryMemberPage:
+    after = decode_cursor(cursor, UUID)
+    query = ListRepositoryMembersQuery(
+        project_id=project_id,
+        repository_id=repository_id,
+        after=after[0] if after else None,
+        limit=limit,
+    )
     result = await module.query(query)
     return result.on_match(
-        lambda result: [
-            RepositoryMemberView.model_validate(value.model_dump()) for value in result.items
-        ],
+        lambda result: RepositoryMemberPage(
+            items=[
+                RepositoryMemberView.model_validate(value.model_dump()) for value in result.items
+            ],
+            next_cursor=(
+                encode_cursor(str(result.items[-1].user_id))
+                if result.has_more and result.items
+                else None
+            ),
+        ),
         raise_application_error,
     )

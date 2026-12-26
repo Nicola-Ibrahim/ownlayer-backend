@@ -66,8 +66,10 @@ class SQLAlchemyOrganizationRepository(
         )
         await self._session.flush()
 
-    async def list_organizations(self, user_id: UUID) -> ListOrganizationsResult:
-        rows = await self._session.execute(
+    async def list_organizations(
+        self, user_id: UUID, *, after: UUID | None, limit: int
+    ) -> ListOrganizationsResult:
+        statement = (
             select(OrganizationRow, OrganizationMembershipRow.role)
             .join(
                 OrganizationMembershipRow,
@@ -78,8 +80,13 @@ class SQLAlchemyOrganizationRepository(
                 OrganizationMembershipRow.active.is_(True),
                 OrganizationRow.active.is_(True),
             )
-            .order_by(OrganizationRow.name, OrganizationRow.id)
         )
+        if after is not None:
+            statement = statement.where(OrganizationRow.id > after)
+        rows = (
+            await self._session.execute(statement.order_by(OrganizationRow.id).limit(limit + 1))
+        ).all()
+        has_more = len(rows) > limit
         return ListOrganizationsResult(
             items=tuple(
                 OrganizationSummary(
@@ -89,8 +96,9 @@ class SQLAlchemyOrganizationRepository(
                     max_projects=row.max_projects,
                     max_members=row.max_members,
                 )
-                for row, role in rows
-            )
+                for row, role in rows[:limit]
+            ),
+            has_more=has_more,
         )
 
     async def get_for_update(self, organization_id: UUID) -> Organization | None:
@@ -202,17 +210,35 @@ class SQLAlchemyOrganizationRepository(
         )
         return tuple(self._invitation(row) for row in rows)
 
-    async def list_my_invitations(self, user_id: UUID) -> MyOrganizationInvitationsResult:
+    async def list_my_invitations(
+        self, user_id: UUID, *, after: UUID | None, limit: int
+    ) -> MyOrganizationInvitationsResult:
+        from datetime import UTC, datetime
+
+        statement = select(OrganizationInvitationRow).where(
+            OrganizationInvitationRow.user_id == user_id,
+            OrganizationInvitationRow.accepted_at.is_(None),
+            OrganizationInvitationRow.expires_at > datetime.now(UTC),
+        )
+        if after is not None:
+            statement = statement.where(OrganizationInvitationRow.id > after)
+        rows = tuple(
+            await self._session.scalars(
+                statement.order_by(OrganizationInvitationRow.id).limit(limit + 1)
+            )
+        )
+        has_more = len(rows) > limit
         return MyOrganizationInvitationsResult(
             items=tuple(
                 OrganizationInvitationResult(
                     invitation_id=item.id,
                     organization_id=item.organization_id,
-                    role=item.role.value,
+                    role=item.role,
                     expires_at=item.expires_at,
                 )
-                for item in await self.invitations_for_user(user_id)
-            )
+                for item in rows[:limit]
+            ),
+            has_more=has_more,
         )
 
     async def get_invitation_for_update(self, invitation_id: UUID) -> OrganizationInvitation | None:
@@ -270,15 +296,30 @@ class SQLAlchemyOrganizationRepository(
             )
             .order_by(OrganizationMembershipRow.user_id)
         )
-        return tuple(
-            OrganizationMembership(
-                organization_id=row.organization_id,
-                user_id=row.user_id,
-                role=OrganizationRole(row.role),
-                joined_at=row.joined_at,
-                active=row.active,
-            )
-            for row in rows
+        return tuple(self._membership_from_row(row) for row in rows)
+
+    async def list_member_page(
+        self, organization_id: UUID, *, after: UUID | None, limit: int
+    ) -> tuple[OrganizationMembership, ...]:
+        statement = select(OrganizationMembershipRow).where(
+            OrganizationMembershipRow.organization_id == organization_id,
+            OrganizationMembershipRow.active.is_(True),
+        )
+        if after is not None:
+            statement = statement.where(OrganizationMembershipRow.user_id > after)
+        rows = await self._session.scalars(
+            statement.order_by(OrganizationMembershipRow.user_id).limit(limit)
+        )
+        return tuple(self._membership_from_row(row) for row in rows)
+
+    @staticmethod
+    def _membership_from_row(row: OrganizationMembershipRow) -> OrganizationMembership:
+        return OrganizationMembership(
+            organization_id=row.organization_id,
+            user_id=row.user_id,
+            role=OrganizationRole(row.role),
+            joined_at=row.joined_at,
+            active=row.active,
         )
 
     async def save_membership(self, membership: OrganizationMembership) -> bool:

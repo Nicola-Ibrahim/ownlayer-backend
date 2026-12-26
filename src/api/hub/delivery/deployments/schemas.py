@@ -99,6 +99,11 @@ class ManagedDeploymentView(Contract):
     failure_code: str | None
 
 
+class ManagedDeploymentPage(Contract):
+    items: list[ManagedDeploymentView]
+    next_cursor: str | None
+
+
 class DeploymentLogsView(Contract):
     deployment_id: UUID
     generation: int
@@ -115,6 +120,11 @@ class DeploymentView(Contract):
     created_at: datetime
     updated_at: datetime
     developers_hub: "GitHubDeploymentReferenceView | None" = None
+
+
+class DeploymentPage(Contract):
+    items: list[DeploymentView]
+    next_cursor: str | None
 
 
 class GitHubDeploymentReferenceView(Contract):

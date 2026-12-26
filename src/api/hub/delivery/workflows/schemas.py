@@ -17,6 +17,11 @@ class WorkflowView(Contract):
     html_url: str
 
 
+class WorkflowPage(Contract):
+    items: list[WorkflowView]
+    next_cursor: str | None
+
+
 class WorkflowRunView(Contract):
     id: str
     workflow_id: str
@@ -32,6 +37,11 @@ class WorkflowRunView(Contract):
     web_url: str
     created_at: datetime
     updated_at: datetime
+
+
+class WorkflowRunPage(Contract):
+    items: list[WorkflowRunView]
+    next_cursor: str | None
 
 
 class WorkflowDispatchRequest(Contract):

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,11 +66,29 @@ class SQLAlchemyTerraformStackRepository(TerraformStackRepository):
         )
         return None if row is None else _terraform_stack(row)
 
-    async def list(self, *, organization_id: UUID) -> tuple[TerraformStack, ...]:
+    async def list(
+        self,
+        *,
+        organization_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
+    ) -> tuple[TerraformStack, ...]:
+        statement = select(TerraformStackRow).where(
+            TerraformStackRow.organization_id == organization_id
+        )
+        if after is not None:
+            created_at, stack_id = after
+            statement = statement.where(
+                or_(
+                    TerraformStackRow.created_at > created_at,
+                    and_(
+                        TerraformStackRow.created_at == created_at,
+                        TerraformStackRow.id > stack_id,
+                    ),
+                )
+            )
         rows = await self._session.scalars(
-            select(TerraformStackRow)
-            .where(TerraformStackRow.organization_id == organization_id)
-            .order_by(TerraformStackRow.created_at, TerraformStackRow.id)
+            statement.order_by(TerraformStackRow.created_at, TerraformStackRow.id).limit(limit)
         )
         return tuple(_terraform_stack(row) for row in rows)
 
@@ -190,15 +208,29 @@ class SQLAlchemyTerraformRunRepository(TerraformRunRepository):
         return None if row is None else _terraform_run(row)
 
     async def list_for_stack(
-        self, *, organization_id: UUID, stack_id: UUID
+        self,
+        *,
+        organization_id: UUID,
+        stack_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
     ) -> tuple[TerraformRun, ...]:
-        rows = await self._session.scalars(
-            select(TerraformRunRow)
-            .where(
-                TerraformRunRow.organization_id == organization_id,
-                TerraformRunRow.stack_id == stack_id,
+        statement = select(TerraformRunRow).where(
+            TerraformRunRow.organization_id == organization_id,
+            TerraformRunRow.stack_id == stack_id,
+        )
+        if after is not None:
+            created_at, run_id = after
+            statement = statement.where(
+                or_(
+                    TerraformRunRow.created_at < created_at,
+                    and_(TerraformRunRow.created_at == created_at, TerraformRunRow.id < run_id),
+                )
             )
-            .order_by(TerraformRunRow.created_at.desc(), TerraformRunRow.id.desc())
+        rows = await self._session.scalars(
+            statement.order_by(TerraformRunRow.created_at.desc(), TerraformRunRow.id.desc()).limit(
+                limit
+            )
         )
         return tuple(_terraform_run(row) for row in rows)
 

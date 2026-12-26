@@ -81,6 +81,7 @@ class ListProviderDeploymentsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[GetProviderDeploymentResult, ...]
+    has_more: bool
 
 
 class ListProviderDeploymentsQuery(BaseModel, Query[ListProviderDeploymentsResult]):
@@ -91,6 +92,8 @@ class ListProviderDeploymentsQuery(BaseModel, Query[ListProviderDeploymentsResul
 
     project_id: UUID
     repository_id: UUID
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @external_query_handler(ListProviderDeploymentsQuery)
@@ -111,7 +114,12 @@ class ListProviderDeploymentsHandler:
         github = self.github
 
         async def invoke() -> ListProviderDeploymentsResult:
-            rows = await github.list_deployments(access.installation, access.slug)
+            rows = await github.list_deployments(
+                access.installation,
+                access.slug,
+                offset=query.offset,
+                limit=query.limit + 1,
+            )
             return ListProviderDeploymentsResult(
                 items=tuple(
                     GetProviderDeploymentResult(
@@ -125,8 +133,9 @@ class ListProviderDeploymentsHandler:
                         updated_at=row.updated_at,
                         developers_hub=row.developers_hub,
                     )
-                    for row in rows
-                )
+                    for row in rows[: query.limit]
+                ),
+                has_more=len(rows) > query.limit,
             )
 
         return ExternalCall(invoke)

@@ -92,7 +92,39 @@ def test_managed_deployment_list_is_scoped_and_limited():
             {
                 "project_id": deployment.project_id,
                 "repository_id": deployment.repository_id,
-                "limit": 12,
+                "after": None,
+                "limit": 13,
+            },
+        )
+    ]
+    assert observed.has_more is False
+
+
+def test_managed_deployment_list_passes_a_compound_cursor_to_the_reader():
+    deployment = result()
+    reader = DeploymentReaderStub(deployment)
+    cursor = (deployment.created_at, uuid4())
+
+    observed = asyncio.run(
+        ListDeploymentsHandler(reader).execute(
+            ListDeploymentsQuery(
+                project_id=deployment.project_id,
+                repository_id=deployment.repository_id,
+                limit=12,
+                after=cursor,
+            )
+        )
+    )
+
+    assert observed.has_more is False
+    assert reader.calls == [
+        (
+            "list",
+            {
+                "project_id": deployment.project_id,
+                "repository_id": deployment.repository_id,
+                "after": cursor,
+                "limit": 13,
             },
         )
     ]

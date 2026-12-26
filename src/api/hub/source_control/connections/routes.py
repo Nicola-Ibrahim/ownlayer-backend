@@ -9,7 +9,15 @@ from fastapi.responses import JSONResponse
 
 from api.core.dependencies import BrowserIdentity, Credentials
 from api.core.errors import APIError, error_responses, raise_application_error
+from api.core.pagination import (
+    PageCursor,
+    PageLimit,
+    decode_cursor,
+    encode_cursor,
+    parse_cursor_timestamp,
+)
 from api.hub.source_control.connections.schemas import (
+    SourceControlConnectionPage,
     SourceControlConnectionView,
 )
 from api.settings.config import APISettings, BrowserCookiePolicy
@@ -110,17 +118,38 @@ async def complete_github_connection(
     return response
 
 
-@project_router.get("/connectors", response_model=list[SourceControlConnectionView])
+@project_router.get(
+    "/connectors",
+    response_model=SourceControlConnectionPage,
+    responses=error_responses(400, 401, 403, 422, 503),
+)
 @inject
 async def list_connectors(
-    project_id: UUID, _credentials: Credentials, module: FromDishka[HubFacade]
-) -> list[SourceControlConnectionView]:
-    query = ListSourceControlConnectionsQuery(project_id=project_id)
+    project_id: UUID,
+    _credentials: Credentials,
+    module: FromDishka[HubFacade],
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> SourceControlConnectionPage:
+    after = decode_cursor(cursor, parse_cursor_timestamp, UUID)
+    query = ListSourceControlConnectionsQuery(
+        project_id=project_id,
+        after=(after[0], after[1]) if after else None,
+        limit=limit,
+    )
     result = await module.query(query)
     return result.on_match(
-        lambda result: [
-            SourceControlConnectionView.model_validate(value.model_dump()) for value in result.items
-        ],
+        lambda result: SourceControlConnectionPage(
+            items=[
+                SourceControlConnectionView.model_validate(value.model_dump())
+                for value in result.items
+            ],
+            next_cursor=(
+                encode_cursor(result.items[-1].connected_at.isoformat(), str(result.items[-1].id))
+                if result.has_more and result.items
+                else None
+            ),
+        ),
         raise_application_error,
     )
 

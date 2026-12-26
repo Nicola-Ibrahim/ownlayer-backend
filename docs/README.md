@@ -1,6 +1,6 @@
 # Documentation
 
-[Product](product.md) · [OpenAPI contract](../tests/contracts/openapi.json) · [Local development](runbooks/local-development.md)
+[Product](product.md) · [API guide](api.md) · [OpenAPI contract](../tests/contracts/openapi.json) · [Local development](runbooks/local-development.md)
 
 ## Architecture
 

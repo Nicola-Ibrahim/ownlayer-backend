@@ -46,13 +46,25 @@ class GitHubRepositories:
         return "/user/repos"
 
     async def list_repositories(
-        self, credential: GitHubInstallation
+        self,
+        credential: GitHubInstallation,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubRepository, ...]:
+        if (offset is None) != (limit is None) or (offset is not None and offset < 0):
+            raise ValueError("offset and limit must be provided together")
+        if limit is not None and limit < 1:
+            raise ValueError("limit must be positive")
         client, headers = await self.client.authenticated_client(credential)
         path = "/installation/repositories"
         found: list[GitHubRepository] = []
+        page = 1 if offset is None else offset // 100 + 1
+        skip = 0 if offset is None else offset % 100
+        if page > _MAX_GITHUB_LIST_PAGES:
+            raise self.client.list_too_large()
         async with client:
-            for page in range(1, _MAX_GITHUB_LIST_PAGES + 1):
+            while page <= _MAX_GITHUB_LIST_PAGES:
                 response = await client.get(
                     path,
                     headers=headers,
@@ -63,7 +75,9 @@ class GitHubRepositories:
                 repositories = data.get("repositories") if isinstance(data, dict) else None
                 if not isinstance(repositories, list):
                     raise self.client.invalid_response()
-                for item in repositories:
+                page_repositories = repositories[skip:]
+                skip = 0
+                for item in page_repositories:
                     if not isinstance(item, dict):
                         raise self.client.invalid_response()
                     owner = item.get("full_name")
@@ -92,10 +106,15 @@ class GitHubRepositories:
                                 description=description,
                             )
                         )
+                        if limit is not None and len(found) >= limit:
+                            break
                     else:
                         raise self.client.invalid_response()
+                if limit is not None and len(found) >= limit:
+                    break
                 if len(repositories) < 100:
                     break
+                page += 1
             else:
                 raise self.client.list_too_large()
         return tuple(found)

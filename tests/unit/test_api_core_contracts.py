@@ -12,7 +12,12 @@ from fastapi.testclient import TestClient
 from api.core.dependencies import Credentials
 from api.core.errors import APIError, handle_api_error, handle_validation_error
 from api.core.middlewares.request_boundary import request_boundary
-from api.core.pagination import decode_cursor, encode_cursor, parse_cursor_timestamp
+from api.core.pagination import (
+    decode_cursor,
+    encode_cursor,
+    parse_cursor_offset,
+    parse_cursor_timestamp,
+)
 from api.core.schemas import Contract
 from api.settings.config import BrowserCookiePolicy
 from shared.authorization.credentials import RequestCredentials
@@ -23,6 +28,12 @@ def test_invalid_cursor_returns_sanitized_error(value):
     with pytest.raises(APIError, match="Pagination cursor is invalid") as error:
         decode_cursor(value, str)
     assert error.value.status == 400
+    assert error.value.code == "invalid_cursor"
+
+
+def test_negative_page_offset_cursor_is_rejected():
+    with pytest.raises(APIError) as error:
+        decode_cursor(encode_cursor("-1"), parse_cursor_offset)
     assert error.value.code == "invalid_cursor"
 
 

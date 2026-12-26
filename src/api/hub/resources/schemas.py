@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, ConfigDict, Field
 
 from api.core.schemas import Contract
 
@@ -28,6 +28,21 @@ class ResourceStatus(StrEnum):
 
 
 class ResourceRequest(Contract):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "environment_id": "c2b45eda-153c-4288-9520-b30c4a3449b2",
+                    "version": "postgres-16",
+                    "display_name": "temporary-integration-db",
+                    "template_id": "postgres",
+                    "target_id": "local-docker",
+                    "size_id": "small",
+                    "ttl_seconds": 3600,
+                }
+            ]
+        }
+    )
     environment_id: UUID
     version: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$")]
     display_name: Annotated[str, Field(min_length=1, max_length=100)]
@@ -43,6 +58,24 @@ class RenewRequest(Contract):
 
 
 class AcceptedResourceOperation(Contract):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "status": "pending",
+                    "status_url": (
+                        "/api/v1/projects/{project_id}/resource-operations/{operation_id}"
+                    ),
+                    "events_url": (
+                        "/api/v1/projects/{project_id}/resource-operations/{operation_id}/events"
+                    ),
+                    "resource_id": "4e8dbe0a-978f-4455-adca-6e9783340edc",
+                    "operation_id": "6af51f60-1d41-47d1-84e2-672eebf25344",
+                    "replayed": False,
+                }
+            ]
+        }
+    )
     status: Literal["pending", "running", "succeeded", "failed", "cancelled"]
     status_url: str
     events_url: str
@@ -59,6 +92,21 @@ class CurrentResourceOperationView(Contract):
 
 
 class ResourceOperationView(Contract):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "id": "6af51f60-1d41-47d1-84e2-672eebf25344",
+                    "resource_id": "4e8dbe0a-978f-4455-adca-6e9783340edc",
+                    "action": "provision",
+                    "status": "running",
+                    "attempts": 1,
+                    "next_attempt_at": "2026-12-26T14:30:00Z",
+                    "error_code": None,
+                }
+            ]
+        }
+    )
     id: UUID
     resource_id: UUID
     action: Literal["provision", "delete", "reconcile"]

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -99,16 +99,29 @@ class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 
-    async def list(self, *, project_id: UUID, repository_id: UUID, limit: int) -> tuple[Build, ...]:
+    async def list(
+        self,
+        *,
+        project_id: UUID,
+        repository_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
+    ) -> tuple[Build, ...]:
         try:
-            rows = await self._session.scalars(
-                select(BuildRow)
-                .where(
-                    BuildRow.project_id == project_id,
-                    BuildRow.repository_id == repository_id,
+            statement = select(BuildRow).where(
+                BuildRow.project_id == project_id,
+                BuildRow.repository_id == repository_id,
+            )
+            if after is not None:
+                created_at, build_id = after
+                statement = statement.where(
+                    or_(
+                        BuildRow.created_at < created_at,
+                        and_(BuildRow.created_at == created_at, BuildRow.id < build_id),
+                    )
                 )
-                .order_by(BuildRow.created_at.desc(), BuildRow.id.desc())
-                .limit(limit)
+            rows = await self._session.scalars(
+                statement.order_by(BuildRow.created_at.desc(), BuildRow.id.desc()).limit(limit)
             )
             return tuple(build_from_row(row) for row in rows)
         except SQLAlchemyError as error:

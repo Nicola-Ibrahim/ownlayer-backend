@@ -315,7 +315,11 @@ class SourceControlQueries(ABC):
 
     @abstractmethod
     async def list_source_control_connections(
-        self, *, project_id: UUID
+        self,
+        *,
+        project_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
     ) -> ListSourceControlConnectionsResult: ...
 
     @abstractmethod
@@ -330,11 +334,18 @@ class SourceControlQueries(ABC):
         project_id: UUID,
         user_id: UUID,
         visibility: Literal["all", "assigned"],
+        after: UUID | None,
+        limit: int,
     ) -> ListRepositoriesResult: ...
 
     @abstractmethod
     async def list_repository_members(
-        self, *, project_id: UUID, repository_id: UUID
+        self,
+        *,
+        project_id: UUID,
+        repository_id: UUID,
+        after: UUID | None,
+        limit: int,
     ) -> ListRepositoryMembersResult | None: ...
 
 
@@ -356,7 +367,11 @@ class GitHubAuthorizationProvider(Protocol):
 
 class GitHubRepositoryProvider(Protocol):
     async def list_repositories(
-        self, installation: GitHubInstallation
+        self,
+        installation: GitHubInstallation,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubRepository, ...]: ...
 
     async def create_private_repository(
@@ -406,11 +421,22 @@ class GitHubSourceProvider(Protocol):
 
 class GitHubDeliveryProvider(Protocol):
     async def list_branches(
-        self, credential: GitHubInstallation, repository: str
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubBranch, ...]: ...
 
     async def list_pull_requests(
-        self, credential: GitHubInstallation, repository: str, state: str
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        state: str,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubPullRequest, ...]: ...
 
     async def get_pull_request(
@@ -422,11 +448,22 @@ class GitHubDeliveryProvider(Protocol):
     ) -> GitHubPullRequestReviewStatus: ...
 
     async def list_workflows(
-        self, credential: GitHubInstallation, repository: str
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubWorkflow, ...]: ...
 
     async def list_workflow_runs(
-        self, credential: GitHubInstallation, repository: str, workflow_id: str | None
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        workflow_id: str | None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubWorkflowRun, ...]: ...
 
     async def get_workflow_run(
@@ -470,7 +507,12 @@ class GitHubDeliveryProvider(Protocol):
     ) -> None: ...
 
     async def list_deployments(
-        self, credential: GitHubInstallation, repository: str
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubDeployment, ...]: ...
 
     async def get_deployment(

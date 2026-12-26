@@ -180,27 +180,40 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository, ListPro
         )
         return project is not None
 
-    async def list_project_members(self, *, project_id: UUID) -> ListProjectMembersResult:
-        memberships = tuple(
-            await self._session.execute(
-                select(ProjectMembershipRow.user_id, ProjectMembershipRow.role)
-                .join(ProjectRow, ProjectRow.id == ProjectMembershipRow.project_id)
-                .join(
-                    OrganizationMembershipRow,
-                    (OrganizationMembershipRow.organization_id == ProjectRow.organization_id)
-                    & (OrganizationMembershipRow.user_id == ProjectMembershipRow.user_id),
-                )
-                .where(
-                    ProjectMembershipRow.project_id == project_id,
-                    OrganizationMembershipRow.active.is_(True),
-                    OrganizationMembershipRow.organization_id.in_(
-                        select(OrganizationRow.id).where(OrganizationRow.active.is_(True))
-                    ),
-                )
+    async def list_project_members(
+        self, *, project_id: UUID, after: UUID | None, limit: int
+    ) -> ListProjectMembersResult:
+        statement = (
+            select(ProjectMembershipRow.user_id, ProjectMembershipRow.role)
+            .join(ProjectRow, ProjectRow.id == ProjectMembershipRow.project_id)
+            .join(
+                OrganizationMembershipRow,
+                (OrganizationMembershipRow.organization_id == ProjectRow.organization_id)
+                & (OrganizationMembershipRow.user_id == ProjectMembershipRow.user_id),
+            )
+            .where(
+                ProjectMembershipRow.project_id == project_id,
+                OrganizationMembershipRow.active.is_(True),
+                OrganizationMembershipRow.organization_id.in_(
+                    select(OrganizationRow.id).where(OrganizationRow.active.is_(True))
+                ),
             )
         )
-        profiles = await self._identity_users.profiles(tuple(user_id for user_id, _ in memberships))
-        roles: dict[UUID, str] = {user_id: role for user_id, role in memberships}
+        if after is not None:
+            statement = statement.where(ProjectMembershipRow.user_id > after)
+        memberships = tuple(
+            (
+                await self._session.execute(
+                    statement.order_by(ProjectMembershipRow.user_id).limit(limit + 1)
+                )
+            ).all()
+        )
+        has_more = len(memberships) > limit
+        membership_page = memberships[:limit]
+        profiles = await self._identity_users.profiles(
+            tuple(user_id for user_id, _ in membership_page)
+        )
+        roles: dict[UUID, str] = {user_id: role for user_id, role in membership_page}
         return ListProjectMembersResult(
             items=tuple(
                 ProjectMemberDetails(
@@ -209,6 +222,7 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository, ListPro
                     role=roles[profile.user_id],
                     is_active=profile.active,
                 )
-                for profile in sorted(profiles, key=lambda item: item.username)
-            )
+                for profile in sorted(profiles, key=lambda item: item.user_id)
+            ),
+            has_more=has_more,
         )

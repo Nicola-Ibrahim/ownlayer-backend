@@ -18,7 +18,15 @@ type SnapshotWaiter = Callable[[float], Awaitable[BaseModel | None]]
 type SnapshotCloser = Callable[[], Awaitable[None]]
 type LastEventId = Annotated[
     str | None,
-    Header(alias="Last-Event-ID", max_length=64, pattern=r"^[0-9a-f]{64}$"),
+    Header(
+        alias="Last-Event-ID",
+        max_length=64,
+        pattern=r"^[0-9a-f]{64}$",
+        description=(
+            "Opaque event revision from the previous stream response. Send this on reconnect "
+            "to avoid replaying the same snapshot; intermediate states may be skipped."
+        ),
+    ),
 ]
 
 

@@ -519,6 +519,57 @@ def test_github_installation_repository_discovery_reads_beyond_the_first_page(mo
     assert requested_pages == [1, 2]
 
 
+def test_github_installation_repository_discovery_reads_only_cursor_pages(monkeypatch):
+    requested_pages = []
+
+    def handle(request):
+        page = int(request.url.params["page"])
+        requested_pages.append(page)
+        start = (page - 1) * 100
+        return httpx.Response(
+            200,
+            json={
+                "total_count": 300,
+                "repositories": [
+                    {
+                        "id": index + 1,
+                        "full_name": f"example-org/service-{index}",
+                        "html_url": f"https://github.com/example-org/service-{index}",
+                        "default_branch": "main",
+                        "private": True,
+                    }
+                    for index in range(start, start + 100)
+                ],
+            },
+            request=request,
+        )
+
+    transport = httpx.MockTransport(handle)
+    real_client = httpx.AsyncClient
+
+    def client_factory(*args, **kwargs):
+        return real_client(*args, **kwargs, transport=transport)
+
+    monkeypatch.setattr("hub.infra.source_control.github.client.httpx.AsyncClient", client_factory)
+    client = GitHubClient()
+    adapter = GitHubRepositories(client, GitHubAuthorization(client))
+
+    async def installation_token(_installation_id):
+        return "installation-token"
+
+    monkeypatch.setattr(client, "_installation_access_token", installation_token)
+    repositories = asyncio.run(
+        adapter.list_repositories(GitHubInstallation(installation_id=456), offset=99, limit=3)
+    )
+
+    assert [repository.provider_repository_id for repository in repositories] == [
+        "100",
+        "101",
+        "102",
+    ]
+    assert requested_pages == [1, 2]
+
+
 def test_github_repository_discovery_rejects_malformed_entries_instead_of_returning_partial_data(
     monkeypatch,
 ):
@@ -1413,6 +1464,35 @@ def test_github_delivery_listings_read_all_pages(monkeypatch, list_method, respo
     assert requested_pages == [1, 2]
 
 
+def test_github_delivery_listing_fetches_only_pages_needed_for_cursor(monkeypatch):
+    adapter = GitHubDelivery(GitHubClient())
+    requested_pages = []
+
+    async def request(_credential, _method, _path, *, params=None, **_kwargs):
+        page = params["page"]
+        requested_pages.append(page)
+        return {
+            "workflows": [
+                {
+                    "id": (page - 1) * 100 + index + 1,
+                    "name": f"CI {index}",
+                    "path": ".github/workflows/ci.yml",
+                    "state": "active",
+                    "html_url": "https://github.com/o/r/actions/workflows/1",
+                }
+                for index in range(100)
+            ]
+        }
+
+    monkeypatch.setattr(adapter.client, "request", request)
+    results = asyncio.run(
+        adapter.list_workflows(GitHubInstallation(installation_id=456), "o/r", offset=99, limit=3)
+    )
+
+    assert [workflow.id for workflow in results] == ["100", "101", "102"]
+    assert requested_pages == [1, 2]
+
+
 def test_github_pull_request_listing_reads_all_pages(monkeypatch):
     client = GitHubClient()
     adapter = GitHubDelivery(client)
@@ -1709,11 +1789,13 @@ def test_github_source_archive_follows_only_allowed_https_redirect_without_token
 
 def test_list_pull_requests_returns_provider_head_sha_from_authorized_repository():
     class GitHub:
-        async def list_pull_requests(self, access_token, repository, state):
+        async def list_pull_requests(
+            self, access_token, repository, state, *, offset=0, limit=None
+        ):
             assert access_token == GitHubInstallation(installation_id=456)
             assert repository == "owner/repository"
             assert state == "all"
-            return (
+            rows = (
                 GitHubPullRequest(
                     number=3,
                     title="Preview",
@@ -1735,6 +1817,7 @@ def test_list_pull_requests_returns_provider_head_sha_from_authorized_repository
                     updated_at=datetime.fromisoformat("2026-01-02T03:04:00+00:00"),
                 ),
             )
+            return rows[offset : None if limit is None else offset + limit]
 
     project_id, repository_id = uuid4(), uuid4()
     integrations = IntegrationStoreFake()
@@ -1819,23 +1902,28 @@ def test_resolve_source_revision_returns_domain_validated_commit_from_scoped_rep
 
 def test_list_branches_returns_exact_commit_heads_from_authorized_repository():
     class GitHub:
-        async def list_branches(self, access_token, repository):
+        async def list_branches(self, access_token, repository, *, offset=0, limit=None):
             assert (access_token, repository) == (
                 GitHubInstallation(installation_id=456),
                 "owner/repository",
             )
-            return (GitHubBranch(name="main", commit_sha="e" * 40),)
+            rows = (
+                GitHubBranch(name="main", commit_sha="e" * 40),
+                GitHubBranch(name="release", commit_sha="f" * 40),
+            )
+            return rows[offset : None if limit is None else offset + limit]
 
     project_id, repository_id = uuid4(), uuid4()
     integrations = IntegrationStoreFake()
     handler = ListBranchesHandler(integrations, GitHub())
-    query = ListBranchesQuery(project_id=project_id, repository_id=repository_id)
+    query = ListBranchesQuery(project_id=project_id, repository_id=repository_id, offset=1, limit=1)
     call = asyncio.run(handler.prepare_external(query))
     result = asyncio.run(call.execute())
 
     assert integrations.scope == (project_id, repository_id)
-    assert result.items[0].name == "main"
-    assert result.items[0].commit_sha == "e" * 40
+    assert [item.name for item in result.items] == ["release"]
+    assert result.items[0].commit_sha == "f" * 40
+    assert result.has_more is False
 
 
 @pytest.mark.parametrize(

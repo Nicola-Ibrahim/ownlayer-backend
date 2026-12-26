@@ -40,62 +40,101 @@ class GitHubDelivery:
     def __init__(self, client: GitHubClient) -> None:
         self.client = client
 
+    async def _list_items(
+        self,
+        credential: GitHubInstallation,
+        path: str,
+        *,
+        response_key: str | None = None,
+        params: dict[str, str] | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> tuple[dict[str, object], ...]:
+        if (offset is None) != (limit is None) or (offset is not None and offset < 0):
+            raise ValueError("offset and limit must be provided together")
+        if limit is not None and limit < 1:
+            raise ValueError("limit must be positive")
+
+        page = 1 if offset is None else offset // 100 + 1
+        skip = 0 if offset is None else offset % 100
+        if page > _MAX_GITHUB_LIST_PAGES:
+            raise self.client.list_too_large()
+        rows: list[dict[str, object]] = []
+        while page <= _MAX_GITHUB_LIST_PAGES:
+            request_params: dict[str, str | int | bool] = {"per_page": 100, "page": page}
+            if params:
+                request_params.update(params)
+            data = await self.client.request(credential, "GET", path, params=request_params)
+            if response_key is None:
+                if not isinstance(data, list):
+                    raise self.client.invalid_response()
+                raw_items: list[dict[str, object]] = []
+                for item in data:
+                    if not isinstance(item, dict):
+                        raise self.client.invalid_response()
+                    raw_items.append(item)
+                items = tuple(raw_items)
+            else:
+                items = self.client.response_items(data, response_key)
+            page_items = items[skip:]
+            skip = 0
+            if limit is None:
+                rows.extend(page_items)
+            else:
+                rows.extend(page_items[: max(0, limit - len(rows))])
+                if len(rows) >= limit:
+                    break
+            if len(items) < 100:
+                break
+            page += 1
+        else:
+            raise self.client.list_too_large()
+        return tuple(rows)
+
     async def list_pull_requests(
-        self, credential: GitHubInstallation, repository: str, state: str = "open"
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        state: str = "open",
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubPullRequest, ...]:
         if state not in {"open", "closed", "all"}:
             raise HubApplicationError(
                 "pull_request_state_invalid", "Pull request state is invalid", kind="invalid"
             )
-        rows: list[GitHubPullRequest] = []
-        for page in range(1, _MAX_GITHUB_LIST_PAGES + 1):
-            data = await self.client.request(
-                credential,
-                "GET",
-                f"/repos/{repository}/pulls",
-                params={"state": state, "per_page": 100, "page": page},
-            )
-            if not isinstance(data, list):
-                raise self.client.invalid_response()
-            for item in data:
-                if not isinstance(item, dict):
-                    raise self.client.invalid_response()
-                rows.append(self.client.pull_request(item))
-            if len(data) < 100:
-                break
-        else:
-            raise self.client.list_too_large()
-        return tuple(rows)
+        rows = await self._list_items(
+            credential,
+            f"/repos/{repository}/pulls",
+            params={"state": state},
+            offset=offset,
+            limit=limit,
+        )
+        return tuple(self.client.pull_request(item) for item in rows)
 
     async def list_branches(
-        self, credential: GitHubInstallation, repository: str
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubBranch, ...]:
+        rows = await self._list_items(
+            credential, f"/repos/{repository}/branches", offset=offset, limit=limit
+        )
         branches: list[GitHubBranch] = []
-        for page in range(1, _MAX_GITHUB_LIST_PAGES + 1):
-            data = await self.client.request(
-                credential,
-                "GET",
-                f"/repos/{repository}/branches",
-                params={"per_page": 100, "page": page},
-            )
-            if not isinstance(data, list):
+        for item in rows:
+            commit = item.get("commit")
+            if not isinstance(commit, dict):
                 raise self.client.invalid_response()
-            for item in data:
-                if not isinstance(item, dict):
-                    raise self.client.invalid_response()
-                commit = item.get("commit")
-                if not isinstance(commit, dict):
-                    raise self.client.invalid_response()
-                sha = self.client.required_string(commit.get("sha"))
-                if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha):
-                    raise self.client.invalid_response()
-                branches.append(
-                    GitHubBranch(name=self.client.required_string(item.get("name")), commit_sha=sha)
-                )
-            if len(data) < 100:
-                break
-        else:
-            raise self.client.list_too_large()
+            sha = self.client.required_string(commit.get("sha"))
+            if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha):
+                raise self.client.invalid_response()
+            branches.append(
+                GitHubBranch(name=self.client.required_string(item.get("name")), commit_sha=sha)
+            )
         return tuple(branches)
 
     async def get_pull_request(
@@ -179,44 +218,44 @@ class GitHubDelivery:
         )
 
     async def list_workflows(
-        self, credential: GitHubInstallation, repository: str
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubWorkflow, ...]:
-        rows: list[GitHubWorkflow] = []
-        for page in range(1, _MAX_GITHUB_LIST_PAGES + 1):
-            data = await self.client.request(
-                credential,
-                "GET",
-                f"/repos/{repository}/actions/workflows",
-                params={"per_page": 100, "page": page},
-            )
-            items = self.client.response_items(data, "workflows")
-            rows.extend(self._workflow(row) for row in items)
-            if len(items) < 100:
-                break
-        else:
-            raise self.client.list_too_large()
-        return tuple(rows)
+        rows = await self._list_items(
+            credential,
+            f"/repos/{repository}/actions/workflows",
+            response_key="workflows",
+            offset=offset,
+            limit=limit,
+        )
+        return tuple(self._workflow(row) for row in rows)
 
     async def list_workflow_runs(
-        self, credential: GitHubInstallation, repository: str, workflow_id: str | None
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        workflow_id: str | None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubWorkflowRun, ...]:
         path = (
             f"/repos/{repository}/actions/runs"
             if workflow_id is None
             else (f"/repos/{repository}/actions/workflows/{workflow_id}/runs")
         )
-        rows: list[GitHubWorkflowRun] = []
-        for page in range(1, _MAX_GITHUB_LIST_PAGES + 1):
-            data = await self.client.request(
-                credential, "GET", path, params={"per_page": 100, "page": page}
-            )
-            items = self.client.response_items(data, "workflow_runs")
-            rows.extend(self._workflow_run(row) for row in items)
-            if len(items) < 100:
-                break
-        else:
-            raise self.client.list_too_large()
-        return tuple(rows)
+        rows = await self._list_items(
+            credential,
+            path,
+            response_key="workflow_runs",
+            offset=offset,
+            limit=limit,
+        )
+        return tuple(self._workflow_run(row) for row in rows)
 
     async def get_workflow_run(
         self, credential: GitHubInstallation, repository: str, run_id: str
@@ -554,34 +593,30 @@ class GitHubDelivery:
         return wait_timer
 
     async def list_deployments(
-        self, credential: GitHubInstallation, repository: str
+        self,
+        credential: GitHubInstallation,
+        repository: str,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> tuple[GitHubDeployment, ...]:
         rows: list[GitHubDeployment] = []
-        for page in range(1, _MAX_GITHUB_LIST_PAGES + 1):
-            data = await self.client.request(
+        items = await self._list_items(
+            credential,
+            f"/repos/{repository}/deployments",
+            offset=offset,
+            limit=limit,
+        )
+        for item in items:
+            deployment_id = self.client.identifier(item.get("id"))
+            statuses = await self.client.request(
                 credential,
                 "GET",
-                f"/repos/{repository}/deployments",
-                params={"per_page": 100, "page": page},
+                f"/repos/{repository}/deployments/{deployment_id}/statuses",
+                params={"per_page": 1},
             )
-            if not isinstance(data, list):
-                raise self.client.invalid_response()
-            for item in data:
-                if not isinstance(item, dict):
-                    raise self.client.invalid_response()
-                deployment_id = self.client.identifier(item.get("id"))
-                statuses = await self.client.request(
-                    credential,
-                    "GET",
-                    f"/repos/{repository}/deployments/{deployment_id}/statuses",
-                    params={"per_page": 1},
-                )
-                latest = statuses[0] if isinstance(statuses, list) and statuses else {}
-                rows.append(self._deployment(item, latest if isinstance(latest, dict) else {}))
-            if len(data) < 100:
-                break
-        else:
-            raise self.client.list_too_large()
+            latest = statuses[0] if isinstance(statuses, list) and statuses else {}
+            rows.append(self._deployment(item, latest if isinstance(latest, dict) else {}))
         return tuple(rows)
 
     async def get_deployment(

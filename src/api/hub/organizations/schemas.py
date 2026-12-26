@@ -4,6 +4,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from hub.application.organizations.invitations import OrganizationInvitationResult
+from hub.application.organizations.list_organization_members import OrganizationMemberDetails
+from hub.application.organizations.list_organizations import OrganizationSummary
+
 
 class CreateOrganizationBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -25,6 +29,24 @@ class OrganizationAdmissionLimitsBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_projects: int | None = Field(ge=1, le=100_000)
     max_members: int | None = Field(ge=1, le=100_000)
+
+
+class OrganizationPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[OrganizationSummary]
+    next_cursor: str | None
+
+
+class OrganizationMemberPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[OrganizationMemberDetails]
+    next_cursor: str | None
+
+
+class OrganizationInvitationPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[OrganizationInvitationResult]
+    next_cursor: str | None
 
 
 class TransferOrganizationOwnershipBody(BaseModel):

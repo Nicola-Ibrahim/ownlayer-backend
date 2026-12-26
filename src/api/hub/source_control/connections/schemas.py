@@ -14,3 +14,8 @@ class SourceControlConnectionView(Contract):
     connected_by: UUID
     connected_at: datetime
     connected: bool
+
+
+class SourceControlConnectionPage(Contract):
+    items: list[SourceControlConnectionView]
+    next_cursor: str | None

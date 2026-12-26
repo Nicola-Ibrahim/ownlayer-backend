@@ -139,7 +139,8 @@ class FakePlatformQueries:
         return ListProjectsResult(
             items=tuple(
                 self._project_details(project_id) for project_id in (PROJECT_ID, ENVIRONMENT_ID)
-            )
+            ),
+            has_more=False,
         )
 
     async def project(self, actor_id, project_id) -> GetProjectResult:
@@ -459,7 +460,7 @@ def test_platform_read_routes_return_project_resource_page_and_operation_schemas
         assert project.status_code == project_summary.status_code == 200
         assert page.status_code == resource.status_code == 200
         assert operation.status_code == projects.status_code == 200
-        assert [item["project_id"] for item in projects.json()] == [
+        assert [item["project_id"] for item in projects.json()["items"]] == [
             str(PROJECT_ID),
             str(ENVIRONMENT_ID),
         ]
@@ -699,7 +700,7 @@ def test_browser_project_list_preserves_all_memberships() -> None:
             client.cookies.set("devops_session", "private-session")
             response = client.get("/api/v1/projects")
         assert response.status_code == 200
-        assert {item["project_id"] for item in response.json()} == {
+        assert {item["project_id"] for item in response.json()["items"]} == {
             str(PROJECT_ID),
             str(ENVIRONMENT_ID),
         }

@@ -4,19 +4,29 @@ from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Header, Query, Request, Response, status
+from fastapi import APIRouter, Header, Request, Response, status
 from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
 from pydantic import Field
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.pagination import (
+    PageCursor,
+    PageLimit,
+    decode_cursor,
+    encode_cursor,
+    parse_cursor_offset,
+    parse_cursor_timestamp,
+)
 from api.core.sse import LastEventId, progress_urls
 from api.hub.delivery.deployments.schemas import (
     DeploymentAcceptedView,
     DeploymentDeletionView,
     DeploymentLogsView,
+    DeploymentPage,
     DeploymentView,
+    ManagedDeploymentPage,
     ManagedDeploymentView,
     PersistentDeploymentRequest,
     PreviewDeploymentRequest,
@@ -52,7 +62,7 @@ progress_router = APIRouter()
 @router.get(
     "/deployments",
     operation_id="list_deployments",
-    response_model=list[ManagedDeploymentView],
+    response_model=ManagedDeploymentPage,
     responses=error_responses(401, 403, 404, 422, 503),
 )
 @inject
@@ -61,18 +71,26 @@ async def list_deployments(
     repository_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[ManagedDeploymentView]:
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> ManagedDeploymentPage:
+    after = decode_cursor(cursor, parse_cursor_timestamp, UUID)
     query = ListDeploymentsQuery(
         project_id=project_id,
         repository_id=repository_id,
         limit=limit,
+        after=(after[0], after[1]) if after else None,
     )
     result = await module.query(query)
     return result.on_match(
-        lambda value: [
-            ManagedDeploymentView.model_validate(item.model_dump()) for item in value.items
-        ],
+        lambda value: ManagedDeploymentPage(
+            items=[ManagedDeploymentView.model_validate(item.model_dump()) for item in value.items],
+            next_cursor=(
+                encode_cursor(value.items[-1].created_at.isoformat(), str(value.items[-1].id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
         raise_application_error,
     )
 
@@ -181,7 +199,14 @@ async def request_deployment(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
     idempotency_key: Annotated[
-        str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=128,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+            description="Stable client-generated key reused when retrying the same request.",
+        ),
     ],
 ) -> DeploymentAcceptedView:
     command: Command[DeploymentAccepted]
@@ -243,7 +268,14 @@ async def promote_deployment(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
     idempotency_key: Annotated[
-        str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=128,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+            description="Stable client-generated key reused when retrying the same request.",
+        ),
     ],
 ) -> DeploymentAcceptedView:
     command = PromoteDeploymentCommand(
@@ -269,8 +301,8 @@ async def promote_deployment(
 @router.get(
     "/repositories/{repository_id}/provider-deployments",
     operation_id="list_provider_deployments",
-    response_model=list[DeploymentView],
-    responses=error_responses(401, 403, 404, 503),
+    response_model=DeploymentPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_provider_deployments(
@@ -278,13 +310,24 @@ async def list_provider_deployments(
     repository_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[DeploymentView]:
-    query = ListProviderDeploymentsQuery(project_id=project_id, repository_id=repository_id)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> DeploymentPage:
+    after = decode_cursor(cursor, parse_cursor_offset)
+    query = ListProviderDeploymentsQuery(
+        project_id=project_id,
+        repository_id=repository_id,
+        offset=after[0] if after else 0,
+        limit=limit,
+    )
     result = await module.query(query)
     return result.on_match(
-        lambda result: [
-            DeploymentView.model_validate(value.model_dump()) for value in result.items
-        ],
+        lambda result: DeploymentPage(
+            items=[DeploymentView.model_validate(value.model_dump()) for value in result.items],
+            next_cursor=(
+                encode_cursor(str(query.offset + len(result.items))) if result.has_more else None
+            ),
+        ),
         raise_application_error,
     )
 

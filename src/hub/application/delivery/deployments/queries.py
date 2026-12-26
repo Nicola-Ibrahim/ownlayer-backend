@@ -108,6 +108,7 @@ class ListDeploymentsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[ManagedDeploymentResult, ...]
+    has_more: bool
 
 
 class ListDeploymentsQuery(BaseModel, Query[ListDeploymentsResult]):
@@ -119,6 +120,7 @@ class ListDeploymentsQuery(BaseModel, Query[ListDeploymentsResult]):
     project_id: UUID
     repository_id: UUID
     limit: int = Field(default=50, ge=1, le=100)
+    after: tuple[datetime, UUID] | None = None
 
 
 @query_handler(ListDeploymentsQuery)
@@ -130,6 +132,10 @@ class ListDeploymentsHandler:
         results = await self._reader.list_results(
             project_id=query.project_id,
             repository_id=query.repository_id,
-            limit=query.limit,
+            after=query.after,
+            limit=query.limit + 1,
         )
-        return ListDeploymentsResult(items=results)
+        return ListDeploymentsResult(
+            items=results[: query.limit],
+            has_more=len(results) > query.limit,
+        )

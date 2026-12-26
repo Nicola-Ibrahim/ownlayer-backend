@@ -226,12 +226,14 @@ def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgre
             assert await repository.list(
                 project_id=project_id,
                 repository_id=repository_id,
+                after=None,
                 limit=50,
             ) == (succeeded,)
             assert (
                 await repository.list(
                     project_id=uuid4(),
                     repository_id=repository_id,
+                    after=None,
                     limit=50,
                 )
                 == ()

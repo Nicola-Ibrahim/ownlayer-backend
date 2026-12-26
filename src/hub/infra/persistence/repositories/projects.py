@@ -191,10 +191,12 @@ class SQLAlchemyProjectRepository(ProjectRepository, GetProjectReader, ListProje
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error
 
-    async def list_projects(self, user_id: UUID) -> ListProjectsResult:
+    async def list_projects(
+        self, user_id: UUID, *, after: UUID | None, limit: int
+    ) -> ListProjectsResult:
         try:
-            rows = await self._session.execute(
-                select(ProjectRow, ProjectEnvironmentRow)
+            eligible = (
+                select(ProjectRow.id)
                 .join(ProjectMembershipRow, ProjectMembershipRow.project_id == ProjectRow.id)
                 .join(
                     OrganizationMembershipRow,
@@ -212,12 +214,22 @@ class SQLAlchemyProjectRepository(ProjectRepository, GetProjectReader, ListProje
                         select(OrganizationRow.id).where(OrganizationRow.active.is_(True))
                     ),
                 )
-                .order_by(
-                    ProjectRow.name,
-                    ProjectRow.id,
-                    ProjectEnvironmentRow.name,
-                    ProjectEnvironmentRow.id,
+            )
+            if after is not None:
+                eligible = eligible.where(ProjectRow.id > after)
+            project_ids = tuple(
+                await self._session.scalars(eligible.order_by(ProjectRow.id).limit(limit + 1))
+            )
+            has_more = len(project_ids) > limit
+            page_ids = project_ids[:limit]
+            rows = await self._session.execute(
+                select(ProjectRow, ProjectEnvironmentRow)
+                .outerjoin(
+                    ProjectEnvironmentRow,
+                    ProjectEnvironmentRow.project_id == ProjectRow.id,
                 )
+                .where(ProjectRow.id.in_(page_ids))
+                .order_by(ProjectRow.id, ProjectEnvironmentRow.id)
             )
             grouped: dict[UUID, tuple[ProjectRow, list[ProjectEnvironmentResult]]] = {}
             for project, environment in rows:
@@ -242,7 +254,8 @@ class SQLAlchemyProjectRepository(ProjectRepository, GetProjectReader, ListProje
                         environments=tuple(environments),
                     )
                     for project, environments in grouped.values()
-                )
+                ),
+                has_more=has_more,
             )
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error

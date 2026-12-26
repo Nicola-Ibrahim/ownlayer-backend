@@ -9,12 +9,21 @@ from fastapi.sse import EventSourceResponse
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.pagination import (
+    PageCursor,
+    PageLimit,
+    decode_cursor,
+    encode_cursor,
+    parse_cursor_timestamp,
+)
 from api.core.sse import LastEventId, progress_urls, stream_progress_snapshots
 from api.hub.infrastructure.terraform.schemas import (
     ApproveTerraformPlanBody,
     ConnectAwsAccountBody,
     CreateTerraformStackBody,
     TerraformRunAcceptedView,
+    TerraformRunPage,
+    TerraformStackPage,
 )
 from hub.application.infrastructure.connect_aws import (
     AwsCustomerConnectionResult,
@@ -38,9 +47,7 @@ from hub.application.infrastructure.terraform.queries import (
     GetTerraformRunQuery,
     GetTerraformStackQuery,
     ListTerraformRunsQuery,
-    ListTerraformRunsResult,
     ListTerraformStacksQuery,
-    ListTerraformStacksResult,
 )
 from hub.contracts import HubFacade
 
@@ -88,17 +95,35 @@ async def create_terraform_stack(
 
 @router.get(
     "/organizations/{organization_id}/terraform-stacks",
-    response_model=ListTerraformStacksResult,
-    responses=error_responses(401, 403, 404, 503),
+    response_model=TerraformStackPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_terraform_stacks(
     organization_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> ListTerraformStacksResult:
-    result = await module.query(ListTerraformStacksQuery(organization_id=organization_id))
-    return result.on_match(lambda value: value, raise_application_error)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> TerraformStackPage:
+    after = decode_cursor(cursor, parse_cursor_timestamp, UUID)
+    query = ListTerraformStacksQuery(
+        organization_id=organization_id,
+        after=(after[0], after[1]) if after else None,
+        limit=limit,
+    )
+    result = await module.query(query)
+    return result.on_match(
+        lambda value: TerraformStackPage(
+            items=list(value.items),
+            next_cursor=(
+                encode_cursor(value.items[-1].created_at.isoformat(), str(value.items[-1].stack_id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
+        raise_application_error,
+    )
 
 
 @router.get(
@@ -179,8 +204,8 @@ async def request_terraform_plan(
 
 @router.get(
     "/organizations/{organization_id}/terraform-stacks/{stack_id}/runs",
-    response_model=ListTerraformRunsResult,
-    responses=error_responses(401, 403, 404, 503),
+    response_model=TerraformRunPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_terraform_runs(
@@ -188,11 +213,28 @@ async def list_terraform_runs(
     stack_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> ListTerraformRunsResult:
-    result = await module.query(
-        ListTerraformRunsQuery(organization_id=organization_id, stack_id=stack_id)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> TerraformRunPage:
+    after = decode_cursor(cursor, parse_cursor_timestamp, UUID)
+    query = ListTerraformRunsQuery(
+        organization_id=organization_id,
+        stack_id=stack_id,
+        after=(after[0], after[1]) if after else None,
+        limit=limit,
     )
-    return result.on_match(lambda value: value, raise_application_error)
+    result = await module.query(query)
+    return result.on_match(
+        lambda value: TerraformRunPage(
+            items=list(value.items),
+            next_cursor=(
+                encode_cursor(value.items[-1].created_at.isoformat(), str(value.items[-1].run_id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
+        raise_application_error,
+    )
 
 
 @router.get(

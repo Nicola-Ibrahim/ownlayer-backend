@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, cast, func, select, text
+from sqlalchemy import BigInteger, and_, cast, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,17 +113,33 @@ class SQLAlchemyDeploymentRepository(DeploymentRepository, DeploymentReader, Dep
             raise ledger_unavailable() from error
 
     async def list_results(
-        self, *, project_id: UUID, repository_id: UUID, limit: int
+        self,
+        *,
+        project_id: UUID,
+        repository_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
     ) -> tuple[ManagedDeploymentResult, ...]:
         try:
-            rows = await self._session.scalars(
-                select(DeploymentRow)
-                .where(
-                    DeploymentRow.project_id == project_id,
-                    DeploymentRow.repository_id == repository_id,
+            statement = select(DeploymentRow).where(
+                DeploymentRow.project_id == project_id,
+                DeploymentRow.repository_id == repository_id,
+            )
+            if after is not None:
+                created_at, deployment_id = after
+                statement = statement.where(
+                    or_(
+                        DeploymentRow.created_at < created_at,
+                        and_(
+                            DeploymentRow.created_at == created_at,
+                            DeploymentRow.id < deployment_id,
+                        ),
+                    )
                 )
-                .order_by(DeploymentRow.created_at.desc(), DeploymentRow.id.desc())
-                .limit(limit)
+            rows = await self._session.scalars(
+                statement.order_by(DeploymentRow.created_at.desc(), DeploymentRow.id.desc()).limit(
+                    limit
+                )
             )
             return tuple(self._read_result(row) for row in rows)
         except SQLAlchemyError as error:

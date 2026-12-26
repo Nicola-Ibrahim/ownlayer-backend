@@ -1,9 +1,10 @@
 """Read an organization-owned Terraform run and its redacted plan summary.."""
 
+from datetime import datetime
 from typing import ClassVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.infrastructure.terraform.create import (
     TerraformStackResult,
@@ -75,6 +76,7 @@ class ListTerraformRunsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[TerraformRunResult, ...]
+    has_more: bool
 
 
 class ListTerraformRunsQuery(BaseModel, Query[ListTerraformRunsResult]):
@@ -85,6 +87,8 @@ class ListTerraformRunsQuery(BaseModel, Query[ListTerraformRunsResult]):
 
     organization_id: UUID
     stack_id: UUID
+    after: tuple[datetime, UUID] | None = None
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @query_handler(ListTerraformRunsQuery)
@@ -96,14 +100,20 @@ class ListTerraformRunsHandler:
         runs = await self._runs.list_for_stack(
             organization_id=query.organization_id,
             stack_id=query.stack_id,
+            after=query.after,
+            limit=query.limit + 1,
         )
-        return ListTerraformRunsResult(items=tuple(terraform_run_result(run) for run in runs))
+        return ListTerraformRunsResult(
+            items=tuple(terraform_run_result(run) for run in runs[: query.limit]),
+            has_more=len(runs) > query.limit,
+        )
 
 
 class ListTerraformStacksResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[TerraformStackResult, ...]
+    has_more: bool
 
 
 class ListTerraformStacksQuery(BaseModel, Query[ListTerraformStacksResult]):
@@ -113,6 +123,8 @@ class ListTerraformStacksQuery(BaseModel, Query[ListTerraformStacksResult]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     organization_id: UUID
+    after: tuple[datetime, UUID] | None = None
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @query_handler(ListTerraformStacksQuery)
@@ -121,7 +133,12 @@ class ListTerraformStacksHandler:
         self._stacks = stacks
 
     async def execute(self, query: ListTerraformStacksQuery) -> ListTerraformStacksResult:
-        stacks = await self._stacks.list(organization_id=query.organization_id)
+        stacks = await self._stacks.list(
+            organization_id=query.organization_id,
+            after=query.after,
+            limit=query.limit + 1,
+        )
         return ListTerraformStacksResult(
-            items=tuple(terraform_stack_result(stack) for stack in stacks)
+            items=tuple(terraform_stack_result(stack) for stack in stacks[: query.limit]),
+            has_more=len(stacks) > query.limit,
         )

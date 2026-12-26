@@ -13,7 +13,21 @@ from api.core.errors import APIError
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 100
 _MAX_CURSOR_LENGTH = 512
-PageLimit = Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)]
+PageLimit = Annotated[
+    int,
+    Query(
+        ge=1,
+        le=MAX_PAGE_SIZE,
+        description=(
+            f"Maximum number of records to return (default {DEFAULT_PAGE_SIZE}, "
+            f"maximum {MAX_PAGE_SIZE})."
+        ),
+    ),
+]
+PageCursor = Annotated[
+    str | None,
+    Query(description="Opaque continuation cursor returned as next_cursor by the previous page."),
+]
 
 
 def encode_cursor(*values: str) -> str:
@@ -58,3 +72,10 @@ def parse_cursor_timestamp(value: str) -> datetime:
     if timestamp.utcoffset() is None:
         raise ValueError
     return timestamp
+
+
+def parse_cursor_offset(value: str) -> int:
+    offset = int(value)
+    if offset < 0:
+        raise ValueError
+    return offset

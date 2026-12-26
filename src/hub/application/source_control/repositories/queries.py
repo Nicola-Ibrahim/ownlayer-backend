@@ -4,7 +4,7 @@ import asyncio
 from typing import ClassVar, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
@@ -76,6 +76,8 @@ class ListAvailableRepositoriesResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[AvailableRepositoryResult, ...]
+    has_more: bool
+    next_offset: int | None
 
 
 class ListAvailableRepositoriesQuery(BaseModel, Query[ListAvailableRepositoriesResult]):
@@ -86,6 +88,8 @@ class ListAvailableRepositoriesQuery(BaseModel, Query[ListAvailableRepositoriesR
 
     project_id: UUID
     connector_id: UUID
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @external_query_handler(ListAvailableRepositoriesQuery)
@@ -116,32 +120,56 @@ class ListAvailableRepositoriesHandler:
         github_authorization = self.github_authorization
 
         async def invoke() -> ListAvailableRepositoriesResult:
-            repositories = await github_repositories.list_repositories(credential)
-            candidates = tuple(
-                repository
-                for repository in repositories
-                if repository.provider_repository_id not in connected_ids
-            )
             available: list[AvailableRepositoryResult] = []
-            for offset in range(0, len(candidates), 8):
-                batch = candidates[offset : offset + 8]
-                permissions = await asyncio.gather(
-                    *(
-                        github_authorization.has_repository_write_access(
-                            credential,
-                            repository.slug,
-                            github_user_id,
-                            github_user_login,
+            provider_offset = query.offset
+            next_offset: int | None = None
+            exhausted = False
+            while len(available) <= query.limit:
+                provider_page = await github_repositories.list_repositories(
+                    credential, offset=provider_offset, limit=100
+                )
+                if not provider_page:
+                    exhausted = True
+                    break
+                indexed_candidates = tuple(
+                    (provider_offset + index, repository)
+                    for index, repository in enumerate(provider_page)
+                    if repository.provider_repository_id not in connected_ids
+                )
+                provider_offset += len(provider_page)
+                for start in range(0, len(indexed_candidates), 8):
+                    batch = indexed_candidates[start : start + 8]
+                    permissions = await asyncio.gather(
+                        *(
+                            github_authorization.has_repository_write_access(
+                                credential,
+                                repository.slug,
+                                github_user_id,
+                                github_user_login,
+                            )
+                            for _, repository in batch
                         )
-                        for repository in batch
                     )
-                )
-                available.extend(
-                    self._result(repository)
-                    for repository, has_write_access in zip(batch, permissions, strict=True)
-                    if has_write_access
-                )
-            return ListAvailableRepositoriesResult(items=tuple(available))
+                    for (repository_offset, repository), has_write_access in zip(
+                        batch, permissions, strict=True
+                    ):
+                        if has_write_access:
+                            available.append(self._result(repository))
+                            if len(available) > query.limit:
+                                next_offset = repository_offset
+                                break
+                    if next_offset is not None:
+                        break
+                if next_offset is not None:
+                    break
+                if len(provider_page) < 100:
+                    exhausted = True
+                    break
+            return ListAvailableRepositoriesResult(
+                items=tuple(available[: query.limit]),
+                has_more=next_offset is not None and not exhausted,
+                next_offset=next_offset,
+            )
 
         return ExternalCall(invoke)
 
@@ -201,6 +229,7 @@ class ListRepositoriesResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[GetRepositoryResult, ...]
+    has_more: bool
 
 
 class ListRepositoriesQuery(BaseModel, Query[ListRepositoriesResult]):
@@ -211,6 +240,8 @@ class ListRepositoriesQuery(BaseModel, Query[ListRepositoriesResult]):
 
     project_id: UUID
     visibility: Literal["all", "assigned"] = "assigned"
+    after: UUID | None = None
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @query_handler(ListRepositoriesQuery)
@@ -223,6 +254,8 @@ class ListRepositoriesHandler:
             project_id=query.project_id,
             user_id=self.principal.user_id,
             visibility=query.visibility,
+            after=query.after,
+            limit=query.limit,
         )
 
 
@@ -237,6 +270,7 @@ class ListRepositoryMembersResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[RepositoryMemberResult, ...]
+    has_more: bool
 
 
 class ListRepositoryMembersQuery(BaseModel, Query[ListRepositoryMembersResult]):
@@ -247,6 +281,8 @@ class ListRepositoryMembersQuery(BaseModel, Query[ListRepositoryMembersResult]):
 
     project_id: UUID
     repository_id: UUID
+    after: UUID | None = None
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @query_handler(ListRepositoryMembersQuery)
@@ -256,7 +292,10 @@ class ListRepositoryMembersHandler:
 
     async def execute(self, query: ListRepositoryMembersQuery) -> ListRepositoryMembersResult:
         result = await self.repository.list_repository_members(
-            project_id=query.project_id, repository_id=query.repository_id
+            project_id=query.project_id,
+            repository_id=query.repository_id,
+            after=query.after,
+            limit=query.limit,
         )
         if result is None:
             raise HubApplicationError(
@@ -276,6 +315,7 @@ class ListBranchesResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[BranchResult, ...]
+    has_more: bool
 
 
 class ListBranchesQuery(BaseModel, Query[ListBranchesResult]):
@@ -286,6 +326,8 @@ class ListBranchesQuery(BaseModel, Query[ListBranchesResult]):
 
     project_id: UUID
     repository_id: UUID
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @external_query_handler(ListBranchesQuery)
@@ -300,12 +342,18 @@ class ListBranchesHandler:
         github = self.github
 
         async def invoke() -> ListBranchesResult:
-            branches = await github.list_branches(access.installation, access.slug)
+            branches = await github.list_branches(
+                access.installation,
+                access.slug,
+                offset=query.offset,
+                limit=query.limit + 1,
+            )
             return ListBranchesResult(
                 items=tuple(
                     BranchResult(name=branch.name, commit_sha=branch.commit_sha)
-                    for branch in branches
-                )
+                    for branch in branches[: query.limit]
+                ),
+                has_more=len(branches) > query.limit,
             )
 
         return ExternalCall(invoke)

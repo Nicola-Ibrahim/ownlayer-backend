@@ -27,6 +27,8 @@ class ServiceRepository(ABC):
         project_id: UUID,
         user_id: UUID,
         visibility: Literal["all", "assigned"],
+        after: UUID | None = None,
+        limit: int | None = None,
     ) -> tuple[Service, ...]: ...
 
     @abstractmethod

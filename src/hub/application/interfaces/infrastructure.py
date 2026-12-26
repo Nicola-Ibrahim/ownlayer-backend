@@ -94,7 +94,9 @@ class CustomerVpsRepository(ABC):
     ) -> tuple[CustomerVps, bytes | None, str | None] | None: ...
 
     @abstractmethod
-    async def list(self, *, organization_id: UUID) -> tuple[CustomerVps, ...]: ...
+    async def list(
+        self, *, organization_id: UUID, after: UUID | None, limit: int
+    ) -> tuple[CustomerVps, ...]: ...
 
     @abstractmethod
     async def save(self, server: CustomerVps, *, expected_version: int) -> bool: ...
@@ -308,7 +310,13 @@ class TerraformStackRepository(ABC):
     ) -> TerraformStack | None: ...
 
     @abstractmethod
-    async def list(self, *, organization_id: UUID) -> tuple[TerraformStack, ...]: ...
+    async def list(
+        self,
+        *,
+        organization_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
+    ) -> tuple[TerraformStack, ...]: ...
 
     @abstractmethod
     async def save(self, stack: TerraformStack, *, expected_version: int) -> bool: ...
@@ -334,7 +342,12 @@ class TerraformRunRepository(ABC):
 
     @abstractmethod
     async def list_for_stack(
-        self, *, organization_id: UUID, stack_id: UUID
+        self,
+        *,
+        organization_id: UUID,
+        stack_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
     ) -> tuple[TerraformRun, ...]: ...
 
     @abstractmethod

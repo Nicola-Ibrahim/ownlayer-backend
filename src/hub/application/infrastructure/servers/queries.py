@@ -3,7 +3,7 @@
 from typing import ClassVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.infrastructure.servers.configure import (
     ServerConfigurationResult,
@@ -128,6 +128,7 @@ class ListServersResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[CustomerVpsResult, ...]
+    has_more: bool
 
 
 class ListServersQuery(BaseModel, Query[ListServersResult]):
@@ -137,6 +138,8 @@ class ListServersQuery(BaseModel, Query[ListServersResult]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     organization_id: UUID
+    after: UUID | None = None
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @query_handler(ListServersQuery)
@@ -145,5 +148,12 @@ class ListServersHandler:
         self._servers = servers
 
     async def execute(self, query: ListServersQuery) -> ListServersResult:
-        servers = await self._servers.list(organization_id=query.organization_id)
-        return ListServersResult(items=tuple(customer_vps_result(server) for server in servers))
+        servers = await self._servers.list(
+            organization_id=query.organization_id,
+            after=query.after,
+            limit=query.limit + 1,
+        )
+        return ListServersResult(
+            items=tuple(customer_vps_result(server) for server in servers[: query.limit]),
+            has_more=len(servers) > query.limit,
+        )

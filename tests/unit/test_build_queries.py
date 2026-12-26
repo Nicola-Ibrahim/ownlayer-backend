@@ -46,8 +46,8 @@ class BuildReaderFake:
             None,
         )
 
-    async def list(self, *, project_id, repository_id, limit):
-        self.list_request = (project_id, repository_id, limit)
+    async def list(self, *, project_id, repository_id, after, limit):
+        self.list_request = (project_id, repository_id, after, limit)
         return tuple(
             build
             for build in self.builds
@@ -123,7 +123,27 @@ def test_list_builds_uses_project_repository_and_bounded_limit():
     )
 
     assert [item.id for item in result.items] == [accepted.id]
-    assert reader.list_request == (project_id, repository_id, 17)
+    assert reader.list_request == (project_id, repository_id, None, 18)
+    assert result.has_more is False
+
+
+def test_list_builds_passes_a_compound_cursor_to_the_scoped_reader():
+    project_id, repository_id = uuid4(), uuid4()
+    cursor = (datetime(2026, 12, 12, tzinfo=UTC), uuid4())
+    reader = BuildReaderFake(())
+
+    asyncio.run(
+        ListBuildsHandler(reader).execute(
+            ListBuildsQuery(
+                project_id=project_id,
+                repository_id=repository_id,
+                limit=20,
+                after=cursor,
+            )
+        )
+    )
+
+    assert reader.list_request == (project_id, repository_id, cursor, 21)
 
 
 def test_get_build_logs_is_project_and_repository_scoped():

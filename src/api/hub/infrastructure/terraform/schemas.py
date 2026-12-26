@@ -5,7 +5,20 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from hub.application.infrastructure.terraform.create import TerraformStackResult
 from hub.application.infrastructure.terraform.plan import TerraformRunResult
+
+
+class TerraformStackPage(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    items: list[TerraformStackResult]
+    next_cursor: str | None
+
+
+class TerraformRunPage(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    items: list[TerraformRunResult]
+    next_cursor: str | None
 
 
 class ConnectAwsAccountBody(BaseModel):

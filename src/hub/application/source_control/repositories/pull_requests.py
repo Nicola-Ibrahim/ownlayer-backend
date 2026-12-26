@@ -72,6 +72,7 @@ class ListPullRequestsResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     items: tuple[PullRequestResult, ...]
+    has_more: bool
 
 
 class ListPullRequestsQuery(BaseModel, Query[ListPullRequestsResult]):
@@ -83,6 +84,8 @@ class ListPullRequestsQuery(BaseModel, Query[ListPullRequestsResult]):
     project_id: UUID
     repository_id: UUID
     state: Literal["open", "closed", "all"] = "open"
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 @external_query_handler(ListPullRequestsQuery)
@@ -99,7 +102,13 @@ class ListPullRequestsHandler:
         github = self.github
 
         async def invoke() -> ListPullRequestsResult:
-            rows = await github.list_pull_requests(access.installation, access.slug, query.state)
+            rows = await github.list_pull_requests(
+                access.installation,
+                access.slug,
+                query.state,
+                offset=query.offset,
+                limit=query.limit + 1,
+            )
             return ListPullRequestsResult(
                 items=tuple(
                     PullRequestResult(
@@ -112,8 +121,9 @@ class ListPullRequestsHandler:
                         created_at=row.created_at,
                         updated_at=row.updated_at,
                     )
-                    for row in rows
-                )
+                    for row in rows[: query.limit]
+                ),
+                has_more=len(rows) > query.limit,
             )
 
         return ExternalCall(invoke)

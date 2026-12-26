@@ -87,6 +87,8 @@ class SQLAlchemyServiceRepository(ServiceRepository):
         project_id: UUID,
         user_id: UUID,
         visibility: Literal["all", "assigned"],
+        after: UUID | None = None,
+        limit: int | None = None,
     ) -> tuple[Service, ...]:
         try:
             statement = select(ServiceRow).where(ServiceRow.project_id == project_id)
@@ -100,9 +102,13 @@ class SQLAlchemyServiceRepository(ServiceRepository):
                         )
                     )
                 )
-            rows = await self._session.scalars(
-                statement.order_by(ServiceRow.service_name, ServiceRow.id)
-            )
+            if after is not None:
+                statement = statement.where(ServiceRow.id > after)
+            if limit is None:
+                statement = statement.order_by(ServiceRow.service_name, ServiceRow.id)
+            else:
+                statement = statement.order_by(ServiceRow.id).limit(limit)
+            rows = await self._session.scalars(statement)
             return tuple(self._to_domain(row) for row in rows)
         except SQLAlchemyError as error:
             raise ledger_unavailable() from error

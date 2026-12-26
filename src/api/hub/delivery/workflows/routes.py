@@ -8,10 +8,19 @@ from fastapi import APIRouter, Header, Query, Request, Response, status
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.pagination import (
+    PageCursor,
+    PageLimit,
+    decode_cursor,
+    encode_cursor,
+    parse_cursor_offset,
+)
 from api.hub.delivery.workflows.schemas import (
     WorkflowActionAccepted,
     WorkflowDispatchRequest,
     WorkflowLogView,
+    WorkflowPage,
+    WorkflowRunPage,
     WorkflowRunView,
     WorkflowView,
 )
@@ -33,8 +42,8 @@ router = APIRouter()
 
 @router.get(
     "/repositories/{repository_id}/workflows",
-    response_model=list[WorkflowView],
-    responses=error_responses(401, 403, 404, 503),
+    response_model=WorkflowPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_workflows(
@@ -42,19 +51,32 @@ async def list_workflows(
     repository_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[WorkflowView]:
-    query = ListWorkflowsQuery(project_id=project_id, repository_id=repository_id)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> WorkflowPage:
+    after = decode_cursor(cursor, parse_cursor_offset)
+    query = ListWorkflowsQuery(
+        project_id=project_id,
+        repository_id=repository_id,
+        offset=after[0] if after else 0,
+        limit=limit,
+    )
     result = await module.query(query)
     return result.on_match(
-        lambda result: [WorkflowView.model_validate(value.model_dump()) for value in result.items],
+        lambda result: WorkflowPage(
+            items=[WorkflowView.model_validate(value.model_dump()) for value in result.items],
+            next_cursor=(
+                encode_cursor(str(query.offset + len(result.items))) if result.has_more else None
+            ),
+        ),
         raise_application_error,
     )
 
 
 @router.get(
     "/repositories/{repository_id}/workflow-runs",
-    response_model=list[WorkflowRunView],
-    responses=error_responses(401, 403, 404, 503),
+    response_model=WorkflowRunPage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
 )
 @inject
 async def list_workflow_runs(
@@ -63,17 +85,25 @@ async def list_workflow_runs(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
     workflow_id: Annotated[str | None, Query(max_length=20, pattern=r"^[0-9]+$")] = None,
-) -> list[WorkflowRunView]:
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> WorkflowRunPage:
+    after = decode_cursor(cursor, parse_cursor_offset)
     query = ListWorkflowRunsQuery(
         project_id=project_id,
         repository_id=repository_id,
         workflow_id=workflow_id,
+        offset=after[0] if after else 0,
+        limit=limit,
     )
     result = await module.query(query)
     return result.on_match(
-        lambda result: [
-            WorkflowRunView.model_validate(value.model_dump()) for value in result.items
-        ],
+        lambda result: WorkflowRunPage(
+            items=[WorkflowRunView.model_validate(value.model_dump()) for value in result.items],
+            next_cursor=(
+                encode_cursor(str(query.offset + len(result.items))) if result.has_more else None
+            ),
+        ),
         raise_application_error,
     )
 
@@ -151,7 +181,11 @@ async def trigger_workflow(
     idempotency_key: Annotated[
         str,
         Header(
-            alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=128,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+            description="Stable client-generated key reused when retrying the same request.",
         ),
     ],
 ) -> WorkflowActionAccepted:
@@ -201,7 +235,11 @@ async def retry_workflow(
     idempotency_key: Annotated[
         str,
         Header(
-            alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=128,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+            description="Stable client-generated key reused when retrying the same request.",
         ),
     ],
 ) -> WorkflowActionAccepted:
@@ -249,7 +287,11 @@ async def cancel_workflow(
     idempotency_key: Annotated[
         str,
         Header(
-            alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=128,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+            description="Stable client-generated key reused when retrying the same request.",
         ),
     ],
 ) -> WorkflowActionAccepted:

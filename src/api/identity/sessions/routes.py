@@ -10,6 +10,7 @@ from api.core.dependencies import BrowserIdentity
 from api.core.errors import error_responses, raise_application_error
 from api.core.pagination import (
     DEFAULT_PAGE_SIZE,
+    PageCursor,
     PageLimit,
     decode_cursor,
     encode_cursor,
@@ -97,7 +98,7 @@ async def list_sessions(
     response: Response,
     module: FromDishka[IdentityFacade],
     limit: PageLimit = DEFAULT_PAGE_SIZE,
-    cursor: Annotated[str | None, Query()] = None,
+    cursor: PageCursor = None,
     current: Annotated[bool | None, Query()] = None,
 ) -> SessionPageResponse:
     response.headers["Cache-Control"] = "no-store"

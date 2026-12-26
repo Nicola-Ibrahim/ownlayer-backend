@@ -7,7 +7,8 @@ from fastapi import APIRouter
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
-from api.hub.services.schemas import ServiceBody
+from api.core.pagination import PageCursor, PageLimit, decode_cursor, encode_cursor
+from api.hub.services.schemas import ServiceBody, ServicePage
 from hub.application.services.create_service import (
     CreateServiceCommand,
     ServiceResult,
@@ -65,15 +66,38 @@ async def update_service(
     return result.on_match(lambda value: value, raise_application_error)
 
 
-@router.get("/projects/{project_id}/services", response_model=list[ServiceResult])
+@router.get(
+    "/projects/{project_id}/services",
+    response_model=ServicePage,
+    responses=error_responses(400, 401, 403, 404, 422, 503),
+)
 @inject
 async def list_services(
     project_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[ServiceResult]:
-    result = await module.query(ListServicesQuery(project_id=project_id))
-    return result.on_match(lambda value: list(value.items), raise_application_error)
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> ServicePage:
+    after = decode_cursor(cursor, UUID)
+    result = await module.query(
+        ListServicesQuery(
+            project_id=project_id,
+            after=after[0] if after else None,
+            limit=limit,
+        )
+    )
+    return result.on_match(
+        lambda value: ServicePage(
+            items=list(value.items),
+            next_cursor=(
+                encode_cursor(str(value.items[-1].service_id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
+        raise_application_error,
+    )
 
 
 @router.get(

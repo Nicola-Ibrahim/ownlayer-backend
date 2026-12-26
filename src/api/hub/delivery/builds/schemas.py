@@ -66,3 +66,8 @@ class BuildView(Contract):
     artifact_digest: str | None
     service_id: UUID | None = None
     service_configuration_revision: int | None = None
+
+
+class BuildPage(Contract):
+    items: list[BuildView]
+    next_cursor: str | None

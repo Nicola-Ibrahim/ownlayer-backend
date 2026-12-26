@@ -26,10 +26,33 @@ from api.core.errors import (
 from api.core.middlewares.request_boundary import request_boundary
 from api.core.security.request_identity import request_identity
 from api.hub.infrastructure.terraform.routes import router as terraform_router
+from api.identity.authentication.credentials import CSRF_HEADER
 from api.router import router as api_router
 from api.settings.config import APISettings, get_api_settings
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
+
+OPENAPI_TAGS = [
+    {"name": "identity", "description": "Browser authentication, profiles, and sessions."},
+    {
+        "name": "organizations",
+        "description": "Organization ownership, membership, and invitations.",
+    },
+    {"name": "projects", "description": "Projects, project membership, and environments."},
+    {"name": "source control", "description": "GitHub connectors and connected repositories."},
+    {"name": "infrastructure", "description": "Organization servers and customer Terraform runs."},
+    {
+        "name": "customer Terraform infrastructure",
+        "description": "Customer-owned Terraform stacks and durable plan/apply runs.",
+    },
+    {"name": "onboarding", "description": "Project hosting and onboarding configuration."},
+    {"name": "delivery", "description": "Builds, deployments, and external workflows."},
+    {"name": "environments", "description": "Preview environment lifecycle and status."},
+    {"name": "catalog", "description": "Available resource templates and targets."},
+    {"name": "resources", "description": "Temporary resources and their operations."},
+    {"name": "services", "description": "Project service configuration."},
+    {"name": "health", "description": "Runtime and dependency health checks."},
+]
 
 
 def _create_http_app(
@@ -48,6 +71,7 @@ def _create_http_app(
         docs_url=settings.docs_url,
         redoc_url=settings.redoc_url,
         lifespan=lifespan,
+        openapi_tags=OPENAPI_TAGS,
     )
     app.middleware("http")(request_boundary)
     if settings.trusted_hosts:
@@ -91,6 +115,88 @@ def _create_http_app(
             prefix="/api/v1",
             dependencies=[Depends(request_identity)],
         )
+
+    default_openapi = app.openapi
+
+    def openapi_with_browser_csrf() -> dict[str, object]:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        schema = default_openapi()
+        paths = schema.get("paths", {})
+        if isinstance(paths, dict):
+            for path, path_item in paths.items():
+                if not isinstance(path_item, dict):
+                    continue
+                for method, operation in path_item.items():
+                    if not isinstance(operation, dict) or "responses" not in operation:
+                        continue
+                    responses = operation["responses"]
+                    if isinstance(responses, dict):
+                        responses.setdefault(
+                            "500",
+                            {
+                                "description": "An unexpected internal error occurred.",
+                                "content": {
+                                    "application/json": {
+                                        "schema": {"$ref": "#/components/schemas/ErrorResponse"}
+                                    }
+                                },
+                            },
+                        )
+                    if method not in {"post", "put", "patch", "delete"}:
+                        continue
+                    protected_write = bool(operation.get("security"))
+                    browser_origin_required = protected_write or path in {
+                        "/api/v1/auth/login",
+                        "/api/v1/me/browser/csrf",
+                    }
+                    if not browser_origin_required:
+                        continue
+                    parameters = operation.setdefault("parameters", [])
+                    if not isinstance(parameters, list):
+                        continue
+                    if not any(
+                        isinstance(parameter, dict)
+                        and parameter.get("in") == "header"
+                        and parameter.get("name", "").lower() == "origin"
+                        for parameter in parameters
+                    ):
+                        parameters.append(
+                            {
+                                "name": "Origin",
+                                "in": "header",
+                                "required": True,
+                                "description": (
+                                    "Allowed browser origin required by the session policy."
+                                ),
+                                "schema": {"type": "string", "format": "uri"},
+                            }
+                        )
+                    if not protected_write or path == "/api/v1/me/browser/csrf":
+                        continue
+                    if any(
+                        isinstance(parameter, dict)
+                        and parameter.get("in") == "header"
+                        and parameter.get("name", "").lower() == CSRF_HEADER.lower()
+                        for parameter in parameters
+                    ):
+                        continue
+                    parameters.append(
+                        {
+                            "name": CSRF_HEADER,
+                            "in": "header",
+                            "required": True,
+                            "description": (
+                                "CSRF token returned by login or the browser CSRF recovery route. "
+                                "Send with the allowed Origin on authenticated browser writes."
+                            ),
+                            "schema": {"type": "string"},
+                        }
+                    )
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = openapi_with_browser_csrf  # type: ignore[method-assign]
     return app
 
 

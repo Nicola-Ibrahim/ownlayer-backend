@@ -196,7 +196,12 @@ class BuildRepository(ABC):
 
     @abstractmethod
     async def list(
-        self, *, project_id: UUID, repository_id: UUID, limit: int
+        self,
+        *,
+        project_id: UUID,
+        repository_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
     ) -> tuple[Build, ...]: ...
 
     @abstractmethod
@@ -602,7 +607,12 @@ class DeploymentReader(ABC):
 
     @abstractmethod
     async def list_results(
-        self, *, project_id: UUID, repository_id: UUID, limit: int
+        self,
+        *,
+        project_id: UUID,
+        repository_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
     ) -> tuple[ManagedDeploymentResult, ...]: ...
 
 

@@ -7,13 +7,16 @@ from fastapi import APIRouter, Response
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
+from api.core.pagination import PageCursor, PageLimit, decode_cursor, encode_cursor
 from api.hub.projects.schemas import (
     EnvironmentPolicyBody,
     EnvironmentPolicyView,
     EnvironmentView,
     MembershipBody,
     ProjectEnvironmentCreateBody,
+    ProjectMemberPage,
     ProjectMemberView,
+    ProjectPage,
     ProjectUpdateBody,
     ProjectView,
 )
@@ -36,7 +39,7 @@ router = APIRouter()
 @router.get(
     "/projects",
     operation_id="list_projects",
-    response_model=list[ProjectView],
+    response_model=ProjectPage,
     responses=error_responses(400, 401, 403, 503),
     tags=["projects"],
 )
@@ -44,11 +47,21 @@ router = APIRouter()
 async def list_projects(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> list[ProjectView]:
-    query = ListProjectsQuery()
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> ProjectPage:
+    after = decode_cursor(cursor, UUID)
+    query = ListProjectsQuery(after=after[0] if after else None, limit=limit)
     result = await module.query(query)
     return result.on_match(
-        lambda result: [ProjectView.model_validate(row.model_dump()) for row in result.items],
+        lambda result: ProjectPage(
+            items=[ProjectView.model_validate(row.model_dump()) for row in result.items],
+            next_cursor=(
+                encode_cursor(str(result.items[-1].project_id))
+                if result.has_more and result.items
+                else None
+            ),
+        ),
         raise_application_error,
     )
 
@@ -172,7 +185,7 @@ async def get_project(
 
 @router.get(
     "/projects/{project_id}/members",
-    response_model=list[ProjectMemberView],
+    response_model=ProjectMemberPage,
     responses=error_responses(400, 401, 403, 404, 422, 503),
     tags=["identity"],
 )
@@ -182,20 +195,36 @@ async def list_project_members(
     _credentials: Credentials,
     response: Response,
     module: FromDishka[HubFacade],
-) -> list[ProjectMemberView]:
+    limit: PageLimit = 50,
+    cursor: PageCursor = None,
+) -> ProjectMemberPage:
     response.headers["Cache-Control"] = "no-store"
-    query = ListProjectMembersQuery(project_id=project_id)
+    after = decode_cursor(cursor, UUID)
+    query = ListProjectMembersQuery(
+        project_id=project_id,
+        after=after[0] if after else None,
+        limit=limit,
+    )
     result = await module.query(query)
-    members = result.on_match(lambda value: value.items, raise_application_error)
-    return [
-        ProjectMemberView(
-            user_id=member.user_id,
-            username=member.username,
-            role=member.role,
-            is_active=member.is_active,
-        )
-        for member in members
-    ]
+    return result.on_match(
+        lambda value: ProjectMemberPage(
+            items=[
+                ProjectMemberView(
+                    user_id=member.user_id,
+                    username=member.username,
+                    role=member.role,
+                    is_active=member.is_active,
+                )
+                for member in value.items
+            ],
+            next_cursor=(
+                encode_cursor(str(value.items[-1].user_id))
+                if value.has_more and value.items
+                else None
+            ),
+        ),
+        raise_application_error,
+    )
 
 
 @router.put(

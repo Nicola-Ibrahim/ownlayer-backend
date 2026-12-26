@@ -12,6 +12,7 @@ from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.core.pagination import (
     DEFAULT_PAGE_SIZE,
+    PageCursor,
     PageLimit,
     decode_cursor,
     encode_cursor,
@@ -78,7 +79,14 @@ async def request_resource(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
     idempotency_key: Annotated[
-        str, Header(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=128,
+            pattern=r"^[A-Za-z0-9._:-]+$",
+            description="Stable client-generated key reused when retrying the same request.",
+        ),
     ],
 ) -> AcceptedResourceOperation:
     command = RequestResourceCommand(
@@ -125,7 +133,7 @@ async def list_resources(
     request: Request,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-    cursor: str | None = None,
+    cursor: PageCursor = None,
     limit: PageLimit = DEFAULT_PAGE_SIZE,
     status: ResourceStatus | None = None,
 ) -> ResourcePage:
@@ -352,7 +360,26 @@ async def get_resource_operation(
     responses={
         200: {
             "description": "Server-sent operation status events",
-            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+            "content": {
+                "text/event-stream": {
+                    "schema": {"type": "string"},
+                    "examples": {
+                        "operationSnapshot": {
+                            "summary": "Committed operation snapshot",
+                            "value": (
+                                "id: 3d9d4e0a76ce41b49b18900bf11b1511"
+                                "11111111111111111111111111111111\n"
+                                "event: operation.snapshot\n"
+                                'data: {"action":"provision","attempts":1,'
+                                '"id":"6af51f60-1d41-47d1-84e2-672eebf25344",'
+                                '"next_attempt_at":"2026-12-26T14:30:00Z",'
+                                '"resource_id":"4e8dbe0a-978f-4455-adca-6e9783340edc",'
+                                '"status":"running"}\n\n'
+                            ),
+                        }
+                    },
+                }
+            },
         },
         **error_responses(400, 401, 403, 404, 409, 422, 503),
     },

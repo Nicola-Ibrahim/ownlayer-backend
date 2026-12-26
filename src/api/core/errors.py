@@ -97,7 +97,25 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
 
 
 def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
-    return {status: {"model": ErrorResponse} for status in statuses}
+    descriptions = {
+        400: "The request or pagination cursor is malformed.",
+        401: "Authentication is missing or invalid.",
+        403: "The authenticated user is not permitted to perform this operation.",
+        404: "The requested resource was not found or is not visible in this scope.",
+        409: "The request conflicts with current state, revision, or idempotency data.",
+        413: "The request content exceeds the supported size.",
+        422: "The request content is valid JSON but cannot be processed as submitted.",
+        429: "The request rate limit has been exceeded.",
+        502: "An upstream provider returned an unusable response.",
+        503: "A required application or provider dependency is unavailable.",
+    }
+    return {
+        status: {
+            "model": ErrorResponse,
+            "description": descriptions.get(status, "The request could not be completed."),
+        }
+        for status in statuses
+    }
 
 
 def application_error(exc: Exception) -> APIError:
