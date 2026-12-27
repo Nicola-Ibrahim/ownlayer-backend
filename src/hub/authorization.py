@@ -1,10 +1,14 @@
 """Build OPA input from identifiers and authorization facts trusted by the Module."""
 
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
-from shared.authorization.interfaces import AuthorizationDenied
-from shared.authorization.models import AuthorizationRequest
+from pydantic import BaseModel
+
+from hub.application.shared.errors import HubApplicationError
+from shared.authorization.dispatch import require_authorized
+from shared.authorization.interfaces import AuthorizationDecisionPort, AuthorizationDenied
+from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
 from shared.mediator.messages import Command, Query
 
 
@@ -57,3 +61,38 @@ def authorization_facts(
         target_exists=target_exists,
         repository_role=repository_role,
     )
+
+
+async def authorize_operation(
+    operation: Command[Any] | Query[Any],
+    facts: AuthorizationRequest,
+    authorizer: AuthorizationDecisionPort,
+) -> Command[Any] | Query[Any]:
+    """Apply Hub's OPA decision and trusted visibility to an existing query copy."""
+    decision = await require_authorized(
+        authorizer,
+        operation,
+        facts,
+        lambda reason: _denied(reason),
+    )
+    return operation_with_visibility(operation, decision)
+
+
+def operation_with_visibility(
+    operation: Command[Any] | Query[Any], decision: AuthorizationDecision
+) -> Command[Any] | Query[Any]:
+    """Replace requested visibility with OPA's scope; missing facts fail closed."""
+    if "visibility" not in getattr(type(operation), "model_fields", {}):
+        return operation
+    if decision.visibility is None:
+        raise AuthorizationDenied()
+    return cast(
+        Command[Any] | Query[Any],
+        cast(BaseModel, operation).model_copy(update={"visibility": decision.visibility}),
+    )
+
+
+def _denied(reason: str | None) -> Exception:
+    if reason == "not_found":
+        return HubApplicationError("not_found", "Resource or project not found", kind="not_found")
+    return AuthorizationDenied(message="The token does not permit this action")

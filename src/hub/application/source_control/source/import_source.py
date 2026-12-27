@@ -16,14 +16,15 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.connections.queries import (
     get_github_authorizing_user,
     get_github_connection_access,
 )
 from hub.application.source_control.repositories.connect import associate_repository
 from hub.domain.source_control.repository import ConnectedRepository
-from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class PublishSourceImportResult(BaseModel):
@@ -58,7 +59,7 @@ class PublishSourceImportCommand(BaseModel, Command[PublishSourceImportResult]):
     archive: SecretBytes = Field(repr=False)
 
 
-@external_command_handler(PublishSourceImportCommand, persists_result=True)
+@command_handler(PublishSourceImportCommand, staged=True, persists_result=True)
 class PublishSourceImportHandler:
     def __init__(
         self,
@@ -74,9 +75,9 @@ class PublishSourceImportHandler:
         self._github_authorization = github_authorization
         self._inspector = inspector
 
-    async def prepare_external(
+    async def prepare(
         self, command: PublishSourceImportCommand
-    ) -> ExternalCall[ConnectedRepository]:
+    ) -> DeferredExecution[ConnectedRepository]:
         integration, credential = await get_github_connection_access(
             self._connections, project_id=command.project_id, connector_id=command.connector_id
         )
@@ -163,11 +164,11 @@ class PublishSourceImportHandler:
                 default_branch=provider_repository.default_branch,
             )
 
-        return ExternalCall(publish)
+        return publish
 
-    async def persist_external(
+    async def persist(
         self, command: PublishSourceImportCommand, created: ConnectedRepository
-    ) -> PublishSourceImportResult:
+    ) -> Result[PublishSourceImportResult]:
         if (
             created.project_id != command.project_id
             or created.connection_id != command.connector_id
@@ -184,17 +185,19 @@ class PublishSourceImportHandler:
             allow_existing=True,
             conflict_message="Imported repository could not be connected to this project",
         )
-        return PublishSourceImportResult(
-            import_id=command.import_id,
-            id=created.id,
-            project_id=created.project_id,
-            connector_id=created.connection_id,
-            provider=created.provider.value,
-            provider_repository_id=created.provider_repository_id,
-            slug=created.slug.value,
-            web_url=created.web_url,
-            default_branch=created.default_branch,
-            connected=created.connected,
+        return Result.ok(
+            PublishSourceImportResult(
+                import_id=command.import_id,
+                id=created.id,
+                project_id=created.project_id,
+                connector_id=created.connection_id,
+                provider=created.provider.value,
+                provider_repository_id=created.provider_repository_id,
+                slug=created.slug.value,
+                web_url=created.web_url,
+                default_branch=created.default_branch,
+                connected=created.connected,
+            )
         )
 
     @staticmethod

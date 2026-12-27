@@ -1587,7 +1587,7 @@ def test_list_pull_requests_returns_provider_head_sha_from_authorized_repository
     integrations = IntegrationStoreFake()
     handler = ListPullRequestsHandler(integrations, GitHub())
     call = asyncio.run(
-        handler.prepare_external(
+        handler.prepare(
             ListPullRequestsQuery(project_id=project_id, repository_id=repository_id, state="all")
         )
     )
@@ -1625,7 +1625,7 @@ def test_get_pull_request_returns_immutable_revision_from_scoped_provider():
         repository_id=repository_id,
         pull_request_number=17,
     )
-    call = asyncio.run(handler.prepare_external(query))
+    call = asyncio.run(handler.prepare(query))
     result = asyncio.run(call.execute())
 
     assert integrations.scope == (project_id, repository_id)
@@ -1656,7 +1656,7 @@ def test_resolve_source_revision_returns_domain_validated_commit_from_scoped_rep
     query = ResolveSourceRevisionQuery(
         project_id=project_id, repository_id=repository_id, ref="feature/work"
     )
-    call = asyncio.run(handler.prepare_external(query))
+    call = asyncio.run(handler.prepare(query))
     result = asyncio.run(call.execute())
 
     assert integrations.scope == (project_id, repository_id)
@@ -1681,7 +1681,7 @@ def test_list_branches_returns_exact_commit_heads_from_authorized_repository():
     integrations = IntegrationStoreFake()
     handler = ListBranchesHandler(integrations, GitHub())
     query = ListBranchesQuery(project_id=project_id, repository_id=repository_id, offset=1, limit=1)
-    call = asyncio.run(handler.prepare_external(query))
+    call = asyncio.run(handler.prepare(query))
     result = asyncio.run(call.execute())
 
     assert integrations.scope == (project_id, repository_id)
@@ -1711,7 +1711,7 @@ def test_resolve_source_revision_rejects_malformed_git_ref_before_provider_call(
     handler = ResolveSourceRevisionHandler(IntegrationStoreFake(), GitHub())
     query = ResolveSourceRevisionQuery(project_id=uuid4(), repository_id=uuid4(), ref=ref)
     with pytest.raises(HubApplicationError, match="Source reference is invalid"):
-        asyncio.run(handler.prepare_external(query))
+        asyncio.run(handler.prepare(query))
 
 
 def test_github_deployment_environment_secret_uses_libsodium_sealed_box(monkeypatch):

@@ -16,14 +16,15 @@ from hub.application.interfaces.source_control import (
     SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
 from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 _MANAGED_SECRET_NAMES = (
     "DEPLOYMENT_ENDPOINT_URL",
@@ -61,7 +62,7 @@ class _PreparedDeliveryDisconnection:
     already_disconnected: bool = False
 
 
-@external_command_handler(DisconnectDeliveryCommand, persists_result=True)
+@command_handler(DisconnectDeliveryCommand, staged=True, persists_result=True)
 class DisconnectDeliveryHandler:
     def __init__(
         self,
@@ -79,9 +80,9 @@ class DisconnectDeliveryHandler:
         self._source_control_queries = source_control_queries
         self._github = github
 
-    async def prepare_external(
+    async def prepare(
         self, command: DisconnectDeliveryCommand
-    ) -> ExternalCall[DisconnectDeliveryResult]:
+    ) -> DeferredExecution[DisconnectDeliveryResult]:
         prepared = await self._prepare(command)
         if prepared.already_disconnected:
 
@@ -92,7 +93,7 @@ class DisconnectDeliveryHandler:
                     onboarding_revision=prepared.onboarding_revision,
                 )
 
-            return ExternalCall(no_op)
+            return no_op
 
         async def revoke() -> DisconnectDeliveryResult:
             assert prepared.slug is not None and prepared.credential is not None
@@ -107,13 +108,13 @@ class DisconnectDeliveryHandler:
                 onboarding_revision=prepared.onboarding_revision,
             )
 
-        return ExternalCall(revoke)
+        return revoke
 
-    async def persist_external(
+    async def persist(
         self,
         command: DisconnectDeliveryCommand,
         result: DisconnectDeliveryResult,
-    ) -> DisconnectDeliveryResult:
+    ) -> Result[DisconnectDeliveryResult]:
         if result.project_id != command.project_id or result.delivery_connected:
             raise HubApplicationError(
                 "delivery_disconnection_changed",
@@ -128,7 +129,7 @@ class DisconnectDeliveryHandler:
         if onboarding.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED:
             if onboarding.revision != result.onboarding_revision:
                 raise _changed()
-            return result
+            return Result.ok(result)
         if (
             onboarding.stage is not ProjectOnboardingStage.DELIVERY_DISCONNECTING
             or onboarding.revision != result.onboarding_revision
@@ -140,7 +141,7 @@ class DisconnectDeliveryHandler:
             raise _changed() from error
         if not await self._onboardings.save(disconnected, expected_revision=onboarding.revision):
             raise _changed()
-        return result.model_copy(update={"onboarding_revision": disconnected.revision})
+        return Result.ok(result.model_copy(update={"onboarding_revision": disconnected.revision}))
 
     async def _prepare(self, command: DisconnectDeliveryCommand) -> _PreparedDeliveryDisconnection:
         project = await self._projects.get(command.project_id)

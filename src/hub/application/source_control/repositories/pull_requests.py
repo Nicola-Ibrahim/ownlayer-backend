@@ -10,9 +10,9 @@ from hub.application.interfaces.source_control import (
     GitHubDeliveryProvider,
     SourceControlQueries,
 )
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import get_repository_provider_access
-from shared.mediator import AuthorizationMetadata, Query, external_query_handler
+from shared.mediator import AuthorizationMetadata, Query, query_handler
+from shared.mediator.staged import DeferredExecution
 
 
 class PullRequestResult(BaseModel):
@@ -39,12 +39,12 @@ class GetPullRequestQuery(BaseModel, Query[PullRequestResult]):
     pull_request_number: int = Field(gt=0)
 
 
-@external_query_handler(GetPullRequestQuery)
+@query_handler(GetPullRequestQuery, staged=True)
 class GetPullRequestHandler:
     def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(self, query: GetPullRequestQuery) -> ExternalCall[PullRequestResult]:
+    async def prepare(self, query: GetPullRequestQuery) -> DeferredExecution[PullRequestResult]:
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
         )
@@ -65,7 +65,7 @@ class GetPullRequestHandler:
                 updated_at=row.updated_at,
             )
 
-        return ExternalCall(invoke)
+        return invoke
 
 
 class ListPullRequestsResult(BaseModel):
@@ -88,14 +88,14 @@ class ListPullRequestsQuery(BaseModel, Query[ListPullRequestsResult]):
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@external_query_handler(ListPullRequestsQuery)
+@query_handler(ListPullRequestsQuery, staged=True)
 class ListPullRequestsHandler:
     def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(
+    async def prepare(
         self, query: ListPullRequestsQuery
-    ) -> ExternalCall[ListPullRequestsResult]:
+    ) -> DeferredExecution[ListPullRequestsResult]:
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
         )
@@ -126,4 +126,4 @@ class ListPullRequestsHandler:
                 has_more=len(rows) > query.limit,
             )
 
-        return ExternalCall(invoke)
+        return invoke

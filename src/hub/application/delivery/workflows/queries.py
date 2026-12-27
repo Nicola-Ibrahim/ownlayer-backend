@@ -10,11 +10,11 @@ from hub.application.interfaces.source_control import (
     GitHubDeliveryProvider,
     SourceControlQueries,
 )
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
-from shared.mediator import AuthorizationMetadata, Query, external_query_handler
+from shared.mediator import AuthorizationMetadata, Query, query_handler
+from shared.mediator.staged import DeferredExecution
 
 
 class WorkflowResult(BaseModel):
@@ -46,14 +46,12 @@ class ListWorkflowsQuery(BaseModel, Query[ListWorkflowsResult]):
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@external_query_handler(ListWorkflowsQuery)
+@query_handler(ListWorkflowsQuery, staged=True)
 class ListWorkflowsHandler:
     def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(
-        self, query: ListWorkflowsQuery
-    ) -> ExternalCall[ListWorkflowsResult]:
+    async def prepare(self, query: ListWorkflowsQuery) -> DeferredExecution[ListWorkflowsResult]:
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
         )
@@ -80,7 +78,7 @@ class ListWorkflowsHandler:
                 has_more=len(rows) > query.limit,
             )
 
-        return ExternalCall(invoke)
+        return invoke
 
 
 class WorkflowRunResult(BaseModel):
@@ -122,14 +120,14 @@ class ListWorkflowRunsQuery(BaseModel, Query[ListWorkflowRunsResult]):
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@external_query_handler(ListWorkflowRunsQuery)
+@query_handler(ListWorkflowRunsQuery, staged=True)
 class ListWorkflowRunsHandler:
     def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(
+    async def prepare(
         self, query: ListWorkflowRunsQuery
-    ) -> ExternalCall[ListWorkflowRunsResult]:
+    ) -> DeferredExecution[ListWorkflowRunsResult]:
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
         )
@@ -166,7 +164,7 @@ class ListWorkflowRunsHandler:
                 has_more=len(rows) > query.limit,
             )
 
-        return ExternalCall(invoke)
+        return invoke
 
 
 class GetWorkflowRunQuery(BaseModel, Query[WorkflowRunResult]):
@@ -180,7 +178,7 @@ class GetWorkflowRunQuery(BaseModel, Query[WorkflowRunResult]):
     run_id: str = Field(pattern=r"^[0-9]{1,20}$")
 
 
-@external_query_handler(GetWorkflowRunQuery)
+@query_handler(GetWorkflowRunQuery, staged=True)
 class GetWorkflowRunHandler:
     def __init__(
         self,
@@ -189,7 +187,7 @@ class GetWorkflowRunHandler:
     ) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(self, query: GetWorkflowRunQuery) -> ExternalCall[WorkflowRunResult]:
+    async def prepare(self, query: GetWorkflowRunQuery) -> DeferredExecution[WorkflowRunResult]:
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
         )
@@ -214,7 +212,7 @@ class GetWorkflowRunHandler:
                 updated_at=row.updated_at,
             )
 
-        return ExternalCall(invoke)
+        return invoke
 
 
 class WorkflowLogResult(BaseModel):
@@ -241,14 +239,14 @@ class GetWorkflowLogsQuery(BaseModel, Query[GetWorkflowLogsResult]):
     run_id: str = Field(pattern=r"^[0-9]{1,20}$")
 
 
-@external_query_handler(GetWorkflowLogsQuery)
+@query_handler(GetWorkflowLogsQuery, staged=True)
 class GetWorkflowLogsHandler:
     def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(
+    async def prepare(
         self, query: GetWorkflowLogsQuery
-    ) -> ExternalCall[GetWorkflowLogsResult]:
+    ) -> DeferredExecution[GetWorkflowLogsResult]:
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
         )
@@ -260,4 +258,4 @@ class GetWorkflowLogsHandler:
                 items=tuple(WorkflowLogResult(name=name, content=content) for name, content in logs)
             )
 
-        return ExternalCall(invoke)
+        return invoke

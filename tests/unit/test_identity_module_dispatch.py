@@ -24,14 +24,13 @@ from shared.authorization.dispatch import authorization_action_for
 from shared.authorization.interfaces import AuthorizationDenied
 from shared.db.errors import DatabaseUnavailable
 from shared.db.settings import DatabaseSettings
-from shared.mediator import HandlerDiscovery
+from shared.mediator import HandlerDiscovery, Query
 
 
 def test_identity_discovery_contains_only_business_cqrs_types() -> None:
     registry = HandlerDiscovery.discover(importlib.import_module(identity_application_package))
-    assert registry.commands == IDENTITY_HANDLERS.commands
-    assert registry.queries == IDENTITY_HANDLERS.queries
-    cqrs_types = (*registry.commands, *registry.queries)
+    assert registry.handlers == IDENTITY_HANDLERS.handlers
+    cqrs_types = tuple(registry.handlers)
     assert all(
         command_or_query.authorization.mode in {"public", "protected", "internal"}
         for command_or_query in cqrs_types
@@ -41,7 +40,10 @@ def test_identity_discovery_contains_only_business_cqrs_types() -> None:
         or authorization_action_for(command_or_query)
         for command_or_query in cqrs_types
     )
-    assert set(registry.queries) == {GetProfileQuery, ListSessionsQuery}
+    assert {message for message in registry.handlers if issubclass(message, Query)} == {
+        GetProfileQuery,
+        ListSessionsQuery,
+    }
     assert not any(
         "AuthenticateSession" in command_or_query.__name__ for command_or_query in cqrs_types
     )
@@ -70,13 +72,16 @@ def test_internal_command_cannot_enter_ordinary_identity_execution() -> None:
 
 
 def test_identity_authentication_maps_database_outage_to_public_service_error(monkeypatch) -> None:
+    import identity.infra.facade as facade_module
+
     facade = IdentityFacade(object(), RequestCredentials(), IDENTITY_HANDLERS)
     failure = DatabaseUnavailable(details={"sqlstate": "08006"})
 
-    async def unavailable(_credentials):
+    async def unavailable(*_args, **_kwargs):
         raise failure
 
-    monkeypatch.setattr(facade, "_validate_in_new_action", unavailable)
+    monkeypatch.setattr(facade, "_resolve_principal", unavailable)
+    monkeypatch.setattr(facade_module, "execute_in_action", unavailable)
     result = asyncio.run(facade.authenticate("signed-session-token"))
 
     assert result.is_fail
@@ -91,10 +96,10 @@ def test_identity_authentication_keeps_invalid_session_as_authentication_failure
 
     facade = IdentityFacade(object(), RequestCredentials(), IDENTITY_HANDLERS)
 
-    async def rejected(_credentials):
+    async def rejected(_token):
         raise SessionAuthenticationRejected()
 
-    monkeypatch.setattr(facade, "_validate_in_new_action", rejected)
+    monkeypatch.setattr(facade, "_resolve_principal", rejected)
     result = asyncio.run(facade.authenticate("invalid-session-token"))
 
     assert result.is_fail

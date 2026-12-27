@@ -15,7 +15,6 @@ from hub.application.interfaces.source_control import (
     SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
@@ -24,7 +23,9 @@ from hub.domain.hosting.onboarding import (
     ProjectOnboardingStage,
 )
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class AcceptMergedConfigurationResult(BaseModel):
@@ -53,7 +54,7 @@ class _VerifiedConfigurationMerge:
     status: GitHubPullRequestReviewStatus
 
 
-@external_command_handler(AcceptMergedConfigurationCommand, persists_result=True)
+@command_handler(AcceptMergedConfigurationCommand, staged=True, persists_result=True)
 class AcceptMergedConfigurationHandler:
     def __init__(
         self,
@@ -69,9 +70,9 @@ class AcceptMergedConfigurationHandler:
         self._source_control_queries = source_control_queries
         self._github = github
 
-    async def prepare_external(
+    async def prepare(
         self, command: AcceptMergedConfigurationCommand
-    ) -> ExternalCall[_VerifiedConfigurationMerge]:
+    ) -> DeferredExecution[_VerifiedConfigurationMerge]:
         onboarding = await self._onboardings.get(project_id=command.project_id)
         if (
             onboarding is None
@@ -141,13 +142,13 @@ class AcceptMergedConfigurationHandler:
                 )
             return _VerifiedConfigurationMerge(onboarding_revision, status)
 
-        return ExternalCall(verify)
+        return verify
 
-    async def persist_external(
+    async def persist(
         self,
         command: AcceptMergedConfigurationCommand,
         merge: _VerifiedConfigurationMerge,
-    ) -> AcceptMergedConfigurationResult:
+    ) -> Result[AcceptMergedConfigurationResult]:
         onboarding = await self._onboardings.get_for_update(project_id=command.project_id)
         if onboarding is None:
             raise self._proposal_not_found()
@@ -179,13 +180,15 @@ class AcceptMergedConfigurationHandler:
                 "Project onboarding changed concurrently",
                 kind="conflict",
             )
-        return AcceptMergedConfigurationResult(
-            project_id=updated.project_id,
-            stage=updated.stage,
-            revision=updated.revision,
-            pull_request_number=merge.status.number,
-            accepted_head_commit_sha=merge.status.head_commit_sha,
-            pull_request_url=updated.configuration_pull_request_url or merge.status.web_url,
+        return Result.ok(
+            AcceptMergedConfigurationResult(
+                project_id=updated.project_id,
+                stage=updated.stage,
+                revision=updated.revision,
+                pull_request_number=merge.status.number,
+                accepted_head_commit_sha=merge.status.head_commit_sha,
+                pull_request_url=updated.configuration_pull_request_url or merge.status.web_url,
+            )
         )
 
     @staticmethod

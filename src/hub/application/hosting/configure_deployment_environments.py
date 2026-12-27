@@ -25,7 +25,6 @@ from hub.application.interfaces.source_control import (
     SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
@@ -37,7 +36,9 @@ from hub.domain.infrastructure.server import (
 )
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class ConfigureDeploymentEnvironmentsResult(BaseModel):
@@ -81,7 +82,7 @@ class _PreparedEnvironmentConfiguration:
     production: GitHubDeploymentEnvironment
 
 
-@external_command_handler(ConfigureDeploymentEnvironmentsCommand, persists_result=True)
+@command_handler(ConfigureDeploymentEnvironmentsCommand, staged=True, persists_result=True)
 class ConfigureDeploymentEnvironmentsHandler:
     def __init__(
         self,
@@ -105,9 +106,9 @@ class ConfigureDeploymentEnvironmentsHandler:
         self._server_cipher = server_cipher
         self._github = github
 
-    async def prepare_external(
+    async def prepare(
         self, command: ConfigureDeploymentEnvironmentsCommand
-    ) -> ExternalCall[ConfigureDeploymentEnvironmentsResult]:
+    ) -> DeferredExecution[ConfigureDeploymentEnvironmentsResult]:
         prepared = await self._prepare(command)
         github = self._github
 
@@ -128,7 +129,7 @@ class ConfigureDeploymentEnvironmentsHandler:
                 onboarding_revision=prepared.result_revision,
             )
 
-        return ExternalCall(configure)
+        return configure
 
     async def _prepare(
         self, command: ConfigureDeploymentEnvironmentsCommand
@@ -256,11 +257,11 @@ class ConfigureDeploymentEnvironmentsHandler:
             ),
         )
 
-    async def persist_external(
+    async def persist(
         self,
         command: ConfigureDeploymentEnvironmentsCommand,
         result: ConfigureDeploymentEnvironmentsResult,
-    ) -> ConfigureDeploymentEnvironmentsResult:
+    ) -> Result[ConfigureDeploymentEnvironmentsResult]:
         if result.project_id != command.project_id:
             raise HubApplicationError(
                 "delivery_configuration_changed",
@@ -308,7 +309,7 @@ class ConfigureDeploymentEnvironmentsHandler:
                     "Project onboarding changed while delivery was configured",
                     kind="conflict",
                 )
-        return result
+        return Result.ok(result)
 
     async def _verified_server(
         self, *, organization_id: UUID, server_id: UUID

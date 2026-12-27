@@ -22,7 +22,6 @@ from hub.application.interfaces.source_control import (
 )
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
@@ -37,7 +36,9 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.source_preparation import SourceInspection, SourcePreparationStatus
-from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class ProposeHostingConfigurationResult(BaseModel):
@@ -69,7 +70,7 @@ class _ConfigurationPublication:
     pull_request: GitHubPullRequest
 
 
-@external_command_handler(ProposeHostingConfigurationCommand, persists_result=True)
+@command_handler(ProposeHostingConfigurationCommand, staged=True, persists_result=True)
 class ProposeHostingConfigurationHandler:
     def __init__(
         self,
@@ -91,9 +92,9 @@ class ProposeHostingConfigurationHandler:
         self._renderer = renderer
         self._source_preparations = source_preparations
 
-    async def prepare_external(
+    async def prepare(
         self, command: ProposeHostingConfigurationCommand
-    ) -> ExternalCall[_ConfigurationPublication]:
+    ) -> DeferredExecution[_ConfigurationPublication]:
         onboarding, project, service, repository, source_inspection = await self._load_selection(
             command.project_id
         )
@@ -154,13 +155,13 @@ class ProposeHostingConfigurationHandler:
                 pull_request=pull_request,
             )
 
-        return ExternalCall(publish)
+        return publish
 
-    async def persist_external(
+    async def persist(
         self,
         command: ProposeHostingConfigurationCommand,
         publication: _ConfigurationPublication,
-    ) -> ProposeHostingConfigurationResult:
+    ) -> Result[ProposeHostingConfigurationResult]:
         onboarding = await self._onboardings.get_for_update(project_id=command.project_id)
         if onboarding is None:
             raise HubApplicationError(
@@ -229,14 +230,16 @@ class ProposeHostingConfigurationHandler:
                 "Project onboarding changed concurrently",
                 kind="conflict",
             )
-        return ProposeHostingConfigurationResult(
-            project_id=updated.project_id,
-            stage=updated.stage,
-            revision=updated.revision,
-            pull_request_number=pull_request.number,
-            branch=publication.branch,
-            pull_request_url=pull_request.web_url,
-            head_commit_sha=pull_request.head_commit_sha,
+        return Result.ok(
+            ProposeHostingConfigurationResult(
+                project_id=updated.project_id,
+                stage=updated.stage,
+                revision=updated.revision,
+                pull_request_number=pull_request.number,
+                branch=publication.branch,
+                pull_request_url=pull_request.web_url,
+                head_commit_sha=pull_request.head_commit_sha,
+            )
         )
 
     async def _load_selection(

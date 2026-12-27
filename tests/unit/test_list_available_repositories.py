@@ -59,7 +59,7 @@ def test_available_repository_listing_excludes_connected_repositories_only():
     handler = ListAvailableRepositoriesHandler(repository, repository, github, github)
 
     external_call = asyncio.run(
-        handler.prepare_external(
+        handler.prepare(
             ListAvailableRepositoriesQuery(project_id=project_id, connector_id=connector_id)
         )
     )
@@ -110,7 +110,7 @@ def test_available_repository_pages_resume_from_provider_cursor():
     )
 
     async def get_page(offset):
-        external_call = await handler.prepare_external(
+        external_call = await handler.prepare(
             ListAvailableRepositoriesQuery(
                 project_id=project_id, connector_id=connector_id, offset=offset, limit=1
             )
@@ -136,7 +136,7 @@ def test_available_repository_listing_rejects_missing_connector_before_loading_c
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            handler.prepare_external(
+            handler.prepare(
                 ListAvailableRepositoriesQuery(project_id=uuid4(), connector_id=uuid4())
             )
         )

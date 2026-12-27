@@ -738,9 +738,9 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             PreparationStore(scenario),
         )
         proposal_command = ProposeHostingConfigurationCommand(project_id=scenario.project_id)
-        external_call = await proposal_handler.prepare_external(proposal_command)
+        external_call = await proposal_handler.prepare(proposal_command)
         publication = await external_call.execute()
-        proposed = await proposal_handler.persist_external(proposal_command, publication)
+        proposed = await proposal_handler.persist(proposal_command, publication)
         assert proposed.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
         assert proposed.branch.startswith("ownlayer/config-")
         proposed_files = {
@@ -762,9 +762,9 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             scenario.github,
         )
         accept_command = AcceptMergedConfigurationCommand(project_id=scenario.project_id)
-        verify_call = await accept.prepare_external(accept_command)
+        verify_call = await accept.prepare(accept_command)
         verified_merge = await verify_call.execute()
-        accepted = await accept.persist_external(accept_command, verified_merge)
+        accepted = await accept.persist(accept_command, verified_merge)
         assert accepted.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED
         assert accepted.accepted_head_commit_sha == MERGED_COMMIT
         assert scenario.onboarding.source_preparation_id == inspected.id
@@ -818,11 +818,9 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             project_id=scenario.project_id,
             production_reviewer_ids=(1234,),
         )
-        delivery_call = await configure_delivery.prepare_external(delivery_command)
+        delivery_call = await configure_delivery.prepare(delivery_command)
         delivery_result = await delivery_call.execute()
-        configured_delivery = await configure_delivery.persist_external(
-            delivery_command, delivery_result
-        )
+        configured_delivery = await configure_delivery.persist(delivery_command, delivery_result)
         assert configured_delivery.environments == ("development", "production")
         assert scenario.onboarding.stage is ProjectOnboardingStage.DELIVERY_CONFIGURED
         configured_environments = {item.name: item for item in scenario.github_environments}

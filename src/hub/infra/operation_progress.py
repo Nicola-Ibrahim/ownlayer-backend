@@ -36,6 +36,17 @@ class CurrentOperationProgressReader(OperationProgressReader):
         query = GetResourceOperationQuery(project_id=project_id, operation_id=operation_id)
         return await self._module.query(query)
 
+    async def updates(
+        self, project_id: UUID, operation_id: UUID
+    ) -> AsyncIterator[Result[GetResourceOperationResult]]:
+        async with self.subscribe(project_id, operation_id) as subscription:
+            while True:
+                await subscription.wait(2.0)
+                result = await self.read(project_id, operation_id)
+                yield result
+                if result.is_fail:
+                    return
+
     @asynccontextmanager
     async def subscribe(
         self, project_id: UUID, operation_id: UUID

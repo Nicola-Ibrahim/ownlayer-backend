@@ -1,95 +1,62 @@
-"""Immutable command and query handler mappings built by the inspector."""
+"""One immutable message-to-handler registry with execution metadata."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
-from shared.mediator.errors import RegistrationError
+from shared.mediator.errors import RegistrationError, UnsupportedCommandOrQuery
 from shared.mediator.messages import Command, Query
+
+HandlerKind = Literal["command", "query"]
+MessageType = type[Command[Any]] | type[Query[Any]]
 
 
 @dataclass(frozen=True, slots=True)
-class ExternalOperationRegistration:
+class HandlerRegistration:
+    message_type: MessageType
     handler_type: type[Any]
-    persists_result: bool
+    kind: HandlerKind
+    staged: bool = False
+    persists_result: bool = False
 
 
 @dataclass(frozen=True, slots=True, init=False)
 class HandlerRegistry:
-    """Map each command and query type to exactly one handler type."""
+    """Map each message type to exactly one handler and its execution category."""
 
-    commands: Mapping[type[Command[Any]], type[Any]]
-    queries: Mapping[type[Query[Any]], type[Any]]
-    external_operations: Mapping[
-        type[Command[Any]] | type[Query[Any]], ExternalOperationRegistration
-    ]
+    handlers: Mapping[MessageType, HandlerRegistration]
 
-    def __init__(
-        self,
-        *,
-        commands: Iterable[tuple[type[Command[Any]], type[Any]]],
-        queries: Iterable[tuple[type[Query[Any]], type[Any]]],
-        external_operations: Iterable[
-            tuple[type[Command[Any]] | type[Query[Any]], type[Any], bool]
-        ] = (),
-    ) -> None:
-        external = tuple(external_operations)
-        external_types = frozenset(item[0] for item in external)
-        object.__setattr__(
-            self, "commands", MappingProxyType(self._build(commands, Command, external_types))
-        )
-        object.__setattr__(
-            self, "queries", MappingProxyType(self._build(queries, Query, external_types))
-        )
-        registered_external: dict[
-            type[Command[Any]] | type[Query[Any]], ExternalOperationRegistration
-        ] = {}
-        for message_type, handler_type, persists_result in external:
-            if message_type in registered_external:
-                raise RegistrationError(
-                    f"{message_type.__qualname__} has multiple external handlers"
-                )
-            if issubclass(message_type, Command):
-                normal_handler = self.commands.get(message_type)
-            else:
-                normal_handler = self.queries.get(message_type)
-            if normal_handler is not handler_type:
-                raise RegistrationError("External handler does not match CQRS registration")
-            registered_external[message_type] = ExternalOperationRegistration(
-                handler_type, persists_result
-            )
-        object.__setattr__(self, "external_operations", MappingProxyType(registered_external))
+    def __init__(self, registrations: Iterable[HandlerRegistration] = ()) -> None:
+        handlers: dict[MessageType, HandlerRegistration] = {}
+        for registration in registrations:
+            message_type = registration.message_type
+            if not isinstance(message_type, type) or not issubclass(message_type, Command | Query):
+                raise RegistrationError("A handler must be registered under a command or query")
+            if message_type in handlers:
+                raise RegistrationError(f"{message_type.__qualname__} has more than one handler")
+            expected_kind = "command" if issubclass(message_type, Command) else "query"
+            if registration.kind != expected_kind:
+                raise RegistrationError("A command or query is registered under the wrong kind")
+            if not isinstance(registration.handler_type, type):
+                raise RegistrationError("A registered handler must be a class")
+            if registration.persists_result and not registration.staged:
+                raise RegistrationError("Only staged handlers can persist a deferred result")
+            handlers[message_type] = registration
+        object.__setattr__(self, "handlers", MappingProxyType(handlers))
 
-    def require_messages_registered(
-        self, messages: Iterable[type[Command[Any]] | type[Query[Any]]]
-    ) -> None:
-        for command_or_query in messages:
-            registered = self.commands if issubclass(command_or_query, Command) else self.queries
-            if command_or_query not in registered:
+    def registration_for(self, operation: object) -> HandlerRegistration:
+        if not isinstance(operation, Command | Query):
+            raise UnsupportedCommandOrQuery("Unsupported command or query")
+        registration = self.handlers.get(type(operation))
+        if registration is None:
+            raise UnsupportedCommandOrQuery("Unsupported command or query")
+        return registration
+
+    def require_messages_registered(self, messages: Iterable[MessageType]) -> None:
+        for message_type in messages:
+            if message_type not in self.handlers:
                 raise RegistrationError(
                     "No handler for required command or query "
-                    f"{command_or_query.__module__}.{command_or_query.__qualname__}"
+                    f"{message_type.__module__}.{message_type.__qualname__}"
                 )
-
-    @staticmethod
-    def _build(
-        registrations: Iterable[tuple[type[Any], type[Any]]],
-        marker: type[Any],
-        external_types: frozenset[type[Any]],
-    ) -> dict[type[Any], type[Any]]:
-        result: dict[type[Any], type[Any]] = {}
-        for command_or_query, handler in registrations:
-            if not isinstance(command_or_query, type) or not issubclass(command_or_query, marker):
-                raise RegistrationError("A command or query is registered under the wrong kind")
-            if command_or_query in result:
-                raise RegistrationError(
-                    f"{command_or_query.__qualname__} has more than one handler"
-                )
-            if not isinstance(handler, type) or (
-                command_or_query not in external_types
-                and not callable(getattr(handler, "execute", None))
-            ):
-                raise RegistrationError("A registered handler must define execute")
-            result[command_or_query] = handler
-        return result

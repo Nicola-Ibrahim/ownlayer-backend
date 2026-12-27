@@ -2,9 +2,10 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import Any, TypeVar
 from uuid import UUID
 
+from shared.authorization.models import AuthorizationRequest
 from shared.mediator import Command, Query
 from shared.result import Result
 
@@ -61,7 +62,14 @@ class IdentityUserDirectory(ABC):
 
 
 class IdentitySessionAuthority(ABC):
-    """Revalidate a session using the caller's current ACTION database session."""
+    """Revalidate sessions and provide trusted session ownership facts."""
+
+    @abstractmethod
+    async def authorization_facts(
+        self,
+        principal: AuthenticatedPrincipal,
+        operation: Command[Any] | Query[Any],
+    ) -> AuthorizationRequest: ...
 
     @abstractmethod
     async def validate(

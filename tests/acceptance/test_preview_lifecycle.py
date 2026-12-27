@@ -518,9 +518,9 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         ),
     )
 
-    external_call = asyncio.run(request_preview.prepare_external(command))
+    external_call = asyncio.run(request_preview.prepare(command))
     source = asyncio.run(external_call.invoke())
-    accepted = asyncio.run(request_preview.persist_external(command, source))
+    accepted = asyncio.run(request_preview.persist(command, source))
     assert accepted.source_commit_sha == COMMIT
     assert scenario.build_scheduled
     assert scenario.environment is not None
@@ -656,9 +656,9 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
         pull_request_number=12,
         build_target_id=scenario.build_target.id,
     )
-    external_call = asyncio.run(request_preview.prepare_external(command))
+    external_call = asyncio.run(request_preview.prepare(command))
     source = asyncio.run(external_call.invoke())
-    accepted = asyncio.run(request_preview.persist_external(command, source))
+    accepted = asyncio.run(request_preview.persist(command, source))
 
     assert scenario.environment is not None
     assert scenario.environment.deployment_specification is None

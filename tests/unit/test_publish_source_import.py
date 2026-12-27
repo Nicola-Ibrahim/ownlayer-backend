@@ -66,9 +66,9 @@ def test_publish_import_requires_exact_review_and_persists_connected_repository(
         integrations, integrations, github, github, ZipSourceArchiveInspector()
     )
 
-    external_call = asyncio.run(handler.prepare_external(command))
+    external_call = asyncio.run(handler.prepare(command))
     repository = asyncio.run(external_call.execute())
-    result = asyncio.run(handler.persist_external(command, repository))
+    result = asyncio.run(handler.persist(command, repository))
 
     github.import_private_repository.assert_awaited_once()
     provider_call = github.import_private_repository.await_args
@@ -110,7 +110,7 @@ def test_publish_import_requires_review_decision_for_sensitive_files():
         integrations, integrations, github, github, ZipSourceArchiveInspector()
     )
 
-    external_call = asyncio.run(handler.prepare_external(command))
+    external_call = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError) as failure:
         asyncio.run(external_call.execute())
 
@@ -156,7 +156,7 @@ def test_publish_import_requires_explicit_acknowledgement_for_provider_workflows
         integrations, integrations, github, github, ZipSourceArchiveInspector()
     )
 
-    unreviewed = asyncio.run(handler.prepare_external(command))
+    unreviewed = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError) as failure:
         asyncio.run(unreviewed.execute())
     assert failure.value.code == "source_import_review_required"
@@ -165,7 +165,7 @@ def test_publish_import_requires_explicit_acknowledgement_for_provider_workflows
     acknowledged_command = command.model_copy(
         update={"approved_warning_paths": (".github/workflows/deploy.yml",)}
     )
-    acknowledged = asyncio.run(handler.prepare_external(acknowledged_command))
+    acknowledged = asyncio.run(handler.prepare(acknowledged_command))
     asyncio.run(acknowledged.execute())
     github.import_private_repository.assert_awaited_once()
 
@@ -199,7 +199,7 @@ def test_publish_import_rejects_archive_different_from_review_before_provider_wr
         integrations, integrations, github, github, ZipSourceArchiveInspector()
     )
 
-    external_call = asyncio.run(handler.prepare_external(command))
+    external_call = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError) as failure:
         asyncio.run(external_call.execute())
 

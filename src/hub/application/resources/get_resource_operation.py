@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from typing import ClassVar
@@ -41,6 +42,11 @@ class OperationProgressReader(ABC):
     def subscribe(
         self, project_id: UUID, operation_id: UUID
     ) -> AbstractAsyncContextManager[OperationProgressSubscription]: ...
+
+    @abstractmethod
+    def updates(
+        self, project_id: UUID, operation_id: UUID
+    ) -> AsyncIterator[Result[GetResourceOperationResult]]: ...
 
 
 class GetResourceOperationQuery(BaseModel, Query[GetResourceOperationResult]):

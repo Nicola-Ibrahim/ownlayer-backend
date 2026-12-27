@@ -94,9 +94,9 @@ def test_complete_github_installation_verifies_and_then_persists_stable_account_
         now=NOW,
     )
 
-    external = asyncio.run(handler.prepare_external(command))
+    external = asyncio.run(handler.prepare(command))
     provider_result = asyncio.run(external.execute())
-    result = asyncio.run(handler.persist_external(command, provider_result))
+    result = asyncio.run(handler.persist(command, provider_result))
 
     updated_attempt = repository.update_connection_attempt.await_args.args[0]
     assert updated_attempt.status == "authorize"
@@ -142,10 +142,10 @@ def test_installation_callback_cannot_be_replayed_while_verification_is_pending(
         project_id=project_id, state=state, installation_id=123, now=NOW
     )
 
-    asyncio.run(handler.prepare_external(command))
+    asyncio.run(handler.prepare(command))
 
     with pytest.raises(HubApplicationError) as error:
-        asyncio.run(handler.prepare_external(command))
+        asyncio.run(handler.prepare(command))
 
     assert error.value.code == "github_authorization_state_invalid"
     assert stored_attempt[0].status == "verifying_installation"
@@ -195,9 +195,9 @@ def test_github_app_installation_and_user_authorization_complete_the_connection(
         installation_id=123,
         now=NOW,
     )
-    install_external = asyncio.run(handler.prepare_external(install_callback))
+    install_external = asyncio.run(handler.prepare(install_callback))
     install_result = asyncio.run(install_external.execute())
-    authorization = asyncio.run(handler.persist_external(install_callback, install_result))
+    authorization = asyncio.run(handler.persist(install_callback, install_result))
     assert authorization.authorization_url is not None
 
     user_callback = CompleteGitHubConnectionCommand(
@@ -207,9 +207,9 @@ def test_github_app_installation_and_user_authorization_complete_the_connection(
         verifier=started.pkce_verifier.get_secret_value(),
         now=NOW,
     )
-    user_external = asyncio.run(handler.prepare_external(user_callback))
+    user_external = asyncio.run(handler.prepare(user_callback))
     user_result = asyncio.run(user_external.execute())
-    completed = asyncio.run(handler.persist_external(user_callback, user_result))
+    completed = asyncio.run(handler.persist(user_callback, user_result))
 
     assert completed.connected
     assert stored_attempt[0] is None
@@ -251,7 +251,7 @@ def test_complete_github_connection_rejects_cross_session_callback_before_provid
     )
 
     with pytest.raises(HubApplicationError) as error:
-        asyncio.run(handler.prepare_external(command))
+        asyncio.run(handler.prepare(command))
 
     assert error.value.code == "github_authorization_state_invalid"
     github.verify_installation.assert_not_awaited()

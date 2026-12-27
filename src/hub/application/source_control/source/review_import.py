@@ -13,8 +13,8 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
-from shared.mediator import AuthorizationMetadata, Query, external_query_handler
+from shared.mediator import AuthorizationMetadata, Query, query_handler
+from shared.mediator.staged import DeferredExecution
 
 
 class SourceImportFileReview(BaseModel):
@@ -51,7 +51,7 @@ class ReviewSourceImportQuery(BaseModel, Query[SourceImportReviewResult]):
     archive: SecretBytes = Field(repr=False)
 
 
-@external_query_handler(ReviewSourceImportQuery)
+@query_handler(ReviewSourceImportQuery, staged=True)
 class ReviewSourceImportHandler:
     def __init__(
         self,
@@ -61,9 +61,9 @@ class ReviewSourceImportHandler:
         self._integrations = integrations
         self._inspector = inspector
 
-    async def prepare_external(
+    async def prepare(
         self, query: ReviewSourceImportQuery
-    ) -> ExternalCall[SourceImportReviewResult]:
+    ) -> DeferredExecution[SourceImportReviewResult]:
         connector = await self._integrations.get_source_control_connection(
             project_id=query.project_id, connector_id=query.connector_id
         )
@@ -101,4 +101,4 @@ class ReviewSourceImportHandler:
                 ),
             )
 
-        return ExternalCall(inspect_archive)
+        return inspect_archive

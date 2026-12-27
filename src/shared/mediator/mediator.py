@@ -3,9 +3,10 @@
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol, cast
 
-from shared.mediator.errors import ExternalOperationRequiresFacade, UnsupportedCommandOrQuery
+from shared.mediator.errors import UnsupportedCommandOrQuery
 from shared.mediator.messages import Command, Query
 from shared.mediator.registry import HandlerRegistry
+from shared.mediator.staged import StagedHandler, StagedPersistence
 
 
 class _Handler[ResponseT](Protocol):
@@ -38,20 +39,22 @@ class Mediator:
     async def dispatch[ResponseT](
         self, command_or_query: Command[ResponseT] | Query[ResponseT]
     ) -> ResponseT:
-        if type(command_or_query) in self._registry.external_operations:
-            raise ExternalOperationRequiresFacade(
-                "Provider operations must be dispatched by the bounded-context facade"
+        registration = self._registry.registration_for(command_or_query)
+        if registration.staged:
+            raise UnsupportedCommandOrQuery(
+                "Staged operations require the secured execution boundary"
             )
-        if isinstance(command_or_query, Command):
-            kind = "command"
-            handler_type = self._registry.commands.get(type(command_or_query))
-        elif isinstance(command_or_query, Query):
-            kind = "query"
-            handler_type = self._registry.queries.get(type(command_or_query))
-        else:
-            raise UnsupportedCommandOrQuery("Unsupported command or query")
-        if handler_type is None:
-            raise UnsupportedCommandOrQuery(f"Unsupported {kind}")
-        # The registry stores runtime classes, so the registered pairing supplies the type.
-        handler = cast(_Handler[ResponseT], await self._resolve(handler_type))
+        handler = cast(_Handler[ResponseT], await self._resolve(registration.handler_type))
         return await handler.execute(command_or_query)
+
+    async def resolve_staged[OperationT, DeferredT, ResultT](
+        self, operation: OperationT
+    ) -> StagedHandler[OperationT, DeferredT] | StagedPersistence[OperationT, DeferredT, ResultT]:
+        registration = self._registry.registration_for(operation)
+        if not registration.staged:
+            raise UnsupportedCommandOrQuery("Ordinary operations cannot use staged dispatch")
+        return cast(
+            StagedHandler[OperationT, DeferredT]
+            | StagedPersistence[OperationT, DeferredT, ResultT],
+            await self._resolve(registration.handler_type),
+        )

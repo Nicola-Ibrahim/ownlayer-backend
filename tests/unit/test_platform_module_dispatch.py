@@ -49,10 +49,10 @@ from shared.db.settings import DatabaseSettings
 
 
 def test_every_platform_message_is_registered_once() -> None:
-    registered = set(HUB_HANDLERS.commands) | set(HUB_HANDLERS.queries)
-    assert len(registered) == len(HUB_HANDLERS.commands) + len(HUB_HANDLERS.queries)
+    registered = set(HUB_HANDLERS.handlers)
+    assert len(registered) == len(HUB_HANDLERS.handlers)
     assert all(message.__module__ != "hub.application.module" for message in registered)
-    assert BootstrapProjectAdminCommand in HUB_HANDLERS.commands
+    assert BootstrapProjectAdminCommand in HUB_HANDLERS.handlers
 
 
 def test_every_platform_handler_resolves_in_operation_scope_without_database_io() -> None:
@@ -111,8 +111,7 @@ def test_every_platform_handler_resolves_in_operation_scope_without_database_io(
                 )
                 assert (await scope.get(GetDatabaseConnectionHandler)).reader is reader
                 handlers = (
-                    *HUB_HANDLERS.commands.values(),
-                    *HUB_HANDLERS.queries.values(),
+                    *(registration.handler_type for registration in HUB_HANDLERS.handlers.values()),
                 )
                 for handler in handlers:
                     assert isinstance(await scope.get(handler), handler)

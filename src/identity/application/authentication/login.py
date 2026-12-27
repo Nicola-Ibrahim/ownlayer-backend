@@ -13,15 +13,12 @@ from identity.application.interfaces.sessions import SessionRepository
 from identity.application.interfaces.users import UserCredentials, UserRepository
 from identity.contracts import AuthenticatedPrincipal
 from identity.domain.authentication.login_throttle import LoginThrottlePolicy
+from identity.domain.errors import SessionAuthenticationRejected
 from identity.domain.session.session import Session
 from identity.domain.user.username import Username
 from shared.mediator import AuthorizationMetadata, Command, command_handler
-
-
-class LoginRejected(BaseModel):
-    """A rejected login whose attempt has been persisted by the Module."""
-
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class LoginResult(BaseModel):
@@ -42,7 +39,7 @@ class LoginCommand(BaseModel, Command[LoginResult]):
     password: str = Field(min_length=1, max_length=1024, repr=False)
 
 
-@command_handler(LoginCommand)
+@command_handler(LoginCommand, staged=True, persists_result=True)
 class LoginHandler:
     def __init__(
         self,
@@ -61,38 +58,52 @@ class LoginHandler:
         self.session_token_issuer = session_token_issuer
         self.throttle_policy = LoginThrottlePolicy()
 
-    async def execute(self, command: LoginCommand) -> LoginResult | LoginRejected:
-        """Single-phase use for direct in-memory handlers; the Facade splits DB phases."""
+    async def prepare(
+        self, command: LoginCommand
+    ) -> DeferredExecution[tuple[UserCredentials | None, bool, str | None]]:
         username = Username(command.username)
         credentials = await self.get_credentials(username)
-        accepted, replacement_hash = await self.verify_credentials(command, credentials)
-        return await self.persist_attempt(username, credentials, accepted, replacement_hash)
+        passwords = self.passwords
+        password = command.password
+
+        async def verify() -> tuple[UserCredentials | None, bool, str | None]:
+            password_matches = await asyncio.to_thread(
+                passwords.verify,
+                password,
+                credentials.password_hash if credentials is not None else None,
+            )
+            accepted = (
+                credentials.user.accepts_credentials(password_matches=password_matches)
+                if credentials is not None
+                else False
+            )
+            replacement_hash = None
+            if (
+                credentials is not None
+                and accepted
+                and passwords.needs_rehash(credentials.password_hash)
+            ):
+                replacement_hash = await asyncio.to_thread(passwords.hash, password)
+            return credentials, accepted, replacement_hash
+
+        return verify
 
     async def get_credentials(self, username: Username) -> UserCredentials | None:
         """Load the first-phase snapshot; callers close that transaction before verification."""
         return await self.users.get_credentials_by_username(username)
 
-    async def verify_credentials(
-        self, command: LoginCommand, credentials: UserCredentials | None
-    ) -> tuple[bool, str | None]:
-        password_matches = await asyncio.to_thread(
-            self.passwords.verify,
-            command.password,
-            credentials.password_hash if credentials is not None else None,
+    async def persist(
+        self,
+        command: LoginCommand,
+        attempt: tuple[UserCredentials | None, bool, str | None],
+    ) -> Result[LoginResult]:
+        credentials, accepted, replacement_hash = attempt
+        outcome = await self.persist_attempt(
+            Username(command.username), credentials, accepted, replacement_hash
         )
-        accepted = (
-            credentials.user.accepts_credentials(password_matches=password_matches)
-            if credentials is not None
-            else False
-        )
-        replacement_hash = None
-        if (
-            credentials is not None
-            and accepted
-            and self.passwords.needs_rehash(credentials.password_hash)
-        ):
-            replacement_hash = await asyncio.to_thread(self.passwords.hash, command.password)
-        return accepted, replacement_hash
+        if outcome is None:
+            return Result.fail(SessionAuthenticationRejected())
+        return Result.ok(outcome)
 
     async def persist_attempt(
         self,
@@ -100,7 +111,7 @@ class LoginHandler:
         credentials: UserCredentials | None,
         accepted: bool,
         replacement_hash: str | None,
-    ) -> LoginResult | LoginRejected:
+    ) -> LoginResult | None:
         """Revalidate and persist the attempt, throttle, password rehash, and session atomically."""
         now = datetime.now(UTC)
         state = await self.users.load_login_attempt_state(
@@ -109,7 +120,7 @@ class LoginHandler:
             now=now,
         )
         if state.throttle.is_locked(now):
-            return LoginRejected()
+            return None
 
         current = state.credentials
         credential_snapshot_matches = (
@@ -122,7 +133,7 @@ class LoginHandler:
             await self.users.save_login_throttle(
                 state.throttle.record_failure(now, self.throttle_policy)
             )
-            return LoginRejected()
+            return None
 
         await self.users.save_login_throttle(state.throttle.reset(now))
         user = current.user
@@ -136,7 +147,7 @@ class LoginHandler:
                 await self.users.save_login_throttle(
                     state.throttle.record_failure(now, self.throttle_policy)
                 )
-                return LoginRejected()
+                return None
 
         session = Session.start(uuid4(), user, now)
         session_token = self.session_token_issuer.issue(

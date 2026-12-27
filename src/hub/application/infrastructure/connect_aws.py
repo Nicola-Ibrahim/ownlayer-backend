@@ -12,12 +12,13 @@ from hub.application.interfaces.infrastructure import (
     AwsCustomerConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.domain.errors import DomainError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
-from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class AwsCustomerConnectionResult(BaseModel):
@@ -48,7 +49,7 @@ class ConnectAwsAccountCommand(BaseModel, Command[AwsCustomerConnectionResult]):
     state_key_prefix: str = Field(min_length=1, max_length=500)
 
 
-@external_command_handler(ConnectAwsAccountCommand, persists_result=True)
+@command_handler(ConnectAwsAccountCommand, staged=True, persists_result=True)
 class ConnectAwsAccountHandler:
     def __init__(
         self,
@@ -58,9 +59,9 @@ class ConnectAwsAccountHandler:
         self._connections = connections
         self._verifier = verifier
 
-    async def prepare_external(
+    async def prepare(
         self, command: ConnectAwsAccountCommand
-    ) -> ExternalCall[tuple[AwsCustomerConnection, str]]:
+    ) -> DeferredExecution[tuple[AwsCustomerConnection, str]]:
         now = await self._connections.current_time()
         connection = AwsCustomerConnection.register(
             connection_id=uuid4(),
@@ -84,13 +85,13 @@ class ConnectAwsAccountHandler:
                     kind="unavailable",
                 ) from error
 
-        return ExternalCall(invoke)
+        return invoke
 
-    async def persist_external(
+    async def persist(
         self,
         command: ConnectAwsAccountCommand,
         provider_result: tuple[AwsCustomerConnection, str],
-    ) -> AwsCustomerConnectionResult:
+    ) -> Result[AwsCustomerConnectionResult]:
         connection, account_id = provider_result
         if connection.organization_id != command.organization_id:
             raise HubApplicationError(
@@ -120,14 +121,16 @@ class ConnectAwsAccountHandler:
                 "AWS connection did not reach a verified state",
                 kind="conflict",
             )
-        return AwsCustomerConnectionResult(
-            connection_id=verified_connection.id,
-            organization_id=verified_connection.organization_id,
-            account_id=account_id,
-            role_arn=verified_connection.role_arn,
-            region=verified_connection.region,
-            state_bucket=verified_connection.state_bucket,
-            state_key_prefix=verified_connection.state_key_prefix,
-            verified_at=verified_at,
-            version=verified_connection.version,
+        return Result.ok(
+            AwsCustomerConnectionResult(
+                connection_id=verified_connection.id,
+                organization_id=verified_connection.organization_id,
+                account_id=account_id,
+                role_arn=verified_connection.role_arn,
+                region=verified_connection.region,
+                state_bucket=verified_connection.state_bucket,
+                state_key_prefix=verified_connection.state_key_prefix,
+                verified_at=verified_at,
+                version=verified_connection.version,
+            )
         )

@@ -51,7 +51,7 @@ def test_source_import_review_is_scoped_and_never_returns_file_contents():
     )
 
     handler = ReviewSourceImportHandler(integrations, inspector)
-    external_call = asyncio.run(handler.prepare_external(query))
+    external_call = asyncio.run(handler.prepare(query))
     result = asyncio.run(external_call.execute())
 
     integrations.get_source_control_connection.assert_awaited_once_with(
@@ -71,7 +71,7 @@ def test_source_import_review_requires_connected_provider():
     query = ReviewSourceImportQuery(project_id=uuid4(), connector_id=uuid4(), archive=b"zip data")
 
     with pytest.raises(HubApplicationError) as failure:
-        asyncio.run(ReviewSourceImportHandler(integrations, inspector).prepare_external(query))
+        asyncio.run(ReviewSourceImportHandler(integrations, inspector).prepare(query))
 
     assert failure.value.code == "connector_not_found"
     inspector.inspect.assert_not_called()

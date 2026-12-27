@@ -12,8 +12,6 @@ from hub.application.projects.get_project_summary import (
     GetProjectSummaryHandler,
     GetProjectSummaryQuery,
 )
-from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.connect import ConnectRepositoryCommand
 from hub.application.source_control.repositories.queries import ListRepositoriesQuery
 from hub.application.source_control.source.review_import import (
@@ -36,7 +34,7 @@ from shared.authorization.interfaces import (
 )
 from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.mediator import HandlerRegistry
+from shared.mediator import HandlerRegistration, HandlerRegistry
 from shared.result import Result
 
 
@@ -277,9 +275,9 @@ def test_opa_denial_prevents_source_archive_inspection():
     calls = []
 
     class Handler:
-        async def prepare_external(self, query):
+        async def prepare(self, query):
             calls.append(query)
-            return ExternalCall(lambda: _not_executed())
+            return _not_executed
 
     async def _not_executed():
         raise AssertionError("archive inspection must not happen after OPA denial")
@@ -354,7 +352,9 @@ def test_repository_visibility_is_propagated_only_from_opa_decision():
             calls.append(query)
             return ()
 
-    registry = HandlerRegistry(queries=((ListRepositoriesQuery, Handler),), commands=())
+    registry = HandlerRegistry(
+        [HandlerRegistration(ListRepositoriesQuery, Handler, "query", staged=True)]
+    )
     container = _Container(reader, authorizer, Handler(), Handler)
     reader.container = authorizer.container = container
     facade = HubFacade(
@@ -385,7 +385,7 @@ def test_external_provider_execution_happens_after_action_session_closes():
     container = None
 
     class Handler:
-        async def prepare_external(self, query):
+        async def prepare(self, query):
             assert container.action_open
             assert container.in_transaction
 
@@ -394,12 +394,10 @@ def test_external_provider_execution_happens_after_action_session_closes():
                 assert not container.in_transaction
                 return "provider-result"
 
-            return ExternalCall(invoke)
+            return invoke
 
     registry = HandlerRegistry(
-        queries=((ListWorkflowsQuery, Handler),),
-        commands=(),
-        external_operations=((ListWorkflowsQuery, Handler, False),),
+        [HandlerRegistration(ListWorkflowsQuery, Handler, "query", staged=True)],
     )
     container = _Container(reader, authorizer, Handler(), Handler)
     reader.container = authorizer.container = container
@@ -426,25 +424,27 @@ def test_provider_result_is_persisted_in_a_new_authorized_action():
     container = None
 
     class Handler:
-        async def prepare_external(self, command):
+        async def prepare(self, command):
             assert container.action_open and container.in_transaction
 
             async def invoke():
                 assert not container.action_open and not container.in_transaction
                 return "validated-provider-repository"
 
-            return ExternalCall(invoke)
+            return invoke
 
-        async def persist_external(self, command, provider_result):
+        async def persist(self, command, provider_result):
             assert container.action_open and container.in_transaction
             assert container.context[AuthenticatedPrincipal].user_id == user_id
             assert provider_result == "validated-provider-repository"
-            return "repository-view"
+            return Result.ok("repository-view")
 
     registry = HandlerRegistry(
-        commands=((ConnectRepositoryCommand, Handler),),
-        queries=(),
-        external_operations=((ConnectRepositoryCommand, Handler, True),),
+        [
+            HandlerRegistration(
+                ConnectRepositoryCommand, Handler, "command", staged=True, persists_result=True
+            )
+        ],
     )
     container = _Container(reader, authorizer, Handler(), Handler)
     reader.container = authorizer.container = container
@@ -468,63 +468,5 @@ def test_provider_result_is_persisted_in_a_new_authorized_action():
     )
 
     assert result.is_ok and result.value == "repository-view"
-    assert container.commits == 2
-    assert len(identity.credentials) == 2
-
-
-def test_external_failure_is_persisted_in_a_new_authorized_action():
-    user_id, project_id = uuid4(), uuid4()
-    identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
-    reader = _Reader(user_id, project_id)
-    authorizer = _Authorizer(True)
-    container = None
-    provider_error = HubApplicationError(
-        "providerrequest_invalid", "GitHub rejected the request", kind="invalid"
-    )
-    recorded = []
-
-    class Handler:
-        async def prepare_external(self, command):
-            assert container.action_open and container.in_transaction
-
-            async def invoke():
-                assert not container.action_open and not container.in_transaction
-                raise provider_error
-
-            return ExternalCall(invoke)
-
-        async def fail_external(self, command, error):
-            assert container.action_open and container.in_transaction
-            assert container.context[AuthenticatedPrincipal].user_id == user_id
-            recorded.append((command, error))
-
-    registry = HandlerRegistry(
-        commands=((ConnectRepositoryCommand, Handler),),
-        queries=(),
-        external_operations=((ConnectRepositoryCommand, Handler, True),),
-    )
-    container = _Container(reader, authorizer, Handler(), Handler)
-    reader.container = authorizer.container = container
-    facade = HubFacade(
-        container,
-        identity,
-        RequestCredentials(
-            SessionCredentials("browser-jwt", csrf_token="csrf", csrf_required=True)
-        ),
-        registry,
-    )
-
-    result = asyncio.run(
-        facade.execute(
-            ConnectRepositoryCommand(
-                project_id=project_id,
-                connector_id=uuid4(),
-                provider_repository_id="123",
-            )
-        )
-    )
-
-    assert result.is_fail and result.failure.error is provider_error
-    assert len(recorded) == 1 and recorded[0][1] is provider_error
     assert container.commits == 2
     assert len(identity.credentials) == 2

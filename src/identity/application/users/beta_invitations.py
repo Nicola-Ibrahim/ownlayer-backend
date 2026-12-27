@@ -16,6 +16,8 @@ from identity.domain.user.password import NewPassword
 from identity.domain.user.user import User
 from identity.domain.user.username import Username
 from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class IssueBetaInvitationResult(BaseModel):
@@ -79,7 +81,7 @@ class AcceptBetaInvitationCommand(BaseModel, Command[AcceptBetaInvitationResult]
     password: str = Field(repr=False)
 
 
-@command_handler(AcceptBetaInvitationCommand)
+@command_handler(AcceptBetaInvitationCommand, staged=True, persists_result=True)
 class AcceptBetaInvitationHandler:
     def __init__(
         self,
@@ -93,13 +95,18 @@ class AcceptBetaInvitationHandler:
         self._passwords = passwords
         self._hasher = hasher
 
-    async def prepare(self, command: AcceptBetaInvitationCommand) -> str:
+    async def prepare(self, command: AcceptBetaInvitationCommand) -> DeferredExecution[str]:
         password = NewPassword(command.password)
-        return await asyncio.to_thread(self._passwords.hash, password.value)
+        passwords = self._passwords
+
+        async def hash_password() -> str:
+            return await asyncio.to_thread(passwords.hash, password.value)
+
+        return hash_password
 
     async def persist(
         self, command: AcceptBetaInvitationCommand, encoded_password: str
-    ) -> AcceptBetaInvitationResult:
+    ) -> Result[AcceptBetaInvitationResult]:
         invitation = await self._invitations.get_by_digest_for_update(
             self._hasher.digest(command.secret)
         )
@@ -114,8 +121,4 @@ class AcceptBetaInvitationHandler:
         except IdentityValidationError as error:
             raise IdentityValidationError("Beta invitation is invalid or expired") from error
         await self._invitations.save(accepted)
-        return AcceptBetaInvitationResult(user_id=user_id, username=user.username.value)
-
-    async def execute(self, command: AcceptBetaInvitationCommand) -> AcceptBetaInvitationResult:
-        encoded = await self.prepare(command)
-        return await self.persist(command, encoded)
+        return Result.ok(AcceptBetaInvitationResult(user_id=user_id, username=user.username.value))

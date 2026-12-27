@@ -15,13 +15,13 @@ from hub.application.interfaces.source_control import (
     SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.mediator import AuthorizationMetadata, Query, external_query_handler
+from shared.mediator import AuthorizationMetadata, Query, query_handler
+from shared.mediator.staged import DeferredExecution
 
 
 class ConfigurationPullRequestStatusResult(BaseModel):
@@ -53,7 +53,7 @@ class GetConfigurationPullRequestStatusQuery(
     project_id: UUID
 
 
-@external_query_handler(GetConfigurationPullRequestStatusQuery)
+@query_handler(GetConfigurationPullRequestStatusQuery, staged=True)
 class GetConfigurationPullRequestStatusHandler:
     def __init__(
         self,
@@ -69,9 +69,9 @@ class GetConfigurationPullRequestStatusHandler:
         self._source_control_queries = source_control_queries
         self._github = github
 
-    async def prepare_external(
+    async def prepare(
         self, query: GetConfigurationPullRequestStatusQuery
-    ) -> ExternalCall[ConfigurationPullRequestStatusResult]:
+    ) -> DeferredExecution[ConfigurationPullRequestStatusResult]:
         onboarding = await self._onboardings.get(project_id=query.project_id)
         if (
             onboarding is None
@@ -155,4 +155,4 @@ class GetConfigurationPullRequestStatusHandler:
                 updated_at=status.updated_at,
             )
 
-        return ExternalCall(read_status)
+        return read_status

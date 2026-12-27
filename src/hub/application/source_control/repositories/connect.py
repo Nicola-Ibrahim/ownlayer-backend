@@ -10,14 +10,15 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.connections.queries import (
     get_github_authorizing_user,
     get_github_connection_access,
 )
 from hub.domain.errors import DomainError
 from hub.domain.source_control.repository import ConnectedRepository
-from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class ConnectRepositoryResult(BaseModel):
@@ -115,7 +116,7 @@ async def associate_repository(
     raise HubApplicationError("repository_already_connected", conflict_message, kind="conflict")
 
 
-@external_command_handler(ConnectRepositoryCommand, persists_result=True)
+@command_handler(ConnectRepositoryCommand, staged=True, persists_result=True)
 class ConnectRepositoryHandler:
     def __init__(
         self,
@@ -129,9 +130,9 @@ class ConnectRepositoryHandler:
         self.github_repositories = github_repositories
         self.github_authorization = github_authorization
 
-    async def prepare_external(
+    async def prepare(
         self, command: ConnectRepositoryCommand
-    ) -> ExternalCall[ConnectedRepository]:
+    ) -> DeferredExecution[ConnectedRepository]:
         integration, credential = await get_github_connection_access(
             self.connections, project_id=command.project_id, connector_id=command.connector_id
         )
@@ -169,11 +170,11 @@ class ConnectRepositoryHandler:
                 default_branch=selected.default_branch,
             )
 
-        return ExternalCall(invoke)
+        return invoke
 
-    async def persist_external(
+    async def persist(
         self, command: ConnectRepositoryCommand, provider_result: ConnectedRepository
-    ) -> ConnectRepositoryResult:
+    ) -> Result[ConnectRepositoryResult]:
         if (
             provider_result.project_id != command.project_id
             or provider_result.connection_id != command.connector_id
@@ -191,14 +192,16 @@ class ConnectRepositoryHandler:
             allow_existing=False,
             conflict_message="ConnectedRepository is already connected to this project",
         )
-        return ConnectRepositoryResult(
-            id=provider_result.id,
-            project_id=provider_result.project_id,
-            connector_id=provider_result.connection_id,
-            provider=provider_result.provider.value,
-            provider_repository_id=provider_result.provider_repository_id,
-            slug=provider_result.slug.value,
-            web_url=provider_result.web_url,
-            default_branch=provider_result.default_branch,
-            connected=provider_result.connected,
+        return Result.ok(
+            ConnectRepositoryResult(
+                id=provider_result.id,
+                project_id=provider_result.project_id,
+                connector_id=provider_result.connection_id,
+                provider=provider_result.provider.value,
+                provider_repository_id=provider_result.provider_repository_id,
+                slug=provider_result.slug.value,
+                web_url=provider_result.web_url,
+                default_branch=provider_result.default_branch,
+                connected=provider_result.connected,
+            )
         )

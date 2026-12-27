@@ -11,6 +11,8 @@ from identity.domain.authentication.password_setup import PasswordSetup
 from identity.domain.errors import IdentityValidationError
 from identity.domain.user.password import NewPassword
 from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class CompletePasswordSetupResult(BaseModel):
@@ -28,7 +30,7 @@ class CompletePasswordSetupCommand(BaseModel, Command[CompletePasswordSetupResul
     new_password: str = Field(repr=False)
 
 
-@command_handler(CompletePasswordSetupCommand)
+@command_handler(CompletePasswordSetupCommand, staged=True, persists_result=True)
 class CompletePasswordSetupHandler:
     def __init__(
         self,
@@ -42,16 +44,18 @@ class CompletePasswordSetupHandler:
         self.passwords = passwords
         self.hasher = hasher
 
-    async def execute(self, command: CompletePasswordSetupCommand) -> CompletePasswordSetupResult:
-        encoded = await self.prepare(command)
-        await self.persist(command, encoded)
-        return CompletePasswordSetupResult()
-
-    async def prepare(self, command: CompletePasswordSetupCommand) -> str:
+    async def prepare(self, command: CompletePasswordSetupCommand) -> DeferredExecution[str]:
         password = NewPassword(command.new_password)
-        return await asyncio.to_thread(self.passwords.hash, password.value)
+        passwords = self.passwords
 
-    async def persist(self, command: CompletePasswordSetupCommand, encoded: str) -> None:
+        async def hash_password() -> str:
+            return await asyncio.to_thread(passwords.hash, password.value)
+
+        return hash_password
+
+    async def persist(
+        self, command: CompletePasswordSetupCommand, encoded: str
+    ) -> Result[CompletePasswordSetupResult]:
         now = datetime.now(UTC)
         digest = self.hasher.digest(command.secret)
         loaded = await self.users.load_password_setup_for_update(digest)
@@ -68,3 +72,4 @@ class CompletePasswordSetupHandler:
             password_hash=encoded,
         )
         await self.sessions.revoke_all(user.id, now)
+        return Result.ok(CompletePasswordSetupResult())

@@ -13,7 +13,6 @@ from api.identity.authentication.credentials import (
 from identity.application.authentication.login import (
     LoginCommand,
     LoginHandler,
-    LoginRejected,
 )
 from identity.application.interfaces.users import LoginAttemptState, UserCredentials
 from identity.application.users.change_password import (
@@ -149,8 +148,14 @@ def test_login_handler_records_rejected_credentials_before_returning_rejection()
         SessionTokenIssuer(),
     )
 
-    outcome = asyncio.run(handler.execute(LoginCommand(username=" Alice ", password="wrong")))
-    assert isinstance(outcome, LoginRejected)
+    async def login() -> None:
+        command = LoginCommand(username=" Alice ", password="wrong")
+        deferred = await handler.prepare(command)
+        outcome = await handler.persist(command, await deferred())
+        assert outcome.is_fail
+        assert isinstance(outcome.failure.error, SessionAuthenticationRejected)
+
+    asyncio.run(login())
     assert events == [
         ("find", "alice"),
         ("lock_login_state", "alice"),

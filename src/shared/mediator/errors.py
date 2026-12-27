@@ -7,7 +7,3 @@ class RegistrationError(ValueError):
 
 class UnsupportedCommandOrQuery(TypeError):
     """A caller submitted an unregistered command or query."""
-
-
-class ExternalOperationRequiresFacade(UnsupportedCommandOrQuery):
-    """Provider operations must pass through the bounded-context facade."""

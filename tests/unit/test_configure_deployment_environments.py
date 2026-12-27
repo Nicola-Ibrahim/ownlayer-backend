@@ -236,9 +236,9 @@ def _fixture():
 def test_configure_deployment_environments_resolves_scoped_credentials_and_runtime_state():
     handler, command, github, repository, servers = _fixture()
 
-    call = asyncio.run(handler.prepare_external(command))
+    call = asyncio.run(handler.prepare(command))
     result = asyncio.run(call.execute())
-    persisted = asyncio.run(handler.persist_external(command, result))
+    persisted = asyncio.run(handler.persist(command, result))
 
     assert result.project_id == command.project_id
     assert persisted.onboarding_revision == 5
@@ -295,7 +295,7 @@ def test_production_protection_is_configured_before_development_credentials():
         kind="conflict",
     )
 
-    external_call = asyncio.run(handler.prepare_external(command))
+    external_call = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError, match="Production protection is unavailable"):
         asyncio.run(external_call.execute())
 
@@ -324,9 +324,9 @@ def test_delivery_configuration_persistence_is_idempotent_after_provider_retry()
     handler._onboardings.get_for_update.side_effect = get_current
     handler._onboardings.save.side_effect = save
 
-    result = asyncio.run(handler.prepare_external(command))
+    result = asyncio.run(handler.prepare(command))
     result = asyncio.run(result.execute())
-    persisted = asyncio.run(handler.persist_external(command, result))
+    persisted = asyncio.run(handler.persist(command, result))
 
     assert persisted.onboarding_revision == configured.revision + 2
     assert current.stage is ProjectOnboardingStage.DELIVERY_CONFIGURED
@@ -384,11 +384,11 @@ def test_disconnect_delivery_revokes_managed_secrets_without_destroying_customer
     )
     command = DisconnectDeliveryCommand(project_id=onboarding.project_id)
 
-    call = asyncio.run(disconnector.prepare_external(command))
+    call = asyncio.run(disconnector.prepare(command))
     assert current.stage is ProjectOnboardingStage.DELIVERY_DISCONNECTING
     result = asyncio.run(call.execute())
     assert github.delete_deployment_environment_secret.await_count == 12
-    persisted = asyncio.run(disconnector.persist_external(command, result))
+    persisted = asyncio.run(disconnector.persist(command, result))
 
     assert persisted.delivery_connected is False
     assert persisted.onboarding_revision == current.revision
@@ -405,7 +405,7 @@ def test_deployment_environment_configuration_requires_accepted_customer_configu
     handler._onboardings.get_for_update.return_value = draft
 
     with pytest.raises(HubApplicationError, match="Merge and approve"):
-        asyncio.run(handler.prepare_external(command))
+        asyncio.run(handler.prepare(command))
     github.configure_deployment_environment.assert_not_awaited()
 
 

@@ -19,7 +19,7 @@ class RevokeSessionResult(BaseModel):
 
 class RevokeSessionCommand(BaseModel, Command[RevokeSessionResult]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
-        action="identity.sessions.revoke"
+        action="identity.sessions.revoke", resource="session"
     )
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid", hide_input_in_errors=True)

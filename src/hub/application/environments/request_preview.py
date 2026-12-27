@@ -24,7 +24,6 @@ from hub.application.resources.request_resource import (
     ResourceRequestInput,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
@@ -46,7 +45,9 @@ from hub.domain.environments.instance import (
 from hub.domain.projects.environment import EnvironmentLifetime
 from hub.domain.resources.target import TargetCapability
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class PreviewEnvironmentAccepted(BaseModel):
@@ -120,7 +121,7 @@ class RequestPreviewEnvironmentCommand(BaseModel, Command[PreviewEnvironmentAcce
     deployment: PreviewDeploymentInput | None = None
 
 
-@external_command_handler(RequestPreviewEnvironmentCommand, persists_result=True)
+@command_handler(RequestPreviewEnvironmentCommand, staged=True, persists_result=True)
 class RequestPreviewEnvironmentHandler:
     def __init__(
         self,
@@ -144,9 +145,9 @@ class RequestPreviewEnvironmentHandler:
         self._catalog = catalog
         self._principal = principal
 
-    async def prepare_external(
+    async def prepare(
         self, command: RequestPreviewEnvironmentCommand
-    ) -> ExternalCall[ResolvedPreviewSource]:
+    ) -> DeferredExecution[ResolvedPreviewSource]:
         access = await get_repository_provider_access(
             self._integrations,
             project_id=command.project_id,
@@ -164,13 +165,13 @@ class RequestPreviewEnvironmentHandler:
                 head_commit_sha=pull_request.head_commit_sha,
             )
 
-        return ExternalCall(invoke)
+        return invoke
 
-    async def persist_external(
+    async def persist(
         self,
         command: RequestPreviewEnvironmentCommand,
         provider_result: ResolvedPreviewSource,
-    ) -> PreviewEnvironmentAccepted:
+    ) -> Result[PreviewEnvironmentAccepted]:
         if provider_result.pull_request_number != command.pull_request_number:
             raise HubApplicationError(
                 "pull_request_not_found",
@@ -267,7 +268,9 @@ class RequestPreviewEnvironmentHandler:
                     "This preview identity already has different deployment inputs",
                     kind="conflict",
                 )
-            return self._accepted(existing_instance, existing_build, command.pull_request_number)
+            return Result.ok(
+                self._accepted(existing_instance, existing_build, command.pull_request_number)
+            )
 
         if provider_result.state != "open":
             raise HubApplicationError(
@@ -359,7 +362,7 @@ class RequestPreviewEnvironmentHandler:
             BuildExecutionRequested(build.id, build.generation, build.execution_strategy),
             available_at=now,
         )
-        return self._accepted(instance, build, command.pull_request_number)
+        return Result.ok(self._accepted(instance, build, command.pull_request_number))
 
     @staticmethod
     def _environment_id(

@@ -1,11 +1,12 @@
 """Identity-owned account and session facts exposed to trusted contexts."""
 
-from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from identity.application.authentication.session_validation import validate_session_state
 from identity.application.interfaces.security import TokenHasher
 from identity.application.interfaces.sessions import SessionRepository
 from identity.contracts import (
@@ -15,7 +16,10 @@ from identity.contracts import (
     IdentityUserDirectory,
     IdentityUserProfile,
 )
+from identity.domain.errors import SessionAuthenticationRejected
 from identity.infra.persistence.models.user import UserRow
+from shared.authorization.models import AuthorizationRequest
+from shared.mediator import Command, Query
 
 
 class SQLAlchemyIdentityUserDirectory(IdentityUserDirectory):
@@ -53,9 +57,36 @@ class SQLAlchemyIdentityUserDirectory(IdentityUserDirectory):
 
 
 class SQLAlchemyIdentitySessionAuthority(IdentitySessionAuthority):
-    def __init__(self, sessions: SessionRepository, hasher: TokenHasher) -> None:
+    def __init__(
+        self,
+        sessions: SessionRepository,
+        hasher: TokenHasher,
+    ) -> None:
         self._sessions = sessions
         self._hasher = hasher
+
+    async def authorization_facts(
+        self,
+        principal: AuthenticatedPrincipal,
+        operation: Command[Any] | Query[Any],
+    ) -> AuthorizationRequest:
+        resource_kind = operation.authorization.resource or "identity"
+        resource_id = principal.session_id
+        owner_id: UUID | None = principal.user_id
+        target_exists: bool | None = True
+        if resource_kind == "session":
+            requested_session_id = getattr(operation, "session_id", None)
+            if isinstance(requested_session_id, UUID):
+                resource_id = requested_session_id
+            owner_id, target_exists = await self._sessions.session_authority(resource_id)
+        return AuthorizationRequest(
+            subject_id=principal.user_id,
+            action=operation.authorization.action or "",
+            resource_kind=resource_kind,
+            resource_id=resource_id,
+            owner_id=owner_id,
+            target_exists=target_exists,
+        )
 
     async def validate(
         self,
@@ -66,23 +97,16 @@ class SQLAlchemyIdentitySessionAuthority(IdentitySessionAuthority):
         csrf_required: bool,
         lock_for_mutation: bool,
     ) -> None:
-        if csrf_required and csrf_token is None:
-            raise IdentityAuthenticationRejected()
-        state = await self._sessions.load_authentication_state(
-            token_digest=self._hasher.digest(session_token),
-            session_id=principal.session_id,
-            lock_for_mutation=lock_for_mutation,
-        )
-        if state is None:
-            raise IdentityAuthenticationRejected()
-        now = datetime.now(UTC)
-        if (
-            state.user.id != principal.user_id
-            or state.session.id != principal.session_id
-            or not state.session.is_valid(user=state.user, now=now)
-            or (
-                csrf_required
-                and (csrf_token is None or not self._hasher.matches(csrf_token, state.csrf_digest))
+        try:
+            await validate_session_state(
+                self._sessions,
+                self._hasher,
+                session_token,
+                principal.user_id,
+                principal.session_id,
+                csrf_required=csrf_required,
+                csrf_token=csrf_token,
+                lock_for_mutation=lock_for_mutation,
             )
-        ):
-            raise IdentityAuthenticationRejected()
+        except SessionAuthenticationRejected as error:
+            raise IdentityAuthenticationRejected() from error

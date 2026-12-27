@@ -18,13 +18,13 @@ from hub.application.interfaces.source_control import (
     SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.connections.queries import (
     get_github_authorizing_user,
     get_github_connection_access,
 )
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Query, external_query_handler, query_handler
+from shared.mediator import AuthorizationMetadata, Query, query_handler
+from shared.mediator.staged import DeferredExecution
 
 
 async def get_repository_provider_access(
@@ -92,7 +92,7 @@ class ListAvailableRepositoriesQuery(BaseModel, Query[ListAvailableRepositoriesR
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@external_query_handler(ListAvailableRepositoriesQuery)
+@query_handler(ListAvailableRepositoriesQuery, staged=True)
 class ListAvailableRepositoriesHandler:
     def __init__(
         self,
@@ -106,9 +106,9 @@ class ListAvailableRepositoriesHandler:
         self.github_repositories = github_repositories
         self.github_authorization = github_authorization
 
-    async def prepare_external(
+    async def prepare(
         self, query: ListAvailableRepositoriesQuery
-    ) -> ExternalCall[ListAvailableRepositoriesResult]:
+    ) -> DeferredExecution[ListAvailableRepositoriesResult]:
         integration, credential = await get_github_connection_access(
             self.connections, project_id=query.project_id, connector_id=query.connector_id
         )
@@ -171,7 +171,7 @@ class ListAvailableRepositoriesHandler:
                 next_offset=next_offset,
             )
 
-        return ExternalCall(invoke)
+        return invoke
 
     @staticmethod
     def _result(repository: GitHubRepository) -> AvailableRepositoryResult:
@@ -330,12 +330,12 @@ class ListBranchesQuery(BaseModel, Query[ListBranchesResult]):
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@external_query_handler(ListBranchesQuery)
+@query_handler(ListBranchesQuery, staged=True)
 class ListBranchesHandler:
     def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(self, query: ListBranchesQuery) -> ExternalCall[ListBranchesResult]:
+    async def prepare(self, query: ListBranchesQuery) -> DeferredExecution[ListBranchesResult]:
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
         )
@@ -356,4 +356,4 @@ class ListBranchesHandler:
                 has_more=len(branches) > query.limit,
             )
 
-        return ExternalCall(invoke)
+        return invoke

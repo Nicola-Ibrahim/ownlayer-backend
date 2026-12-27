@@ -21,15 +21,15 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import (
     AuthorizationMetadata,
     Command,
     command_handler,
-    external_command_handler,
 )
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class StartGitHubConnectionResult(BaseModel):
@@ -115,7 +115,7 @@ class CompleteGitHubConnectionCommand(BaseModel, Command[CompleteGitHubConnectio
     now: datetime
 
 
-@external_command_handler(CompleteGitHubConnectionCommand, persists_result=True)
+@command_handler(CompleteGitHubConnectionCommand, staged=True, persists_result=True)
 class CompleteGitHubConnectionHandler:
     def __init__(
         self,
@@ -128,9 +128,7 @@ class CompleteGitHubConnectionHandler:
         self._attempts, self._connections, self._github = attempts, connections, github
         self._principal, self._settings = principal, settings
 
-    async def prepare_external(
-        self, command: CompleteGitHubConnectionCommand
-    ) -> ExternalCall[object]:
+    async def prepare(self, command: CompleteGitHubConnectionCommand) -> DeferredExecution[object]:
         attempt = await self._load_attempt(command)
         if command.rejected:
             if attempt.status not in {"install", "authorize"}:
@@ -140,7 +138,7 @@ class CompleteGitHubConnectionHandler:
             async def rejected() -> object:
                 return None
 
-            return ExternalCall(rejected)
+            return rejected
         if command.installation_id is not None:
             if attempt.status != "install":
                 raise self._invalid_state()
@@ -158,7 +156,7 @@ class CompleteGitHubConnectionHandler:
                     )
                 return account
 
-            return ExternalCall(inspect_installation)
+            return inspect_installation
         if command.code is None or command.verifier is None or attempt.status != "authorize":
             raise self._invalid_state()
         challenge = (
@@ -179,15 +177,17 @@ class CompleteGitHubConnectionHandler:
                 installation_id=attempt.installation_id or 0,
             )
 
-        return ExternalCall(verify_user)
+        return verify_user
 
-    async def persist_external(
+    async def persist(
         self, command: CompleteGitHubConnectionCommand, provider_result: object
-    ) -> CompleteGitHubConnectionResult:
+    ) -> Result[CompleteGitHubConnectionResult]:
         attempt = await self._load_attempt(command)
         if attempt.status == "rejected":
             await self._attempts.complete_connection_attempt(attempt.state_digest)
-            return CompleteGitHubConnectionResult(project_id=attempt.project_id, rejected=True)
+            return Result.ok(
+                CompleteGitHubConnectionResult(project_id=attempt.project_id, rejected=True)
+            )
         if command.installation_id is not None:
             if attempt.status != "verifying_installation":
                 raise self._invalid_state()
@@ -214,9 +214,11 @@ class CompleteGitHubConnectionHandler:
                     "code_challenge_method": "S256",
                 }
             )
-            return CompleteGitHubConnectionResult(
-                authorization_url=f"https://github.com/login/oauth/authorize?{query}",
-                project_id=command.project_id,
+            return Result.ok(
+                CompleteGitHubConnectionResult(
+                    authorization_url=f"https://github.com/login/oauth/authorize?{query}",
+                    project_id=command.project_id,
+                )
             )
         if attempt.status != "verifying_user":
             raise self._invalid_state()
@@ -273,7 +275,9 @@ class CompleteGitHubConnectionHandler:
                 kind="conflict",
             )
         await self._attempts.complete_connection_attempt(attempt.state_digest)
-        return CompleteGitHubConnectionResult(project_id=attempt.project_id, connected=True)
+        return Result.ok(
+            CompleteGitHubConnectionResult(project_id=attempt.project_id, connected=True)
+        )
 
     async def _load_attempt(
         self, command: CompleteGitHubConnectionCommand

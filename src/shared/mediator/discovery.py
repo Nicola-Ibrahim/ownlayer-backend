@@ -9,7 +9,7 @@ from typing import Any, get_type_hints
 from shared.mediator.decorators import HANDLER_METADATA, HandlerMetadata
 from shared.mediator.errors import RegistrationError
 from shared.mediator.messages import AuthorizationMetadata, Command, Query
-from shared.mediator.registry import HandlerRegistry
+from shared.mediator.registry import HandlerRegistration, HandlerRegistry
 
 
 class HandlerDiscovery:
@@ -17,11 +17,7 @@ class HandlerDiscovery:
 
     @classmethod
     def discover(cls, application: ModuleType) -> HandlerRegistry:
-        commands: list[tuple[type[Command[Any]], type[Any]]] = []
-        queries: list[tuple[type[Query[Any]], type[Any]]] = []
-        external_operations: list[
-            tuple[type[Command[Any]] | type[Query[Any]], type[Any], bool]
-        ] = []
+        registrations: list[HandlerRegistration] = []
         messages: set[type[Command[Any]] | type[Query[Any]]] = set()
 
         for entry in walk_packages(application.__path__, application.__name__ + "."):
@@ -37,22 +33,17 @@ class HandlerDiscovery:
                 if not isinstance(metadata, HandlerMetadata):
                     raise RegistrationError(f"{value.__qualname__} has invalid handler metadata")
                 cls._validate_declaration(value, metadata)
-                if metadata.kind == "command":
-                    commands.append((metadata.message_type, value))  # type: ignore[arg-type]
-                elif metadata.kind == "query":
-                    queries.append((metadata.message_type, value))  # type: ignore[arg-type]
-                else:
-                    raise RegistrationError(f"{value.__qualname__} has an invalid handler kind")
-                if metadata.external:
-                    external_operations.append(
-                        (metadata.message_type, value, metadata.persists_result)  # type: ignore[arg-type]
+                registrations.append(
+                    HandlerRegistration(
+                        metadata.message_type,
+                        value,
+                        metadata.kind,
+                        staged=metadata.staged,
+                        persists_result=metadata.persists_result,
                     )
+                )
 
-        registry = HandlerRegistry(
-            commands=commands,
-            queries=queries,
-            external_operations=external_operations,
-        )
+        registry = HandlerRegistry(registrations)
         for message in messages:
             authorization = getattr(message, "authorization", None)
             if not isinstance(authorization, AuthorizationMetadata):
@@ -86,20 +77,18 @@ class HandlerDiscovery:
             raise RegistrationError(f"{handler.__qualname__} declares an invalid message type")
 
         execute = getattr(handler, "execute", None)
-        if metadata.external:
-            prepare = getattr(handler, "prepare_external", None)
+        prepare = getattr(handler, "prepare", None)
+        persist = getattr(handler, "persist", None)
+        if metadata.staged:
             if not callable(prepare):
-                raise RegistrationError(f"{handler.__qualname__} must declare prepare_external")
-            cls._validate_handler_message_parameter(
-                handler, "prepare_external", prepare, message_type
-            )
-            persist = getattr(handler, "persist_external", None)
+                raise RegistrationError(f"{handler.__qualname__} must declare prepare")
+            cls._validate_handler_message_parameter(handler, "prepare", prepare, message_type)
             if metadata.persists_result:
                 if not callable(persist):
-                    raise RegistrationError(f"{handler.__qualname__} must declare persist_external")
+                    raise RegistrationError(f"{handler.__qualname__} must declare persist")
                 cls._validate_handler_message_parameter(
                     handler,
-                    "persist_external",
+                    "persist",
                     persist,
                     message_type,
                     parameter_count=3,
@@ -110,9 +99,15 @@ class HandlerDiscovery:
                 )
             if callable(execute):
                 raise RegistrationError(
-                    f"{handler.__qualname__} must not orchestrate an external operation in execute"
+                    f"{handler.__qualname__} must not implement execute when staged"
                 )
             return
+        if metadata.persists_result:
+            raise RegistrationError("Only staged handlers can persist a deferred result")
+        if callable(prepare) or callable(persist):
+            raise RegistrationError(
+                f"{handler.__qualname__} declares staged methods without staged metadata"
+            )
         if not callable(execute):
             raise RegistrationError(f"{handler.__qualname__} must declare execute")
         cls._validate_handler_message_parameter(handler, "execute", execute, message_type)

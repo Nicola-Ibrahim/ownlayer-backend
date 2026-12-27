@@ -198,7 +198,7 @@ def test_connect_repository_revalidates_connector_and_persists_domain_repository
     )
 
     result = asyncio.run(
-        handler.persist_external(
+        handler.persist(
             ConnectRepositoryCommand(
                 project_id=integration.project_id,
                 connector_id=integration.id,
@@ -243,7 +243,7 @@ def test_connect_repository_rejects_connector_disconnected_before_persistence() 
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            handler.persist_external(
+            handler.persist(
                 ConnectRepositoryCommand(
                     project_id=integration.project_id,
                     connector_id=integration.id,
@@ -289,7 +289,7 @@ def test_connect_repository_fails_closed_when_authorizing_user_lacks_write_permi
         provider_repository_id="123",
     )
 
-    external_call = asyncio.run(handler.prepare_external(command))
+    external_call = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(external_call.execute())
 
@@ -321,7 +321,7 @@ def test_connect_repository_rejects_external_result_outside_requested_scope() ->
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            handler.persist_external(
+            handler.persist(
                 ConnectRepositoryCommand(
                     project_id=uuid4(),
                     connector_id=integration.id,
@@ -362,7 +362,7 @@ def test_connect_repository_maps_concurrent_insert_conflict() -> None:
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            handler.persist_external(
+            handler.persist(
                 ConnectRepositoryCommand(
                     project_id=integration.project_id,
                     connector_id=integration.id,

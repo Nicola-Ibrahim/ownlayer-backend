@@ -1185,9 +1185,9 @@ def test_configuration_proposal_publishes_files_and_persists_pull_request_progre
     command = ProposeHostingConfigurationCommand(project_id=project_id)
 
     async def run():
-        external_call = await handler.prepare_external(command)
+        external_call = await handler.prepare(command)
         publication = await external_call.execute()
-        return await handler.persist_external(command, publication)
+        return await handler.persist(command, publication)
 
     result = asyncio.run(run())
 
@@ -1282,9 +1282,9 @@ def test_merged_configuration_is_accepted_only_after_a_current_head_approval():
     command = AcceptMergedConfigurationCommand(project_id=project_id)
 
     async def run():
-        external_call = await handler.prepare_external(command)
+        external_call = await handler.prepare(command)
         verified_merge = await external_call.execute()
-        return await handler.persist_external(command, verified_merge)
+        return await handler.persist(command, verified_merge)
 
     result = asyncio.run(run())
 

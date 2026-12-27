@@ -1,47 +1,31 @@
-"""Identity authentication, authorization, and CQRS execution boundary."""
+"""Identity's authenticated, authorized command and query boundary."""
 
-from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, TypeVar, cast
 from uuid import UUID
 
-from dishka import AsyncContainer, Scope
+from dishka import AsyncContainer
 
-from identity.application.authentication.login import (
-    LoginCommand,
-    LoginHandler,
-    LoginRejected,
-    LoginResult,
+from identity.application.authentication.session_validation import (
+    authenticate_session,
+    resolve_signed_principal,
 )
-from identity.application.authentication.session_validation import authenticate_session
-from identity.application.interfaces.security import TokenGenerator, TokenHasher
+from identity.application.interfaces.security import TokenHasher
 from identity.application.interfaces.session_tokens import SessionTokenVerifier
 from identity.application.interfaces.sessions import SessionRepository
-from identity.application.interfaces.users import UserCredentials
-from identity.application.sessions.revoke_session import RevokeSessionCommand
-from identity.application.users.beta_invitations import (
-    AcceptBetaInvitationCommand,
-    AcceptBetaInvitationHandler,
-    AcceptBetaInvitationResult,
+from identity.application.sessions.recover_csrf import RecoverCsrfCommand
+from identity.contracts import (
+    AuthenticatedPrincipal,
+    IdentityServiceUnavailable,
+    IdentitySessionAuthority,
 )
-from identity.application.users.change_password import (
-    ChangePasswordCommand,
-    ChangePasswordHandler,
-    ChangePasswordResult,
+from identity.contracts import (
+    IdentityFacade as IdentityFacadeContract,
 )
-from identity.application.users.complete_password_setup import (
-    CompletePasswordSetupCommand,
-    CompletePasswordSetupHandler,
-    CompletePasswordSetupResult,
-)
-from identity.contracts import AuthenticatedPrincipal, IdentityServiceUnavailable
-from identity.contracts import IdentityFacade as IdentityFacadeContract
 from identity.domain.errors import (
     AuthenticationRejected,
     IdentityValidationError,
     SessionAuthenticationRejected,
 )
-from identity.domain.user.username import Username
-from shared.application.interfaces.unit_of_work import UnitOfWork
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
 from shared.authorization.dispatch import require_authorized
 from shared.authorization.interfaces import (
@@ -51,11 +35,11 @@ from shared.authorization.interfaces import (
 )
 from shared.authorization.models import AuthorizationRequest
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.mediator import Command, HandlerRegistry, Mediator, Query
+from shared.infra.dispatch import dispatch_registered, execute_in_action
+from shared.mediator import Command, HandlerRegistry, Query, UnsupportedCommandOrQuery
 from shared.result import Result
 
 ResultT = TypeVar("ResultT")
-ActionResultT = TypeVar("ActionResultT")
 _SYSTEM_SUBJECT = UUID(int=0)
 _EXPECTED_ERRORS = (
     AuthenticationRejected,
@@ -65,6 +49,7 @@ _EXPECTED_ERRORS = (
     DatabaseFailure,
     AuthorizationDenied,
     AuthorizationUnavailable,
+    UnsupportedCommandOrQuery,
 )
 
 
@@ -92,8 +77,28 @@ class IdentityFacade(IdentityFacadeContract):
                 csrf_required=csrf_required,
                 lock_session=lock_session,
             )
-            principal = await self._validate_in_new_action(credentials)
-            return Result.ok(principal)
+            principal = await self._resolve_principal(session_token)
+
+            async def validate(action: AsyncContainer) -> AuthenticatedPrincipal:
+                sessions = await action.get(SessionRepository)
+                hasher = await action.get(TokenHasher)
+                return await authenticate_session(
+                    sessions,
+                    hasher,
+                    session_token,
+                    principal.user_id,
+                    principal.session_id,
+                    csrf_required=credentials.csrf_required,
+                    csrf_token=credentials.csrf_token,
+                    lock_for_mutation=credentials.lock_session,
+                )
+
+            authenticated = await execute_in_action(
+                self._container,
+                validate,
+                {AuthenticatedPrincipal: principal},
+            )
+            return Result.ok(authenticated)
         except DatabaseUnavailable as error:
             unavailable = IdentityServiceUnavailable()
             unavailable.__cause__ = error
@@ -102,306 +107,121 @@ class IdentityFacade(IdentityFacadeContract):
             return Result.fail(error)
 
     async def recover_csrf(self) -> Result[str]:
-        """Rotate a lost CSRF token after origin-checked, cookie-backed session validation."""
         try:
             browser_credentials = self._session_credentials()
-            credentials = SessionCredentials(
+            recovery_credentials = SessionCredentials(
                 session_token=browser_credentials.session_token,
                 csrf_required=False,
                 lock_session=True,
             )
-            claims = await self._signed_principal(credentials.session_token)
-            async with self._container(
-                context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
-            ) as action:
-                sessions = await action.get(SessionRepository)
-                unit = await action.get(UnitOfWork)
-                hasher = await action.get(TokenHasher)
-                generator = cast(TokenGenerator, await action.get(TokenGenerator))
-                authorizer = await action.get(AuthorizationDecisionPort)
-
-                async def rotate() -> str:
-                    principal = await self._validate_in_action(action, sessions, credentials)
-                    await require_authorized(
-                        authorizer,
-                        "identity.csrf.recover",
-                        AuthorizationRequest(
-                            subject_id=principal.user_id,
-                            action="",
-                            resource_kind="session",
-                            resource_id=principal.session_id,
-                            owner_id=principal.user_id,
-                            target_exists=True,
-                        ),
-                        AuthorizationDenied(),
-                    )
-                    raw = generator.generate()
-                    await sessions.update_csrf_digest(principal.session_id, hasher.digest(raw))
-                    return raw
-
-                return Result.ok(await self._run_uow(unit, rotate))
+            return await self._dispatch(RecoverCsrfCommand(), credentials=recovery_credentials)
         except _EXPECTED_ERRORS as error:
             return Result.fail(error)
 
     async def execute(self, command: Command[ResultT]) -> Result[ResultT]:
-        try:
-            self._assert_registered(command, self._registry.commands)
-            mode = command.authorization.mode
-            if mode == "public":
-                if isinstance(command, LoginCommand):
-                    return Result.ok(cast(ResultT, await self._login(command)))
-                if isinstance(command, CompletePasswordSetupCommand):
-                    return Result.ok(cast(ResultT, await self._complete_password_setup(command)))
-                if isinstance(command, AcceptBetaInvitationCommand):
-                    return Result.ok(cast(ResultT, await self._accept_beta_invitation(command)))
-                raise AuthorizationDenied()
-            if mode != "protected":
-                raise AuthorizationDenied()
-            credentials = self._session_credentials()
-            if isinstance(command, ChangePasswordCommand):
-                return Result.ok(cast(ResultT, await self._change_password(command, credentials)))
-            return Result.ok(cast(ResultT, await self._dispatch_protected(command, credentials)))
-        except _EXPECTED_ERRORS as error:
-            return Result.fail(error)
+        return await self._dispatch(command)
 
     async def execute_internal(self, command: Command[ResultT]) -> Result[ResultT]:
-        """Trusted administrative entry point; never exposed as an HTTP dependency."""
-        try:
-            self._assert_registered(command, self._registry.commands)
-            if command.authorization.mode != "internal":
-                raise AuthorizationDenied()
-            async with self._container(scope=Scope.ACTION) as action:
-                authorizer = await action.get(AuthorizationDecisionPort)
-                unit = await action.get(UnitOfWork)
-                mediator = Mediator(self._registry, action.get)
-
-                async def run() -> ResultT:
-                    await require_authorized(
-                        authorizer,
-                        command,
-                        AuthorizationRequest(_SYSTEM_SUBJECT, "", "system", subject_type="system"),
-                        AuthorizationDenied(),
-                    )
-                    return await mediator.execute(command)
-
-                return Result.ok(await self._run_uow(unit, run))
-        except _EXPECTED_ERRORS as error:
-            return Result.fail(error)
+        """Trusted administrative entry point, omitted from the public Identity contract."""
+        return await self._dispatch(command, trusted_internal=True)
 
     async def query(self, query: Query[ResultT]) -> Result[ResultT]:
+        return await self._dispatch(query)
+
+    async def _dispatch(
+        self,
+        operation: Command[ResultT] | Query[ResultT],
+        *,
+        credentials: SessionCredentials | None = None,
+        trusted_internal: bool = False,
+    ) -> Result[ResultT]:
         try:
-            self._assert_registered(query, self._registry.queries)
-            if query.authorization.mode != "protected":
+            metadata = getattr(operation, "authorization", None)
+            mode = getattr(metadata, "mode", None)
+            if trusted_internal:
+                if mode != "internal" or not isinstance(operation, Command):
+                    raise AuthorizationDenied()
+                return await dispatch_registered(
+                    self._container,
+                    self._registry,
+                    operation,
+                    self._authorize_internal,
+                )
+            if mode == "internal":
                 raise AuthorizationDenied()
-            return Result.ok(
-                cast(ResultT, await self._dispatch_protected(query, self._session_credentials()))
+            if mode == "public":
+                return await dispatch_registered(self._container, self._registry, operation)
+            if mode != "protected":
+                raise AuthorizationDenied()
+
+            session = credentials or self._session_credentials()
+            if session.session_token is None:
+                raise SessionAuthenticationRejected()
+            principal = await self._resolve_principal(session.session_token)
+
+            async def authorize_action(
+                action: AsyncContainer, message: Command[Any] | Query[Any]
+            ) -> Command[Any] | Query[Any]:
+                sessions = await action.get(SessionRepository)
+                hasher = await action.get(TokenHasher)
+                await authenticate_session(
+                    sessions,
+                    hasher,
+                    session.session_token or "",
+                    principal.user_id,
+                    principal.session_id,
+                    csrf_required=session.csrf_required,
+                    csrf_token=session.csrf_token,
+                    lock_for_mutation=session.lock_session,
+                )
+                authority = await action.get(IdentitySessionAuthority)
+                facts = await authority.authorization_facts(principal, message)
+                authorizer = await action.get(AuthorizationDecisionPort)
+                await require_authorized(
+                    authorizer,
+                    message,
+                    facts,
+                    AuthorizationDenied(),
+                )
+                return message
+
+            return await dispatch_registered(
+                self._container,
+                self._registry,
+                operation,
+                authorize_action,
+                context={AuthenticatedPrincipal: principal},
             )
         except _EXPECTED_ERRORS as error:
             return Result.fail(error)
 
-    async def _dispatch_protected(
-        self,
-        command_or_query: Command[ResultT] | Query[ResultT],
-        credentials: SessionCredentials,
-    ) -> ActionResultT:
-        claims = await self._signed_principal(credentials.session_token)
-        async with self._container(
-            context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
-        ) as action:
-            sessions = await action.get(SessionRepository)
-            unit = await action.get(UnitOfWork)
-            authorizer = await action.get(AuthorizationDecisionPort)
-            mediator = Mediator(self._registry, action.get)
+    async def _resolve_principal(self, token: str | None) -> AuthenticatedPrincipal:
+        verifier = cast(SessionTokenVerifier, await self._container.get(SessionTokenVerifier))
 
-            async def run() -> ActionResultT:
-                principal = await self._validate_in_action(action, sessions, credentials)
-                resource_id = principal.session_id
-                owner_id: UUID | None = principal.user_id
-                target_exists = True
-                if isinstance(command_or_query, RevokeSessionCommand):
-                    resource_id = command_or_query.session_id
-                    owner_id, target_exists = await sessions.session_authority(resource_id)
-                await require_authorized(
-                    authorizer,
-                    command_or_query,
-                    AuthorizationRequest(
-                        subject_id=principal.user_id,
-                        action="",
-                        resource_kind="identity",
-                        resource_id=resource_id,
-                        owner_id=owner_id,
-                        target_exists=target_exists,
-                    ),
-                    AuthorizationDenied(),
-                )
-                return await mediator.dispatch(
-                    cast(Command[ActionResultT] | Query[ActionResultT], command_or_query)
-                )
-
-            return await self._run_uow(unit, run)
-
-    async def _validate_in_new_action(
-        self, credentials: SessionCredentials
-    ) -> AuthenticatedPrincipal:
-        claims = await self._signed_principal(credentials.session_token)
-        async with self._container(
-            context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
-        ) as action:
-            sessions = await action.get(SessionRepository)
-            unit = await action.get(UnitOfWork)
-            return await self._run_uow(
-                unit, lambda: self._validate_in_action(action, sessions, credentials)
-            )
-
-    async def _validate_in_action(
-        self,
-        action: AsyncContainer,
-        sessions: SessionRepository,
-        credentials: SessionCredentials,
-    ) -> AuthenticatedPrincipal:
-        principal = await action.get(AuthenticatedPrincipal)
-        token = credentials.session_token
-        if token is None:
-            raise SessionAuthenticationRejected()
-        hasher = await action.get(TokenHasher)
-        return await authenticate_session(
-            sessions,
-            hasher,
-            token,
-            principal.user_id,
-            principal.session_id,
-            csrf_required=credentials.csrf_required,
-            csrf_token=credentials.csrf_token,
-            lock_for_mutation=credentials.lock_session,
-        )
-
-    async def _signed_principal(self, token: str | None) -> AuthenticatedPrincipal:
-        if token is None:
-            raise SessionAuthenticationRejected()
-        verifier = await self._container.get(SessionTokenVerifier)
-        identity = verifier.principal(token)
-        if identity is None:
-            raise SessionAuthenticationRejected()
-        user_id, session_id = identity
-        if session_id is None:
-            async with self._container(scope=Scope.ACTION) as action:
+        async def legacy_session_lookup(user_id: UUID, legacy_token: str) -> UUID | None:
+            async def lookup(action: AsyncContainer) -> UUID | None:
                 sessions = await action.get(SessionRepository)
                 hasher = await action.get(TokenHasher)
-                unit = await action.get(UnitOfWork)
-                session_id = await self._run_uow(
-                    unit,
-                    lambda: sessions.session_id_for_token(hasher.digest(token), user_id),
-                )
-            if session_id is None:
-                raise SessionAuthenticationRejected()
-        return AuthenticatedPrincipal(user_id, session_id)
+                return await sessions.session_id_for_token(hasher.digest(legacy_token), user_id)
 
-    async def _login(self, command: LoginCommand) -> LoginResult:
-        async with self._container(scope=Scope.ACTION) as action:
-            handler = await action.get(LoginHandler)
-            unit = await action.get(UnitOfWork)
-            username = Username(command.username)
-            account = await self._run_uow(unit, lambda: handler.get_credentials(username))
-            prepared = await handler.verify_credentials(command, account)
-        async with self._container(scope=Scope.ACTION) as action:
-            handler = await action.get(LoginHandler)
-            unit = await action.get(UnitOfWork)
-            outcome = await self._run_uow(
-                unit,
-                lambda: handler.persist_attempt(Username(command.username), account, *prepared),
-            )
-        if isinstance(outcome, LoginRejected):
-            raise SessionAuthenticationRejected()
-        return outcome
+            return await execute_in_action(self._container, lookup)
 
-    async def _change_password(
-        self, command: ChangePasswordCommand, credentials: SessionCredentials
-    ) -> ChangePasswordResult:
-        claims = await self._signed_principal(credentials.session_token)
-        async with self._container(
-            context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
-        ) as action:
-            handler = await action.get(ChangePasswordHandler)
-            unit = await action.get(UnitOfWork)
-            sessions = await action.get(SessionRepository)
-            authorizer = await action.get(AuthorizationDecisionPort)
-
-            async def load_authorized_credentials() -> UserCredentials | None:
-                principal = await self._validate_in_action(action, sessions, credentials)
-                await self._authorize(authorizer, command, principal)
-                return await handler.load_credentials()
-
-            account = await self._run_uow(unit, load_authorized_credentials)
-            prepared = await handler.prepare_password_change(command, account)
-        async with self._container(
-            context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
-        ) as action:
-            handler = await action.get(ChangePasswordHandler)
-            unit = await action.get(UnitOfWork)
-            sessions = await action.get(SessionRepository)
-            authorizer = await action.get(AuthorizationDecisionPort)
-
-            async def persist() -> None:
-                principal = await self._validate_in_action(action, sessions, credentials)
-                await self._authorize(authorizer, command, principal)
-                await handler.persist_password_change(prepared)
-
-            await self._run_uow(unit, persist)
-        return ChangePasswordResult()
+        return await resolve_signed_principal(token, verifier, legacy_session_lookup)
 
     @staticmethod
-    async def _authorize(
-        authorizer: AuthorizationDecisionPort,
-        command_or_query: Command[Any] | Query[Any],
-        principal: AuthenticatedPrincipal,
-    ) -> None:
+    async def _authorize_internal(
+        action: AsyncContainer, operation: Command[Any] | Query[Any]
+    ) -> Command[Any] | Query[Any]:
+        authorizer = await action.get(AuthorizationDecisionPort)
         await require_authorized(
             authorizer,
-            command_or_query,
-            AuthorizationRequest(
-                subject_id=principal.user_id,
-                action="",
-                resource_kind="identity",
-                resource_id=principal.session_id,
-                owner_id=principal.user_id,
-                target_exists=True,
-            ),
+            operation,
+            AuthorizationRequest(_SYSTEM_SUBJECT, "", "system", subject_type="system"),
             AuthorizationDenied(),
         )
-
-    async def _complete_password_setup(
-        self, command: CompletePasswordSetupCommand
-    ) -> CompletePasswordSetupResult:
-        async with self._container(scope=Scope.ACTION) as action:
-            handler = await action.get(CompletePasswordSetupHandler)
-            prepared = await handler.prepare(command)
-            unit = await action.get(UnitOfWork)
-            await self._run_uow(unit, lambda: handler.persist(command, prepared))
-        return CompletePasswordSetupResult()
-
-    async def _accept_beta_invitation(
-        self, command: AcceptBetaInvitationCommand
-    ) -> AcceptBetaInvitationResult:
-        async with self._container(scope=Scope.ACTION) as action:
-            handler = await action.get(AcceptBetaInvitationHandler)
-            encoded = await handler.prepare(command)
-            unit = await action.get(UnitOfWork)
-            return await self._run_uow(unit, lambda: handler.persist(command, encoded))
-
-    @staticmethod
-    async def _run_uow(
-        unit: UnitOfWork, action: Callable[[], Awaitable[ActionResultT]]
-    ) -> ActionResultT:
-        return await unit.run(action)
+        return operation
 
     def _session_credentials(self) -> SessionCredentials:
         if not isinstance(self._credentials.identity, SessionCredentials):
             raise SessionAuthenticationRejected()
         return self._credentials.identity
-
-    @staticmethod
-    def _assert_registered(
-        command_or_query: object, registry: Mapping[type[Any], type[Any]]
-    ) -> None:
-        if type(command_or_query) not in registry:
-            raise TypeError("Unsupported command or query")

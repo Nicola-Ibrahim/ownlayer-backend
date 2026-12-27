@@ -15,6 +15,8 @@ from identity.domain.errors import SessionAuthenticationRejected
 from identity.domain.user.password import NewPassword
 from identity.domain.user.user import User
 from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class ChangePasswordResult(BaseModel):
@@ -41,7 +43,7 @@ class PreparedPasswordChange:
     encoded_password: str = field(repr=False)
 
 
-@command_handler(ChangePasswordCommand)
+@command_handler(ChangePasswordCommand, staged=True, persists_result=True)
 class ChangePasswordHandler:
     def __init__(
         self,
@@ -55,29 +57,37 @@ class ChangePasswordHandler:
         self.passwords = passwords
         self.principal = principal
 
-    async def execute(self, command: ChangePasswordCommand) -> ChangePasswordResult:
+    async def prepare(
+        self, command: ChangePasswordCommand
+    ) -> DeferredExecution[PreparedPasswordChange]:
         credentials = await self.load_credentials()
-        prepared = await self.prepare_password_change(command, credentials)
+        passwords = self.passwords
+        user_id = self.principal.user_id
+        current_password = command.current_password
+        new_password = NewPassword(command.new_password)
+
+        async def change() -> PreparedPasswordChange:
+            if credentials is None or credentials.user.id != user_id:
+                raise SessionAuthenticationRejected()
+            password_matches = await asyncio.to_thread(
+                passwords.verify, current_password, credentials.password_hash
+            )
+            if not password_matches:
+                raise SessionAuthenticationRejected()
+            updated_user = credentials.user.credentials_changed()
+            encoded = await asyncio.to_thread(passwords.hash, new_password.value)
+            return PreparedPasswordChange(updated_user, credentials.user.security_version, encoded)
+
+        return change
+
+    async def persist(
+        self, _command: ChangePasswordCommand, prepared: PreparedPasswordChange
+    ) -> Result[ChangePasswordResult]:
         await self.persist_password_change(prepared)
-        return ChangePasswordResult()
+        return Result.ok(ChangePasswordResult())
 
     async def load_credentials(self) -> UserCredentials | None:
         return await self.users.get_credentials_by_user_id(self.principal.user_id)
-
-    async def prepare_password_change(
-        self, command: ChangePasswordCommand, credentials: UserCredentials | None
-    ) -> PreparedPasswordChange:
-        if credentials is None or credentials.user.id != self.principal.user_id:
-            raise SessionAuthenticationRejected()
-        password_matches = await asyncio.to_thread(
-            self.passwords.verify, command.current_password, credentials.password_hash
-        )
-        if not password_matches:
-            raise SessionAuthenticationRejected()
-        password = NewPassword(command.new_password)
-        updated_user = credentials.user.credentials_changed()
-        encoded = await asyncio.to_thread(self.passwords.hash, password.value)
-        return PreparedPasswordChange(updated_user, credentials.user.security_version, encoded)
 
     async def persist_password_change(self, prepared: PreparedPasswordChange) -> None:
         if not await self.users.save_credentials(

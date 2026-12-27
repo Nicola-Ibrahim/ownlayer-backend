@@ -11,11 +11,11 @@ from hub.application.interfaces.source_control import (
     GitHubDeliveryProvider,
     SourceControlQueries,
 )
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
-from shared.mediator import AuthorizationMetadata, Query, external_query_handler
+from shared.mediator import AuthorizationMetadata, Query, query_handler
+from shared.mediator.staged import DeferredExecution
 
 
 class GetProviderDeploymentResult(BaseModel):
@@ -43,7 +43,7 @@ class GetProviderDeploymentQuery(BaseModel, Query[GetProviderDeploymentResult]):
     deployment_id: str = Field(pattern=r"^[0-9]{1,20}$")
 
 
-@external_query_handler(GetProviderDeploymentQuery)
+@query_handler(GetProviderDeploymentQuery, staged=True)
 class GetProviderDeploymentHandler:
     def __init__(
         self,
@@ -52,9 +52,9 @@ class GetProviderDeploymentHandler:
     ) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(
+    async def prepare(
         self, query: GetProviderDeploymentQuery
-    ) -> ExternalCall[GetProviderDeploymentResult]:
+    ) -> DeferredExecution[GetProviderDeploymentResult]:
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
         )
@@ -74,7 +74,7 @@ class GetProviderDeploymentHandler:
                 developers_hub=row.developers_hub,
             )
 
-        return ExternalCall(invoke)
+        return invoke
 
 
 class ListProviderDeploymentsResult(BaseModel):
@@ -96,7 +96,7 @@ class ListProviderDeploymentsQuery(BaseModel, Query[ListProviderDeploymentsResul
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@external_query_handler(ListProviderDeploymentsQuery)
+@query_handler(ListProviderDeploymentsQuery, staged=True)
 class ListProviderDeploymentsHandler:
     def __init__(
         self,
@@ -105,9 +105,9 @@ class ListProviderDeploymentsHandler:
     ) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(
+    async def prepare(
         self, query: ListProviderDeploymentsQuery
-    ) -> ExternalCall[ListProviderDeploymentsResult]:
+    ) -> DeferredExecution[ListProviderDeploymentsResult]:
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
         )
@@ -138,4 +138,4 @@ class ListProviderDeploymentsHandler:
                 has_more=len(rows) > query.limit,
             )
 
-        return ExternalCall(invoke)
+        return invoke

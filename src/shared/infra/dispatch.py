@@ -1,8 +1,19 @@
-"""Register command and query handlers with Dishka."""
+"""Register and execute secured CQRS handlers at ACTION transaction boundaries."""
 
-from dishka import Provider
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, TypeVar, cast
 
-from shared.mediator import HandlerRegistry
+from dishka import AsyncContainer, Provider, Scope
+
+from shared.application.interfaces.unit_of_work import UnitOfWork
+from shared.mediator import Command, HandlerRegistry, Mediator, Query
+from shared.mediator.staged import DeferredExecution, StagedHandler, StagedPersistence
+from shared.result import Result
+
+OperationT = TypeVar("OperationT", bound=Command[Any] | Query[Any])
+ResponseT = TypeVar("ResponseT")
+AuthorizeOperation = Callable[[AsyncContainer, OperationT], Awaitable[OperationT]]
+BeforeDeferredExecution = Callable[[], Awaitable[None]]
 
 
 def register_handlers(
@@ -10,11 +21,101 @@ def register_handlers(
     registry: HandlerRegistry,
 ) -> None:
     handlers = dict.fromkeys(
-        handler
-        for command_or_query, handler in (
-            *registry.commands.items(),
-            *registry.queries.items(),
-        )
+        registration.handler_type for registration in registry.handlers.values()
     )
     for handler in handlers:
         provider.provide(handler, provides=handler)
+
+
+async def execute_in_action[ResponseT](
+    container: AsyncContainer,
+    action: Callable[[AsyncContainer], Awaitable[ResponseT]],
+    context: Mapping[type[object], object] | None = None,
+) -> ResponseT:
+    """Run one callback in a fresh ACTION scope and its shared UnitOfWork."""
+    async with container(scope=Scope.ACTION, context=context) as action_container:
+        unit = cast(UnitOfWork, await action_container.get(UnitOfWork))
+        return await unit.run(lambda: action(action_container))
+
+
+async def dispatch_ordinary[OperationT: Command[Any] | Query[Any], ResponseT](
+    container: AsyncContainer,
+    registry: HandlerRegistry,
+    operation: OperationT,
+    authorize: AuthorizeOperation[OperationT] | None = None,
+    context: Mapping[type[object], object] | None = None,
+) -> ResponseT:
+    """Authorize and dispatch one ordinary registered message in a single action."""
+    registration = registry.registration_for(operation)
+    if registration.staged:
+        raise TypeError("Staged operations require staged dispatch")
+
+    async def execute(action: AsyncContainer) -> ResponseT:
+        authorized = operation if authorize is None else await authorize(action, operation)
+        return cast(ResponseT, await Mediator(registry, action.get).dispatch(authorized))
+
+    return await execute_in_action(container, execute, context)
+
+
+async def dispatch_staged[OperationT: Command[Any] | Query[Any], ResponseT](
+    container: AsyncContainer,
+    registry: HandlerRegistry,
+    operation: OperationT,
+    authorize: AuthorizeOperation[OperationT] | None = None,
+    before_deferred_execution: BeforeDeferredExecution | None = None,
+    context: Mapping[type[object], object] | None = None,
+) -> Result[ResponseT]:
+    """Prepare transactionally, defer expensive work, then optionally persist in a new action."""
+    registration = registry.registration_for(operation)
+    if not registration.staged:
+        raise TypeError("Ordinary operations cannot use staged dispatch")
+
+    async def prepare(action: AsyncContainer) -> DeferredExecution[Any]:
+        authorized = operation if authorize is None else await authorize(action, operation)
+        handler = await Mediator(registry, action.get).resolve_staged(authorized)
+        staged_handler = cast(StagedHandler[OperationT, Any], handler)
+        deferred = await staged_handler.prepare(authorized)
+        if not callable(deferred):
+            raise TypeError("A staged preparation must return a deferred callable")
+        return deferred
+
+    deferred = await execute_in_action(container, prepare, context)
+    if before_deferred_execution is not None:
+        await before_deferred_execution()
+    deferred_result = await deferred()
+
+    if not registration.persists_result:
+        return Result.ok(cast(ResponseT, deferred_result))
+
+    async def persist(action: AsyncContainer) -> Result[ResponseT]:
+        authorized = operation if authorize is None else await authorize(action, operation)
+        handler = await Mediator(registry, action.get).resolve_staged(authorized)
+        persister = cast(StagedPersistence[OperationT, Any, ResponseT], handler)
+        outcome = await persister.persist(authorized, deferred_result)
+        if not isinstance(outcome, Result):
+            raise TypeError("A staged persistence handler must return Result")
+        return outcome
+
+    return await execute_in_action(container, persist, context)
+
+
+async def dispatch_registered[OperationT: Command[Any] | Query[Any], ResponseT](
+    container: AsyncContainer,
+    registry: HandlerRegistry,
+    operation: OperationT,
+    authorize: AuthorizeOperation[OperationT] | None = None,
+    before_deferred_execution: BeforeDeferredExecution | None = None,
+    context: Mapping[type[object], object] | None = None,
+) -> Result[ResponseT]:
+    """Dispatch a registered ordinary or staged operation with one result convention."""
+    registration = registry.registration_for(operation)
+    if registration.staged:
+        return await dispatch_staged(
+            container,
+            registry,
+            operation,
+            authorize,
+            before_deferred_execution,
+            context,
+        )
+    return Result.ok(await dispatch_ordinary(container, registry, operation, authorize, context))

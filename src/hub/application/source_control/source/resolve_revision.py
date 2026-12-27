@@ -8,12 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.source_control import GitHubSourceProvider, SourceControlQueries
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.repositories.queries import (
     get_repository_provider_access,
 )
 from hub.domain.delivery.source_revision import SourceRevision
-from shared.mediator import AuthorizationMetadata, Query, external_query_handler
+from shared.mediator import AuthorizationMetadata, Query, query_handler
+from shared.mediator.staged import DeferredExecution
 
 _INVALID_GIT_REF = re.compile(r"[ ~^:?*\\\[\]\x00-\x1f\x7f]")
 
@@ -55,14 +55,14 @@ class ResolveSourceRevisionQuery(BaseModel, Query[ResolveSourceRevisionResult]):
     ref: str = Field(min_length=1, max_length=255)
 
 
-@external_query_handler(ResolveSourceRevisionQuery)
+@query_handler(ResolveSourceRevisionQuery, staged=True)
 class ResolveSourceRevisionHandler:
     def __init__(self, integrations: SourceControlQueries, github: GitHubSourceProvider) -> None:
         self.integrations, self.github = integrations, github
 
-    async def prepare_external(
+    async def prepare(
         self, query: ResolveSourceRevisionQuery
-    ) -> ExternalCall[ResolveSourceRevisionResult]:
+    ) -> DeferredExecution[ResolveSourceRevisionResult]:
         ref = _validate_ref(query.ref)
         access = await get_repository_provider_access(
             self.integrations, project_id=query.project_id, repository_id=query.repository_id
@@ -74,4 +74,4 @@ class ResolveSourceRevisionHandler:
             revision = SourceRevision(commit_sha=commit.sha)
             return ResolveSourceRevisionResult(requested_ref=ref, commit_sha=revision.commit_sha)
 
-        return ExternalCall(invoke)
+        return invoke

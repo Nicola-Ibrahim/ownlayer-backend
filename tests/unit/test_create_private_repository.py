@@ -49,9 +49,9 @@ def test_create_private_repository_creates_remotely_then_persists_scoped_reposit
         description="API service",
     )
 
-    external_call = asyncio.run(handler.prepare_external(command))
+    external_call = asyncio.run(handler.prepare(command))
     created = asyncio.run(external_call.execute())
-    result = asyncio.run(handler.persist_external(command, created))
+    result = asyncio.run(handler.persist(command, created))
 
     github.create_private_repository.assert_awaited_once_with(
         credential, "customer", "api", "API service"
@@ -72,7 +72,7 @@ def test_create_private_repository_requires_a_connected_project_connector():
     command = CreatePrivateRepositoryCommand(project_id=uuid4(), connector_id=uuid4(), name="api")
 
     with pytest.raises(HubApplicationError) as failure:
-        asyncio.run(handler.prepare_external(command))
+        asyncio.run(handler.prepare(command))
 
     assert failure.value.code == "connector_not_found"
     github.create_private_repository.assert_not_awaited()
@@ -108,7 +108,7 @@ def test_create_private_repository_recovers_a_private_repository_after_retry():
         project_id=project_id, connector_id=connector_id, name="api"
     )
 
-    call = asyncio.run(handler.prepare_external(command))
+    call = asyncio.run(handler.prepare(command))
     created = asyncio.run(call.execute())
 
     github.create_private_repository.assert_not_awaited()

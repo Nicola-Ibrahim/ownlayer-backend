@@ -12,14 +12,15 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.shared.external_execution import ExternalCall
 from hub.application.source_control.connections.queries import (
     get_github_authorizing_user,
     get_github_connection_access,
 )
 from hub.application.source_control.repositories.connect import associate_repository
 from hub.domain.source_control.repository import ConnectedRepository
-from shared.mediator import AuthorizationMetadata, Command, external_command_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
+from shared.mediator.staged import DeferredExecution
+from shared.result import Result
 
 
 class CreatePrivateRepositoryResult(BaseModel):
@@ -47,7 +48,7 @@ class CreatePrivateRepositoryCommand(BaseModel, Command[CreatePrivateRepositoryR
     description: str | None = Field(default=None, max_length=350)
 
 
-@external_command_handler(CreatePrivateRepositoryCommand, persists_result=True)
+@command_handler(CreatePrivateRepositoryCommand, staged=True, persists_result=True)
 class CreatePrivateRepositoryHandler:
     def __init__(
         self,
@@ -61,9 +62,9 @@ class CreatePrivateRepositoryHandler:
         self._github_repositories = github_repositories
         self._github_authorization = github_authorization
 
-    async def prepare_external(
+    async def prepare(
         self, command: CreatePrivateRepositoryCommand
-    ) -> ExternalCall[ConnectedRepository]:
+    ) -> DeferredExecution[ConnectedRepository]:
         integration, credential = await get_github_connection_access(
             self._connections, project_id=command.project_id, connector_id=command.connector_id
         )
@@ -128,11 +129,11 @@ class CreatePrivateRepositoryHandler:
                 default_branch=created.default_branch,
             )
 
-        return ExternalCall(invoke)
+        return invoke
 
-    async def persist_external(
+    async def persist(
         self, command: CreatePrivateRepositoryCommand, created: ConnectedRepository
-    ) -> CreatePrivateRepositoryResult:
+    ) -> Result[CreatePrivateRepositoryResult]:
         if (
             created.project_id != command.project_id
             or created.connection_id != command.connector_id
@@ -149,12 +150,14 @@ class CreatePrivateRepositoryHandler:
             allow_existing=True,
             conflict_message="Created GitHub repository is already connected to this project",
         )
-        return CreatePrivateRepositoryResult(
-            id=created.id,
-            project_id=created.project_id,
-            connector_id=created.connection_id,
-            provider_repository_id=created.provider_repository_id,
-            slug=created.slug.value,
-            web_url=created.web_url,
-            default_branch=created.default_branch,
+        return Result.ok(
+            CreatePrivateRepositoryResult(
+                id=created.id,
+                project_id=created.project_id,
+                connector_id=created.connection_id,
+                provider_repository_id=created.provider_repository_id,
+                slug=created.slug.value,
+                web_url=created.web_url,
+                default_branch=created.default_branch,
+            )
         )
