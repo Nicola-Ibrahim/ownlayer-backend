@@ -6,7 +6,8 @@ from typing import cast
 
 import pytest
 from dishka import Provider, Scope, provide
-from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
+from psycopg import OperationalError as PsycopgOperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -162,6 +163,7 @@ def test_uow_classifies_invalidated_connection_as_unavailable():
         ("23514", DatabaseCheckViolation),
         ("40001", DatabaseConcurrencyConflict),
         ("40P01", DatabaseConcurrencyConflict),
+        ("55P03", DatabaseConcurrencyConflict),
     ],
 )
 def test_uow_uses_postgres_sqlstate_and_constraint_metadata(sqlstate, expected_type):
@@ -180,6 +182,47 @@ def test_uow_uses_postgres_sqlstate_and_constraint_metadata(sqlstate, expected_t
         asyncio.run(unit.run(action))
     assert caught.value.details == {"sqlstate": sqlstate, "constraint": "uq_example"}
     assert session.events == ["begin", "commit", "rollback"]
+
+
+def test_uow_checks_concurrency_sqlstate_before_operational_error_availability():
+    original = SimpleNamespace(sqlstate="40001", diag=SimpleNamespace(constraint_name=None))
+    error = OperationalError("SELECT 1", {}, original)
+    session = FakeSession(fail_commit=error)
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
+
+    async def action():
+        return "result"
+
+    with pytest.raises(DatabaseConcurrencyConflict) as caught:
+        asyncio.run(unit.run(action))
+    assert caught.value.details == {"sqlstate": "40001"}
+    assert session.events == ["begin", "commit", "rollback"]
+
+
+def test_uow_does_not_classify_unconfirmed_operational_error_as_unavailable():
+    error = OperationalError("SELECT 1", {}, RuntimeError("driver operation failed"))
+    session = FakeSession(fail_commit=error)
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
+
+    async def action():
+        return "result"
+
+    with pytest.raises(DatabaseFailure) as caught:
+        asyncio.run(unit.run(action))
+    assert caught.value.details == {}
+    assert session.events == ["begin", "commit", "rollback"]
+
+
+def test_uow_classifies_driver_connection_error_as_unavailable():
+    error = OperationalError("SELECT 1", {}, PsycopgOperationalError("connection refused"))
+    session = FakeSession(fail_commit=error)
+    unit = SQLAlchemyUnitOfWork(cast(AsyncSession, session))
+
+    async def action():
+        return "result"
+
+    with pytest.raises(DatabaseUnavailable):
+        asyncio.run(unit.run(action))
 
 
 def test_uow_preserves_primary_application_error_when_rollback_fails():

@@ -139,10 +139,6 @@ class SQLAlchemyProjectRepository(ProjectRepository, GetProjectReader, ListProje
                 (OrganizationMembershipRow.organization_id == ProjectRow.organization_id)
                 & (OrganizationMembershipRow.user_id == ProjectMembershipRow.user_id),
             )
-            .outerjoin(
-                ProjectEnvironmentRow,
-                ProjectEnvironmentRow.project_id == ProjectRow.id,
-            )
             .where(
                 ProjectMembershipRow.user_id == user_id,
                 OrganizationMembershipRow.active.is_(True),

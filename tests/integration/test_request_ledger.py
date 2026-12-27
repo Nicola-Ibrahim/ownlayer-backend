@@ -58,20 +58,12 @@ from hub.infra.persistence.models.resources import (
 from hub.infra.persistence.models.resources import (
     Resource as ResourceRow,
 )
-from hub.infra.persistence.models.source_control import (
-    RepositoryRow,
-    SourceControlConnectionRow,
-    WorkflowActionRequestRow,
-)
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.projects import (
     SQLAlchemyProjectRepository,
 )
 from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
-)
-from hub.infra.persistence.repositories.workflow_actions import (
-    SQLAlchemyWorkflowActionRequestRepository,
 )
 from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from identity.infra.persistence.models.user import UserRow
@@ -116,11 +108,11 @@ async def register(database, command):
 
 
 async def request(
-    database, user_id, project_id, environment_id, *, key="same-key", digest="a" * 64
+    database, user_id, project_id, environment_id, *, key="same-key", display_name="test-db"
 ):
     now = datetime.now(UTC)
     selected = option()
-    request = command_for(project_id, environment_id)
+    request = command_for(project_id, environment_id, display_name=display_name)
     lifecycle = Resource.request(
         resource_id=uuid4(),
         project_id=project_id,
@@ -150,7 +142,6 @@ async def request(
             project_id,
             lifecycle,
             IdempotencyKey(key),
-            digest,
         )
 
 
@@ -180,7 +171,7 @@ def lifecycle_for(user_id, project_id, environment_id, now, ttl_seconds=3600):
     )
 
 
-async def accept_lifecycle(repository, scheduler, user_id, project_id, lifecycle, key, digest):
+async def accept_lifecycle(repository, scheduler, user_id, project_id, lifecycle, key):
     admission = await repository.lock_admission(
         project_id=project_id,
         resource=lifecycle,
@@ -192,13 +183,20 @@ async def accept_lifecycle(repository, scheduler, user_id, project_id, lifecycle
         key=key,
     )
     if replay is not None:
-        if replay.request_hash != digest:
+        prior = replay.resource
+        if prior is None or (
+            prior.environment_id != lifecycle.environment_id
+            or prior.name != lifecycle.name
+            or prior.specification != lifecycle.specification
+            or prior.lease.expires_at - prior.lease.created_at
+            != lifecycle.lease.expires_at - lifecycle.lease.created_at
+        ):
             raise HubApplicationError(
                 "idempotency_conflict",
                 "Idempotency key was already used for a different request",
                 kind="conflict",
             )
-        if replay.operation is None or replay.operation.resource_id != replay.resource_id:
+        if replay.operation is None or replay.operation.resource_id != prior.id:
             raise HubApplicationError(
                 "not_found", "Resource or project not found", kind="not_found"
             )
@@ -229,7 +227,6 @@ async def accept_lifecycle(repository, scheduler, user_id, project_id, lifecycle
         operation_id=operation.id,
         route=RESOURCE_REQUEST_ROUTE,
         key=key,
-        request_hash=digest,
     )
     await scheduler.schedule(
         ResourceOperationRequested(operation.id), available_at=admission.accepted_at
@@ -270,127 +267,50 @@ def test_registration_is_idempotent_and_creates_only_project_quota(postgres_engi
         asyncio.run(database.dispose())
 
 
-def test_workflow_action_request_reservation_is_scoped_and_replayable(postgres_engine):
+def test_project_pagination_counts_projects_with_multiple_environments(postgres_engine):
     user_id, organization_id = seed_identity(postgres_engine)
-    project_id, connector_id, repository_id = uuid4(), uuid4(), uuid4()
-    with Session(postgres_engine) as session, session.begin():
-        session.add(
-            ProjectRow(id=project_id, organization_id=organization_id, name="workflow-actions")
-        )
-        session.flush()
-        session.add(
-            SourceControlConnectionRow(
-                id=connector_id,
-                project_id=project_id,
-                provider="github",
-                account_login="workflow-actions",
-                installation_id=456,
-                account_id=789,
-                connected_by=user_id,
-            )
-        )
-        session.flush()
-        session.add(
-            RepositoryRow(
-                id=repository_id,
-                project_id=project_id,
-                connector_id=connector_id,
-                provider="github",
-                provider_repository_id="987654",
-                slug="workflow-actions/repository",
-                web_url="https://github.com/workflow-actions/repository",
-                default_branch="main",
-            )
-        )
-
     database = async_engine_for(postgres_engine)
-
-    async def reserve():
-        async with AsyncSession(database) as session, session.begin():
-            return await SQLAlchemyWorkflowActionRequestRepository(session).reserve_workflow_action(
-                project_id=project_id,
-                repository_id=repository_id,
-                actor_id=user_id,
-                action="trigger",
-                idempotency_key="same-dispatch",
-                fingerprint="a" * 64,
-            )
-
-    async def scenario():
-        attempts = await asyncio.gather(reserve(), reserve())
-        assert sum(attempt.created for attempt in attempts) == 1
-        assert all(attempt.state == "pending" for attempt in attempts)
-        request_id = next(attempt.id for attempt in attempts if attempt.created)
-        async with AsyncSession(database) as session, session.begin():
-            assert await SQLAlchemyWorkflowActionRequestRepository(
-                session
-            ).complete_workflow_action(request_id=request_id, run_id="987654")
-        replay = await reserve()
-        assert not replay.created
-        assert replay.state == "completed"
-        assert replay.run_id == "987654"
-
-        async with AsyncSession(database) as session, session.begin():
-            repository = SQLAlchemyWorkflowActionRequestRepository(session)
-            uncertain = await repository.reserve_workflow_action(
-                project_id=project_id,
-                repository_id=repository_id,
-                actor_id=user_id,
-                action="trigger",
-                idempotency_key="ambiguous-dispatch",
-                fingerprint="b" * 64,
-            )
-            assert uncertain.created and uncertain.state == "pending"
-            assert await repository.mark_workflow_action_uncertain(request_id=uncertain.id)
-        uncertain_replay = await reserve_key("ambiguous-dispatch", "b" * 64)
-        assert not uncertain_replay.created
-        assert uncertain_replay.state == "uncertain"
-        async with AsyncSession(database) as session, session.begin():
-            assert await SQLAlchemyWorkflowActionRequestRepository(
-                session
-            ).complete_workflow_action(request_id=uncertain_replay.id, run_id="987655")
-        resolved_replay = await reserve_key("ambiguous-dispatch", "b" * 64)
-        assert resolved_replay.state == "completed"
-        assert resolved_replay.run_id == "987655"
-
-        stale = await reserve_key("abandoned-dispatch", "c" * 64)
-        assert stale.created and stale.state == "pending"
-        async with AsyncSession(database) as session, session.begin():
-            await session.execute(
-                text(
-                    "UPDATE workflow_action_requests "
-                    "SET created_at = now() - interval '3 minutes' WHERE id = :request_id"
-                ),
-                {"request_id": stale.id},
-            )
-        recovered = await reserve_key("abandoned-dispatch", "c" * 64)
-        assert not recovered.created
-        assert recovered.state == "uncertain"
-        async with AsyncSession(database) as session, session.begin():
-            assert await SQLAlchemyWorkflowActionRequestRepository(session).reject_workflow_action(
-                request_id=recovered.id,
-                failure_code="workflow_not_found",
-                failure_kind="not_found",
-            )
-        resolved_rejection = await reserve_key("abandoned-dispatch", "c" * 64)
-        assert resolved_rejection.state == "rejected"
-        assert resolved_rejection.failure_code == "workflow_not_found"
-
-    async def reserve_key(key: str, fingerprint: str):
-        async with AsyncSession(database) as session, session.begin():
-            return await SQLAlchemyWorkflowActionRequestRepository(session).reserve_workflow_action(
-                project_id=project_id,
-                repository_id=repository_id,
-                actor_id=user_id,
-                action="trigger",
-                idempotency_key=key,
-                fingerprint=fingerprint,
-            )
-
     try:
-        asyncio.run(scenario())
-        with Session(postgres_engine) as session:
-            assert session.query(WorkflowActionRequestRow).count() == 3
+        first = asyncio.run(
+            register(
+                database,
+                RegisterProjectCommand(
+                    organization_id=organization_id,
+                    name="alpha",
+                    environments=("dev", "test", "production"),
+                ),
+            )
+        )
+        second = asyncio.run(
+            register(
+                database,
+                RegisterProjectCommand(
+                    organization_id=organization_id,
+                    name="beta",
+                    environments=("dev", "test"),
+                ),
+            )
+        )
+
+        async def list_page(after):
+            async with AsyncSession(database) as session:
+                return await SQLAlchemyProjectRepository(session).list_projects(
+                    user_id, after=after, limit=1
+                )
+
+        first_page = asyncio.run(list_page(None))
+        expected_ids = sorted((first.project_id, second.project_id))
+        assert tuple(item.project_id for item in first_page.items) == (expected_ids[0],)
+        assert first_page.has_more is True
+        second_page = asyncio.run(list_page(expected_ids[0]))
+        assert tuple(item.project_id for item in second_page.items) == (expected_ids[1],)
+        assert second_page.has_more is False
+        environment_counts = {
+            item.project_id: len(item.environments)
+            for item in (*first_page.items, *second_page.items)
+        }
+        assert environment_counts[first.project_id] == 3
+        assert environment_counts[second.project_id] == 2
     finally:
         asyncio.run(database.dispose())
 
@@ -760,7 +680,9 @@ def test_duplicate_requests_replay_and_concurrent_duplicates_allocate_once(postg
             assert outbox_message.topic == "devops_platform.resources.process_operation"
             assert outbox_message.payload == {"operation_id": str(first.id)}
         with pytest.raises(HubApplicationError) as conflict:
-            asyncio.run(request(database, user_id, project_id, environment_id, digest="b" * 64))
+            asyncio.run(
+                request(database, user_id, project_id, environment_id, display_name="other-db")
+            )
         assert conflict.value.code == "idempotency_conflict"
 
         async def replay_after_acceptance():
@@ -775,7 +697,8 @@ def test_duplicate_requests_replay_and_concurrent_duplicates_allocate_once(postg
 
         replay = asyncio.run(replay_after_acceptance())
         assert replay is not None
-        assert replay.request_hash == "a" * 64
+        assert replay.resource is not None
+        assert replay.resource.name.value == "test-db"
         assert replay.operation == first
     finally:
         asyncio.run(database.dispose())
@@ -906,7 +829,6 @@ def test_concurrent_distinct_keys_respect_project_quota(postgres_engine):
                     project_id,
                     registration.environments[0].id,
                     key="project-capacity-a",
-                    digest="a" * 64,
                 ),
                 request(
                     database,
@@ -914,7 +836,6 @@ def test_concurrent_distinct_keys_respect_project_quota(postgres_engine):
                     project_id,
                     registration.environments[0].id,
                     key="project-capacity-b",
-                    digest="b" * 64,
                 ),
                 return_exceptions=True,
             )
@@ -973,7 +894,6 @@ def test_concurrent_projects_respect_shared_target_quota(postgres_engine):
                     project_ids[0],
                     registrations[0].environments[0].id,
                     key="target-capacity-a",
-                    digest="a" * 64,
                 ),
                 request(
                     database,
@@ -981,7 +901,6 @@ def test_concurrent_projects_respect_shared_target_quota(postgres_engine):
                     project_ids[1],
                     registrations[1].environments[0].id,
                     key="target-capacity-b",
-                    digest="b" * 64,
                 ),
                 return_exceptions=True,
             )
@@ -1061,7 +980,6 @@ def test_lease_starts_after_quota_lock_wait(postgres_engine):
                                 project_id,
                                 lifecycle_for(user_id, project_id, environment_id, accepted_at, 1),
                                 IdempotencyKey("lease-after-lock"),
-                                "e" * 64,
                             )
 
                     request_task = asyncio.create_task(accept_blocked_request())
@@ -1144,7 +1062,6 @@ def test_acceptance_rolls_back_all_ledger_rows_with_outer_transaction(postgres_e
                             datetime.now(UTC),
                         ),
                         IdempotencyKey("rolled-back"),
-                        "c" * 64,
                     )
                     raise RuntimeError("force caller rollback")
 
@@ -1204,7 +1121,6 @@ def test_request_requires_registered_environment_and_target_quota(postgres_engin
                         project_id,
                         lifecycle_for(user_id, project_id, uuid4(), now),
                         IdempotencyKey("invalid-env"),
-                        "d" * 64,
                     )
 
             asyncio.run(invalid_environment())

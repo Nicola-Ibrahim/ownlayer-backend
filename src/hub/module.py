@@ -51,7 +51,6 @@ from hub.application.interfaces.source_control import (
     SourceArchiveInspector,
     SourceControlConnectionRepository,
     SourceControlQueries,
-    WorkflowActionRequestRepository,
 )
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.organizations.invitations import OrganizationInvitationReader
@@ -115,9 +114,6 @@ from hub.infra.persistence.repositories.source_control_connection import (
 )
 from hub.infra.persistence.repositories.source_preparation import (
     SQLAlchemySourcePreparationRepository,
-)
-from hub.infra.persistence.repositories.workflow_actions import (
-    SQLAlchemyWorkflowActionRequestRepository,
 )
 from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from hub.infra.security.server_credentials import (
@@ -481,11 +477,6 @@ class HubModule(Provider):
     source_control_query_repository = provide(
         SQLAlchemySourceControlQueries,
         provides=SourceControlQueries,
-        scope=Scope.ACTION,
-    )
-    workflow_action_request_repository = provide(
-        SQLAlchemyWorkflowActionRequestRepository,
-        provides=WorkflowActionRequestRepository,
         scope=Scope.ACTION,
     )
     source_preparation_repository = provide(

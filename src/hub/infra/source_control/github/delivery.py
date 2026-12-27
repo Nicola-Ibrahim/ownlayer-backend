@@ -327,16 +327,6 @@ class GitHubDelivery:
             raise self.client.invalid_response()
         return self.client.identifier(response.get("workflow_run_id"))
 
-    async def retry_workflow(
-        self, credential: GitHubInstallation, repository: str, run_id: str
-    ) -> None:
-        await self.client.request(
-            credential,
-            "POST",
-            f"/repos/{repository}/actions/runs/{run_id}/rerun",
-            expected={201},
-        )
-
     async def cancel_workflow(
         self, credential: GitHubInstallation, repository: str, run_id: str
     ) -> None:

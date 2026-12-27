@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Header, Query, Request, Response, status
+from fastapi import APIRouter, Query
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
@@ -16,18 +16,11 @@ from api.core.pagination import (
     parse_cursor_offset,
 )
 from api.hub.delivery.workflows.schemas import (
-    WorkflowActionAccepted,
-    WorkflowDispatchRequest,
     WorkflowLogView,
     WorkflowPage,
     WorkflowRunPage,
     WorkflowRunView,
     WorkflowView,
-)
-from hub.application.delivery.workflows.execution import (
-    CancelWorkflowCommand,
-    RetryWorkflowCommand,
-    TriggerWorkflowCommand,
 )
 from hub.application.delivery.workflows.queries import (
     GetWorkflowLogsQuery,
@@ -156,184 +149,4 @@ async def get_workflow_logs(
             WorkflowLogView(name=log.name, content=log.content) for log in result.items
         ],
         raise_application_error,
-    )
-
-
-@router.post(
-    "/repositories/{repository_id}/workflows/{workflow_id}/dispatch",
-    response_model=WorkflowActionAccepted,
-    status_code=status.HTTP_202_ACCEPTED,
-    responses={
-        **error_responses(401, 403, 404, 409, 422, 503),
-        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
-    },
-)
-@inject
-async def trigger_workflow(
-    project_id: UUID,
-    repository_id: UUID,
-    workflow_id: str,
-    body: WorkflowDispatchRequest,
-    request: Request,
-    response: Response,
-    _credentials: Credentials,
-    module: FromDishka[HubFacade],
-    idempotency_key: Annotated[
-        str,
-        Header(
-            alias="Idempotency-Key",
-            min_length=1,
-            max_length=128,
-            pattern=r"^[A-Za-z0-9._:-]+$",
-            description="Stable client-generated key reused when retrying the same request.",
-        ),
-    ],
-) -> WorkflowActionAccepted:
-    command = TriggerWorkflowCommand(
-        project_id=project_id,
-        repository_id=repository_id,
-        workflow_id=workflow_id,
-        branch=body.branch,
-        inputs=body.inputs,
-        idempotency_key=idempotency_key,
-    )
-    result = await module.execute(command)
-    run = result.on_match(lambda value: value, raise_application_error)
-    status_url = (
-        _workflow_run_url(request, project_id, repository_id, run.run_id)
-        if run.run_id is not None
-        else _workflow_runs_url(request, project_id, repository_id)
-    )
-    response.headers["Location"] = status_url
-    return WorkflowActionAccepted(
-        repository_id=repository_id,
-        run_id=run.run_id,
-        status="pending",
-        status_url=status_url,
-        replayed=run.replayed,
-    )
-
-
-@router.post(
-    "/repositories/{repository_id}/workflow-runs/{run_id}/retry",
-    response_model=WorkflowActionAccepted,
-    status_code=status.HTTP_202_ACCEPTED,
-    responses={
-        **error_responses(401, 403, 404, 409, 422, 503),
-        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
-    },
-)
-@inject
-async def retry_workflow(
-    project_id: UUID,
-    repository_id: UUID,
-    run_id: str,
-    request: Request,
-    response: Response,
-    _credentials: Credentials,
-    module: FromDishka[HubFacade],
-    idempotency_key: Annotated[
-        str,
-        Header(
-            alias="Idempotency-Key",
-            min_length=1,
-            max_length=128,
-            pattern=r"^[A-Za-z0-9._:-]+$",
-            description="Stable client-generated key reused when retrying the same request.",
-        ),
-    ],
-) -> WorkflowActionAccepted:
-    command = RetryWorkflowCommand(
-        project_id=project_id,
-        repository_id=repository_id,
-        run_id=run_id,
-        idempotency_key=idempotency_key,
-    )
-    result = await module.execute(command)
-    run = result.on_match(lambda value: value, raise_application_error)
-    status_url = (
-        _workflow_run_url(request, project_id, repository_id, run.run_id)
-        if run.run_id is not None
-        else _workflow_runs_url(request, project_id, repository_id)
-    )
-    response.headers["Location"] = status_url
-    return WorkflowActionAccepted(
-        repository_id=repository_id,
-        run_id=run.run_id,
-        status="pending",
-        status_url=status_url,
-        replayed=run.replayed,
-    )
-
-
-@router.post(
-    "/repositories/{repository_id}/workflow-runs/{run_id}/cancel",
-    response_model=WorkflowActionAccepted,
-    status_code=status.HTTP_202_ACCEPTED,
-    responses={
-        **error_responses(401, 403, 404, 409, 422, 503),
-        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
-    },
-)
-@inject
-async def cancel_workflow(
-    project_id: UUID,
-    repository_id: UUID,
-    run_id: str,
-    request: Request,
-    response: Response,
-    _credentials: Credentials,
-    module: FromDishka[HubFacade],
-    idempotency_key: Annotated[
-        str,
-        Header(
-            alias="Idempotency-Key",
-            min_length=1,
-            max_length=128,
-            pattern=r"^[A-Za-z0-9._:-]+$",
-            description="Stable client-generated key reused when retrying the same request.",
-        ),
-    ],
-) -> WorkflowActionAccepted:
-    command = CancelWorkflowCommand(
-        project_id=project_id,
-        repository_id=repository_id,
-        run_id=run_id,
-        idempotency_key=idempotency_key,
-    )
-    result = await module.execute(command)
-    run = result.on_match(lambda value: value, raise_application_error)
-    status_url = (
-        _workflow_run_url(request, project_id, repository_id, run.run_id)
-        if run.run_id is not None
-        else _workflow_runs_url(request, project_id, repository_id)
-    )
-    response.headers["Location"] = status_url
-    return WorkflowActionAccepted(
-        repository_id=repository_id,
-        run_id=run.run_id,
-        status="pending",
-        status_url=status_url,
-        replayed=run.replayed,
-    )
-
-
-def _workflow_run_url(request: Request, project_id: UUID, repository_id: UUID, run_id: str) -> str:
-    return str(
-        request.app.url_path_for(
-            "get_workflow_run",
-            project_id=project_id,
-            repository_id=repository_id,
-            run_id=run_id,
-        )
-    )
-
-
-def _workflow_runs_url(request: Request, project_id: UUID, repository_id: UUID) -> str:
-    return str(
-        request.app.url_path_for(
-            "list_workflow_runs",
-            project_id=project_id,
-            repository_id=repository_id,
-        )
     )

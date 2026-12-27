@@ -148,17 +148,18 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         ]["schema"]["$ref"].rsplit("/", 1)[-1]
         workflow_run_fields = spec["components"]["schemas"][workflow_run_ref]["properties"]
         assert {"operation_id", "build_id"}.issubset(workflow_run_fields)
-        for action_path in (
-            "/api/v1/projects/{project_id}/repositories/{repository_id}/workflows/{workflow_id}/dispatch",
-            "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/retry",
-            "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/cancel",
-        ):
-            action = spec["paths"][action_path]["post"]
-            assert "409" in action["responses"]
-            assert any(
-                parameter["in"] == "header" and parameter["name"] == "Idempotency-Key"
-                for parameter in action["parameters"]
-            )
+        assert (
+            "/api/v1/projects/{project_id}/repositories/{repository_id}/workflows/{workflow_id}/dispatch"
+            not in spec["paths"]
+        )
+        assert (
+            "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/retry"
+            not in spec["paths"]
+        )
+        assert (
+            "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/cancel"
+            not in spec["paths"]
+        )
         provider_deployments_path = (
             "/api/v1/projects/{project_id}/repositories/{repository_id}/provider-deployments"
         )
@@ -280,19 +281,6 @@ def test_async_delivery_contracts_require_idempotency_and_return_current_trackin
         assert key_header["required"] is True
         assert "202" in operation["responses"]
         assert "Location" in operation["responses"]["202"]["headers"]
-
-    for action_path in (
-        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflows/{workflow_id}/dispatch",
-        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/retry",
-        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/cancel",
-    ):
-        accepted = paths[action_path]["post"]["responses"]["202"]
-        assert "Location" in accepted["headers"]
-        response_schema = accepted["content"]["application/json"]["schema"]
-        response_schema = specification["components"]["schemas"][
-            response_schema["$ref"].rsplit("/", 1)[-1]
-        ]
-        assert {"run_id", "status", "status_url"}.issubset(response_schema["properties"])
 
     assert (
         "current_operation" in specification["components"]["schemas"]["ResourceView"]["properties"]
@@ -872,18 +860,21 @@ def test_http_transport_works_with_fake_browser_application_ports():
     asyncio.run(container.close())
 
 
-def test_workflow_action_location_can_target_the_returned_run_id():
-    project_id, repository_id = uuid4(), uuid4()
+def test_standalone_github_workflow_mutation_endpoints_are_removed():
     with TestClient(configured_app()) as client:
-        status_url = client.app.url_path_for(
-            "get_workflow_run",
-            project_id=project_id,
-            repository_id=repository_id,
-            run_id="987654",
-        )
+        paths = client.get("/openapi.json").json()["paths"]
 
-    assert str(status_url) == (
-        f"/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/987654"
+    assert (
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflows/{workflow_id}/dispatch"
+        not in paths
+    )
+    assert (
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/retry"
+        not in paths
+    )
+    assert (
+        "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}/cancel"
+        not in paths
     )
 
 

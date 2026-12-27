@@ -143,7 +143,6 @@ class IdempotencyRecord(Base):
     project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"))
     route: Mapped[str] = mapped_column(String(100))
     key: Mapped[str] = mapped_column(String(128))
-    request_hash: Mapped[str] = mapped_column(String(64))
     resource_id: Mapped[UUID] = mapped_column(ForeignKey("resources.id"))
     operation_id: Mapped[UUID] = mapped_column(ForeignKey("operations.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

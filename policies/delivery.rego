@@ -33,9 +33,6 @@ write_actions := {
 	"delivery.deployments.delete",
 	"delivery.deployments.request",
 	"delivery.deployments.promote",
-	"delivery.workflows.trigger",
-	"delivery.workflow_runs.retry",
-	"delivery.workflow_runs.cancel",
 }
 
 allow if {

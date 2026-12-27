@@ -302,6 +302,7 @@ def test_authorized_query_dispatches_with_trusted_actor_inside_action():
 
 def test_repository_visibility_is_propagated_only_from_opa_decision():
     user_id, project_id = uuid4(), uuid4()
+    cursor = uuid4()
     identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
     reader = _Reader(user_id, project_id)
 
@@ -329,12 +330,16 @@ def test_repository_visibility_is_propagated_only_from_opa_decision():
     )
 
     result = asyncio.run(
-        facade.query(ListRepositoriesQuery(project_id=project_id, visibility="all"))
+        facade.query(
+            ListRepositoriesQuery(project_id=project_id, visibility="all", after=cursor, limit=17)
+        )
     )
 
     assert result.is_ok
     assert len(calls) == 1
     assert calls[0].visibility == "assigned"
+    assert calls[0].after == cursor
+    assert calls[0].limit == 17
 
 
 def test_external_provider_execution_happens_after_action_session_closes():

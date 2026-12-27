@@ -89,10 +89,15 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         )
         if prior is None:
             return None
+        resource_row = await self._session.scalar(
+            select(ResourceRow).where(
+                ResourceRow.id == prior.resource_id,
+                ResourceRow.project_id == project_id,
+            )
+        )
         operation = await self._session.get(Operation, prior.operation_id)
         return ResourceRequestReplay(
-            request_hash=prior.request_hash,
-            resource_id=prior.resource_id,
+            resource=resource_from_row(resource_row) if resource_row is not None else None,
             operation=(resource_operation_from_row(operation) if operation is not None else None),
         )
 
@@ -186,7 +191,6 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         operation_id: UUID,
         route: str,
         key: IdempotencyKey,
-        request_hash: str,
     ) -> None:
         self._session.add(
             IdempotencyRecord(
@@ -194,7 +198,6 @@ class SQLAlchemyResourceRepository(ResourceRepository):
                 project_id=resource.project_id,
                 route=route,
                 key=key.value,
-                request_hash=request_hash,
                 resource_id=resource.id,
                 operation_id=operation_id,
                 created_at=resource.created_at,

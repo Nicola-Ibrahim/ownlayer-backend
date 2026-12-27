@@ -1,10 +1,7 @@
 """HTTP request and response models for provider workflows."""
 
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
-
-from pydantic import Field
 
 from api.core.schemas import Contract
 
@@ -44,19 +41,6 @@ class WorkflowRunPage(Contract):
     next_cursor: str | None
 
 
-class WorkflowDispatchRequest(Contract):
-    branch: str = Field(min_length=1, max_length=255, pattern=r"^[A-Za-z0-9._/-]+$")
-    inputs: dict[str, str] = Field(default_factory=dict, max_length=20)
-
-
 class WorkflowLogView(Contract):
     name: str
     content: str
-
-
-class WorkflowActionAccepted(Contract):
-    repository_id: UUID
-    run_id: str | None = None
-    status: Literal["pending"]
-    status_url: str
-    replayed: bool = False

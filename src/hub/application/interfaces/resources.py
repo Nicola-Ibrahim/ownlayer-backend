@@ -22,8 +22,7 @@ class ResourceConnectionSecret:
 
 @dataclass(frozen=True, slots=True)
 class ResourceRequestReplay:
-    request_hash: str
-    resource_id: UUID
+    resource: Resource | None
     operation: ResourceOperation | None
 
 
@@ -69,7 +68,6 @@ class ResourceRepository(ABC):
         operation_id: UUID,
         route: str,
         key: IdempotencyKey,
-        request_hash: str,
     ) -> None: ...
 
     @abstractmethod

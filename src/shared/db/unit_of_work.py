@@ -4,7 +4,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
-from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError, SQLAlchemyError
+from psycopg import OperationalError as PsycopgOperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -50,15 +51,7 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
                     for key, value in (("sqlstate", sqlstate), ("constraint", constraint))
                     if isinstance(value, str)
                 }
-                if (
-                    (isinstance(error, DBAPIError) and error.connection_invalidated)
-                    or isinstance(error, OperationalError)
-                    or (isinstance(sqlstate, str) and sqlstate.startswith("08"))
-                    or sqlstate in {"57P01", "57P02", "57P03"}
-                    or isinstance(original, ConnectionError | TimeoutError)
-                ):
-                    primary = DatabaseUnavailable(details=details)
-                elif isinstance(error, StaleDataError) or sqlstate in {
+                if isinstance(error, StaleDataError) or sqlstate in {
                     "40001",
                     "40P01",
                     "55P03",
@@ -73,6 +66,14 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
                         primary = DatabaseCheckViolation(details=details)
                     else:
                         primary = DatabaseIntegrityViolation(details=details)
+                elif (
+                    (isinstance(error, DBAPIError) and error.connection_invalidated)
+                    or (isinstance(sqlstate, str) and sqlstate.startswith("08"))
+                    or sqlstate in {"57P01", "57P02", "57P03"}
+                    or isinstance(original, ConnectionError | TimeoutError)
+                    or isinstance(original, PsycopgOperationalError)
+                ):
+                    primary = DatabaseUnavailable(details=details)
                 else:
                     primary = DatabaseFailure(details=details)
             try:

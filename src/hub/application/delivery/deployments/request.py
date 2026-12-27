@@ -310,9 +310,8 @@ class RequestPreviewDeploymentHandler:
             target_id=target.id,
             capacity=target.capacity,
         )
-        # A concurrent request with this key may have committed while this
-        # transaction waited for the shared capacity lock. Resolve replay
-        # before checking capacity, since the accepted request already owns it.
+        # A concurrent request may have committed while this transaction waited
+        # for shared capacity. Resolve it before rejecting the already-owned capacity.
         existing = await self._deployments.find_idempotent_request(
             project_id=command.project_id,
             requester_id=self._principal.user_id,

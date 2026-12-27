@@ -108,46 +108,6 @@ class RepositoryProviderContext:
 
 
 @dataclass(frozen=True, slots=True)
-class WorkflowActionRequestAttempt:
-    id: UUID
-    fingerprint: str
-    state: Literal["pending", "completed", "rejected", "uncertain"]
-    run_id: str | None
-    created: bool
-    failure_code: str | None = None
-    failure_kind: Literal["not_found", "conflict", "invalid", "forbidden"] | None = None
-
-
-class WorkflowActionRequestRepository(ABC):
-    @abstractmethod
-    async def reserve_workflow_action(
-        self,
-        *,
-        project_id: UUID,
-        repository_id: UUID,
-        actor_id: UUID,
-        action: str,
-        idempotency_key: str,
-        fingerprint: str,
-    ) -> WorkflowActionRequestAttempt: ...
-
-    @abstractmethod
-    async def complete_workflow_action(self, *, request_id: UUID, run_id: str | None) -> bool: ...
-
-    @abstractmethod
-    async def reject_workflow_action(
-        self,
-        *,
-        request_id: UUID,
-        failure_code: str,
-        failure_kind: Literal["not_found", "conflict", "invalid", "forbidden"],
-    ) -> bool: ...
-
-    @abstractmethod
-    async def mark_workflow_action_uncertain(self, *, request_id: UUID) -> bool: ...
-
-
-@dataclass(frozen=True, slots=True)
 class RepositoryProviderAccess:
     slug: str
     installation: GitHubInstallation
@@ -485,10 +445,6 @@ class GitHubDeliveryProvider(Protocol):
         branch: str,
         inputs: dict[str, str],
     ) -> str | None: ...
-
-    async def retry_workflow(
-        self, credential: GitHubInstallation, repository: str, run_id: str
-    ) -> None: ...
 
     async def cancel_workflow(
         self, credential: GitHubInstallation, repository: str, run_id: str

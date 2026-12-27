@@ -383,35 +383,14 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
             facts,
             lambda reason: self._denied(reason),
         )
-        if isinstance(operation, ListRepositoriesQuery):
+        if isinstance(
+            operation, (ListRepositoriesQuery, ListServicesQuery, GetProjectSummaryQuery)
+        ):
             if decision.visibility is None:
                 raise AuthorizationDenied()
             return cast(
                 Command[ResultT] | Query[ResultT],
-                ListRepositoriesQuery(
-                    project_id=operation.project_id,
-                    visibility=decision.visibility,
-                ),
-            )
-        if isinstance(operation, ListServicesQuery):
-            if decision.visibility is None:
-                raise AuthorizationDenied()
-            return cast(
-                Command[ResultT] | Query[ResultT],
-                ListServicesQuery(
-                    project_id=operation.project_id,
-                    visibility=decision.visibility,
-                ),
-            )
-        if isinstance(operation, GetProjectSummaryQuery):
-            if decision.visibility is None:
-                raise AuthorizationDenied()
-            return cast(
-                Command[ResultT] | Query[ResultT],
-                GetProjectSummaryQuery(
-                    project_id=operation.project_id,
-                    visibility=decision.visibility,
-                ),
+                operation.model_copy(update={"visibility": decision.visibility}),
             )
         return operation
 

@@ -44,8 +44,9 @@ The repository returns locked project, environment, and capacity facts as `Resou
 domain checks scope, lease, and capacity while the locks remain held. The handler rechecks
 idempotency after the quota lock, then coordinates persistence of the resource, operation,
 reservation, idempotency record, and outbox message in the same transaction. Matching retries
-return the original operation; mismatched request fingerprints fail. Worker claims, completion,
-cancellation, retry eligibility, and lifecycle changes use separate short transactions.
+return the original operation; mismatched requests are rejected by comparing the persisted
+resource specification and lease duration. Worker claims, completion, cancellation, retry
+eligibility, and lifecycle changes use separate short transactions.
 
 ## Resource lifecycle
 

@@ -188,9 +188,9 @@ def test_idempotency_cannot_pair_a_project_resource_with_another_resource_operat
             connection.execute(
                 text(
                     "INSERT INTO idempotency_records (id, user_id, project_id, route, key, "
-                    "request_hash, resource_id, operation_id, created_at) VALUES "
+                    "resource_id, operation_id, created_at) VALUES "
                     "(:id, :user_id, :project_id, '/api/v1/resources', 'idempotency-key', "
-                    "'request-hash', :resource_id, :operation_id, :created_at)"
+                    ":resource_id, :operation_id, :created_at)"
                 ),
                 {
                     "id": uuid4(),

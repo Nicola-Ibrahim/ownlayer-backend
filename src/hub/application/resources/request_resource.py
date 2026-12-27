@@ -14,7 +14,6 @@ from hub.application.interfaces.resources import (
 )
 from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog, VirtualMachineOption
-from hub.application.resources.idempotency import request_fingerprint
 from hub.application.shared.errors import HubApplicationError, resource_not_found
 from hub.domain.errors import (
     LeaseViolation,
@@ -91,7 +90,6 @@ class RequestResourceHandler:
         actor_id = self.principal.user_id
         idempotency_key = IdempotencyKey(command.idempotency_key)
         request = command.request
-        request_hash = request_fingerprint(request)
         replay = await self.repository.replay_request(
             project_id=command.project_id,
             actor_id=actor_id,
@@ -99,7 +97,7 @@ class RequestResourceHandler:
             key=idempotency_key,
         )
         if replay is not None:
-            return self._accepted_replay(replay, request_hash)
+            return self._accepted_replay(replay, request)
         option = self.catalog.require_option(
             template_id=request.template_id,
             version=request.version,
@@ -193,7 +191,7 @@ class RequestResourceHandler:
             key=idempotency_key,
         )
         if replay is not None:
-            return self._accepted_replay(replay, request_hash)
+            return self._accepted_replay(replay, request)
         try:
             resource = admission.require_admissible(resource)
         except ResourceScopeMismatch as error:
@@ -235,7 +233,6 @@ class RequestResourceHandler:
             operation_id=operation.id,
             route=RESOURCE_REQUEST_ROUTE,
             key=idempotency_key,
-            request_hash=request_hash,
         )
         await self.outbox.schedule(
             ResourceOperationRequested(operation.id), available_at=admission.accepted_at
@@ -248,19 +245,32 @@ class RequestResourceHandler:
 
     @staticmethod
     def _accepted_replay(
-        replay: ResourceRequestReplay, request_hash: str
+        replay: ResourceRequestReplay, request: ResourceRequestInput
     ) -> AcceptedResourceRequest:
-        if replay.request_hash != request_hash:
+        resource = replay.resource
+        if resource is None:
+            raise resource_not_found()
+        matches = (
+            resource.environment_id == request.environment_id
+            and resource.name == ResourceName(request.display_name)
+            and resource.specification.template_id == request.template_id
+            and resource.specification.version == request.version
+            and resource.specification.target_id == request.target_id
+            and resource.specification.size_id == request.size_id
+            and int((resource.lease.expires_at - resource.lease.created_at).total_seconds())
+            == request.ttl_seconds
+        )
+        if not matches:
             raise HubApplicationError(
                 "idempotency_conflict",
                 "Idempotency key was already used for a different request",
                 kind="conflict",
             )
         operation = replay.operation
-        if operation is None or operation.resource_id != replay.resource_id:
+        if operation is None or operation.resource_id != resource.id:
             raise resource_not_found()
         return AcceptedResourceRequest(
-            resource_id=replay.resource_id,
+            resource_id=resource.id,
             operation_id=operation.id,
             status=operation.status,
             replayed=True,

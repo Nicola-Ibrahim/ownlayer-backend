@@ -145,9 +145,8 @@ operation identity and marks `replayed`; reusing the key with a different reques
 `409` with code `idempotency_conflict`. A new key represents a new command. The key must be
 1–128 characters from `A-Z`, `a-z`, digits, `.`, `_`, `:`, or `-`.
 
-Resource requests, build requests and retries, managed deployment requests and promotions, and
-provider workflow dispatch, retry, and cancel commands use idempotency keys. See each operation
-in OpenAPI for the exact required header.
+Resource requests, build requests and retries, and managed deployment requests and promotions use
+idempotency keys. See each operation in OpenAPI for the exact required header.
 
 ## Asynchronous operations and SSE
 

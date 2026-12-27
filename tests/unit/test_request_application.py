@@ -45,7 +45,6 @@ from hub.application.resources.get_resource_operation import (
     GetResourceOperationQuery,
     GetResourceOperationResult,
 )
-from hub.application.resources.idempotency import request_fingerprint
 from hub.application.resources.list_resources import (
     ListResourcesHandler,
     ListResourcesQuery,
@@ -64,8 +63,8 @@ from hub.domain.projects.project import Project, ProjectName
 from hub.domain.resources.capacity import Capacity, ProjectQuotaConfiguration, ResourceAdmission
 from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
-from hub.domain.resources.resource import ResourceName
-from hub.domain.resources.specification import VirtualMachineSpecification
+from hub.domain.resources.resource import Resource, ResourceName
+from hub.domain.resources.specification import DatabaseSpecification, VirtualMachineSpecification
 from hub.domain.resources.target import (
     InfrastructureProvider,
     InfrastructureTarget,
@@ -106,6 +105,7 @@ class FakePlatformLedgerRepository:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
         self.replay: ResourceOperation | None = None
+        self.replay_resource: Resource | None = None
         self.replay_after_admission = False
         self.replay_calls = 0
         self.replay_hash_mismatch = False
@@ -179,12 +179,12 @@ class FakePlatformLedgerRepository:
             return None
         if self.replay is None:
             return None
-        replay_hash = "different-request"
-        if not self.replay_hash_mismatch:
-            replay_hash = request_fingerprint(_command())
+        resource = self.replay_resource or _replay_resource(
+            self.replay.resource_id,
+            _command(display_name="other-db") if self.replay_hash_mismatch else _command(),
+        )
         return ResourceRequestReplay(
-            request_hash=replay_hash,
-            resource_id=self.replay.resource_id,
+            resource=resource,
             operation=None if self.replay_operation_missing else self.replay,
         )
 
@@ -215,9 +215,7 @@ class FakePlatformLedgerRepository:
     async def reserve_capacity(self, resource):
         self.calls.append(("reserve_capacity", resource))
 
-    async def record_idempotent_request(
-        self, *, actor_id, resource, operation_id, route, key, request_hash
-    ):
+    async def record_idempotent_request(self, *, actor_id, resource, operation_id, route, key):
         self.calls.append(
             (
                 "record_idempotent_request",
@@ -226,7 +224,6 @@ class FakePlatformLedgerRepository:
                 operation_id,
                 route,
                 key,
-                request_hash,
             )
         )
 
@@ -299,6 +296,29 @@ def _command(**overrides) -> ResourceRequestInput:
     }
     values.update(overrides)
     return ResourceRequestInput(**values)
+
+
+def _replay_resource(resource_id, request: ResourceRequestInput) -> Resource:
+    return Resource.request(
+        resource_id=resource_id,
+        project_id=PROJECT_ID,
+        environment_id=request.environment_id,
+        owner_id=USER_ID,
+        installation_id=INSTALLATION_ID,
+        name=ResourceName(request.display_name),
+        specification=DatabaseSpecification(
+            request.template_id,
+            request.version,
+            request.target_id,
+            request.size_id,
+            250,
+            512 * 1024 * 1024,
+            1024 * 1024 * 1024,
+        ),
+        now=NOW,
+        ttl_seconds=request.ttl_seconds,
+        max_lifetime_seconds=max(request.ttl_seconds, 3600),
+    )
 
 
 class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
@@ -573,13 +593,6 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         for key, command in invalid:
             with self.subTest(key=key), self.assertRaises(DomainError):
                 IdempotencyKey(key) if key == "bad key" else ResourceName(command.display_name)
-
-    def test_request_fingerprint_preserves_the_persisted_json_encoding(self) -> None:
-        self.assertEqual(
-            request_fingerprint(_command()),
-            "d90a995e23348a9c0a94209f182df8201ef9d7e9b138c9e3bc5a9f78a024beb1",
-        )
-        self.assertEqual(request_fingerprint(_command()), request_fingerprint(_command()))
 
     async def test_default_catalog_is_unavailable_and_never_accepts_request(self) -> None:
         repository = FakePlatformLedgerRepository()
@@ -859,6 +872,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         )
         repository = FakePlatformLedgerRepository()
         repository.replay = original
+        repository.replay_resource = _replay_resource(original.resource_id, _command())
         service = _request_handler(repository, ApprovedResourceCatalog())
 
         result = await service.execute(
@@ -889,6 +903,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         )
         repository = FakePlatformLedgerRepository()
         repository.replay = original
+        repository.replay_resource = _replay_resource(original.resource_id, _command())
         repository.replay_after_admission = True
         service = _request_handler(
             repository,
@@ -952,6 +967,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
             generation=1,
             now=NOW,
         )
+        repository.replay_resource = _replay_resource(repository.replay.resource_id, _command())
         repository.replay_operation_missing = True
         service = _request_handler(repository, ApprovedResourceCatalog())
 

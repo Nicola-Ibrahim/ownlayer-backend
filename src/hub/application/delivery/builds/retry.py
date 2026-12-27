@@ -56,19 +56,6 @@ class RetryBuildHandler:
         self._principal = principal
 
     async def execute(self, command: RetryBuildCommand) -> BuildRetried:
-        existing = await self._repository.find_retry_request(
-            project_id=command.project_id,
-            build_id=command.build_id,
-            requester_id=self._principal.user_id,
-            key=command.idempotency_key,
-        )
-        if existing is not None:
-            return BuildRetried(
-                build_id=command.build_id,
-                status=BuildStatus.QUEUED,
-                generation=existing.generation,
-                replayed=True,
-            )
         build = await self._repository.get_in_project_for_update(
             project_id=command.project_id, build_id=command.build_id
         )
@@ -81,12 +68,7 @@ class RetryBuildHandler:
             key=command.idempotency_key,
         )
         if existing is not None:
-            return BuildRetried(
-                build_id=command.build_id,
-                status=BuildStatus.QUEUED,
-                generation=existing.generation,
-                replayed=True,
-            )
+            return self._accepted_replay(command.build_id, existing.generation)
         if build.execution_strategy is BuildExecutionStrategy.HUB_MANAGED:
             target = self._catalog.require_target(build.target_id)
             capacity = await self._repository.lock_build_capacity(
@@ -130,12 +112,7 @@ class RetryBuildHandler:
                 "build_changed", "Build state changed; retry the operation", kind="conflict"
             )
         if retry_attempt.replayed:
-            return BuildRetried(
-                build_id=command.build_id,
-                status=BuildStatus.QUEUED,
-                generation=retry_attempt.generation,
-                replayed=True,
-            )
+            return self._accepted_replay(command.build_id, retry_attempt.generation)
         if retry_environment is not None and not await self._environments.save(retry_environment):
             raise HubApplicationError(
                 "environment_changed",
@@ -151,4 +128,13 @@ class RetryBuildHandler:
             status=retried.status,
             generation=retried.generation,
             replayed=False,
+        )
+
+    @staticmethod
+    def _accepted_replay(build_id: UUID, generation: int) -> BuildRetried:
+        return BuildRetried(
+            build_id=build_id,
+            status=BuildStatus.QUEUED,
+            generation=generation,
+            replayed=True,
         )

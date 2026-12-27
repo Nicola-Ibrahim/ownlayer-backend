@@ -622,3 +622,8 @@ def test_initial_migration_is_a_single_explicit_snapshot():
     assert 'op.drop_column("build_retry_requests", "request_fingerprint")' in retry_requests
     assert 'op.drop_column("builds", "request_fingerprint")' in retry_requests
     assert 'op.drop_column("deployments", "request_fingerprint")' not in retry_requests
+    final = migrations["20261227_remove_workflow_actions_and_resource_hash.py"]
+    assert 'down_revision: str | Sequence[str] | None = "20261226_simplify_fingerprints"' in final
+    assert 'op.drop_table("workflow_action_requests")' in final
+    assert 'op.drop_column("idempotency_records", "request_hash")' in final
+    assert "pending or uncertain standalone workflow actions" in final
