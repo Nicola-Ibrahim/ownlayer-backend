@@ -20,9 +20,11 @@ from test_foundation_postgres import (
 
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
+from hub.application.resources.expiration import ExpireResourceLeasesHandler
 from hub.application.resources.provisioning import (
     ResourceWorkerHandler,
 )
+from hub.application.resources.reconciliation import ReconcileResourceProvidersHandler
 from hub.domain.resources.operation import OperationRetryPolicy
 from hub.infra.persistence.execution.effect_guards import PostgresResourceEffectGuard
 from hub.infra.persistence.execution.provisioning import SQLAlchemyProvisioningQueue
@@ -168,7 +170,6 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 queue,
                 {"local": provider},
                 PostgresResourceEffectGuard(database),
-                installation,
                 OperationRetryPolicy(),
                 SecureDatabaseCredentialGenerator(),
             )
@@ -189,11 +190,10 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 restarted_queue,
                 {"local": provider},
                 PostgresResourceEffectGuard(database),
-                installation,
                 OperationRetryPolicy(),
                 SecureDatabaseCredentialGenerator(),
             )
-            assert asyncio.run(restarted.tick())
+            assert asyncio.run(restarted.process())
             resource_response = client.get(
                 f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
             )
@@ -215,8 +215,12 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             assert asyncio.run(provider.provision(job)).host == endpoint.host
             # Docker may reassign an ephemeral host port on restart. Reconciliation
             # must persist its new observed endpoint before returning connection info.
-            asyncio.run(restarted.reconcile())
-            assert asyncio.run(restarted.tick())
+            asyncio.run(
+                ReconcileResourceProvidersHandler(
+                    restarted_queue, {"local": provider}, installation
+                ).execute()
+            )
+            assert asyncio.run(restarted.process())
             connection = client.post(
                 f"/api/v1/projects/{project['project_id']}/resources/{resource_id}/connection",
                 headers=headers,
@@ -292,8 +296,8 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 with Session(postgres_engine) as session, session.begin():
                     row = session.get(Resource, resource_id)
                     row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
-                assert asyncio.run(restarted.expire_resources()) == 1
-                assert asyncio.run(restarted.tick())
+                assert asyncio.run(ExpireResourceLeasesHandler(restarted_queue).execute()) == 1
+                assert asyncio.run(restarted.process())
             deletion = client.delete(
                 f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
             )
@@ -306,7 +310,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 == deletion.json()
             )
             if cleanup_reason == "explicit":
-                assert asyncio.run(restarted.tick())
+                assert asyncio.run(restarted.process())
             resource_response = client.get(
                 f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
             )

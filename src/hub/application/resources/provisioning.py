@@ -32,14 +32,12 @@ class ResourceWorkerHandler:
         queue: ProvisioningQueue,
         providers: Mapping[str, DatabaseProvider | ComputeProvider],
         guard: Callable[[UUID], AbstractAsyncContextManager[bool]],
-        installation_id: UUID,
         retry_policy: OperationRetryPolicy,
         credential_generator: DatabaseCredentialGenerator,
     ) -> None:
         self.queue = queue
         self.providers = providers
         self.guard = guard
-        self.installation_id = installation_id
         self.retry_policy = retry_policy
         self.credential_generator = credential_generator
 
@@ -555,77 +553,3 @@ class ResourceWorkerHandler:
                 environments=environments,
             ):
                 return
-
-    async def tick(self) -> bool:
-        """Claim any due operation; retained for recovery and focused tests."""
-        return await self.process()
-
-    async def reconcile(self) -> None:
-        """Observe managed provider objects, then reconcile them against the ledger."""
-        for target_id, provider in self.providers.items():
-            provider_resource_ids = await provider.discover(self.installation_id)
-            await self.queue.record_provider_orphans(provider_resource_ids)
-            for candidate in await self.queue.reconciliation_candidates(
-                target_id=target_id,
-                resource_ids=provider_resource_ids,
-            ):
-                resource = candidate.resource.reopen_cleanup()
-                deletion_update: ResourceOperation | None = None
-                deletion_enqueue = False
-                reconciliation_update: ResourceOperation | None = None
-                reconciliation_enqueue = False
-                if candidate.provider_present and resource != candidate.resource:
-                    resource, deletion_update, deletion_enqueue = (
-                        resource.request_deletion_operation(
-                            (
-                                candidate.deletion_operation
-                                if candidate.deletion_operation is not None
-                                and candidate.deletion_operation.resource_generation
-                                == resource.generation
-                                else None
-                            ),
-                            operation_id=uuid4(),
-                            now=candidate.observed_at,
-                            reason=DeletionReason.REQUESTED,
-                        )
-                    )
-                elif resource.can_reconcile:
-                    reconciliation_update = resource.request_reconciliation(
-                        candidate.reconciliation_operation,
-                        operation_id=uuid4(),
-                        now=candidate.observed_at,
-                    )
-                    reconciliation_enqueue = reconciliation_update is not None
-                if resource == candidate.resource and reconciliation_update is None:
-                    continue
-                await self.queue.persist_reconciliation(
-                    expected=candidate,
-                    resource=resource,
-                    deletion_operation_update=deletion_update,
-                    deletion_enqueue=deletion_enqueue,
-                    reconciliation_operation_update=reconciliation_update,
-                    reconciliation_enqueue=reconciliation_enqueue,
-                )
-
-    async def expire_resources(self) -> int:
-        """Apply lease expiry through Resource behavior and persist each transition."""
-        expired = 0
-        for candidate in await self.queue.find_expired_resources():
-            resource = candidate.resource
-            if not resource.lease_expired(candidate.observed_at):
-                continue
-            deleting, operation, enqueue = resource.request_deletion_operation(
-                candidate.deletion_operation,
-                operation_id=uuid4(),
-                now=candidate.observed_at,
-                reason=DeletionReason.EXPIRED,
-            )
-            if await self.queue.schedule_deletion(
-                expected_revision=resource.revision,
-                expected_operation=candidate.deletion_operation,
-                resource=deleting,
-                operation=operation,
-                enqueue=enqueue,
-            ):
-                expired += 1
-        return expired

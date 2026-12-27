@@ -45,6 +45,7 @@ from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import Resource, ResourceName
 from hub.domain.resources.specification import DatabaseSpecification
+from hub.infra.persistence.models.project import ProjectMembershipRow
 from hub.infra.persistence.models.resources import (
     IdempotencyRecord,
     Operation,
@@ -244,12 +245,16 @@ async def accept_lifecycle(repository, scheduler, user_id, project_id, lifecycle
     await repository.add_resource(accepted_lifecycle)
     await repository.add_operation(operation, created_at=admission.accepted_at)
     await repository.reserve_capacity(accepted_lifecycle)
+    requested_ttl_seconds = int(
+        (accepted_lifecycle.lease.expires_at - accepted_lifecycle.lease.created_at).total_seconds()
+    )
     await repository.record_idempotent_request(
         actor_id=user_id,
         resource=accepted_lifecycle,
         operation_id=operation.id,
         route=RESOURCE_REQUEST_ROUTE,
         key=key,
+        requested_ttl_seconds=requested_ttl_seconds,
     )
     await scheduler.schedule(
         ResourceOperationRequested(operation.id), available_at=admission.accepted_at
@@ -281,6 +286,16 @@ def test_project_pagination_counts_projects_with_multiple_environments(postgres_
                 ),
             )
         )
+        with Session(postgres_engine) as session, session.begin():
+            session.add_all(
+                ProjectMembershipRow(
+                    user_id=user_id,
+                    project_id=project.project_id,
+                    organization_id=organization_id,
+                    role="developer",
+                )
+                for project in (first, second)
+            )
 
         async def list_page(after):
             async with AsyncSession(database) as session:

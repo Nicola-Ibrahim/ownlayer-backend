@@ -45,7 +45,14 @@ class ManageProjectMembershipHandler:
         state = await self.repository.membership_state(
             user_id=command.user_id,
             project_id=command.project_id,
+            actor_id=self.principal.user_id,
         )
+        if state.actor_is_active_admin is not True:
+            raise HubApplicationError(
+                "membership_change_forbidden",
+                "An active project administrator is required",
+                kind="forbidden",
+            )
         if not state.active_user:
             raise HubApplicationError(
                 "membership_target_not_found",

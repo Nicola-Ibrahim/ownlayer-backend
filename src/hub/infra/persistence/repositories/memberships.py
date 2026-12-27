@@ -120,11 +120,14 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository, ListPro
             ProjectMembership(row.user_id, row.project_id, ProjectRole(row.role)) for row in rows
         )
 
-    async def membership_state(self, *, user_id: UUID, project_id: UUID) -> ProjectMembershipState:
-        await self._identity_users.lock_user_ids((user_id,))
+    async def membership_state(
+        self, *, user_id: UUID, project_id: UUID, actor_id: UUID | None = None
+    ) -> ProjectMembershipState:
+        locked_user_ids = tuple(sorted({user_id, actor_id} if actor_id is not None else {user_id}))
+        await self._identity_users.lock_user_ids(locked_user_ids)
         if not await self.lock_project_membership_admin_scope(project_id):
             return ProjectMembershipState(False, None, 0)
-        active_users = await self._identity_users.active_user_ids((user_id,))
+        active_users = await self._identity_users.active_user_ids(locked_user_ids)
         row = await self._session.get(
             ProjectMembershipRow, (user_id, project_id), with_for_update=True
         )
@@ -133,10 +136,30 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository, ListPro
             if row is not None
             else None
         )
+        actor_is_active_admin = None
+        if actor_id is not None:
+            actor_role = await self._session.scalar(
+                select(ProjectMembershipRow.role)
+                .join(ProjectRow, ProjectRow.id == ProjectMembershipRow.project_id)
+                .join(
+                    OrganizationMembershipRow,
+                    (OrganizationMembershipRow.organization_id == ProjectRow.organization_id)
+                    & (OrganizationMembershipRow.user_id == ProjectMembershipRow.user_id),
+                )
+                .where(
+                    ProjectMembershipRow.user_id == actor_id,
+                    ProjectMembershipRow.project_id == project_id,
+                    OrganizationMembershipRow.active.is_(True),
+                )
+            )
+            actor_is_active_admin = (
+                actor_id in active_users and actor_role == ProjectRole.ADMIN.value
+            )
         return ProjectMembershipState(
             active_user=user_id in active_users,
             membership=membership,
             active_admin_count=await self._active_admin_count(project_id),
+            actor_is_active_admin=actor_is_active_admin,
         )
 
     async def save_membership(self, membership: ProjectMembership) -> None:

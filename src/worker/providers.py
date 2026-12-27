@@ -61,9 +61,11 @@ from hub.application.interfaces.source_control import (
     GitHubSourceProvider,
 )
 from hub.application.interfaces.source_preparation import SourcePreparationExecutionQueue
+from hub.application.resources.expiration import ExpireResourceLeasesHandler
 from hub.application.resources.provisioning import (
     ResourceWorkerHandler,
 )
+from hub.application.resources.reconciliation import ReconcileResourceProvidersHandler
 from hub.application.resources.recovery import RecoverResourceOperationsHandler
 from hub.application.source_control.source.process import ProcessSourcePreparationHandler
 from hub.application.source_control.source.recovery import RecoverSourcePreparationsHandler
@@ -604,22 +606,45 @@ class ApplicationWorkerProvider(Provider):
         queue: ProvisioningQueue | None,
         providers: dict[str, DatabaseProvider | ComputeProvider],
         engine: AsyncEngine,
-        settings: BackendSettings,
         retry_policy: OperationRetryPolicy,
         credential_generator: DatabaseCredentialGenerator,
     ) -> ResourceWorkerHandler | None:
         if queue is None or not providers:
             return None
-        if settings.installation_id is None:
-            raise RuntimeError("Enabled resource provisioning requires a platform installation ID")
         return ResourceWorkerHandler(
             queue,
             providers,
             PostgresResourceEffectGuard(engine),
-            settings.installation_id,
             retry_policy,
             credential_generator,
         )
+
+    @provide(scope=Scope.REQUEST)
+    def resource_reconciliation_handler(
+        self,
+        queue: ProvisioningQueue | None,
+        providers: dict[str, DatabaseProvider | ComputeProvider],
+        settings: BackendSettings,
+    ) -> ReconcileResourceProvidersHandler | None:
+        if queue is None or not providers:
+            return None
+        if settings.installation_id is None:
+            raise RuntimeError("Enabled resource provisioning requires a platform installation ID")
+        return ReconcileResourceProvidersHandler(
+            queue,
+            providers,
+            settings.installation_id,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def resource_expiration_handler(
+        self,
+        queue: ProvisioningQueue | None,
+        providers: dict[str, DatabaseProvider | ComputeProvider],
+    ) -> ExpireResourceLeasesHandler | None:
+        if queue is None or not providers:
+            return None
+        return ExpireResourceLeasesHandler(queue)
 
 
 class WorkerExecutionProvider(Provider):

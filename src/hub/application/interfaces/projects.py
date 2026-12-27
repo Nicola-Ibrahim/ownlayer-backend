@@ -48,7 +48,7 @@ class ProjectMembershipRepository(ABC):
 
     @abstractmethod
     async def membership_state(
-        self, *, user_id: UUID, project_id: UUID
+        self, *, user_id: UUID, project_id: UUID, actor_id: UUID | None = None
     ) -> ProjectMembershipState: ...
 
     @abstractmethod

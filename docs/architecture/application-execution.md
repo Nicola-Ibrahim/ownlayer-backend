@@ -26,9 +26,10 @@ sequenceDiagram
     F->>C: Close ACTION scope
 ```
 
-Handlers orchestrate domain objects and repositories persist them. The Facade owns authorization
-and transaction completion; Modules only register dependencies. Handlers and repositories do not
-receive a Unit of Work or session.
+Handlers orchestrate domain objects and repositories persist them. The Facade owns OPA policy
+evaluation and transaction completion; project membership mutations additionally check the actor's
+current role under the project lock. Modules only register dependencies. Handlers and repositories
+do not receive a Unit of Work or session.
 
 ## Query execution
 

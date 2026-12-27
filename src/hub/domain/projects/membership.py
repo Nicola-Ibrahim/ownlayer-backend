@@ -41,6 +41,7 @@ class ProjectMembershipState:
     active_user: bool
     membership: ProjectMembership | None
     active_admin_count: int
+    actor_is_active_admin: bool | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -49,6 +50,10 @@ class ProjectMembershipState:
             or isinstance(self.active_admin_count, bool)
             or not isinstance(self.active_admin_count, int)
             or self.active_admin_count < 0
+            or (
+                self.actor_is_active_admin is not None
+                and not isinstance(self.actor_is_active_admin, bool)
+            )
         ):
             raise DomainError("Active administrator count must be a non-negative integer.")
 

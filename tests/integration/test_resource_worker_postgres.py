@@ -21,6 +21,7 @@ from hub.application.interfaces.provisioning import (
 )
 from hub.application.messages.resources import RESOURCE_OPERATION
 from hub.application.resources.delete_resource import DeleteResourceCommand, DeleteResourceHandler
+from hub.application.resources.expiration import ExpireResourceLeasesHandler
 from hub.application.resources.provisioning import ResourceWorkerHandler
 from hub.domain.resources.operation import OperationRetryPolicy
 from hub.domain.resources.resource import ResourceEndpoint
@@ -65,7 +66,6 @@ def claim(queue, operation_id=None):
         queue,
         {},
         unused_guard,
-        queue.installation_id,
         OperationRetryPolicy(),
         SecureDatabaseCredentialGenerator(),
     )
@@ -373,7 +373,6 @@ def test_stale_failure_cannot_overwrite_new_generation_or_clear_uncertainty(post
             queue,
             {},
             PostgresResourceEffectGuard(database),
-            installation_id,
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
@@ -398,7 +397,6 @@ def test_retry_schedule_and_outbox_wakeup_commit_together(postgres_engine):
             queue,
             {},
             PostgresResourceEffectGuard(database),
-            installation_id,
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
@@ -427,7 +425,6 @@ def test_ready_transition_persists_the_domain_endpoint(postgres_engine):
             queue,
             {},
             PostgresResourceEffectGuard(database),
-            installation_id,
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
@@ -510,7 +507,6 @@ def test_late_provision_completion_cannot_override_delete_intent(postgres_engine
             queue,
             {},
             PostgresResourceEffectGuard(database),
-            installation_id,
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
@@ -646,7 +642,6 @@ def test_renewal_changes_lease_revision_but_does_not_fence_provision_generation(
             queue,
             {},
             PostgresResourceEffectGuard(database),
-            installation_id,
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
@@ -672,7 +667,6 @@ def test_expiry_after_claim_is_cancelled_by_worker_application_before_provider_e
             queue,
             {},
             PostgresResourceEffectGuard(database),
-            installation_id,
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
@@ -741,7 +735,6 @@ def test_delete_releases_reservation_only_after_confirmed_absence_and_unknown_re
             queue,
             {},
             PostgresResourceEffectGuard(database),
-            installation_id,
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
@@ -790,7 +783,6 @@ def test_delete_atomically_cancels_unstarted_provision_when_provider_confirms_ab
             queue,
             {},
             PostgresResourceEffectGuard(database),
-            installation_id,
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
@@ -839,15 +831,7 @@ def test_expiry_sweep_tracks_expired_resources_and_orphans_without_false_orphan(
     database, queue = queue_for(postgres_engine, installation_id)
     orphan_id = uuid4()
     try:
-        worker = ResourceWorkerHandler(
-            queue,
-            {},
-            PostgresResourceEffectGuard(database),
-            installation_id,
-            OperationRetryPolicy(),
-            SecureDatabaseCredentialGenerator(),
-        )
-        asyncio.run(worker.expire_resources())
+        asyncio.run(ExpireResourceLeasesHandler(queue).execute())
         asyncio.run(queue.record_provider_orphans((resource_id, orphan_id)))
         with Session(postgres_engine) as session:
             resource = session.get(Resource, resource_id)

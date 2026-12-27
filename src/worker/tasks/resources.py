@@ -11,7 +11,9 @@ from hub.application.messages.resources import (
     RESOURCE_OPERATION_RECOVERY,
     RESOURCE_PROVIDER_RECONCILIATION,
 )
+from hub.application.resources.expiration import ExpireResourceLeasesHandler
 from hub.application.resources.provisioning import ResourceWorkerHandler
+from hub.application.resources.reconciliation import ReconcileResourceProvidersHandler
 from hub.application.resources.recovery import RecoverResourceOperationsHandler
 from worker.brokers import application_broker as broker
 from worker.settings import TaskiqSettings
@@ -51,9 +53,11 @@ async def recover_resource_operations(
     delay=5,
 )
 @inject(patch_module=True)
-async def reconcile_provider_state(worker: FromDishka[ResourceWorkerHandler | None]) -> None:
-    if worker is not None:
-        await worker.reconcile()
+async def reconcile_provider_state(
+    handler: FromDishka[ReconcileResourceProvidersHandler | None],
+) -> None:
+    if handler is not None:
+        await handler.execute()
 
 
 @broker.task(
@@ -64,6 +68,9 @@ async def reconcile_provider_state(worker: FromDishka[ResourceWorkerHandler | No
     delay=5,
 )
 @inject(patch_module=True)
-async def sweep_expired_resources(worker: FromDishka[ResourceWorkerHandler | None]) -> None:
-    if worker is not None:
-        await worker.expire_resources()
+async def sweep_expired_resources(
+    handler: FromDishka[ExpireResourceLeasesHandler | None],
+) -> int:
+    if handler is None:
+        return 0
+    return await handler.execute()

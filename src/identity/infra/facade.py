@@ -20,6 +20,7 @@ from identity.application.interfaces.sessions import SessionRepository
 from identity.application.sessions.recover_csrf import RecoverCsrfCommand
 from identity.contracts import (
     AuthenticatedPrincipal,
+    IdentityAuthenticationRejected,
     IdentityServiceUnavailable,
     IdentitySessionAuthority,
 )
@@ -48,6 +49,7 @@ _EXPECTED_ERRORS = (
     AuthenticationRejected,
     SessionAuthenticationRejected,
     IdentityValidationError,
+    IdentityAuthenticationRejected,
     IdentityServiceUnavailable,
     DatabaseFailure,
     AuthorizationDenied,
@@ -194,6 +196,10 @@ class IdentityFacade(IdentityFacadeContract):
             unavailable = IdentityServiceUnavailable()
             unavailable.__cause__ = error
             return Result.fail(unavailable)
+        except IdentityAuthenticationRejected as error:
+            rejected = SessionAuthenticationRejected()
+            rejected.__cause__ = error
+            return Result.fail(rejected)
         except _EXPECTED_ERRORS as error:
             return Result.fail(error)
 

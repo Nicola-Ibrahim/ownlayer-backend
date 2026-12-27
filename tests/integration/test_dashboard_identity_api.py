@@ -210,11 +210,12 @@ def test_concurrent_admin_demotion_retains_one_active_project_admin(postgres_eng
         route = f"/api/v1/projects/{project_id}/members"
 
         def demote(client, headers, user_id):
-            return client.put(
+            response = client.put(
                 f"{route}/{user_id}",
                 headers=headers,
                 json={"role": "developer"},
-            ).status_code
+            )
+            return response.status_code
 
         with ThreadPoolExecutor(max_workers=2) as workers:
             outcomes = list(
@@ -227,7 +228,8 @@ def test_concurrent_admin_demotion_retains_one_active_project_admin(postgres_eng
                 )
             )
 
-    assert sorted(outcomes) == [204, 403]
+    # The losing request can observe revocation (403) or lose its concurrent transaction (409).
+    assert sorted(outcomes) in ([204, 403], [204, 409])
     with Session(postgres_engine) as session:
         active_admins = session.scalars(
             select(ProjectMembershipRow.user_id)

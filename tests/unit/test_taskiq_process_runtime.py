@@ -58,7 +58,9 @@ from hub.application.messages.resources import (
     RESOURCE_PROVIDER_RECONCILIATION,
 )
 from hub.application.messages.source_control import SOURCE_PREPARATION_RECOVERY
+from hub.application.resources.expiration import ExpireResourceLeasesHandler
 from hub.application.resources.provisioning import ResourceWorkerHandler
+from hub.application.resources.reconciliation import ReconcileResourceProvidersHandler
 from hub.application.resources.recovery import RecoverResourceOperationsHandler
 from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
@@ -282,6 +284,8 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
                 RecoverPreviewDeploymentsHandler,
             )
             assert await request_container.get(ResourceWorkerHandler | None) is None
+            assert await request_container.get(ReconcileResourceProvidersHandler | None) is None
+            assert await request_container.get(ExpireResourceLeasesHandler | None) is None
         assert await container.get(ProvisioningQueue | None) is None
         await close_worker(container)
 

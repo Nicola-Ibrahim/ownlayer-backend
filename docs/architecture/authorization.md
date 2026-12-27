@@ -24,6 +24,7 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant O as OPA
     participant M as Mediator
+    participant W as Project membership handler
     H->>F: Load trusted facts
     F->>DB: Query scoped facts
     H->>O: Decide business action
@@ -32,6 +33,11 @@ sequenceDiagram
     else Allowed
         O-->>H: Allow
         H->>M: Dispatch command or query
+        opt Project membership mutation
+            M->>W: Execute command
+            W->>DB: Lock project scope and read current actor role
+            W-->>M: Continue or reject stale admin authority
+        end
     end
 ```
 
@@ -50,7 +56,9 @@ objects do not call OPA.
 
 Missing membership, permission, ownership, or target facts do not grant access. OPA denies by
 default; unavailable or malformed decisions fail closed. Scoped SQL queries still enforce project
-and organization boundaries after an allow.
+and organization boundaries after an allow. Project membership changes also recheck the actor's
+active administrator role while holding the project lock, so a concurrent role change cannot leave
+the command relying on stale OPA facts.
 
 ## Access rules
 
