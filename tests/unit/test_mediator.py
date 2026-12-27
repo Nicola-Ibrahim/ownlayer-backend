@@ -42,19 +42,19 @@ class ExternalNameHandler:
         return "external-read"
 
 
-def test_registry_rejects_duplicates_and_wrong_message_kinds() -> None:
+def test_registry_rejects_duplicates_and_non_message_types() -> None:
     with pytest.raises(RegistrationError, match="more than one"):
-        HandlerRegistry([HandlerRegistration(ChangeNameCommand, ChangeNameHandler, "command")] * 2)
-    with pytest.raises(RegistrationError, match="wrong kind"):
-        HandlerRegistry([HandlerRegistration(ReadNameQuery, ReadNameHandler, "command")])
+        HandlerRegistry([HandlerRegistration(ChangeNameCommand, ChangeNameHandler)] * 2)
+    with pytest.raises(RegistrationError, match="command or query"):
+        HandlerRegistry([HandlerRegistration(str, ReadNameHandler)])  # type: ignore[arg-type]
 
 
 def test_mediator_resolves_only_selected_handler_and_rejects_unknown() -> None:
     selected: list[type[object]] = []
     registry = HandlerRegistry(
         [
-            HandlerRegistration(ChangeNameCommand, ChangeNameHandler, "command"),
-            HandlerRegistration(ReadNameQuery, ReadNameHandler, "query"),
+            HandlerRegistration(ChangeNameCommand, ChangeNameHandler),
+            HandlerRegistration(ReadNameQuery, ReadNameHandler),
         ]
     )
 
@@ -75,16 +75,15 @@ def test_mediator_resolves_only_selected_handler_and_rejects_unknown() -> None:
     asyncio.run(run())
 
 
-def test_registry_exposes_only_external_io_execution_metadata() -> None:
+def test_registry_keeps_external_io_metadata_on_its_registration() -> None:
     registry = HandlerRegistry(
         [
-            HandlerRegistration(ChangeNameCommand, ChangeNameHandler, "command"),
+            HandlerRegistration(ChangeNameCommand, ChangeNameHandler),
             HandlerRegistration(
                 ExternalNameQuery,
                 ExternalNameHandler,
-                "query",
                 external_io=True,
             ),
         ]
     )
-    assert registry.external_io_messages == frozenset({ExternalNameQuery})
+    assert registry.handlers[ExternalNameQuery].external_io

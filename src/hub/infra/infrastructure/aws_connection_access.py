@@ -1,7 +1,6 @@
 """Persist customer AWS connection state in short ACTION transactions."""
 
-from datetime import datetime
-from typing import cast
+from typing import Any, cast
 
 from dishka import AsyncContainer
 
@@ -10,25 +9,26 @@ from hub.application.interfaces.infrastructure import (
     AwsCustomerConnectionRepository,
 )
 from hub.domain.infrastructure.aws_connection import AwsCustomerConnection
+from hub.infra.facade import HubFacade
+from identity.contracts import AuthenticatedPrincipal
 from shared.infra.action import execute_in_action
+from shared.mediator import Command, Query
 
 
 class ActionAwsCustomerConnectionAccess(AwsCustomerConnectionAccess):
-    def __init__(self, container: AsyncContainer) -> None:
+    def __init__(self, container: AsyncContainer, facade: HubFacade) -> None:
         self._container = container
+        self._facade = facade
 
-    async def current_time(self) -> datetime:
-        async def read(action: AsyncContainer) -> datetime:
-            repository = cast(
-                AwsCustomerConnectionRepository,
-                await action.get(AwsCustomerConnectionRepository),
-            )
-            return await repository.current_time()
-
-        return await execute_in_action(self._container, read)
-
-    async def add(self, connection: AwsCustomerConnection) -> bool:
+    async def add(
+        self,
+        connection: AwsCustomerConnection,
+        *,
+        principal: AuthenticatedPrincipal,
+        operation: Command[Any] | Query[Any],
+    ) -> bool:
         async def persist(action: AsyncContainer) -> bool:
+            await self._facade._reauthorize_persistence(action, operation, principal)
             repository = cast(
                 AwsCustomerConnectionRepository,
                 await action.get(AwsCustomerConnectionRepository),

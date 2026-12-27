@@ -9,6 +9,7 @@ from hub.application.interfaces.source_control import (
     GitHubRepositoryProvider,
 )
 from hub.application.shared.errors import HubApplicationError
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -44,10 +45,12 @@ class ConnectRepositoryHandler:
         access: GitHubRepositoryAccess,
         github_repositories: GitHubRepositoryProvider,
         github_authorization: GitHubAuthorizationProvider,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self.access = access
         self.github_repositories = github_repositories
         self.github_authorization = github_authorization
+        self.principal = principal
 
     async def execute(self, command: ConnectRepositoryCommand) -> ConnectRepositoryResult:
         access = await self.access.get_github_connection_access(
@@ -89,6 +92,8 @@ class ConnectRepositoryHandler:
         )
         associated = await self.access.associate_repository(
             candidate,
+            principal=self.principal,
+            operation=command,
             allow_existing=False,
             conflict_message="ConnectedRepository is already connected to this project",
         )

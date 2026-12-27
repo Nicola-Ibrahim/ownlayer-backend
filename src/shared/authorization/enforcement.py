@@ -1,7 +1,8 @@
-"""Common enforcement used by the existing application dispatch boundaries."""
+"""Shared authorization enforcement for application facades."""
 
 from collections.abc import Callable
 from dataclasses import replace
+from uuid import UUID
 
 from shared.authorization.interfaces import AuthorizationDecisionPort, AuthorizationUnavailable
 from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
@@ -45,3 +46,16 @@ async def require_authorized(
     if not decision.allowed:
         raise denied if isinstance(denied, Exception) else denied(decision.reason)
     return decision
+
+
+async def require_internal_authorized(
+    authorizer: AuthorizationDecisionPort,
+    command_or_query: object,
+    denied: Exception | Callable[[str | None], Exception],
+) -> AuthorizationDecision:
+    return await require_authorized(
+        authorizer,
+        command_or_query,
+        AuthorizationRequest(UUID(int=0), "", "system", subject_type="system"),
+        denied,
+    )

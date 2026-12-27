@@ -19,6 +19,7 @@ from hub.application.source_control.source.publish_source_import import (
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
+from identity.contracts import AuthenticatedPrincipal
 
 
 def archive_bytes(files: dict[str, bytes]) -> bytes:
@@ -80,7 +81,10 @@ def test_publish_import_requires_exact_review_and_persists_connected_repository(
         exclude_paths=(".env",),
         archive=archive,
     )
-    handler = PublishSourceImportHandler(access, github, authorization, ZipSourceArchiveInspector())
+    principal = AuthenticatedPrincipal(uuid4(), uuid4())
+    handler = PublishSourceImportHandler(
+        access, github, authorization, ZipSourceArchiveInspector(), principal
+    )
 
     result = asyncio.run(handler.execute(command))
 
@@ -108,7 +112,13 @@ def test_publish_import_requires_review_decision_for_sensitive_files():
         repository_name="sample",
         archive=archive,
     )
-    handler = PublishSourceImportHandler(access, github, AsyncMock(), ZipSourceArchiveInspector())
+    handler = PublishSourceImportHandler(
+        access,
+        github,
+        AsyncMock(),
+        ZipSourceArchiveInspector(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
+    )
 
     with pytest.raises(HubApplicationError) as failure:
         asyncio.run(handler.execute(command))
@@ -141,7 +151,13 @@ def test_publish_import_requires_explicit_acknowledgement_for_provider_workflows
     )
     authorization = AsyncMock()
     authorization.has_repository_write_access.return_value = True
-    handler = PublishSourceImportHandler(access, github, authorization, ZipSourceArchiveInspector())
+    handler = PublishSourceImportHandler(
+        access,
+        github,
+        authorization,
+        ZipSourceArchiveInspector(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
+    )
 
     with pytest.raises(HubApplicationError) as failure:
         asyncio.run(handler.execute(command))
@@ -168,7 +184,13 @@ def test_publish_import_rejects_archive_different_from_review_before_provider_wr
         repository_name="sample",
         archive=archive,
     )
-    handler = PublishSourceImportHandler(access, github, AsyncMock(), ZipSourceArchiveInspector())
+    handler = PublishSourceImportHandler(
+        access,
+        github,
+        AsyncMock(),
+        ZipSourceArchiveInspector(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
+    )
 
     with pytest.raises(HubApplicationError) as failure:
         asyncio.run(handler.execute(command))

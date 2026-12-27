@@ -1,7 +1,7 @@
 """Identity's authenticated, authorized command and query boundary."""
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast, overload
+from typing import TypeVar, cast, overload
 from uuid import UUID
 
 from dishka import AsyncContainer
@@ -32,20 +32,18 @@ from identity.domain.errors import (
     SessionAuthenticationRejected,
 )
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
-from shared.authorization.dispatch import require_authorized
+from shared.authorization.enforcement import require_authorized, require_internal_authorized
 from shared.authorization.interfaces import (
     AuthorizationDecisionPort,
     AuthorizationDenied,
     AuthorizationUnavailable,
 )
-from shared.authorization.models import AuthorizationRequest
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
 from shared.infra.action import execute_in_action
 from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.result import Result
 
 ResultT = TypeVar("ResultT")
-_SYSTEM_SUBJECT = UUID(int=0)
 _EXPECTED_ERRORS = (
     AuthenticationRejected,
     SessionAuthenticationRejected,
@@ -117,7 +115,7 @@ class IdentityFacade(IdentityFacadeContract):
                 csrf_required=False,
                 lock_session=True,
             )
-            result = await self._dispatch(RecoverCsrfCommand(), credentials=recovery_credentials)
+            result = await self._execute(RecoverCsrfCommand(), credentials=recovery_credentials)
             return result.on_match(
                 lambda value: Result.ok(value.token),
                 lambda failure: Result.fail(failure.error, details=failure.details),
@@ -132,16 +130,16 @@ class IdentityFacade(IdentityFacadeContract):
     async def execute(self, command: Command[ResultT]) -> Result[ResultT]: ...
 
     async def execute(self, command: Command[ResultT]) -> Result[ResultT]:
-        return await self._dispatch(command)
+        return await self._execute(command)
 
     async def execute_internal(self, command: Command[ResultT]) -> Result[ResultT]:
         """Trusted administrative entry point, omitted from the public Identity contract."""
-        return await self._dispatch(command, trusted_internal=True)
+        return await self._execute(command, trusted_internal=True)
 
     async def query(self, query: Query[ResultT]) -> Result[ResultT]:
-        return await self._dispatch(query)
+        return await self._execute(query)
 
-    async def _dispatch(
+    async def _execute(
         self,
         operation: Command[ResultT] | Query[ResultT],
         *,
@@ -169,7 +167,8 @@ class IdentityFacade(IdentityFacadeContract):
 
             async def execute_action(action: AsyncContainer) -> ResultT:
                 if trusted_internal:
-                    await self._authorize_internal(action, operation)
+                    authorizer = await action.get(AuthorizationDecisionPort)
+                    await require_internal_authorized(authorizer, operation, AuthorizationDenied())
                 elif mode == "protected":
                     authority = cast(
                         IdentitySessionAuthority, await action.get(IdentitySessionAuthority)
@@ -213,18 +212,6 @@ class IdentityFacade(IdentityFacadeContract):
             return await execute_in_action(self._container, lookup)
 
         return await resolve_signed_principal(token, verifier, legacy_session_lookup)
-
-    @staticmethod
-    async def _authorize_internal(
-        action: AsyncContainer, operation: Command[Any] | Query[Any]
-    ) -> None:
-        authorizer = await action.get(AuthorizationDecisionPort)
-        await require_authorized(
-            authorizer,
-            operation,
-            AuthorizationRequest(_SYSTEM_SUBJECT, "", "system", subject_type="system"),
-            AuthorizationDenied(),
-        )
 
     def _session_credentials(self) -> SessionCredentials:
         if not isinstance(self._credentials.identity, SessionCredentials):

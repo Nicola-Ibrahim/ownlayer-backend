@@ -16,6 +16,7 @@ if TYPE_CHECKING:
         RequestPreviewEnvironmentCommand,
         ResolvedPreviewSource,
     )
+    from identity.contracts import AuthenticatedPrincipal
 
 
 class PreviewEnvironmentAcceptanceAccess(Protocol):
@@ -26,7 +27,7 @@ class PreviewEnvironmentAcceptanceAccess(Protocol):
         command: RequestPreviewEnvironmentCommand,
         source: ResolvedPreviewSource,
         *,
-        actor_id: UUID,
+        principal: AuthenticatedPrincipal,
     ) -> PreviewEnvironmentAccepted: ...
 
 

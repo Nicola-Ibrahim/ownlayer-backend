@@ -53,7 +53,29 @@ from shared.mediator import command_handler
 class Invalid:
     pass
 """,
-            "must declare execute",
+            "must be an asynchronous method",
+        ),
+        (
+            "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
+            """
+from shared.mediator import command_handler
+@command_handler(SaveCommand)
+class Invalid:
+    def execute(self, command: SaveCommand) -> SaveResult:
+        return SaveResult(value="bad")
+""",
+            "must be an asynchronous method",
+        ),
+        (
+            "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
+            """
+from shared.mediator import query_handler
+@query_handler(SaveCommand)
+class Invalid:
+    async def execute(self, command: SaveCommand) -> SaveResult:
+        return SaveResult(value="bad")
+""",
+            "invalid message type",
         ),
         (
             "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",

@@ -1,9 +1,11 @@
 """Customer-owned infrastructure persistence, credentials, and verification ports."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 from hub.application.messages import HubMessage
@@ -22,6 +24,10 @@ from hub.domain.infrastructure.terraform_stack import (
 )
 
 MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
+
+if TYPE_CHECKING:
+    from identity.contracts import AuthenticatedPrincipal
+    from shared.mediator import Command, Query
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,11 +302,15 @@ class AwsCustomerConnectionRepository(ABC):
 
 
 class AwsCustomerConnectionAccess(Protocol):
-    """Use short authorized ACTION transactions around AWS connection persistence."""
+    """Persist a verified AWS connection in one authorized ACTION transaction."""
 
-    async def current_time(self) -> datetime: ...
-
-    async def add(self, connection: AwsCustomerConnection) -> bool: ...
+    async def add(
+        self,
+        connection: AwsCustomerConnection,
+        *,
+        principal: AuthenticatedPrincipal,
+        operation: Command[Any] | Query[Any],
+    ) -> bool: ...
 
 
 class TerraformStackRepository(ABC):

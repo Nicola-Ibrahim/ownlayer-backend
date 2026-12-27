@@ -29,6 +29,7 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.source_preparation import SourceInspection, SourcePreparationStatus
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -69,11 +70,13 @@ class ProposeHostingConfigurationHandler:
         repository_access: GitHubRepositoryAccess,
         github: GitHubConfigurationProvider,
         renderer: HostingConfigurationRenderer,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self._hosting = hosting
         self._repository_access = repository_access
         self._github = github
         self._renderer = renderer
+        self._principal = principal
 
     async def execute(
         self, command: ProposeHostingConfigurationCommand
@@ -142,7 +145,8 @@ class ProposeHostingConfigurationHandler:
         command: ProposeHostingConfigurationCommand,
         publication: _ConfigurationPublication,
     ) -> ProposeHostingConfigurationResult:
-        onboarding = await self._hosting.get_onboarding(command.project_id)
+        context = await self._hosting.get_configuration_context(command.project_id)
+        onboarding = context.onboarding
         if onboarding is None:
             raise HubApplicationError(
                 "project_onboarding_not_found", "Project onboarding was not found", kind="not_found"
@@ -153,22 +157,8 @@ class ProposeHostingConfigurationHandler:
                 "Project onboarding changed while configuration was published",
                 kind="conflict",
             )
-        service_id = onboarding.parameters.service_id if onboarding.parameters is not None else None
-        service = (
-            None
-            if service_id is None
-            else await self._hosting.get_service(
-                project_id=command.project_id, service_id=service_id
-            )
-        )
-        source_preparation = (
-            None
-            if onboarding.source_preparation_id is None
-            else await self._hosting.get_source_preparation(
-                project_id=command.project_id,
-                preparation_id=onboarding.source_preparation_id,
-            )
-        )
+        service = context.service
+        source_preparation = context.source_preparation
         source_inspection = None if source_preparation is None else source_preparation.result
         if (
             service is None
@@ -205,7 +195,14 @@ class ProposeHostingConfigurationHandler:
                 kind="conflict",
             ) from error
         if updated != onboarding and not await self._hosting.save_onboarding(
-            updated, expected_revision=onboarding.revision
+            updated,
+            expected_revision=onboarding.revision,
+            principal=self._principal,
+            operation=command,
+            expected_service_configuration_revision=(
+                onboarding.parameters.service_id,
+                publication.service_configuration_revision,
+            ),
         ):
             raise HubApplicationError(
                 "project_onboarding_conflict",
@@ -225,37 +222,28 @@ class ProposeHostingConfigurationHandler:
     async def _load_selection(
         self, project_id: UUID
     ) -> tuple[ProjectOnboarding, Project, Service, ConnectedRepository, SourceInspection]:
-        onboarding = await self._hosting.get_onboarding(project_id)
+        context = await self._hosting.get_configuration_context(project_id)
+        onboarding = context.onboarding
         if onboarding is None:
             raise HubApplicationError(
                 "project_onboarding_not_found", "Project onboarding was not found", kind="not_found"
             )
         if onboarding.parameters is None:
             raise self._blueprint_required()
-        project = await self._hosting.get_project(project_id)
+        project = context.project
         if project is None:
             raise HubApplicationError("project_not_found", "Project not found", kind="not_found")
-        service = await self._hosting.get_service(
-            project_id=project.id, service_id=onboarding.parameters.service_id
-        )
+        service = context.service
         if service is None:
             raise HubApplicationError("service_not_found", "Service not found", kind="not_found")
-        repository = await self._hosting.get_repository(
-            project_id=project.id, repository_id=service.source_repository_id
-        )
+        repository = context.repository
         if repository is None or not repository.connected:
             raise HubApplicationError(
                 "repository_not_found",
                 "Connected service repository was not found",
                 kind="not_found",
             )
-        source_preparation = (
-            None
-            if onboarding.source_preparation_id is None
-            else await self._hosting.get_source_preparation(
-                project_id=project_id, preparation_id=onboarding.source_preparation_id
-            )
-        )
+        source_preparation = context.source_preparation
         source_inspection = None if source_preparation is None else source_preparation.result
         if (
             source_preparation is None

@@ -94,7 +94,7 @@ class _AuthorizationAccess:
         )
 
     async def transition_attempt(
-        self, principal, *, project_id, state, now, expected_status, attempt
+        self, principal, _operation, *, project_id, state, now, expected_status, attempt
     ):
         current = await self.load_attempt(principal, project_id=project_id, state=state, now=now)
         if current.status != expected_status:
@@ -102,19 +102,19 @@ class _AuthorizationAccess:
         await self.repository.update_connection_attempt(attempt)
         return attempt
 
-    async def complete_attempt(self, state_digest):
+    async def complete_attempt(self, _principal, _operation, state_digest):
         await self.repository.complete_connection_attempt(state_digest)
 
     async def get_connection_by_account(self, **kwargs):
         return await self.repository.get_connection_by_account(**kwargs)
 
     async def persist_authorized_connection(
-        self, principal, *, project_id, state, now, integration
+        self, principal, _operation, *, project_id, state, now, integration
     ):
         attempt = await self.load_attempt(principal, project_id=project_id, state=state, now=now)
         assert attempt.status == "verifying_user"
         connected = await self.repository.connect_source_control(integration=integration, now=now)
-        await self.complete_attempt(attempt.state_digest)
+        await self.complete_attempt(principal, _operation, attempt.state_digest)
         return connected
 
 

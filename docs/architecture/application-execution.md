@@ -2,8 +2,8 @@
 
 ## Command execution
 
-Authorization happens at the Facade before dispatch. Public Identity operations and fixed trusted
-internal actions use their own Facade paths.
+Authorization happens at the Facade before Mediator execution. Public Identity operations and
+fixed trusted internal actions use their own Facade paths.
 
 ```mermaid
 sequenceDiagram
@@ -26,9 +26,9 @@ sequenceDiagram
     F->>C: Close ACTION scope
 ```
 
-Handlers orchestrate domain objects and repositories persist them. The Facade/Module boundary owns
-authorization and transaction completion; handlers and repositories do not receive a Unit of Work
-or session.
+Handlers orchestrate domain objects and repositories persist them. The Facade owns authorization
+and transaction completion; Modules only register dependencies. Handlers and repositories do not
+receive a Unit of Work or session.
 
 ## Query execution
 
@@ -40,7 +40,7 @@ sequenceDiagram
     participant H as Query handler
     participant DB as DB
     F->>C: Open action scope
-    F->>M: Dispatch authorized query
+    F->>M: Execute authorized query
     M->>H: Invoke query handler
     H->>DB: Read scoped projection
     H-->>F: Typed result
@@ -102,7 +102,11 @@ membership demotions, session revocation, and password-setup invalidation commit
 
 Authorize and load scoped credentials in a short action; close it before GitHub, SSH, Docker, or
 AWS calls. When provider results change local state, open another action, revalidate permission,
-and persist the result. Provider effects already started cannot be rolled back by a later
-revocation. Durable asynchronous operations use the [transactional outbox](asynchronous-processing.md).
+and persist the result. The existing Hub Facade authorization path revalidates the session and OPA
+decision inside the persistence action, before its protected writes. Access methods group related
+reads and commit related writes through one Unit of Work. Provider effects already started cannot be
+rolled back by a later revocation; existing retry and reconciliation behavior handles operations
+whose local persistence fails. Durable asynchronous operations use the
+[transactional outbox](asynchronous-processing.md).
 
 Sources: [API composition](../../src/api/composition.py) · [Hub Facade](../../src/hub/infra/facade.py) · [Identity Facade](../../src/identity/infra/facade.py) · [Unit of Work](../../src/shared/db/unit_of_work.py)

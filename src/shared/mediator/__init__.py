@@ -1,4 +1,4 @@
-"""Public command, query, and dispatch types."""
+"""Public CQRS message, registration, and execution types."""
 
 from shared.mediator.decorators import (
     command_handler,

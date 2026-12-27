@@ -148,7 +148,7 @@ class RequestPreviewEnvironmentHandler:
             state=pull_request.state,
             head_commit_sha=pull_request.head_commit_sha,
         )
-        return await self._acceptance.accept(command, source, actor_id=self._principal.user_id)
+        return await self._acceptance.accept(command, source, principal=self._principal)
 
 
 class PreviewEnvironmentAcceptance:

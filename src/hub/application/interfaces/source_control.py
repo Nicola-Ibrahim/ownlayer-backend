@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
         ListRepositoryMembersResult,
     )
     from identity.contracts import AuthenticatedPrincipal
+    from shared.mediator import Command, Query
 
 MAX_SOURCE_ARCHIVE_BYTES = 50_000_000
 MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000
@@ -151,6 +152,8 @@ class GitHubRepositoryAccess(Protocol):
         self,
         candidate: ConnectedRepository,
         *,
+        principal: AuthenticatedPrincipal,
+        operation: Command[Any] | Query[Any],
         allow_existing: bool,
         conflict_message: str,
     ) -> ConnectedRepository: ...
@@ -279,6 +282,7 @@ class GitHubAuthorizationAccess(Protocol):
     async def transition_attempt(
         self,
         principal: AuthenticatedPrincipal,
+        operation: Command[Any] | Query[Any],
         *,
         project_id: UUID,
         state: str,
@@ -287,7 +291,12 @@ class GitHubAuthorizationAccess(Protocol):
         attempt: GitHubConnectionAttempt,
     ) -> GitHubConnectionAttempt: ...
 
-    async def complete_attempt(self, state_digest: str) -> None: ...
+    async def complete_attempt(
+        self,
+        principal: AuthenticatedPrincipal,
+        operation: Command[Any] | Query[Any],
+        state_digest: str,
+    ) -> None: ...
 
     async def get_connection_by_account(
         self,
@@ -301,6 +310,7 @@ class GitHubAuthorizationAccess(Protocol):
     async def persist_authorized_connection(
         self,
         principal: AuthenticatedPrincipal,
+        operation: Command[Any] | Query[Any],
         *,
         project_id: UUID,
         state: str,

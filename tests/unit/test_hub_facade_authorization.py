@@ -58,6 +58,7 @@ class _Container:
         self.in_transaction = False
         self.context = {}
         self.commit_failure = None
+        self.session_validations = 0
 
     def __call__(self, *, scope, context=None):
         assert scope is Scope.ACTION
@@ -84,6 +85,7 @@ class _Container:
             class SessionAuthority:
                 async def validate(self, *_args, **_kwargs):
                     assert container.action_open and container.in_transaction
+                    container.session_validations += 1
 
             return SessionAuthority()
         if dependency is UnitOfWork:
@@ -349,7 +351,7 @@ def test_repository_visibility_is_propagated_only_from_opa_decision():
             calls.append(query)
             return ()
 
-    registry = HandlerRegistry([HandlerRegistration(ListRepositoriesQuery, Handler, "query")])
+    registry = HandlerRegistry([HandlerRegistration(ListRepositoriesQuery, Handler)])
     container = _Container(reader, authorizer, Handler(), Handler)
     reader.container = authorizer.container = container
     facade = HubFacade(
@@ -385,9 +387,7 @@ def test_external_io_handler_executes_after_authorization_transaction_closes():
             assert not container.in_transaction
             return query.project_id
 
-    registry = HandlerRegistry(
-        [HandlerRegistration(ListWorkflowsQuery, Handler, "query", external_io=True)]
-    )
+    registry = HandlerRegistry([HandlerRegistration(ListWorkflowsQuery, Handler, external_io=True)])
     container = _Container(reader, authorizer, Handler(), Handler)
     reader.container = authorizer.container = container
     facade = HubFacade(
@@ -419,7 +419,7 @@ def test_execute_only_provider_handler_runs_after_authorization_and_csrf_validat
             return "repository-view"
 
     registry = HandlerRegistry(
-        [HandlerRegistration(ConnectRepositoryCommand, Handler, "command", external_io=True)],
+        [HandlerRegistration(ConnectRepositoryCommand, Handler, external_io=True)],
     )
     container = _Container(reader, authorizer, Handler(), Handler)
     reader.container = authorizer.container = container
@@ -444,4 +444,5 @@ def test_execute_only_provider_handler_runs_after_authorization_and_csrf_validat
 
     assert result.is_ok and result.value == "repository-view"
     assert container.commits == 1
-    assert len(identity.credentials) == 2
+    assert len(identity.credentials) == 1
+    assert container.session_validations == 1

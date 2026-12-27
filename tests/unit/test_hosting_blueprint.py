@@ -1177,18 +1177,24 @@ def test_configuration_proposal_publishes_files_and_persists_pull_request_progre
 
     github.create_configuration_pull_request.side_effect = create_pull_request
     hosting = AsyncMock()
-    hosting.get_onboarding.return_value = onboarding
-    hosting.get_project.return_value = project
-    hosting.get_service.return_value = service
-    hosting.get_repository.return_value = repository
-    hosting.get_source_preparation.return_value = source_preparations.get.return_value
+    hosting.get_configuration_context.return_value = SimpleNamespace(
+        onboarding=onboarding,
+        project=project,
+        service=service,
+        repository=repository,
+        source_preparation=source_preparations.get.return_value,
+    )
     hosting.save_onboarding.side_effect = onboardings.save
     repository_access = AsyncMock()
     repository_access.get_repository_provider_access.return_value = RepositoryProviderAccess(
         repository.slug.value, GitHubInstallation(installation_id=456)
     )
     handler = ProposeHostingConfigurationHandler(
-        hosting, repository_access, github, FastApiVpsHostingConfigurationRenderer()
+        hosting,
+        repository_access,
+        github,
+        FastApiVpsHostingConfigurationRenderer(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
     command = ProposeHostingConfigurationCommand(project_id=project_id)
     result = asyncio.run(handler.execute(command))
@@ -1279,15 +1285,21 @@ def test_merged_configuration_is_accepted_only_after_a_current_head_approval():
         updated_at=NOW,
     )
     hosting = AsyncMock()
-    hosting.get_onboarding.return_value = proposal
-    hosting.get_service.return_value = service
-    hosting.get_repository.return_value = repository
+    hosting.get_configuration_context.return_value = SimpleNamespace(
+        onboarding=proposal,
+        project=None,
+        service=service,
+        repository=repository,
+        source_preparation=None,
+    )
     hosting.save_onboarding.side_effect = onboardings.save
     repository_access = AsyncMock()
     repository_access.get_repository_provider_access.return_value = RepositoryProviderAccess(
         repository.slug.value, GitHubInstallation(installation_id=456)
     )
-    handler = AcceptMergedConfigurationHandler(hosting, repository_access, github)
+    handler = AcceptMergedConfigurationHandler(
+        hosting, repository_access, github, AuthenticatedPrincipal(uuid4(), uuid4())
+    )
     command = AcceptMergedConfigurationCommand(project_id=project_id)
     result = asyncio.run(handler.execute(command))
 

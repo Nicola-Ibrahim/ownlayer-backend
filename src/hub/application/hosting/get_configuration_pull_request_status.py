@@ -62,7 +62,8 @@ class GetConfigurationPullRequestStatusHandler:
     async def execute(
         self, query: GetConfigurationPullRequestStatusQuery
     ) -> ConfigurationPullRequestStatusResult:
-        onboarding = await self._hosting.get_onboarding(query.project_id)
+        context = await self._hosting.get_configuration_context(query.project_id)
+        onboarding = context.onboarding
         if (
             onboarding is None
             or onboarding.stage
@@ -82,15 +83,10 @@ class GetConfigurationPullRequestStatusHandler:
                 "Configuration pull request was not found",
                 kind="not_found",
             )
-        service = await self._hosting.get_service(
-            project_id=query.project_id, service_id=onboarding.parameters.service_id
-        )
+        service = context.service
         if service is None:
             raise HubApplicationError("service_not_found", "Service not found", kind="not_found")
-        repository = await self._hosting.get_repository(
-            project_id=query.project_id,
-            repository_id=service.source_repository_id,
-        )
+        repository = context.repository
         if repository is None or not repository.connected:
             raise HubApplicationError(
                 "repository_not_found",

@@ -16,7 +16,7 @@ from hub.application.resources.catalog import (
     ApprovedResourceCatalog,
 )
 from hub.application.resources.list_catalog import ListCatalogHandler, ListCatalogQuery
-from shared.authorization.dispatch import authorization_action_for
+from shared.authorization.enforcement import authorization_action_for
 
 
 def test_catalog_handler_returns_catalog_without_rechecking_transport_scope() -> None:

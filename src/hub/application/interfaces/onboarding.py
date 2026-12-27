@@ -1,8 +1,10 @@
 """Persistence contract for project onboarding state."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 from hub.domain.hosting.blueprint import HostingBlueprint, HostingBlueprintParameters
@@ -13,6 +15,10 @@ from hub.domain.projects.project import Project
 from hub.domain.services.service import Service
 from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.source_preparation import SourceInspection, SourcePreparation
+
+if TYPE_CHECKING:
+    from identity.contracts import AuthenticatedPrincipal
+    from shared.mediator import Command, Query
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,30 +56,38 @@ class ProjectOnboardingRepository(ABC):
 
 
 class HostingAccess(Protocol):
-    """Load detached hosting state and persist transitions in short ACTION scopes."""
+    """Load related hosting state and persist transitions in ACTION scopes."""
 
-    async def get_project(self, project_id: UUID) -> Project | None: ...
-
-    async def get_onboarding(self, project_id: UUID) -> ProjectOnboarding | None: ...
-
-    async def get_service(self, *, project_id: UUID, service_id: UUID) -> Service | None: ...
-
-    async def get_repository(
-        self, *, project_id: UUID, repository_id: UUID
-    ) -> ConnectedRepository | None: ...
-
-    async def get_source_preparation(
-        self, *, project_id: UUID, preparation_id: UUID
-    ) -> SourcePreparation | None: ...
+    async def get_configuration_context(self, project_id: UUID) -> HostingConfigurationContext: ...
 
     async def save_onboarding(
-        self, onboarding: ProjectOnboarding, *, expected_revision: int
+        self,
+        onboarding: ProjectOnboarding,
+        *,
+        expected_revision: int,
+        principal: AuthenticatedPrincipal,
+        operation: Command[Any] | Query[Any],
+        expected_project: Project | None = None,
+        expected_service_configuration_revision: tuple[UUID, int] | None = None,
     ) -> bool: ...
 
-    async def get_server_deployment_context(
-        self, *, organization_id: UUID, server_id: UUID
-    ) -> tuple[CustomerVps, bytes | None, str | None] | None: ...
+    async def get_delivery_server_contexts(
+        self, *, organization_id: UUID, server_ids: tuple[UUID, ...]
+    ) -> tuple[DeliveryServerContext | None, ...]: ...
 
-    async def get_server_configuration(
-        self, *, organization_id: UUID, server_id: UUID
-    ) -> ServerConfigurationOperation | None: ...
+
+@dataclass(frozen=True, slots=True)
+class HostingConfigurationContext:
+    project: Project | None
+    onboarding: ProjectOnboarding | None
+    service: Service | None
+    repository: ConnectedRepository | None
+    source_preparation: SourcePreparation | None
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryServerContext:
+    server: CustomerVps
+    deployment_credential: bytes | None
+    deployment_key_id: str | None
+    configuration: ServerConfigurationOperation | None

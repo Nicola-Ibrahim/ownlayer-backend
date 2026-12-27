@@ -25,6 +25,7 @@ from hub.application.source_control.repositories.disconnect_repository import (
 from hub.application.source_control.repositories.repository_association import associate_repository
 from hub.domain.errors import DomainError
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
+from identity.contracts import AuthenticatedPrincipal
 
 
 def test_disconnect_handler_persists_domain_lifecycle_without_deleting_identity() -> None:
@@ -207,7 +208,8 @@ def test_connect_repository_queries_provider_then_associates_local_repository() 
     )
     authorization = AsyncMock()
     authorization.has_repository_write_access.return_value = True
-    handler = ConnectRepositoryHandler(access, provider, authorization)
+    principal = AuthenticatedPrincipal(uuid4(), uuid4())
+    handler = ConnectRepositoryHandler(access, provider, authorization, principal)
     command = ConnectRepositoryCommand(
         project_id=integration.project_id,
         connector_id=integration.id,
@@ -289,7 +291,9 @@ def test_connect_repository_fails_closed_when_authorizing_user_lacks_write_permi
     )
     authorization = AsyncMock()
     authorization.has_repository_write_access.return_value = False
-    handler = ConnectRepositoryHandler(access, provider, authorization)
+    handler = ConnectRepositoryHandler(
+        access, provider, authorization, AuthenticatedPrincipal(uuid4(), uuid4())
+    )
     command = ConnectRepositoryCommand(
         project_id=integration.project_id,
         connector_id=integration.id,
@@ -323,7 +327,9 @@ def test_connect_repository_rejects_access_snapshot_outside_requested_scope() ->
         authorizing_user_login="octocat",
     )
     provider = AsyncMock()
-    handler = ConnectRepositoryHandler(access, provider, AsyncMock())
+    handler = ConnectRepositoryHandler(
+        access, provider, AsyncMock(), AuthenticatedPrincipal(uuid4(), uuid4())
+    )
     command = ConnectRepositoryCommand(
         project_id=uuid4(), connector_id=integration.id, provider_repository_id="123"
     )

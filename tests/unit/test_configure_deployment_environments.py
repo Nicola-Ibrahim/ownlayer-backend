@@ -42,6 +42,7 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.infra.persistence.onboarding_mapping import onboarding_from_row, onboarding_values
+from identity.contracts import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 14, tzinfo=UTC)
 FINGERPRINT = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -163,39 +164,57 @@ def _fixture():
         repository.slug.value, GitHubInstallation(installation_id=456)
     )
     hosting = AsyncMock()
-    hosting.get_project.return_value = project
-    hosting.get_service.return_value = service
-    hosting.get_repository.return_value = repository
     current_onboarding = onboarding
+    base_context = SimpleNamespace(
+        project=project,
+        onboarding=onboarding,
+        service=service,
+        repository=repository,
+        source_preparation=None,
+    )
+    hosting.get_configuration_context.return_value = base_context
 
-    async def get_onboarding(project_id: UUID):
-        return current_onboarding if project_id == onboarding.project_id else None
+    async def get_context(project_id: UUID):
+        return SimpleNamespace(
+            project=project if project_id == onboarding.project_id else None,
+            onboarding=current_onboarding if project_id == onboarding.project_id else None,
+            service=service,
+            repository=repository,
+            source_preparation=None,
+        )
 
-    async def save_onboarding(onboarding_state, *, expected_revision):
+    async def save_onboarding(
+        onboarding_state, *, expected_revision, principal, operation, **_expected_context
+    ):
         nonlocal current_onboarding
+        assert isinstance(principal, AuthenticatedPrincipal)
+        assert isinstance(operation, ConfigureDeploymentEnvironmentsCommand)
         if current_onboarding.revision != expected_revision:
             return False
         current_onboarding = onboarding_state
         return True
 
-    hosting.get_onboarding.side_effect = get_onboarding
+    hosting.get_configuration_context.side_effect = get_context
     hosting.save_onboarding.side_effect = save_onboarding
-    servers = AsyncMock()
     server_by_id = {item.id: item for item in (development_server, production_server)}
 
-    async def get_server(*, organization_id, server_id):
-        server = server_by_id.get(server_id)
-        return None if server is None else (server, b"ciphertext", "server-key")
+    async def get_server_contexts(*, organization_id, server_ids):
+        return tuple(
+            None
+            if server_by_id.get(server_id) is None
+            else SimpleNamespace(
+                server=server_by_id[server_id],
+                deployment_credential=b"deployment-ciphertext",
+                deployment_key_id="deploy-key",
+                configuration=SimpleNamespace(
+                    status=ServerConfigurationStatus.SUCCEEDED,
+                    deployment_public_key="ssh-ed25519 YWJj deployment",
+                ),
+            )
+            for server_id in server_ids
+        )
 
-    servers.get_for_update.side_effect = get_server
-    servers.get_deployment_credential.return_value = (b"deployment-ciphertext", "deploy-key")
-    configurations = AsyncMock()
-    configurations.get_latest.return_value = SimpleNamespace(
-        status=ServerConfigurationStatus.SUCCEEDED,
-        deployment_public_key="ssh-ed25519 YWJj deployment",
-    )
-    hosting.get_server_deployment_context.side_effect = get_server
-    hosting.get_server_configuration.return_value = configurations.get_latest.return_value
+    hosting.get_delivery_server_contexts.side_effect = get_server_contexts
     cipher = Mock()
     cipher.decrypt.return_value = SshPrivateKey(PRIVATE_KEY)
     github = AsyncMock()
@@ -204,6 +223,7 @@ def _fixture():
         repository_access,
         cipher,
         github,
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
     command = ConfigureDeploymentEnvironmentsCommand(
         project_id=project_id,
@@ -258,7 +278,8 @@ def test_configure_deployment_environments_resolves_scoped_credentials_and_runti
     cipher = handler._server_cipher
     assert cipher.decrypt.call_count == 2
     assert all(
-        call.kwargs["ciphertext"] == b"ciphertext" and call.kwargs["key_id"] == "server-key"
+        call.kwargs["ciphertext"] == b"deployment-ciphertext"
+        and call.kwargs["key_id"] == "deploy-key"
         for call in cipher.decrypt.call_args_list
     )
 
@@ -281,21 +302,29 @@ def test_production_protection_is_configured_before_development_credentials():
 
 def test_delivery_configuration_persistence_is_idempotent_after_provider_retry():
     handler, command, github, _, _ = _fixture()
-    accepted = asyncio.run(handler._hosting.get_onboarding(project_id=command.project_id))
+    accepted = asyncio.run(
+        handler._hosting.get_configuration_context(command.project_id)
+    ).onboarding
     configured = accepted.begin_delivery_configuration().complete_delivery_configuration()
     current = configured
 
     async def get_current(project_id):
-        return current if project_id == configured.project_id else None
+        return SimpleNamespace(
+            project=handler._hosting.get_configuration_context.return_value.project,
+            onboarding=current if project_id == configured.project_id else None,
+            service=handler._hosting.get_configuration_context.return_value.service,
+            repository=handler._hosting.get_configuration_context.return_value.repository,
+            source_preparation=None,
+        )
 
-    async def save(update, *, expected_revision):
+    async def save(update, *, expected_revision, principal, operation, **_expected_context):
         nonlocal current
         if current.revision != expected_revision:
             return False
         current = update
         return True
 
-    handler._hosting.get_onboarding.side_effect = get_current
+    handler._hosting.get_configuration_context.side_effect = get_current
     handler._hosting.save_onboarding.side_effect = save
 
     result = asyncio.run(handler.execute(command))
@@ -310,37 +339,50 @@ def test_delivery_configuration_persistence_is_idempotent_after_provider_retry()
 def test_disconnect_delivery_revokes_managed_secrets_without_destroying_customer_infrastructure():
     handler, _, _, repository, _ = _fixture()
     fixture_onboarding = asyncio.run(
-        handler._hosting.get_onboarding(project_id=handler._hosting.get_project.return_value.id)
-    )
-    onboarding = fixture_onboarding.begin_delivery_configuration().complete_delivery_configuration()
-    current = onboarding
-    hosting = AsyncMock()
-    hosting.get_project.return_value = handler._hosting.get_project.return_value
-    hosting.get_service.return_value = asyncio.run(
-        handler._hosting.get_service(
-            project_id=onboarding.project_id, service_id=onboarding.parameters.service_id
+        handler._hosting.get_configuration_context(
+            handler._hosting.get_configuration_context.return_value.project.id
         )
     )
-    hosting.get_repository.return_value = repository
+    fixture_context = handler._hosting.get_configuration_context.return_value
+    fixture_project = fixture_context.project
+    onboarding = fixture_onboarding.onboarding.begin_delivery_configuration()
+    onboarding = onboarding.complete_delivery_configuration()
+    current = onboarding
+    hosting = AsyncMock()
+    hosting.get_configuration_context.return_value = SimpleNamespace(
+        project=fixture_project,
+        onboarding=onboarding,
+        service=fixture_context.service,
+        repository=repository,
+        source_preparation=None,
+    )
 
     async def get_current(project_id):
-        return current if project_id == onboarding.project_id else None
+        return SimpleNamespace(
+            project=fixture_project,
+            onboarding=current if project_id == onboarding.project_id else None,
+            service=fixture_context.service,
+            repository=repository,
+            source_preparation=None,
+        )
 
-    async def save(update, *, expected_revision):
+    async def save(update, *, expected_revision, principal, operation, **_expected_context):
         nonlocal current
         if current.revision != expected_revision:
             return False
         current = update
         return True
 
-    hosting.get_onboarding.side_effect = get_current
+    hosting.get_configuration_context.side_effect = get_current
     hosting.save_onboarding.side_effect = save
     repository_access = AsyncMock()
     repository_access.get_repository_provider_access.return_value = RepositoryProviderAccess(
         repository.slug.value, GitHubInstallation(installation_id=456)
     )
     github = AsyncMock()
-    disconnector = DisconnectDeliveryHandler(hosting, repository_access, github)
+    disconnector = DisconnectDeliveryHandler(
+        hosting, repository_access, github, AuthenticatedPrincipal(uuid4(), uuid4())
+    )
     command = DisconnectDeliveryCommand(project_id=onboarding.project_id)
 
     result = asyncio.run(disconnector.execute(command))
@@ -349,7 +391,7 @@ def test_disconnect_delivery_revokes_managed_secrets_without_destroying_customer
     assert result.delivery_connected is False
     assert result.onboarding_revision == current.revision
     assert current.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED
-    assert len(handler._hosting.get_project.return_value.environments) == 2
+    assert len(fixture_project.environments) == 2
 
 
 def test_deployment_environment_configuration_requires_accepted_customer_configuration():
@@ -357,8 +399,15 @@ def test_deployment_environment_configuration_requires_accepted_customer_configu
     draft = ProjectOnboarding.start(
         onboarding_id=uuid4(), project_id=command.project_id, organization_id=uuid4()
     )
-    handler._hosting.get_onboarding.side_effect = None
-    handler._hosting.get_onboarding.return_value = draft
+    handler._hosting.get_configuration_context.side_effect = None
+    previous_context = handler._hosting.get_configuration_context.return_value
+    handler._hosting.get_configuration_context.return_value = SimpleNamespace(
+        project=previous_context.project,
+        onboarding=draft,
+        service=previous_context.service,
+        repository=previous_context.repository,
+        source_preparation=None,
+    )
 
     with pytest.raises(HubApplicationError, match="Merge and approve"):
         asyncio.run(handler.execute(command))

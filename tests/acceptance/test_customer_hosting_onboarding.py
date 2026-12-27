@@ -3,6 +3,7 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
+from types import SimpleNamespace
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -317,42 +318,86 @@ class HostingAccessFake:
         self.servers = ServerStore(scenario)
         self.configurations = ServerConfigurationStore(scenario)
 
-    async def get_project(self, project_id):
-        return await self.projects.get(project_id)
-
-    async def get_onboarding(self, project_id):
-        return await self.onboardings.get(project_id=project_id)
-
-    async def get_service(self, *, project_id, service_id):
-        return await self.services.get(project_id=project_id, service_id=service_id)
-
-    async def get_repository(self, *, project_id, repository_id):
-        return await self.integrations.get_repository_state(
-            project_id=project_id, repository_id=repository_id
+    async def get_configuration_context(self, project_id):
+        project = await self.projects.get(project_id)
+        onboarding = await self.onboardings.get(project_id=project_id)
+        service = (
+            None
+            if onboarding is None or onboarding.parameters is None
+            else await self.services.get(
+                project_id=project_id, service_id=onboarding.parameters.service_id
+            )
+        )
+        repository = (
+            None
+            if service is None
+            else await self.integrations.get_repository_state(
+                project_id=project_id, repository_id=service.source_repository_id
+            )
+        )
+        preparation = (
+            None
+            if onboarding is None or onboarding.source_preparation_id is None
+            else await self.preparations.get(
+                project_id=project_id, preparation_id=onboarding.source_preparation_id
+            )
+        )
+        return SimpleNamespace(
+            project=project,
+            onboarding=onboarding,
+            service=service,
+            repository=repository,
+            source_preparation=preparation,
         )
 
-    async def get_source_preparation(self, *, project_id, preparation_id):
-        return await self.preparations.get(project_id=project_id, preparation_id=preparation_id)
-
-    async def save_onboarding(self, onboarding, *, expected_revision):
+    async def save_onboarding(
+        self,
+        onboarding,
+        *,
+        expected_revision,
+        principal,
+        operation,
+        expected_project=None,
+        expected_service_configuration_revision=None,
+    ):
+        del principal, operation
+        if (
+            expected_project is not None
+            and await self.projects.get_for_update(onboarding.project_id) != expected_project
+        ):
+            return False
+        if expected_service_configuration_revision is not None:
+            service_id, expected_revision_for_service = expected_service_configuration_revision
+            service = await self.services.get_for_update(
+                project_id=onboarding.project_id, service_id=service_id
+            )
+            if service is None or service.configuration_revision != expected_revision_for_service:
+                return False
         return await self.onboardings.save(onboarding, expected_revision=expected_revision)
 
-    async def get_server_deployment_context(self, *, organization_id, server_id):
-        record = await self.servers.get_for_update(
-            organization_id=organization_id, server_id=server_id
-        )
-        if record is None:
-            return None
-        server = record[0]
-        ciphertext, key_id = await self.servers.get_deployment_credential(
-            organization_id=organization_id, server_id=server_id
-        )
-        return server, ciphertext, key_id
-
-    async def get_server_configuration(self, *, organization_id, server_id):
-        return await self.configurations.get_latest(
-            organization_id=organization_id, server_id=server_id
-        )
+    async def get_delivery_server_contexts(self, *, organization_id, server_ids):
+        contexts = {}
+        for server_id in sorted(set(server_ids)):
+            record = await self.servers.get_for_update(
+                organization_id=organization_id, server_id=server_id
+            )
+            if record is None:
+                contexts[server_id] = None
+                continue
+            server = record[0]
+            ciphertext, key_id = await self.servers.get_deployment_credential(
+                organization_id=organization_id, server_id=server_id
+            )
+            configuration = await self.configurations.get_latest(
+                organization_id=organization_id, server_id=server_id
+            )
+            contexts[server_id] = SimpleNamespace(
+                server=server,
+                deployment_credential=ciphertext,
+                deployment_key_id=key_id,
+                configuration=configuration,
+            )
+        return tuple(contexts[server_id] for server_id in server_ids)
 
 
 class ProjectStore:
@@ -794,6 +839,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             IntegrationStore(scenario),
             scenario.github,
             FastApiVpsHostingConfigurationRenderer(),
+            AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
         proposal_command = ProposeHostingConfigurationCommand(project_id=scenario.project_id)
         proposed = await proposal_handler.execute(proposal_command)
@@ -814,6 +860,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             HostingAccessFake(scenario),
             IntegrationStore(scenario),
             scenario.github,
+            AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
         accept_command = AcceptMergedConfigurationCommand(project_id=scenario.project_id)
         accepted = await accept.execute(accept_command)
@@ -860,6 +907,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             IntegrationStore(scenario),
             DeploymentCredentialCipher(),
             scenario.github,
+            AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
         delivery_command = ConfigureDeploymentEnvironmentsCommand(
             project_id=scenario.project_id,

@@ -499,6 +499,10 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         scenario, scenario, scenario, scenario, scenario, scenario.catalog
     )
 
+    class AcceptanceAccess:
+        async def accept(self, command, source, *, principal):
+            return await acceptance.accept(command, source, actor_id=principal.user_id)
+
     class RepositoryAccess:
         async def get_repository_provider_access(self, *, project_id, repository_id):
             assert (project_id, repository_id) == (scenario.project_id, scenario.repository_id)
@@ -509,7 +513,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     request_preview = RequestPreviewEnvironmentHandler(
         access=RepositoryAccess(),
         github=scenario,
-        acceptance=acceptance,
+        acceptance=AcceptanceAccess(),
         principal=principal,
     )
     command = RequestPreviewEnvironmentCommand(
@@ -653,6 +657,10 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
         scenario, scenario, scenario, scenario, scenario, scenario.catalog
     )
 
+    class AcceptanceAccess:
+        async def accept(self, command, source, *, principal):
+            return await acceptance.accept(command, source, actor_id=principal.user_id)
+
     class RepositoryAccess:
         async def get_repository_provider_access(self, *, project_id, repository_id):
             assert (project_id, repository_id) == (scenario.project_id, scenario.repository_id)
@@ -663,7 +671,7 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
     request_preview = RequestPreviewEnvironmentHandler(
         access=RepositoryAccess(),
         github=scenario,
-        acceptance=acceptance,
+        acceptance=AcceptanceAccess(),
         principal=AuthenticatedPrincipal(scenario.user_id, scenario.session_id),
     )
     command = RequestPreviewEnvironmentCommand(

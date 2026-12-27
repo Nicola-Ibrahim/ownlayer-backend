@@ -12,34 +12,29 @@ from hub.application.environments.process_pull_request_closed import (
 )
 from hub.application.resources.get_resource_operation import OperationProgressReader
 from hub.application.shared.errors import HubApplicationError, ledger_unavailable
-from hub.authorization import authorize_operation
 from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.errors import DomainError
-from hub.infra.persistence.authorization_facts import AuthorizationFactsReader
+from hub.infra.authorization import authorize_protected_operation
 from identity.contracts import (
     AuthenticatedPrincipal,
-    IdentityAuthenticationRejected,
     IdentityServiceUnavailable,
-    IdentitySessionAuthority,
 )
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
-from shared.authorization.dispatch import require_authorized
+from shared.authorization.enforcement import require_internal_authorized
 from shared.authorization.interfaces import (
     AuthenticationRequired,
     AuthorizationDecisionPort,
     AuthorizationDenied,
     AuthorizationUnavailable,
 )
-from shared.authorization.models import AuthorizationRequest
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
 from shared.infra.action import execute_in_action
 from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.result import Result
 
 ResultT = TypeVar("ResultT")
-_SYSTEM_SUBJECT = UUID(int=0)
 _EXPECTED_ERRORS = (
     HubApplicationError,
     DomainError,
@@ -66,10 +61,10 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
         self._registry = registry
 
     async def execute(self, command: Command[ResultT]) -> Result[ResultT]:
-        return await self._dispatch(command)
+        return await self._execute(command)
 
     async def query(self, query: Query[ResultT]) -> Result[ResultT]:
-        return await self._dispatch(query)
+        return await self._execute(query)
 
     async def stream_operation_progress(
         self, project_id: UUID, operation_id: UUID
@@ -93,13 +88,13 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
             pull_request_number=pull_request_number,
             delivery_id=delivery_id,
         )
-        result = await self._dispatch(command, trusted_internal=True)
+        result = await self._execute(command, trusted_internal=True)
         return result.on_match(
             lambda _: Result.ok(None),
             lambda failure: Result.fail(failure.error, details=failure.details),
         )
 
-    async def _dispatch(
+    async def _execute(
         self,
         operation: Command[ResultT] | Query[ResultT],
         *,
@@ -119,28 +114,6 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
                 credentials = self._session_credentials()
                 principal = await self._authenticate(credentials)
 
-                async def authorize_action(
-                    action: AsyncContainer,
-                    message: Command[ResultT] | Query[ResultT],
-                ) -> Command[ResultT] | Query[ResultT]:
-                    facts_reader = await action.get(AuthorizationFactsReader)
-                    authorizer = await action.get(AuthorizationDecisionPort)
-                    facts = await facts_reader.read(subject_id=principal.user_id, operation=message)
-                    authorized = await authorize_operation(message, facts, authorizer)
-                    if credentials.csrf_required:
-                        authority = await action.get(IdentitySessionAuthority)
-                        try:
-                            await authority.validate(
-                                principal,
-                                credentials.session_token or "",
-                                csrf_token=credentials.csrf_token,
-                                csrf_required=True,
-                                lock_for_mutation=credentials.lock_session,
-                            )
-                        except IdentityAuthenticationRejected as error:
-                            raise AuthenticationRequired() from error
-                    return authorized
-
                 context = {AuthenticatedPrincipal: principal}
 
             async def authorize_message(
@@ -148,27 +121,29 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
                 message: Command[ResultT] | Query[ResultT],
             ) -> Command[ResultT] | Query[ResultT]:
                 if trusted_internal:
-                    await self._authorize_internal(action, message)
+                    authorizer = await action.get(AuthorizationDecisionPort)
+                    await require_internal_authorized(
+                        authorizer,
+                        message,
+                        AuthorizationDenied(message="The token does not permit this action"),
+                    )
                     return message
                 if principal is None or credentials is None:
                     raise AuthorizationDenied()
-                return await authorize_action(action, message)
+                return await authorize_protected_operation(
+                    action,
+                    message,
+                    principal=principal,
+                    credentials=self._credentials,
+                )
 
-            if type(operation) in self._registry.external_io_messages:
-
-                async def authorize_only(
-                    action: AsyncContainer,
-                ) -> Command[ResultT] | Query[ResultT]:
-                    return await authorize_message(action, operation)
-
-                authorized = await execute_in_action(self._container, authorize_only, context)
-                if credentials is not None and credentials.csrf_required:
-                    await self._authenticate(
-                        SessionCredentials(
-                            session_token=credentials.session_token,
-                            lock_session=credentials.lock_session,
-                        )
-                    )
+            registration = self._registry.handlers.get(type(operation))
+            if registration is not None and registration.external_io:
+                authorized = await execute_in_action(
+                    self._container,
+                    lambda action: authorize_message(action, operation),
+                    context,
+                )
                 async with self._container(
                     scope=Scope.ACTION,
                     context=None if context is None else dict(context),
@@ -206,22 +181,21 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
             raise IdentityServiceUnavailable() from error
         if isinstance(error, DatabaseFailure):
             raise error
-        if isinstance(error, (IdentityAuthenticationRejected, AuthenticationRequired)):
-            raise AuthenticationRequired() from error
         raise AuthenticationRequired() from error
 
-    @staticmethod
-    async def _authorize_internal(
-        action: AsyncContainer, operation: Command[Any] | Query[Any]
+    async def _reauthorize_persistence(
+        self,
+        action: AsyncContainer,
+        operation: Command[Any] | Query[Any],
+        principal: AuthenticatedPrincipal,
     ) -> Command[Any] | Query[Any]:
-        authorizer = await action.get(AuthorizationDecisionPort)
-        await require_authorized(
-            authorizer,
+        """Revalidate a provider-spanning write at the Facade authorization boundary."""
+        return await authorize_protected_operation(
+            action,
             operation,
-            AuthorizationRequest(_SYSTEM_SUBJECT, "", "system", subject_type="system"),
-            AuthorizationDenied(message="The token does not permit this action"),
+            principal=principal,
+            credentials=self._credentials,
         )
-        return operation
 
     def _session_credentials(self) -> SessionCredentials:
         if not isinstance(self._credentials.identity, SessionCredentials):

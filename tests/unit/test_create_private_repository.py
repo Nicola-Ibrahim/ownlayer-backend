@@ -15,6 +15,7 @@ from hub.application.source_control.repositories.create_private_repository impor
     CreatePrivateRepositoryHandler,
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
+from identity.contracts import AuthenticatedPrincipal
 
 
 def _connection() -> SourceControlConnection:
@@ -51,7 +52,8 @@ def test_create_private_repository_calls_provider_then_associates_local_reposito
     )
     authorization = AsyncMock()
     authorization.has_repository_write_access.return_value = True
-    handler = CreatePrivateRepositoryHandler(access, provider, authorization)
+    principal = AuthenticatedPrincipal(uuid4(), uuid4())
+    handler = CreatePrivateRepositoryHandler(access, provider, authorization, principal)
     command = CreatePrivateRepositoryCommand(
         project_id=connection.project_id,
         connector_id=connection.id,
@@ -87,7 +89,9 @@ def test_create_private_repository_rejects_another_accounts_repository():
         default_branch="main",
         private=True,
     )
-    handler = CreatePrivateRepositoryHandler(access, provider, AsyncMock())
+    handler = CreatePrivateRepositoryHandler(
+        access, provider, AsyncMock(), AuthenticatedPrincipal(uuid4(), uuid4())
+    )
     command = CreatePrivateRepositoryCommand(
         project_id=connection.project_id, connector_id=connection.id, name="api"
     )
@@ -104,7 +108,9 @@ def test_create_private_repository_requires_a_connected_project_connector():
     error = HubApplicationError("connector_not_found", "Not found", kind="not_found")
     access.get_github_connection_access.side_effect = error
     provider = AsyncMock()
-    handler = CreatePrivateRepositoryHandler(access, provider, AsyncMock())
+    handler = CreatePrivateRepositoryHandler(
+        access, provider, AsyncMock(), AuthenticatedPrincipal(uuid4(), uuid4())
+    )
     command = CreatePrivateRepositoryCommand(project_id=uuid4(), connector_id=uuid4(), name="api")
 
     with pytest.raises(HubApplicationError) as failure:

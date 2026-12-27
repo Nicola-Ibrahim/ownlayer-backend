@@ -1,6 +1,6 @@
 """Connect and verify a customer-owned AWS role without holding a DB transaction."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID, uuid4
 
@@ -16,6 +16,7 @@ from hub.domain.errors import DomainError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -53,12 +54,14 @@ class ConnectAwsAccountHandler:
         self,
         connections: AwsCustomerConnectionAccess,
         verifier: AwsConnectionVerifier,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self._connections = connections
         self._verifier = verifier
+        self._principal = principal
 
     async def execute(self, command: ConnectAwsAccountCommand) -> AwsCustomerConnectionResult:
-        now = await self._connections.current_time()
+        now = datetime.now(UTC)
         connection = AwsCustomerConnection.register(
             connection_id=uuid4(),
             organization_id=command.organization_id,
@@ -84,16 +87,18 @@ class ConnectAwsAccountHandler:
                 kind="conflict",
             )
         try:
-            verified_connection = connection.verify(
-                account_id=account_id, now=await self._connections.current_time()
-            )
+            verified_connection = connection.verify(account_id=account_id, now=datetime.now(UTC))
         except DomainError as error:
             raise HubApplicationError(
                 "aws_connection_verification_failed",
                 "AWS connection verification did not match the requested organization",
                 kind="conflict",
             ) from error
-        if not await self._connections.add(verified_connection):
+        if not await self._connections.add(
+            verified_connection,
+            principal=self._principal,
+            operation=command,
+        ):
             raise HubApplicationError(
                 "aws_connection_conflict",
                 "AWS connection could not be saved",

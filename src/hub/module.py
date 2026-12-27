@@ -304,20 +304,15 @@ class HubModule(Provider):
     github_configuration = provide(
         GitHubConfiguration, provides=GitHubConfigurationProvider, scope=Scope.APP
     )
-    github_delivery = provide(GitHubDelivery, provides=GitHubRepositoryReader, scope=Scope.APP)
-    github_workflows = provide(GitHubDelivery, provides=GitHubWorkflowReader, scope=Scope.APP)
-    github_workflow_executor = provide(
-        GitHubDelivery, provides=GitHubWorkflowExecutor, scope=Scope.APP
+    github_delivery = provide(GitHubDelivery, scope=Scope.APP)
+    github_repository_reader = alias(GitHubDelivery, provides=GitHubRepositoryReader)
+    github_workflow_reader = alias(GitHubDelivery, provides=GitHubWorkflowReader)
+    github_workflow_executor = alias(GitHubDelivery, provides=GitHubWorkflowExecutor)
+    github_customer_workflow = alias(GitHubDelivery, provides=GitHubCustomerWorkflowProvider)
+    github_deployment_environment = alias(
+        GitHubDelivery, provides=GitHubDeploymentEnvironmentProvider
     )
-    github_customer_workflow = provide(
-        GitHubDelivery, provides=GitHubCustomerWorkflowProvider, scope=Scope.APP
-    )
-    github_deployment_environment = provide(
-        GitHubDelivery, provides=GitHubDeploymentEnvironmentProvider, scope=Scope.APP
-    )
-    github_deployment_reader = provide(
-        GitHubDelivery, provides=GitHubDeploymentReader, scope=Scope.APP
-    )
+    github_deployment_reader = alias(GitHubDelivery, provides=GitHubDeploymentReader)
 
     github_authorization_settings = alias(
         BackendSettings,

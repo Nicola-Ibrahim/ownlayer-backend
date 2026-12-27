@@ -128,7 +128,7 @@ def test_provider_query_runs_after_repository_access_transaction_closes():
             assert repository == "owner/repository"
             return (GitHubBranch(name="main", commit_sha="a" * 40),)
 
-    handler = ListBranchesHandler(ActionGitHubRepositoryAccess(container), GitHub())
+    handler = ListBranchesHandler(ActionGitHubRepositoryAccess(container, object()), GitHub())
     result = asyncio.run(
         handler.execute(ListBranchesQuery(project_id=project_id, repository_id=repository_id))
     )

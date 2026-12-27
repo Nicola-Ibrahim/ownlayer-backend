@@ -1,4 +1,4 @@
-"""Errors raised while registering or dispatching commands and queries."""
+"""Errors raised while registering or executing commands and queries."""
 
 
 class RegistrationError(ValueError):

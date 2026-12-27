@@ -11,6 +11,7 @@ from hub.application.interfaces.source_control import (
     GitHubRepositoryProvider,
 )
 from hub.application.shared.errors import HubApplicationError
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -46,10 +47,12 @@ class CreatePrivateRepositoryHandler:
         access: GitHubRepositoryAccess,
         github_repositories: GitHubRepositoryProvider,
         github_authorization: GitHubAuthorizationProvider,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self._access = access
         self._github_repositories = github_repositories
         self._github_authorization = github_authorization
+        self._principal = principal
 
     async def execute(
         self, command: CreatePrivateRepositoryCommand
@@ -99,6 +102,8 @@ class CreatePrivateRepositoryHandler:
         )
         associated = await self._access.associate_repository(
             candidate,
+            principal=self._principal,
+            operation=command,
             allow_existing=True,
             conflict_message="Created GitHub repository is already connected to this project",
         )

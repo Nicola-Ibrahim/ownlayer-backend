@@ -16,6 +16,7 @@ from hub.application.interfaces.source_control import (
     SourceArchiveInspector,
 )
 from hub.application.shared.errors import HubApplicationError
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -110,11 +111,13 @@ class PublishSourceImportHandler:
         github_repositories: GitHubRepositoryProvider,
         github_authorization: GitHubAuthorizationProvider,
         inspector: SourceArchiveInspector,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self._access = access
         self._github_repositories = github_repositories
         self._github_authorization = github_authorization
         self._inspector = inspector
+        self._principal = principal
 
     async def execute(self, command: PublishSourceImportCommand) -> PublishSourceImportResult:
         access = await self._access.get_github_connection_access(
@@ -165,6 +168,8 @@ class PublishSourceImportHandler:
         )
         created = await self._access.associate_repository(
             candidate,
+            principal=self._principal,
+            operation=command,
             allow_existing=True,
             conflict_message="Imported repository could not be connected to this project",
         )

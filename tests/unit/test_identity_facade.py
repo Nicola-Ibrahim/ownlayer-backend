@@ -13,6 +13,15 @@ from pydantic import BaseModel
 from api.composition import make_api_container
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
+from hub.application.interfaces.source_control import (
+    GitHubCustomerWorkflowProvider,
+    GitHubDeploymentEnvironmentProvider,
+    GitHubDeploymentReader,
+    GitHubRepositoryReader,
+    GitHubWorkflowExecutor,
+    GitHubWorkflowReader,
+)
+from hub.infra.source_control.github.delivery import GitHubDelivery
 from identity.application import __name__ as identity_application_package
 from identity.application.authentication.login import LoginCommand, LoginRejectedOutcome
 from identity.application.profile.get_profile import GetProfileHandler, GetProfileQuery
@@ -23,7 +32,7 @@ from identity.application.users.create_user import CreateUserCommand
 from identity.contracts import AuthenticatedPrincipal, IdentityServiceUnavailable
 from identity.infra.facade import IdentityFacade
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
-from shared.authorization.dispatch import authorization_action_for
+from shared.authorization.enforcement import authorization_action_for
 from shared.authorization.interfaces import AuthorizationDenied
 from shared.db.errors import DatabaseUnavailable
 from shared.db.settings import DatabaseSettings
@@ -245,6 +254,17 @@ def test_authenticated_principal_is_action_context_and_does_not_leak_between_act
     container = make_api_container(backend, database, api_settings=api)
 
     async def verify() -> None:
+        delivery = await container.get(GitHubDelivery)
+        for contract in (
+            GitHubRepositoryReader,
+            GitHubWorkflowReader,
+            GitHubWorkflowExecutor,
+            GitHubCustomerWorkflowProvider,
+            GitHubDeploymentEnvironmentProvider,
+            GitHubDeploymentReader,
+        ):
+            assert await container.get(contract) is delivery
+
         first = AuthenticatedPrincipal(uuid4(), uuid4())
         second = AuthenticatedPrincipal(uuid4(), uuid4())
         async with container() as request_scope:

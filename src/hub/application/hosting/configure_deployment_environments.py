@@ -11,7 +11,7 @@ from hub.application.interfaces.infrastructure import (
     ServerCredentialCipherError,
     SshPrivateKey,
 )
-from hub.application.interfaces.onboarding import HostingAccess
+from hub.application.interfaces.onboarding import DeliveryServerContext, HostingAccess
 from hub.application.interfaces.source_control import (
     GitHubDeploymentEnvironment,
     GitHubDeploymentEnvironmentProvider,
@@ -27,7 +27,9 @@ from hub.domain.infrastructure.server import (
     CustomerVps,
 )
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
+from hub.domain.projects.project import Project
 from hub.domain.source_control.connection import SourceControlProvider
+from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -63,6 +65,8 @@ class ConfigureDeploymentEnvironmentsCommand(
 
 @dataclass(frozen=True, slots=True)
 class _PreparedEnvironmentConfiguration:
+    project: Project
+    service_configuration_revision: int
     onboarding_revision: int
     result_revision: int
     repository_id: UUID
@@ -80,11 +84,13 @@ class ConfigureDeploymentEnvironmentsHandler:
         repository_access: GitHubRepositoryAccess,
         server_cipher: ServerCredentialCipher | None,
         github: GitHubDeploymentEnvironmentProvider,
+        principal: AuthenticatedPrincipal,
     ) -> None:
         self._hosting = hosting
         self._repository_access = repository_access
         self._server_cipher = server_cipher
         self._github = github
+        self._principal = principal
 
     async def execute(
         self, command: ConfigureDeploymentEnvironmentsCommand
@@ -104,7 +110,12 @@ class ConfigureDeploymentEnvironmentsHandler:
             secret_names=tuple(item.name for item in prepared.development.secrets),
             onboarding_revision=prepared.result_revision,
         )
-        return await self._persist(command, result)
+        return await self._persist(
+            command,
+            result,
+            expected_project=prepared.project,
+            expected_service_configuration_revision=prepared.service_configuration_revision,
+        )
 
     async def _prepare(
         self, command: ConfigureDeploymentEnvironmentsCommand
@@ -115,8 +126,9 @@ class ConfigureDeploymentEnvironmentsHandler:
                 "Customer server credential resolution is not configured",
                 kind="unavailable",
             )
-        project = await self._hosting.get_project(command.project_id)
-        onboarding = await self._hosting.get_onboarding(command.project_id)
+        context = await self._hosting.get_configuration_context(command.project_id)
+        project = context.project
+        onboarding = context.onboarding
         if project is None:
             raise HubApplicationError("project_not_found", "Project not found", kind="not_found")
         if (
@@ -135,14 +147,10 @@ class ConfigureDeploymentEnvironmentsHandler:
                 kind="conflict",
             )
         parameters = onboarding.parameters
-        service = await self._hosting.get_service(
-            project_id=project.id, service_id=parameters.service_id
-        )
+        service = context.service
         if service is None:
             raise HubApplicationError("service_not_found", "Service not found", kind="not_found")
-        repository = await self._hosting.get_repository(
-            project_id=project.id, repository_id=service.source_repository_id
-        )
+        repository = context.repository
         if repository is None or not repository.connected:
             raise HubApplicationError(
                 "repository_not_found",
@@ -175,24 +183,21 @@ class ConfigureDeploymentEnvironmentsHandler:
             project_id=project.id,
             repository_id=repository.id,
         )
-        development, development_key = await self._verified_server(
+        server_contexts = await self._hosting.get_delivery_server_contexts(
             organization_id=project.organization_id,
-            server_id=parameters.development_server_id,
+            server_ids=(parameters.development_server_id, parameters.production_server_id),
         )
-        production, production_key = await self._verified_server(
-            organization_id=project.organization_id,
-            server_id=parameters.production_server_id,
-        )
+        development_context, production_context = server_contexts
+        development, development_key = self._verified_server(development_context)
+        production, production_key = self._verified_server(production_context)
         if development.id == production.id:
             raise HubApplicationError(
                 "distinct_customer_servers_required",
                 "Development and production require distinct customer servers",
                 kind="invalid",
             )
-        for server in (development, production):
-            operation = await self._hosting.get_server_configuration(
-                organization_id=project.organization_id, server_id=server.id
-            )
+        for server_context in (development_context, production_context):
+            operation = None if server_context is None else server_context.configuration
             if (
                 operation is None
                 or operation.status is not ServerConfigurationStatus.SUCCEEDED
@@ -205,7 +210,12 @@ class ConfigureDeploymentEnvironmentsHandler:
                 )
         configuring = onboarding.begin_delivery_configuration()
         if configuring is not onboarding and not await self._hosting.save_onboarding(
-            configuring, expected_revision=onboarding.revision
+            configuring,
+            expected_revision=onboarding.revision,
+            principal=self._principal,
+            operation=command,
+            expected_project=project,
+            expected_service_configuration_revision=(service.id, service.configuration_revision),
         ):
             raise HubApplicationError(
                 "delivery_configuration_changed",
@@ -213,6 +223,8 @@ class ConfigureDeploymentEnvironmentsHandler:
                 kind="conflict",
             )
         return _PreparedEnvironmentConfiguration(
+            project=project,
+            service_configuration_revision=service.configuration_revision,
             onboarding_revision=configuring.revision,
             result_revision=configuring.revision + 1,
             repository_id=repository.id,
@@ -237,6 +249,9 @@ class ConfigureDeploymentEnvironmentsHandler:
         self,
         command: ConfigureDeploymentEnvironmentsCommand,
         result: ConfigureDeploymentEnvironmentsResult,
+        *,
+        expected_project: Project,
+        expected_service_configuration_revision: int,
     ) -> ConfigureDeploymentEnvironmentsResult:
         if result.project_id != command.project_id:
             raise HubApplicationError(
@@ -244,7 +259,8 @@ class ConfigureDeploymentEnvironmentsHandler:
                 "Project onboarding changed while delivery was configured",
                 kind="conflict",
             )
-        onboarding = await self._hosting.get_onboarding(command.project_id)
+        context = await self._hosting.get_configuration_context(command.project_id)
+        onboarding = context.onboarding
         if (
             onboarding is None
             or onboarding.stage is not ProjectOnboardingStage.DELIVERY_CONFIGURING
@@ -261,10 +277,7 @@ class ConfigureDeploymentEnvironmentsHandler:
                 "Project onboarding changed while delivery was configured",
                 kind="conflict",
             )
-        service = await self._hosting.get_service(
-            project_id=command.project_id,
-            service_id=onboarding.parameters.service_id,
-        )
+        service = context.service
         if service is None or service.source_repository_id != result.repository_id:
             raise HubApplicationError(
                 "delivery_configuration_changed",
@@ -280,7 +293,15 @@ class ConfigureDeploymentEnvironmentsHandler:
             )
         if configured is not onboarding:
             if not await self._hosting.save_onboarding(
-                configured, expected_revision=onboarding.revision
+                configured,
+                expected_revision=onboarding.revision,
+                principal=self._principal,
+                operation=command,
+                expected_project=expected_project,
+                expected_service_configuration_revision=(
+                    onboarding.parameters.service_id,
+                    expected_service_configuration_revision,
+                ),
             ):
                 raise HubApplicationError(
                     "delivery_configuration_changed",
@@ -289,15 +310,12 @@ class ConfigureDeploymentEnvironmentsHandler:
                 )
         return result
 
-    async def _verified_server(
-        self, *, organization_id: UUID, server_id: UUID
+    def _verified_server(
+        self, context: DeliveryServerContext | None
     ) -> tuple[CustomerVps, SshPrivateKey]:
-        record = await self._hosting.get_server_deployment_context(
-            organization_id=organization_id, server_id=server_id
-        )
-        if record is None:
+        if context is None:
             raise HubApplicationError("server_not_found", "Server not found", kind="not_found")
-        server, deployment_ciphertext, deployment_key_id = record
+        server = context.server
         if server.status is not CustomerServerStatus.VERIFIED:
             raise HubApplicationError(
                 "server_credentials_unavailable",
@@ -305,7 +323,7 @@ class ConfigureDeploymentEnvironmentsHandler:
                 kind="conflict",
             )
         assert self._server_cipher is not None
-        if deployment_ciphertext is None or deployment_key_id is None:
+        if context.deployment_credential is None or context.deployment_key_id is None:
             raise HubApplicationError(
                 "deployment_credentials_unavailable",
                 "The dedicated deployment identity has not been configured",
@@ -315,8 +333,8 @@ class ConfigureDeploymentEnvironmentsHandler:
             private_key = self._server_cipher.decrypt(
                 server_id=server.id,
                 organization_id=server.organization_id,
-                ciphertext=deployment_ciphertext,
-                key_id=deployment_key_id,
+                ciphertext=context.deployment_credential,
+                key_id=context.deployment_key_id,
             )
         except ServerCredentialCipherError as error:
             raise HubApplicationError(
