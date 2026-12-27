@@ -21,7 +21,11 @@ from api.identity.authentication.schemas import (
 )
 from api.identity.schemas import BrowserPrincipalResponse
 from api.settings.config import BrowserCookiePolicy
-from identity.application.authentication.login import LoginCommand
+from identity.application.authentication.login import (
+    LoginCommand,
+    LoginRejectedOutcome,
+    LoginResult,
+)
 from identity.application.authentication.logout import LogoutCommand
 from identity.application.sessions.revoke_all_sessions import RevokeAllSessionsCommand
 from identity.application.users.accept_beta_invitation import (
@@ -29,6 +33,7 @@ from identity.application.users.accept_beta_invitation import (
     AcceptBetaInvitationResult,
 )
 from identity.contracts import IdentityFacade
+from identity.domain.errors import SessionAuthenticationRejected
 
 standalone_router = APIRouter()
 router = APIRouter()
@@ -73,8 +78,12 @@ async def login(
         command = LoginCommand(username=body.username, password=body.password)
         result = await module.execute(command)
 
-    view, session = result.on_match(
-        lambda value: (
+    def login_response(
+        value: LoginResult | LoginRejectedOutcome,
+    ) -> tuple[LoginResponse, LoginResult]:
+        if isinstance(value, LoginRejectedOutcome):
+            raise SessionAuthenticationRejected()
+        return (
             LoginResponse(
                 csrf_token=value.csrf_token,
                 principal=BrowserPrincipalResponse(
@@ -84,9 +93,9 @@ async def login(
                 absolute_expires_at=value.absolute_expires_at,
             ),
             value,
-        ),
-        raise_application_error,
-    )
+        )
+
+    view, session = result.on_match(login_response, raise_application_error)
     response.set_cookie(
         SESSION_COOKIE,
         session.session_token,

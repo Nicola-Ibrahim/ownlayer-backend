@@ -7,7 +7,7 @@ from sqlalchemy import BigInteger, and_, cast, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hub.application.delivery.deployments.queries import ManagedDeploymentResult
+from hub.application.delivery.deployments.get_deployment import ManagedDeploymentResult
 from hub.application.interfaces.delivery import (
     DeploymentLogReader,
     DeploymentReader,

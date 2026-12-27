@@ -1,5 +1,6 @@
 """RepositoryOperations responsibilities for the GitHub REST provider."""
 
+import asyncio
 import base64
 import json
 import re
@@ -8,8 +9,9 @@ from uuid import UUID
 
 from hub.application.interfaces.source_control import (
     MAX_SOURCE_IMPORT_CONTENT_BYTES,
+    GitHubAuthorizationProvider,
+    GitHubAvailableRepositoryPage,
     GitHubInstallation,
-    GitHubInstallationProvider,
     GitHubRepository,
     SourceArchiveContent,
 )
@@ -21,9 +23,70 @@ _REPOSITORY_PATH = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 
 
 class GitHubRepositories:
-    def __init__(self, client: GitHubClient, authorization: GitHubInstallationProvider) -> None:
+    def __init__(
+        self,
+        client: GitHubClient,
+        authorization: GitHubAuthorizationProvider,
+    ) -> None:
         self.client = client
         self._authorization = authorization
+        self._repository_authorization = authorization
+
+    async def list_available_repositories(
+        self,
+        installation: GitHubInstallation,
+        *,
+        github_user_id: int,
+        github_user_login: str,
+        connected_provider_repository_ids: frozenset[str],
+        offset: int,
+        limit: int,
+    ) -> GitHubAvailableRepositoryPage:
+        if offset < 0 or limit < 1:
+            raise ValueError("offset must be non-negative and limit must be positive")
+        available: list[GitHubRepository] = []
+        provider_offset = offset
+        while len(available) <= limit:
+            provider_page = await self.list_repositories(
+                installation, offset=provider_offset, limit=100
+            )
+            if not provider_page:
+                break
+            indexed_candidates = tuple(
+                (provider_offset + index, repository)
+                for index, repository in enumerate(provider_page)
+                if repository.provider_repository_id not in connected_provider_repository_ids
+            )
+            provider_offset += len(provider_page)
+            for start in range(0, len(indexed_candidates), 8):
+                batch = indexed_candidates[start : start + 8]
+                permissions = await asyncio.gather(
+                    *(
+                        self._repository_authorization.has_repository_write_access(
+                            installation,
+                            repository.slug,
+                            github_user_id,
+                            github_user_login,
+                        )
+                        for _, repository in batch
+                    )
+                )
+                for (repository_offset, repository), has_write_access in zip(
+                    batch, permissions, strict=True
+                ):
+                    if has_write_access:
+                        available.append(repository)
+                        if len(available) > limit:
+                            return GitHubAvailableRepositoryPage(
+                                repositories=tuple(available[:limit]),
+                                has_more=True,
+                                next_offset=repository_offset,
+                            )
+            if len(provider_page) < 100:
+                break
+        return GitHubAvailableRepositoryPage(
+            repositories=tuple(available[:limit]), has_more=False, next_offset=None
+        )
 
     async def _repository_creation_path(self, credential: GitHubInstallation, account: str) -> str:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", account):
@@ -118,6 +181,20 @@ class GitHubRepositories:
             else:
                 raise self.client.list_too_large()
         return tuple(found)
+
+    async def get_repository(
+        self, installation: GitHubInstallation, provider_repository_id: str
+    ) -> GitHubRepository | None:
+        if not provider_repository_id or not provider_repository_id.isdecimal():
+            return None
+        return next(
+            (
+                repository
+                for repository in await self.list_repositories(installation)
+                if repository.provider_repository_id == provider_repository_id
+            ),
+            None,
+        )
 
     async def create_private_repository(
         self,

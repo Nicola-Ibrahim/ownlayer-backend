@@ -7,15 +7,15 @@ from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from hub.application.delivery.builds.process_customer import CustomerWorkflowBuildWorker
-from hub.application.delivery.builds.request import RequestBuildCommand, RequestBuildHandler
+from hub.application.delivery.builds.request_build import RequestBuildCommand, RequestBuildHandler
 from hub.application.delivery.deployments.process_customer import (
     CustomerWorkflowDeploymentWorker,
 )
-from hub.application.delivery.deployments.promote import (
+from hub.application.delivery.deployments.promote_deployment import (
     PromoteDeploymentCommand,
     PromoteDeploymentHandler,
 )
-from hub.application.delivery.deployments.request_persistent import (
+from hub.application.delivery.deployments.request_persistent_deployment import (
     RequestPersistentDeploymentCommand,
     RequestPersistentDeploymentHandler,
 )
@@ -35,7 +35,7 @@ from hub.application.hosting.select_hosting_blueprint import (
     SelectHostingBlueprintCommand,
     SelectHostingBlueprintHandler,
 )
-from hub.application.infrastructure.servers.configure import (
+from hub.application.infrastructure.servers.configure_server import (
     ConfigureServerCommand,
     ConfigureServerHandler,
 )
@@ -52,16 +52,20 @@ from hub.application.interfaces.delivery import (
     GitHubSourceArchive,
 )
 from hub.application.interfaces.infrastructure import SshDeploymentKeyPair, SshPrivateKey
-from hub.application.interfaces.source_control import GitHubInstallation, RepositoryProviderContext
+from hub.application.interfaces.source_control import (
+    GitHubInstallation,
+    RepositoryProviderAccess,
+    RepositoryProviderContext,
+)
 from hub.application.interfaces.source_preparation import SourcePreparationClaim
 from hub.application.messages.delivery import BuildExecutionRequested, DeploymentExecutionRequested
 from hub.application.messages.infrastructure import ServerConfigurationRequested
 from hub.application.messages.source_control import SourcePreparationRequested
-from hub.application.source_control.source.preparation import (
+from hub.application.source_control.source.process import ProcessSourcePreparationHandler
+from hub.application.source_control.source.request_source_preparation import (
     RequestSourcePreparationCommand,
     RequestSourcePreparationHandler,
 )
-from hub.application.source_control.source.process import ProcessSourcePreparationHandler
 from hub.domain.delivery.deployment import ApplicationEndpoint, DeploymentStatus
 from hub.domain.hosting.blueprint import FASTAPI_VPS_POSTGRESQL_V1_2
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
@@ -302,6 +306,55 @@ class OnboardingStore:
         return True
 
 
+class HostingAccessFake:
+    def __init__(self, scenario: HostingScenario) -> None:
+        self.scenario = scenario
+        self.onboardings = OnboardingStore(scenario)
+        self.projects = ProjectStore(scenario)
+        self.services = ServiceStore(scenario)
+        self.integrations = IntegrationStore(scenario)
+        self.preparations = PreparationStore(scenario)
+        self.servers = ServerStore(scenario)
+        self.configurations = ServerConfigurationStore(scenario)
+
+    async def get_project(self, project_id):
+        return await self.projects.get(project_id)
+
+    async def get_onboarding(self, project_id):
+        return await self.onboardings.get(project_id=project_id)
+
+    async def get_service(self, *, project_id, service_id):
+        return await self.services.get(project_id=project_id, service_id=service_id)
+
+    async def get_repository(self, *, project_id, repository_id):
+        return await self.integrations.get_repository_state(
+            project_id=project_id, repository_id=repository_id
+        )
+
+    async def get_source_preparation(self, *, project_id, preparation_id):
+        return await self.preparations.get(project_id=project_id, preparation_id=preparation_id)
+
+    async def save_onboarding(self, onboarding, *, expected_revision):
+        return await self.onboardings.save(onboarding, expected_revision=expected_revision)
+
+    async def get_server_deployment_context(self, *, organization_id, server_id):
+        record = await self.servers.get_for_update(
+            organization_id=organization_id, server_id=server_id
+        )
+        if record is None:
+            return None
+        server = record[0]
+        ciphertext, key_id = await self.servers.get_deployment_credential(
+            organization_id=organization_id, server_id=server_id
+        )
+        return server, ciphertext, key_id
+
+    async def get_server_configuration(self, *, organization_id, server_id):
+        return await self.configurations.get_latest(
+            organization_id=organization_id, server_id=server_id
+        )
+
+
 class ProjectStore:
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario
@@ -531,6 +584,15 @@ class IntegrationStore:
             return self.scenario.repository
         return None
 
+    async def get_repository_provider_access(self, *, project_id, repository_id):
+        repository = await self.get_repository_state(
+            project_id=project_id, repository_id=repository_id
+        )
+        assert repository is not None
+        return RepositoryProviderAccess(
+            repository.slug.value, GitHubInstallation(installation_id=456)
+        )
+
     async def get_repository_provider_context(self, *, project_id, repository_id):
         repository = await self.get_repository_state(
             project_id=project_id, repository_id=repository_id
@@ -728,19 +790,13 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert scenario.onboarding.stage is ProjectOnboardingStage.BLUEPRINT_SELECTED
 
         proposal_handler = ProposeHostingConfigurationHandler(
-            OnboardingStore(scenario),
-            ProjectStore(scenario),
-            ServiceStore(scenario),
-            IntegrationStore(scenario),
+            HostingAccessFake(scenario),
             IntegrationStore(scenario),
             scenario.github,
             FastApiVpsHostingConfigurationRenderer(),
-            PreparationStore(scenario),
         )
         proposal_command = ProposeHostingConfigurationCommand(project_id=scenario.project_id)
-        external_call = await proposal_handler.prepare(proposal_command)
-        publication = await external_call.execute()
-        proposed = await proposal_handler.persist(proposal_command, publication)
+        proposed = await proposal_handler.execute(proposal_command)
         assert proposed.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
         assert proposed.branch.startswith("ownlayer/config-")
         proposed_files = {
@@ -755,16 +811,12 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert "fixture-only-github-token" not in "\n".join(proposed_files.values())
 
         accept = AcceptMergedConfigurationHandler(
-            OnboardingStore(scenario),
-            ServiceStore(scenario),
-            IntegrationStore(scenario),
+            HostingAccessFake(scenario),
             IntegrationStore(scenario),
             scenario.github,
         )
         accept_command = AcceptMergedConfigurationCommand(project_id=scenario.project_id)
-        verify_call = await accept.prepare(accept_command)
-        verified_merge = await verify_call.execute()
-        accepted = await accept.persist(accept_command, verified_merge)
+        accepted = await accept.execute(accept_command)
         assert accepted.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED
         assert accepted.accepted_head_commit_sha == MERGED_COMMIT
         assert scenario.onboarding.source_preparation_id == inspected.id
@@ -804,13 +856,8 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert len(scenario.scheduled_server_configurations) == 2
 
         configure_delivery = ConfigureDeploymentEnvironmentsHandler(
-            ProjectStore(scenario),
-            OnboardingStore(scenario),
-            ServiceStore(scenario),
+            HostingAccessFake(scenario),
             IntegrationStore(scenario),
-            IntegrationStore(scenario),
-            servers,
-            configurations,
             DeploymentCredentialCipher(),
             scenario.github,
         )
@@ -818,9 +865,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             project_id=scenario.project_id,
             production_reviewer_ids=(1234,),
         )
-        delivery_call = await configure_delivery.prepare(delivery_command)
-        delivery_result = await delivery_call.execute()
-        configured_delivery = await configure_delivery.persist(delivery_command, delivery_result)
+        configured_delivery = await configure_delivery.execute(delivery_command)
         assert configured_delivery.environments == ("development", "production")
         assert scenario.onboarding.stage is ProjectOnboardingStage.DELIVERY_CONFIGURED
         configured_environments = {item.name: item for item in scenario.github_environments}

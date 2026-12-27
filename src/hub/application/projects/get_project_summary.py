@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.hosting.onboarding import (
+from hub.application.hosting.get_project_onboarding import (
     ProjectOnboardingResult,
     project_onboarding_result,
 )

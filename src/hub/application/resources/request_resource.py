@@ -288,17 +288,11 @@ class ResourceRequestOperation:
 class RequestResourceHandler:
     def __init__(
         self,
-        repository: ResourceRepository,
-        projects: ProjectRepository,
-        outbox: TransactionalOutbox,
-        catalog: ApprovedResourceCatalog,
-        installation_id: UUID | None,
+        operation: ResourceRequestOperation,
         principal: AuthenticatedPrincipal,
     ) -> None:
         self._principal = principal
-        self._operation = ResourceRequestOperation(
-            repository, projects, outbox, catalog, installation_id
-        )
+        self._operation = operation
 
     async def execute(self, command: RequestResourceCommand) -> AcceptedResourceRequest:
         return await self._operation.execute(command, actor_id=self._principal.user_id)

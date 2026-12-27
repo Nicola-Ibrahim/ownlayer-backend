@@ -14,6 +14,10 @@ from hub.application.interfaces.source_control import (
     GitHubInstallationAccount,
 )
 from hub.application.shared.errors import HubApplicationError
+from hub.application.source_control.connections.authorization_attempts import (
+    invalid_github_state,
+    load_github_attempt,
+)
 from hub.application.source_control.connections.complete_github_connection import (
     CompleteGitHubConnectionCommand,
     CompleteGitHubConnectionHandler,
@@ -80,6 +84,40 @@ def _stored_attempt_repository(attempt):
     return repository, stored
 
 
+class _AuthorizationAccess:
+    def __init__(self, repository):
+        self.repository = repository
+
+    async def load_attempt(self, principal, *, project_id, state, now):
+        return await load_github_attempt(
+            self.repository, principal, project_id=project_id, state=state, now=now
+        )
+
+    async def transition_attempt(
+        self, principal, *, project_id, state, now, expected_status, attempt
+    ):
+        current = await self.load_attempt(principal, project_id=project_id, state=state, now=now)
+        if current.status != expected_status:
+            raise invalid_github_state()
+        await self.repository.update_connection_attempt(attempt)
+        return attempt
+
+    async def complete_attempt(self, state_digest):
+        await self.repository.complete_connection_attempt(state_digest)
+
+    async def get_connection_by_account(self, **kwargs):
+        return await self.repository.get_connection_by_account(**kwargs)
+
+    async def persist_authorized_connection(
+        self, principal, *, project_id, state, now, integration
+    ):
+        attempt = await self.load_attempt(principal, project_id=project_id, state=state, now=now)
+        assert attempt.status == "verifying_user"
+        connected = await self.repository.connect_source_control(integration=integration, now=now)
+        await self.complete_attempt(attempt.state_digest)
+        return connected
+
+
 def test_start_github_connection_binds_state_to_project_user_and_session():
     repository = AsyncMock()
     principal = AuthenticatedPrincipal(uuid4(), uuid4())
@@ -111,47 +149,51 @@ def test_installation_verification_advances_attempt_and_returns_oauth_url():
     account = GitHubInstallationAccount(123, 456, "example-org", False, "Organization")
     github.verify_installation.return_value = account
     handler = VerifyGitHubInstallationHandler(
-        repository, github, AuthenticatedPrincipal(user_id, session_id), _settings()
+        _AuthorizationAccess(repository),
+        github,
+        AuthenticatedPrincipal(user_id, session_id),
+        _settings(),
     )
     command = VerifyGitHubInstallationCommand(
         project_id=project_id, state=state, installation_id=123, now=NOW
     )
 
-    deferred = asyncio.run(handler.prepare(command))
-    assert stored[0].status == "verifying_installation"
-    provider_result = asyncio.run(deferred())
-    result = asyncio.run(handler.persist(command, provider_result))
-
-    assert result.is_ok
+    result = asyncio.run(handler.execute(command))
     assert stored[0].status == "authorize"
     assert stored[0].installation_id == 123
     assert stored[0].account_id == 456
     assert stored[0].account_login == "example-org"
-    assert "code_challenge_method=S256" in result.value.authorization_url
+    assert "code_challenge_method=S256" in result.authorization_url
     repository.complete_connection_attempt.assert_not_awaited()
 
 
-def test_installation_callback_cannot_be_replayed_while_verification_is_pending():
+def test_installation_callback_cannot_be_replayed_after_advancing_to_authorization():
     project_id, user_id, session_id = uuid4(), uuid4(), uuid4()
     state = f"{project_id}.state-token"
     repository, stored = _stored_attempt_repository(
         _attempt(project_id, user_id, session_id, state)
     )
     github = AsyncMock()
+    github.verify_installation.return_value = GitHubInstallationAccount(
+        123, 456, "example-org", False, "Organization"
+    )
     handler = VerifyGitHubInstallationHandler(
-        repository, github, AuthenticatedPrincipal(user_id, session_id), _settings()
+        _AuthorizationAccess(repository),
+        github,
+        AuthenticatedPrincipal(user_id, session_id),
+        _settings(),
     )
     command = VerifyGitHubInstallationCommand(
         project_id=project_id, state=state, installation_id=123, now=NOW
     )
 
-    asyncio.run(handler.prepare(command))
+    asyncio.run(handler.execute(command))
     with pytest.raises(HubApplicationError) as error:
-        asyncio.run(handler.prepare(command))
+        asyncio.run(handler.execute(command))
 
     assert error.value.code == "github_authorization_state_invalid"
-    assert stored[0].status == "verifying_installation"
-    github.verify_installation.assert_not_awaited()
+    assert stored[0].status == "authorize"
+    github.verify_installation.assert_awaited_once()
 
 
 def test_github_installation_and_user_authorization_complete_connection():
@@ -193,11 +235,11 @@ def test_github_installation_and_user_authorization_complete_connection():
     install = VerifyGitHubInstallationCommand(
         project_id=project_id, state=started.state, installation_id=123, now=NOW
     )
-    verify_handler = VerifyGitHubInstallationHandler(repository, github, principal, settings)
-    verify_deferred = asyncio.run(verify_handler.prepare(install))
-    verify_provider_result = asyncio.run(verify_deferred())
-    verify_result = asyncio.run(verify_handler.persist(install, verify_provider_result))
-    assert verify_result.value.project_id == project_id
+    repository.get_connection_by_account.return_value = None
+    access = _AuthorizationAccess(repository)
+    verify_handler = VerifyGitHubInstallationHandler(access, github, principal, settings)
+    verify_result = asyncio.run(verify_handler.execute(install))
+    assert verify_result.project_id == project_id
 
     user_callback = CompleteGitHubConnectionCommand(
         project_id=project_id,
@@ -206,11 +248,10 @@ def test_github_installation_and_user_authorization_complete_connection():
         verifier=started.pkce_verifier.get_secret_value(),
         now=NOW,
     )
-    handler = CompleteGitHubConnectionHandler(repository, repository, github, principal)
-    provider_result = asyncio.run(asyncio.run(handler.prepare(user_callback))())
-    completed = asyncio.run(handler.persist(user_callback, provider_result))
+    handler = CompleteGitHubConnectionHandler(access, github, principal)
+    completed = asyncio.run(handler.execute(user_callback))
 
-    assert completed.value.connected
+    assert completed.connected
     assert stored[0] is None
     connection = repository.connect_source_control.await_args.kwargs["integration"]
     assert connection.account_id == 456
@@ -236,16 +277,19 @@ def test_installation_provider_failure_restores_retryable_install_state():
         "provider_unavailable", "GitHub is unavailable", kind="unavailable"
     )
     handler = VerifyGitHubInstallationHandler(
-        repository, github, AuthenticatedPrincipal(user_id, session_id), _settings()
+        _AuthorizationAccess(repository),
+        github,
+        AuthenticatedPrincipal(user_id, session_id),
+        _settings(),
     )
     command = VerifyGitHubInstallationCommand(
         project_id=project_id, state=state, installation_id=123, now=NOW
     )
 
-    deferred = asyncio.run(handler.prepare(command))
-    result = asyncio.run(handler.persist(command, asyncio.run(deferred())))
+    with pytest.raises(HubApplicationError) as failure:
+        asyncio.run(handler.execute(command))
 
-    assert result.is_fail
+    assert failure.value.code == "provider_unavailable"
     assert stored[0].status == "install"
     repository.complete_connection_attempt.assert_not_awaited()
 
@@ -264,19 +308,19 @@ def test_oauth_provider_failure_consumes_attempt_and_requires_new_flow():
         "provider_unavailable", "GitHub is unavailable", kind="unavailable"
     )
     principal = AuthenticatedPrincipal(user_id, session_id)
-    handler = CompleteGitHubConnectionHandler(repository, repository, github, principal)
+    handler = CompleteGitHubConnectionHandler(_AuthorizationAccess(repository), github, principal)
     command = CompleteGitHubConnectionCommand(
         project_id=project_id, state=state, code="single-use", verifier=verifier, now=NOW
     )
 
-    deferred = asyncio.run(handler.prepare(command))
-    result = asyncio.run(handler.persist(command, asyncio.run(deferred())))
+    with pytest.raises(HubApplicationError) as failure:
+        asyncio.run(handler.execute(command))
 
-    assert result.is_fail
+    assert failure.value.code == "provider_unavailable"
     assert stored[0] is None
     repository.complete_connection_attempt.assert_awaited_once()
     with pytest.raises(HubApplicationError):
-        asyncio.run(handler.prepare(command))
+        asyncio.run(handler.execute(command))
 
 
 def test_rejected_authorization_consumes_attempt_without_provider_call():
@@ -309,12 +353,15 @@ def test_expired_authorization_attempt_is_rejected_before_provider_execution():
     )
     github = AsyncMock()
     handler = VerifyGitHubInstallationHandler(
-        repository, github, AuthenticatedPrincipal(user_id, session_id), _settings()
+        _AuthorizationAccess(repository),
+        github,
+        AuthenticatedPrincipal(user_id, session_id),
+        _settings(),
     )
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            handler.prepare(
+            handler.execute(
                 VerifyGitHubInstallationCommand(
                     project_id=project_id, state=state, installation_id=123, now=NOW
                 )

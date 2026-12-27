@@ -15,7 +15,7 @@ from hub.application.hosting.accept_merged_configuration import (
     AcceptMergedConfigurationCommand,
     AcceptMergedConfigurationHandler,
 )
-from hub.application.hosting.onboarding import (
+from hub.application.hosting.get_project_onboarding import (
     GetProjectOnboardingHandler,
     GetProjectOnboardingQuery,
 )
@@ -31,7 +31,11 @@ from hub.application.interfaces.delivery import (
     GitHubPullRequest,
     GitHubPullRequestReviewStatus,
 )
-from hub.application.interfaces.source_control import GitHubInstallation, RepositoryProviderContext
+from hub.application.interfaces.source_control import (
+    GitHubInstallation,
+    RepositoryProviderAccess,
+    RepositoryProviderContext,
+)
 from hub.application.projects.create_project import (
     CreateProjectCommand,
     CreateProjectHandler,
@@ -1172,32 +1176,30 @@ def test_configuration_proposal_publishes_files_and_persists_pull_request_progre
         )
 
     github.create_configuration_pull_request.side_effect = create_pull_request
+    hosting = AsyncMock()
+    hosting.get_onboarding.return_value = onboarding
+    hosting.get_project.return_value = project
+    hosting.get_service.return_value = service
+    hosting.get_repository.return_value = repository
+    hosting.get_source_preparation.return_value = source_preparations.get.return_value
+    hosting.save_onboarding.side_effect = onboardings.save
+    repository_access = AsyncMock()
+    repository_access.get_repository_provider_access.return_value = RepositoryProviderAccess(
+        repository.slug.value, GitHubInstallation(installation_id=456)
+    )
     handler = ProposeHostingConfigurationHandler(
-        onboardings,
-        projects,
-        services,
-        integrations,
-        integrations,
-        github,
-        FastApiVpsHostingConfigurationRenderer(),
-        source_preparations,
+        hosting, repository_access, github, FastApiVpsHostingConfigurationRenderer()
     )
     command = ProposeHostingConfigurationCommand(project_id=project_id)
+    result = asyncio.run(handler.execute(command))
 
-    async def run():
-        external_call = await handler.prepare(command)
-        publication = await external_call()
-        return await handler.persist(command, publication)
-
-    result = asyncio.run(run())
-
-    assert result.value.project_id == project_id
-    assert result.value.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
-    assert result.value.revision == onboarding.revision + 1
-    assert result.value.pull_request_number == 17
+    assert result.project_id == project_id
+    assert result.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
+    assert result.revision == onboarding.revision + 1
+    assert result.pull_request_number == 17
     saved = onboardings.save.await_args.args[0]
-    assert saved.configuration_branch == result.value.branch
-    assert saved.configuration_pull_request_url == result.value.pull_request_url
+    assert saved.configuration_branch == result.branch
+    assert saved.configuration_pull_request_url == result.pull_request_url
     assert saved.configuration_head_commit_sha == "a" * 40
 
 
@@ -1276,21 +1278,22 @@ def test_merged_configuration_is_accepted_only_after_a_current_head_approval():
         web_url="https://github.com/customer/api/pull/17",
         updated_at=NOW,
     )
-    handler = AcceptMergedConfigurationHandler(
-        onboardings, services, integrations, integrations, github
+    hosting = AsyncMock()
+    hosting.get_onboarding.return_value = proposal
+    hosting.get_service.return_value = service
+    hosting.get_repository.return_value = repository
+    hosting.save_onboarding.side_effect = onboardings.save
+    repository_access = AsyncMock()
+    repository_access.get_repository_provider_access.return_value = RepositoryProviderAccess(
+        repository.slug.value, GitHubInstallation(installation_id=456)
     )
+    handler = AcceptMergedConfigurationHandler(hosting, repository_access, github)
     command = AcceptMergedConfigurationCommand(project_id=project_id)
+    result = asyncio.run(handler.execute(command))
 
-    async def run():
-        external_call = await handler.prepare(command)
-        verified_merge = await external_call()
-        return await handler.persist(command, verified_merge)
-
-    result = asyncio.run(run())
-
-    assert result.value.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED
-    assert result.value.revision == proposal.revision + 1
-    assert result.value.accepted_head_commit_sha == "b" * 40
+    assert result.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED
+    assert result.revision == proposal.revision + 1
+    assert result.accepted_head_commit_sha == "b" * 40
     assert onboardings.save.await_args.args[0].configuration_head_commit_sha == "b" * 40
 
 

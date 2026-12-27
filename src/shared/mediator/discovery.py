@@ -4,7 +4,9 @@ import inspect
 from importlib import import_module
 from pkgutil import walk_packages
 from types import ModuleType
-from typing import Any, get_type_hints
+from typing import Any, get_args, get_type_hints
+
+from pydantic import BaseModel
 
 from shared.mediator.decorators import HANDLER_METADATA, HandlerMetadata
 from shared.mediator.errors import RegistrationError
@@ -38,8 +40,7 @@ class HandlerDiscovery:
                         metadata.message_type,
                         value,
                         metadata.kind,
-                        staged=metadata.staged,
-                        persists_result=metadata.persists_result,
+                        external_io=metadata.external_io,
                     )
                 )
 
@@ -77,40 +78,16 @@ class HandlerDiscovery:
             raise RegistrationError(f"{handler.__qualname__} declares an invalid message type")
 
         execute = getattr(handler, "execute", None)
-        prepare = getattr(handler, "prepare", None)
-        persist = getattr(handler, "persist", None)
-        if metadata.staged:
-            if not callable(prepare):
-                raise RegistrationError(f"{handler.__qualname__} must declare prepare")
-            cls._validate_handler_message_parameter(handler, "prepare", prepare, message_type)
-            if metadata.persists_result:
-                if not callable(persist):
-                    raise RegistrationError(f"{handler.__qualname__} must declare persist")
-                cls._validate_handler_message_parameter(
-                    handler,
-                    "persist",
-                    persist,
-                    message_type,
-                    parameter_count=3,
-                )
-            elif callable(persist):
-                raise RegistrationError(
-                    f"{handler.__qualname__} declares persistence without registration metadata"
-                )
-            if callable(execute):
-                raise RegistrationError(
-                    f"{handler.__qualname__} must not implement execute when staged"
-                )
-            return
-        if metadata.persists_result:
-            raise RegistrationError("Only staged handlers can persist a deferred result")
-        if callable(prepare) or callable(persist):
-            raise RegistrationError(
-                f"{handler.__qualname__} declares staged methods without staged metadata"
-            )
         if not callable(execute):
             raise RegistrationError(f"{handler.__qualname__} must declare execute")
         cls._validate_handler_message_parameter(handler, "execute", execute, message_type)
+        response_type = get_type_hints(execute).get("return")
+        response_types = get_args(response_type) or (response_type,)
+        if not all(
+            isinstance(response, type) and issubclass(response, BaseModel)
+            for response in response_types
+        ):
+            raise RegistrationError(f"{handler.__qualname__}.execute must return a Pydantic model")
 
     @staticmethod
     def _validate_handler_message_parameter(

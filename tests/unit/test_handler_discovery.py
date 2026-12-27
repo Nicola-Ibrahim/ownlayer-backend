@@ -28,25 +28,25 @@ def test_context_discovery_builds_independent_read_only_registries() -> None:
     ("message_source", "handler_source", "error"),
     [
         (
-            "class SaveCommand(Command[None]): pass",
+            "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
             "",
             "authorization action",
         ),
         (
-            "class SaveCommand(Command[None]): pass",
+            "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
             """
 from shared.mediator import command_handler
 @command_handler(SaveCommand)
 class First:
-    async def execute(self, command: SaveCommand): return None
+    async def execute(self, command: SaveCommand) -> SaveResult: return SaveResult(value="one")
 @command_handler(SaveCommand)
 class Second:
-    async def execute(self, command: SaveCommand): return None
+    async def execute(self, command: SaveCommand) -> SaveResult: return SaveResult(value="two")
 """,
             "more than one",
         ),
         (
-            "class SaveCommand(Command[None]): pass",
+            "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
             """
 from shared.mediator import command_handler
 @command_handler(SaveCommand)
@@ -56,14 +56,24 @@ class Invalid:
             "must declare execute",
         ),
         (
-            "class SaveCommand(Command[None]): pass",
+            "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
             """
 from shared.mediator import command_handler
 @command_handler(SaveCommand)
 class Invalid:
-    async def execute(self, query: object): return None
+    async def execute(self, query: object) -> SaveResult: return SaveResult(value="bad")
 """,
             "must accept SaveCommand",
+        ),
+        (
+            "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
+            """
+from shared.mediator import command_handler
+@command_handler(SaveCommand)
+class Invalid:
+    async def execute(self, command: SaveCommand) -> str: return "plain value"
+""",
+            "must return a Pydantic model",
         ),
     ],
 )
@@ -75,10 +85,12 @@ def test_discovery_rejects_missing_duplicate_and_invalid_handlers(
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "messages.py").write_text(
-        "from shared.mediator import Command\n" + message_source + "\n"
+        "from pydantic import BaseModel\nfrom shared.mediator import Command\n"
+        + message_source
+        + "\n"
     )
     (package / "handlers.py").write_text(
-        "from .messages import SaveCommand\n" + handler_source + "\n"
+        "from .messages import SaveCommand, SaveResult\n" + handler_source + "\n"
     )
     sys.path.insert(0, str(tmp_path))
     try:

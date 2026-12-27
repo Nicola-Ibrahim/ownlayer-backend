@@ -1,4 +1,4 @@
-"""Request and read durable repository source preparation."""
+"""Accept a source preparation request and schedule it transactionally."""
 
 import re
 from datetime import datetime
@@ -17,7 +17,7 @@ from hub.domain.source_control.source_preparation import (
     SourcePreparation,
     SourcePreparationStatus,
 )
-from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
+from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class SourceInspectionResult(BaseModel):
@@ -39,7 +39,7 @@ class SourceInspectionResult(BaseModel):
     dependency_manifest_path: str | None
 
 
-class SourcePreparationResult(BaseModel):
+class RequestSourcePreparationResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     preparation_id: UUID
@@ -57,7 +57,7 @@ class SourcePreparationResult(BaseModel):
     dependency_manifest_path: str | None
 
 
-class RequestSourcePreparationCommand(BaseModel, Command[SourcePreparationResult]):
+class RequestSourcePreparationCommand(BaseModel, Command[RequestSourcePreparationResult]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="delivery.source_preparations.request", resource="repository"
@@ -111,7 +111,9 @@ class RequestSourcePreparationHandler:
         self._integrations = integrations
         self._outbox = outbox
 
-    async def execute(self, command: RequestSourcePreparationCommand) -> SourcePreparationResult:
+    async def execute(
+        self, command: RequestSourcePreparationCommand
+    ) -> RequestSourcePreparationResult:
         repository = await self._integrations.get_repository_state(
             project_id=command.project_id, repository_id=command.repository_id
         )
@@ -123,25 +125,16 @@ class RequestSourcePreparationHandler:
             project_id=command.project_id, repository_id=command.repository_id
         )
         if active is not None:
-            if (
-                active.requested_ref != command.ref
-                or active.application_module != command.application_module
-                or active.dependency_manifest_path != command.dependency_manifest_path
-            ):
-                raise HubApplicationError(
-                    "source_preparation_in_progress",
-                    "A different source revision is already being prepared",
-                    kind="conflict",
-                )
+            if not _matches(active, command):
+                raise _preparation_in_progress()
             return _result(active)
 
-        now = await self._preparations.current_time()
         preparation = SourcePreparation.request(
             preparation_id=uuid4(),
             project_id=command.project_id,
             repository_id=command.repository_id,
             requested_ref=command.ref,
-            now=now,
+            now=await self._preparations.current_time(),
             application_module=command.application_module,
             dependency_manifest_path=command.dependency_manifest_path,
         )
@@ -149,17 +142,8 @@ class RequestSourcePreparationHandler:
             active = await self._preparations.get_active(
                 project_id=command.project_id, repository_id=command.repository_id
             )
-            if (
-                active is None
-                or active.requested_ref != command.ref
-                or active.application_module != command.application_module
-                or active.dependency_manifest_path != command.dependency_manifest_path
-            ):
-                raise HubApplicationError(
-                    "source_preparation_in_progress",
-                    "A different source revision is already being prepared",
-                    kind="conflict",
-                )
+            if active is None or not _matches(active, command):
+                raise _preparation_in_progress()
             return _result(active)
         await self._outbox.schedule(
             SourcePreparationRequested(preparation.id, preparation.generation),
@@ -168,35 +152,24 @@ class RequestSourcePreparationHandler:
         return _result(preparation)
 
 
-class GetSourcePreparationQuery(BaseModel, Query[SourcePreparationResult]):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
-        action="delivery.source_preparations.get", resource="source_preparation"
+def _matches(preparation: SourcePreparation, command: RequestSourcePreparationCommand) -> bool:
+    return (
+        preparation.requested_ref == command.ref
+        and preparation.application_module == command.application_module
+        and preparation.dependency_manifest_path == command.dependency_manifest_path
     )
 
-    project_id: UUID
-    preparation_id: UUID
+
+def _preparation_in_progress() -> HubApplicationError:
+    return HubApplicationError(
+        "source_preparation_in_progress",
+        "A different source revision is already being prepared",
+        kind="conflict",
+    )
 
 
-@query_handler(GetSourcePreparationQuery)
-class GetSourcePreparationHandler:
-    def __init__(self, preparations: SourcePreparationRepository) -> None:
-        self._preparations = preparations
-
-    async def execute(self, query: GetSourcePreparationQuery) -> SourcePreparationResult:
-        preparation = await self._preparations.get(
-            project_id=query.project_id, preparation_id=query.preparation_id
-        )
-        if preparation is None:
-            raise HubApplicationError(
-                "source_preparation_not_found", "Source preparation was not found", kind="not_found"
-            )
-        return _result(preparation)
-
-
-def _result(preparation: SourcePreparation) -> SourcePreparationResult:
-    inspection = preparation.result
-    return SourcePreparationResult(
+def _result(preparation: SourcePreparation) -> RequestSourcePreparationResult:
+    return RequestSourcePreparationResult(
         preparation_id=preparation.id,
         project_id=preparation.project_id,
         repository_id=preparation.repository_id,
@@ -207,7 +180,7 @@ def _result(preparation: SourcePreparation) -> SourcePreparationResult:
         created_at=preparation.created_at,
         completed_at=preparation.completed_at,
         failure_code=preparation.failure_code,
-        inspection=(None if inspection is None else _inspection_result(inspection)),
+        inspection=(None if preparation.result is None else _inspection_result(preparation.result)),
         application_module=preparation.application_module,
         dependency_manifest_path=preparation.dependency_manifest_path,
     )

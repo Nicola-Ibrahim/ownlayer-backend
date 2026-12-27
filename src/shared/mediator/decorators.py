@@ -15,45 +15,44 @@ HANDLER_METADATA = "__cqrs_handler__"
 class HandlerMetadata:
     kind: HandlerKind
     message_type: type[Command[Any]] | type[Query[Any]]
-    staged: bool = False
-    persists_result: bool = False
+    external_io: bool = False
 
 
 def command_handler(
     command_type: type[Command[Any]],
     *,
-    staged: bool = False,
-    persists_result: bool = False,
+    external_io: bool = False,
 ) -> Callable[[HandlerClassT], HandlerClassT]:
     return _handler_decorator(
         "command",
         command_type,
-        staged=staged,
-        persists_result=persists_result,
+        external_io=external_io,
     )
 
 
 def query_handler(
     query_type: type[Query[Any]],
     *,
-    staged: bool = False,
-    persists_result: bool = False,
+    external_io: bool = False,
 ) -> Callable[[HandlerClassT], HandlerClassT]:
-    return _handler_decorator("query", query_type, staged=staged, persists_result=persists_result)
+    return _handler_decorator(
+        "query",
+        query_type,
+        external_io=external_io,
+    )
 
 
 def _handler_decorator(
     kind: HandlerKind,
     message_type: type[Command[Any]] | type[Query[Any]],
     *,
-    staged: bool = False,
-    persists_result: bool = False,
+    external_io: bool = False,
 ) -> Callable[[HandlerClassT], HandlerClassT]:
     def decorate(handler_type: HandlerClassT) -> HandlerClassT:
         setattr(
             handler_type,
             HANDLER_METADATA,
-            HandlerMetadata(kind, message_type, staged, persists_result),
+            HandlerMetadata(kind, message_type, external_io),
         )
         return handler_type
 

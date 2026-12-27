@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from hub.application.delivery.deployments.delete import (
+from hub.application.delivery.deployments.delete_deployment import (
     DeleteDeploymentCommand,
     DeleteDeploymentHandler,
 )

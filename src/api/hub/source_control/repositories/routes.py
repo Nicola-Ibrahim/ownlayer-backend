@@ -38,24 +38,24 @@ from hub.application.source_control.repositories.create_private_repository impor
 from hub.application.source_control.repositories.disconnect_repository import (
     DisconnectRepositoryCommand,
 )
+from hub.application.source_control.repositories.get_pull_request import GetPullRequestQuery
+from hub.application.source_control.repositories.get_repository import GetRepositoryQuery
 from hub.application.source_control.repositories.grant_repository_access import (
     GrantRepositoryAccessCommand,
 )
-from hub.application.source_control.repositories.pull_requests import (
-    GetPullRequestQuery,
-    ListPullRequestsQuery,
-)
-from hub.application.source_control.repositories.queries import (
-    GetRepositoryQuery,
+from hub.application.source_control.repositories.list_available_repositories import (
     ListAvailableRepositoriesQuery,
-    ListBranchesQuery,
-    ListRepositoriesQuery,
+)
+from hub.application.source_control.repositories.list_branches import ListBranchesQuery
+from hub.application.source_control.repositories.list_pull_requests import ListPullRequestsQuery
+from hub.application.source_control.repositories.list_repositories import ListRepositoriesQuery
+from hub.application.source_control.repositories.list_repository_members import (
     ListRepositoryMembersQuery,
 )
 from hub.application.source_control.repositories.revoke_repository_access import (
     RevokeRepositoryAccessCommand,
 )
-from hub.application.source_control.source.resolve_revision import ResolveSourceRevisionQuery
+from hub.application.source_control.source.resolve_source_revision import ResolveSourceRevisionQuery
 from hub.contracts import HubFacade
 
 _GITHUB_PKCE_COOKIE = "ownlayer_github_pkce"

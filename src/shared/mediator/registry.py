@@ -17,8 +17,7 @@ class HandlerRegistration:
     message_type: MessageType
     handler_type: type[Any]
     kind: HandlerKind
-    staged: bool = False
-    persists_result: bool = False
+    external_io: bool = False
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -26,6 +25,7 @@ class HandlerRegistry:
     """Map each message type to exactly one handler and its execution category."""
 
     handlers: Mapping[MessageType, HandlerRegistration]
+    external_io_messages: frozenset[MessageType]
 
     def __init__(self, registrations: Iterable[HandlerRegistration] = ()) -> None:
         handlers: dict[MessageType, HandlerRegistration] = {}
@@ -40,10 +40,17 @@ class HandlerRegistry:
                 raise RegistrationError("A command or query is registered under the wrong kind")
             if not isinstance(registration.handler_type, type):
                 raise RegistrationError("A registered handler must be a class")
-            if registration.persists_result and not registration.staged:
-                raise RegistrationError("Only staged handlers can persist a deferred result")
             handlers[message_type] = registration
         object.__setattr__(self, "handlers", MappingProxyType(handlers))
+        object.__setattr__(
+            self,
+            "external_io_messages",
+            frozenset(
+                registration.message_type
+                for registration in handlers.values()
+                if registration.external_io
+            ),
+        )
 
     def registration_for(self, operation: object) -> HandlerRegistration:
         if not isinstance(operation, Command | Query):

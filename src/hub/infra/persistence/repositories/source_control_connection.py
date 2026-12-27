@@ -18,9 +18,12 @@ from hub.application.source_control.connections.list_source_control_connections 
     ListSourceControlConnectionsResult,
     SourceControlConnectionDetails,
 )
-from hub.application.source_control.repositories.queries import (
-    GetRepositoryResult,
+from hub.application.source_control.repositories.get_repository import GetRepositoryResult
+from hub.application.source_control.repositories.list_repositories import (
+    ListedRepositoryResult,
     ListRepositoriesResult,
+)
+from hub.application.source_control.repositories.list_repository_members import (
     ListRepositoryMembersResult,
     RepositoryMemberResult,
 )
@@ -338,8 +341,22 @@ class SQLAlchemySourceControlQueries(SourceControlQueries):
             await self.session.scalars(statement.order_by(RepositoryRow.id).limit(limit + 1))
         )
         return ListRepositoriesResult(
-            items=tuple(self._repository_result(row) for row in rows[:limit]),
+            items=tuple(self._listed_repository_result(row) for row in rows[:limit]),
             has_more=len(rows) > limit,
+        )
+
+    @staticmethod
+    def _listed_repository_result(row: RepositoryRow) -> ListedRepositoryResult:
+        return ListedRepositoryResult(
+            id=row.id,
+            project_id=row.project_id,
+            connector_id=row.connector_id,
+            provider=row.provider,
+            provider_repository_id=row.provider_repository_id,
+            slug=row.slug,
+            web_url=row.web_url,
+            default_branch=row.default_branch,
+            connected=row.connected,
         )
 
     @staticmethod

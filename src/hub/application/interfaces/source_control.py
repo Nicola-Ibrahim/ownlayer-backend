@@ -19,11 +19,14 @@ if TYPE_CHECKING:
     from hub.application.source_control.connections.list_source_control_connections import (
         ListSourceControlConnectionsResult,
     )
-    from hub.application.source_control.repositories.queries import (
-        GetRepositoryResult,
+    from hub.application.source_control.repositories.get_repository import GetRepositoryResult
+    from hub.application.source_control.repositories.list_repositories import (
         ListRepositoriesResult,
+    )
+    from hub.application.source_control.repositories.list_repository_members import (
         ListRepositoryMembersResult,
     )
+    from identity.contracts import AuthenticatedPrincipal
 
 MAX_SOURCE_ARCHIVE_BYTES = 50_000_000
 MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000
@@ -111,6 +114,53 @@ class RepositoryProviderContext:
 class RepositoryProviderAccess:
     slug: str
     installation: GitHubInstallation
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubConnectionAccess:
+    connection: SourceControlConnection
+    installation: GitHubInstallation
+    authorizing_user_id: int
+    authorizing_user_login: str
+
+
+@dataclass(frozen=True, slots=True)
+class AvailableGitHubRepositoriesAccess:
+    installation: GitHubInstallation
+    github_user_id: int
+    github_user_login: str
+    connected_provider_repository_ids: frozenset[str]
+
+
+class GitHubRepositoryAccess(Protocol):
+    """Resolve repository authorization snapshots in short ACTION transactions."""
+
+    async def get_repository_provider_access(
+        self, *, project_id: UUID, repository_id: UUID
+    ) -> RepositoryProviderAccess: ...
+
+    async def get_available_repositories_access(
+        self, *, project_id: UUID, connector_id: UUID
+    ) -> AvailableGitHubRepositoriesAccess: ...
+
+    async def get_github_connection_access(
+        self, *, project_id: UUID, connector_id: UUID
+    ) -> GitHubConnectionAccess: ...
+
+    async def associate_repository(
+        self,
+        candidate: ConnectedRepository,
+        *,
+        allow_existing: bool,
+        conflict_message: str,
+    ) -> ConnectedRepository: ...
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubAvailableRepositoryPage:
+    repositories: tuple[GitHubRepository, ...]
+    has_more: bool
+    next_offset: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +264,51 @@ class GitHubAuthorizationAttemptStore(ABC):
     async def complete_connection_attempt(self, state_digest: str) -> None: ...
 
 
+class GitHubAuthorizationAccess(Protocol):
+    """Use GitHub authorization state through fresh ACTION transactions."""
+
+    async def load_attempt(
+        self,
+        principal: AuthenticatedPrincipal,
+        *,
+        project_id: UUID,
+        state: str,
+        now: datetime,
+    ) -> GitHubConnectionAttempt: ...
+
+    async def transition_attempt(
+        self,
+        principal: AuthenticatedPrincipal,
+        *,
+        project_id: UUID,
+        state: str,
+        now: datetime,
+        expected_status: str,
+        attempt: GitHubConnectionAttempt,
+    ) -> GitHubConnectionAttempt: ...
+
+    async def complete_attempt(self, state_digest: str) -> None: ...
+
+    async def get_connection_by_account(
+        self,
+        *,
+        project_id: UUID,
+        provider: str,
+        account_id: int,
+        account_login: str,
+    ) -> SourceControlConnection | None: ...
+
+    async def persist_authorized_connection(
+        self,
+        principal: AuthenticatedPrincipal,
+        *,
+        project_id: UUID,
+        state: str,
+        now: datetime,
+        integration: SourceControlConnection,
+    ) -> bool: ...
+
+
 class SourceControlConnectionRepository(ABC):
     @abstractmethod
     async def connect_source_control(
@@ -312,17 +407,11 @@ class SourceControlQueries(ABC):
     ) -> ListRepositoryMembersResult | None: ...
 
 
-class GitHubInstallationProvider(Protocol):
+class GitHubAuthorizationProvider(Protocol):
     async def verify_installation(self, installation_id: int) -> GitHubInstallationAccount: ...
-
-
-class GitHubOAuthProvider(Protocol):
     async def verify_authorized_installation(
         self, *, code: str, verifier: str, installation_id: int
     ) -> GitHubAuthorizedUser | None: ...
-
-
-class GitHubRepositoryAuthorizationProvider(Protocol):
     async def has_repository_write_access(
         self,
         installation: GitHubInstallation,
@@ -333,6 +422,21 @@ class GitHubRepositoryAuthorizationProvider(Protocol):
 
 
 class GitHubRepositoryProvider(Protocol):
+    async def get_repository(
+        self, installation: GitHubInstallation, provider_repository_id: str
+    ) -> GitHubRepository | None: ...
+
+    async def list_available_repositories(
+        self,
+        installation: GitHubInstallation,
+        *,
+        github_user_id: int,
+        github_user_login: str,
+        connected_provider_repository_ids: frozenset[str],
+        offset: int,
+        limit: int,
+    ) -> GitHubAvailableRepositoryPage: ...
+
     async def list_repositories(
         self,
         installation: GitHubInstallation,

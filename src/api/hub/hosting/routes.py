@@ -27,13 +27,13 @@ from hub.application.hosting.get_configuration_pull_request_status import (
     ConfigurationPullRequestStatusResult,
     GetConfigurationPullRequestStatusQuery,
 )
+from hub.application.hosting.get_project_onboarding import (
+    GetProjectOnboardingQuery,
+    ProjectOnboardingResult,
+)
 from hub.application.hosting.list_hosting_blueprints import (
     HostingBlueprintResult,
     ListHostingBlueprintsQuery,
-)
-from hub.application.hosting.onboarding import (
-    GetProjectOnboardingQuery,
-    ProjectOnboardingResult,
 )
 from hub.application.hosting.propose_hosting_configuration import (
     ProposeHostingConfigurationCommand,

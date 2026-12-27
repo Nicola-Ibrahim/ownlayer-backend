@@ -4,91 +4,74 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.interfaces.source_control import GitHubInstallation, GitHubRepository
+from hub.application.interfaces.source_control import (
+    AvailableGitHubRepositoriesAccess,
+    GitHubAvailableRepositoryPage,
+    GitHubInstallation,
+    GitHubRepository,
+)
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.queries import (
+from hub.application.source_control.repositories.list_available_repositories import (
     ListAvailableRepositoriesHandler,
     ListAvailableRepositoriesQuery,
 )
-from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 
 
 def test_available_repository_listing_excludes_connected_repositories_only():
     project_id, connector_id = uuid4(), uuid4()
     credential = GitHubInstallation(installation_id=456)
-    repository = AsyncMock()
-    repository.get_source_control_connection.return_value = SourceControlConnection(
-        connector_id,
-        project_id,
-        SourceControlProvider.GITHUB,
-        "team",
-        uuid4(),
-        installation_id=456,
-        account_id=789,
+    access = AsyncMock()
+    credential = GitHubInstallation(installation_id=456)
+    access.get_available_repositories_access.return_value = AvailableGitHubRepositoriesAccess(
+        installation=credential,
         github_user_id=987654,
         github_user_login="octocat",
+        connected_provider_repository_ids=frozenset({"connected-id"}),
     )
-    repository.connected_provider_repository_ids.return_value = frozenset({"connected-id"})
-    github = AsyncMock()
-    github.has_repository_write_access.side_effect = lambda _credential, slug, _user_id, _login: (
-        slug == "team/disconnected"
+    github_repositories = AsyncMock()
+    github_repositories.list_available_repositories.return_value = GitHubAvailableRepositoryPage(
+        repositories=(
+            GitHubRepository(
+                provider_repository_id="disconnected-id",
+                slug="team/disconnected",
+                web_url="https://github.com/team/disconnected",
+                default_branch="main",
+                private=False,
+            ),
+        ),
+        has_more=False,
+        next_offset=None,
     )
-    github.list_repositories.return_value = (
-        GitHubRepository(
-            provider_repository_id="connected-id",
-            slug="team/connected",
-            web_url="https://github.com/team/connected",
-            default_branch="main",
-            private=True,
-        ),
-        GitHubRepository(
-            provider_repository_id="disconnected-id",
-            slug="team/disconnected",
-            web_url="https://github.com/team/disconnected",
-            default_branch="main",
-            private=False,
-        ),
-        GitHubRepository(
-            provider_repository_id="no-user-access-id",
-            slug="team/no-user-access",
-            web_url="https://github.com/team/no-user-access",
-            default_branch="main",
-            private=True,
-        ),
-    )
-    handler = ListAvailableRepositoriesHandler(repository, repository, github, github)
-
-    external_call = asyncio.run(
-        handler.prepare(
+    handler = ListAvailableRepositoriesHandler(access, github_repositories)
+    result = asyncio.run(
+        handler.execute(
             ListAvailableRepositoriesQuery(project_id=project_id, connector_id=connector_id)
         )
     )
-    result = asyncio.run(external_call())
 
     assert [item.provider_repository_id for item in result.items] == ["disconnected-id"]
-    repository.connected_provider_repository_ids.assert_awaited_once_with(
+    access.get_available_repositories_access.assert_awaited_once_with(
         project_id=project_id, connector_id=connector_id
     )
-    github.list_repositories.assert_awaited_once_with(credential, offset=0, limit=100)
-    assert github.has_repository_write_access.await_count == 2
+    github_repositories.list_available_repositories.assert_awaited_once_with(
+        credential,
+        github_user_id=987654,
+        github_user_login="octocat",
+        connected_provider_repository_ids=frozenset({"connected-id"}),
+        offset=0,
+        limit=50,
+    )
 
 
 def test_available_repository_pages_resume_from_provider_cursor():
     project_id, connector_id = uuid4(), uuid4()
-    connections = AsyncMock()
-    connections.get_source_control_connection.return_value = SourceControlConnection(
-        connector_id,
-        project_id,
-        SourceControlProvider.GITHUB,
-        "team",
-        uuid4(),
-        installation_id=456,
-        account_id=789,
+    access = AsyncMock()
+    access.get_available_repositories_access.return_value = AvailableGitHubRepositoriesAccess(
+        installation=GitHubInstallation(installation_id=456),
         github_user_id=987654,
         github_user_login="octocat",
+        connected_provider_repository_ids=frozenset(),
     )
-    repositories = AsyncMock()
-    repositories.connected_provider_repository_ids.return_value = frozenset()
     all_repositories = tuple(
         GitHubRepository(
             provider_repository_id=str(index),
@@ -100,22 +83,21 @@ def test_available_repository_pages_resume_from_provider_cursor():
         for index in range(3)
     )
     github_repositories = AsyncMock()
-    github_repositories.list_repositories.side_effect = lambda _credential, *, offset, limit: (
-        all_repositories[offset : offset + limit]
+    github_repositories.list_available_repositories.side_effect = lambda _credential, **kwargs: (
+        GitHubAvailableRepositoryPage(
+            repositories=(all_repositories[kwargs["offset"]],),
+            has_more=kwargs["offset"] < 2,
+            next_offset=kwargs["offset"] + 1 if kwargs["offset"] < 2 else None,
+        )
     )
-    github_authorization = AsyncMock()
-    github_authorization.has_repository_write_access.return_value = True
-    handler = ListAvailableRepositoriesHandler(
-        connections, repositories, github_repositories, github_authorization
-    )
+    handler = ListAvailableRepositoriesHandler(access, github_repositories)
 
     async def get_page(offset):
-        external_call = await handler.prepare(
+        return await handler.execute(
             ListAvailableRepositoriesQuery(
                 project_id=project_id, connector_id=connector_id, offset=offset, limit=1
             )
         )
-        return await external_call()
 
     first_page = asyncio.run(get_page(0))
     second_page = asyncio.run(get_page(first_page.next_offset))
@@ -130,16 +112,16 @@ def test_available_repository_pages_resume_from_provider_cursor():
 
 
 def test_available_repository_listing_rejects_missing_connector_before_loading_credential():
-    repository = AsyncMock()
-    repository.get_source_control_connection.return_value = None
-    handler = ListAvailableRepositoriesHandler(repository, repository, AsyncMock(), AsyncMock())
+    access = AsyncMock()
+    error = HubApplicationError("connector_not_found", "Not found", kind="not_found")
+    access.get_available_repositories_access.side_effect = error
+    handler = ListAvailableRepositoriesHandler(access, AsyncMock())
 
-    with pytest.raises(HubApplicationError) as error:
+    with pytest.raises(HubApplicationError) as failure:
         asyncio.run(
-            handler.prepare(
+            handler.execute(
                 ListAvailableRepositoriesQuery(project_id=uuid4(), connector_id=uuid4())
             )
         )
 
-    assert error.value.code == "connector_not_found"
-    repository.get_installation.assert_not_awaited()
+    assert failure.value is error

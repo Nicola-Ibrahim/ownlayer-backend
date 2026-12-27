@@ -9,12 +9,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from hub.application.interfaces.delivery import (
     BuildRepository,
 )
-from hub.application.interfaces.environments import EnvironmentInstanceRepository
+from hub.application.interfaces.environments import (
+    EnvironmentInstanceRepository,
+    PreviewEnvironmentAcceptanceAccess,
+)
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.source_control import (
+    GitHubRepositoryAccess,
     GitHubRepositoryReader,
-    SourceControlQueries,
 )
 from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
@@ -24,9 +27,6 @@ from hub.application.resources.request_resource import (
     ResourceRequestOperation,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.queries import (
-    get_repository_provider_access,
-)
 from hub.domain.delivery.build import Build, BuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
@@ -46,8 +46,6 @@ from hub.domain.projects.environment import EnvironmentLifetime
 from hub.domain.resources.target import TargetCapability
 from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
-from shared.mediator.staged import DeferredExecution
-from shared.result import Result
 
 
 class PreviewEnvironmentAccepted(BaseModel):
@@ -121,57 +119,64 @@ class RequestPreviewEnvironmentCommand(BaseModel, Command[PreviewEnvironmentAcce
     deployment: PreviewDeploymentInput | None = None
 
 
-@command_handler(RequestPreviewEnvironmentCommand, staged=True, persists_result=True)
+@command_handler(RequestPreviewEnvironmentCommand, external_io=True)
 class RequestPreviewEnvironmentHandler:
     def __init__(
         self,
-        integrations: SourceControlQueries,
+        access: GitHubRepositoryAccess,
         github: GitHubRepositoryReader,
+        acceptance: PreviewEnvironmentAcceptanceAccess,
+        principal: AuthenticatedPrincipal,
+    ) -> None:
+        self._access = access
+        self._github = github
+        self._acceptance = acceptance
+        self._principal = principal
+
+    async def execute(
+        self, command: RequestPreviewEnvironmentCommand
+    ) -> PreviewEnvironmentAccepted:
+        access = await self._access.get_repository_provider_access(
+            project_id=command.project_id,
+            repository_id=command.repository_id,
+        )
+        pull_request = await self._github.get_pull_request(
+            access.installation, access.slug, command.pull_request_number
+        )
+        source = ResolvedPreviewSource(
+            pull_request_number=pull_request.number,
+            state=pull_request.state,
+            head_commit_sha=pull_request.head_commit_sha,
+        )
+        return await self._acceptance.accept(command, source, actor_id=self._principal.user_id)
+
+
+class PreviewEnvironmentAcceptance:
+    """Apply preview, optional resource and build acceptance atomically."""
+
+    def __init__(
+        self,
         projects: ProjectRepository,
         environments: EnvironmentInstanceRepository,
         builds: BuildRepository,
         outbox: TransactionalOutbox,
         resource_request: ResourceRequestOperation,
         catalog: ApprovedResourceCatalog,
-        principal: AuthenticatedPrincipal,
     ) -> None:
-        self._integrations = integrations
-        self._github = github
         self._projects = projects
         self._environments = environments
         self._builds = builds
         self._outbox = outbox
         self._resource_request = resource_request
         self._catalog = catalog
-        self._principal = principal
 
-    async def prepare(
-        self, command: RequestPreviewEnvironmentCommand
-    ) -> DeferredExecution[ResolvedPreviewSource]:
-        access = await get_repository_provider_access(
-            self._integrations,
-            project_id=command.project_id,
-            repository_id=command.repository_id,
-        )
-        github = self._github
-
-        async def invoke() -> ResolvedPreviewSource:
-            pull_request = await github.get_pull_request(
-                access.installation, access.slug, command.pull_request_number
-            )
-            return ResolvedPreviewSource(
-                pull_request_number=pull_request.number,
-                state=pull_request.state,
-                head_commit_sha=pull_request.head_commit_sha,
-            )
-
-        return invoke
-
-    async def persist(
+    async def accept(
         self,
         command: RequestPreviewEnvironmentCommand,
         provider_result: ResolvedPreviewSource,
-    ) -> Result[PreviewEnvironmentAccepted]:
+        *,
+        actor_id: UUID,
+    ) -> PreviewEnvironmentAccepted:
         if provider_result.pull_request_number != command.pull_request_number:
             raise HubApplicationError(
                 "pull_request_not_found",
@@ -244,7 +249,7 @@ class RequestPreviewEnvironmentHandler:
                 or existing_build is None
                 or existing_instance.definition_id != definition.id
                 or existing_instance.build_id != existing_build.id
-                or existing_instance.owner_id != self._principal.user_id
+                or existing_instance.owner_id != actor_id
                 or existing_instance.source_repository_id != command.repository_id
                 or existing_instance.database_version != command.database_version
                 or existing_instance.deployment_specification
@@ -268,9 +273,7 @@ class RequestPreviewEnvironmentHandler:
                     "This preview identity already has different deployment inputs",
                     kind="conflict",
                 )
-            return Result.ok(
-                self._accepted(existing_instance, existing_build, command.pull_request_number)
-            )
+            return self._accepted(existing_instance, existing_build, command.pull_request_number)
 
         if provider_result.state != "open":
             raise HubApplicationError(
@@ -315,7 +318,7 @@ class RequestPreviewEnvironmentHandler:
                     ),
                     idempotency_key=(f"preview:{instance_id}:postgres:{command.database_version}"),
                 ),
-                actor_id=self._principal.user_id,
+                actor_id=actor_id,
             )
             resource_dependencies = (
                 EnvironmentDependency(
@@ -329,7 +332,7 @@ class RequestPreviewEnvironmentHandler:
             instance_id=instance_id,
             project_id=command.project_id,
             definition=definition,
-            owner_id=self._principal.user_id,
+            owner_id=actor_id,
             source_repository_id=command.repository_id,
             source_revision=source_revision,
             build_id=build_id,
@@ -363,7 +366,7 @@ class RequestPreviewEnvironmentHandler:
             BuildExecutionRequested(build.id, build.generation, build.execution_strategy),
             available_at=now,
         )
-        return Result.ok(self._accepted(instance, build, command.pull_request_number))
+        return self._accepted(instance, build, command.pull_request_number)
 
     @staticmethod
     def _environment_id(

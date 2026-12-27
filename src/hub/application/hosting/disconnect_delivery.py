@@ -6,25 +6,17 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.onboarding import ProjectOnboardingRepository
-from hub.application.interfaces.projects import ProjectRepository
-from hub.application.interfaces.services import ServiceRepository
+from hub.application.interfaces.onboarding import HostingAccess
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
     GitHubDeploymentEnvironmentProvider,
     GitHubInstallation,
-    SourceControlQueries,
+    GitHubRepositoryAccess,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.queries import (
-    get_repository_provider_access,
-)
 from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
 from shared.mediator import AuthorizationMetadata, Command, command_handler
-from shared.mediator.staged import DeferredExecution
-from shared.result import Result
 
 _MANAGED_SECRET_NAMES = (
     "DEPLOYMENT_ENDPOINT_URL",
@@ -62,68 +54,51 @@ class _PreparedDeliveryDisconnection:
     already_disconnected: bool = False
 
 
-@command_handler(DisconnectDeliveryCommand, staged=True, persists_result=True)
+@command_handler(DisconnectDeliveryCommand, external_io=True)
 class DisconnectDeliveryHandler:
     def __init__(
         self,
-        projects: ProjectRepository,
-        onboardings: ProjectOnboardingRepository,
-        services: ServiceRepository,
-        integrations: ConnectedRepositoryRepository,
-        source_control_queries: SourceControlQueries,
+        hosting: HostingAccess,
+        repository_access: GitHubRepositoryAccess,
         github: GitHubDeploymentEnvironmentProvider,
     ) -> None:
-        self._projects = projects
-        self._onboardings = onboardings
-        self._services = services
-        self._integrations = integrations
-        self._source_control_queries = source_control_queries
+        self._hosting = hosting
+        self._repository_access = repository_access
         self._github = github
 
-    async def prepare(
-        self, command: DisconnectDeliveryCommand
-    ) -> DeferredExecution[DisconnectDeliveryResult]:
+    async def execute(self, command: DisconnectDeliveryCommand) -> DisconnectDeliveryResult:
         prepared = await self._prepare(command)
         if prepared.already_disconnected:
-
-            async def no_op() -> DisconnectDeliveryResult:
-                return _result(
-                    prepared.project_id,
-                    delivery_connected=False,
-                    onboarding_revision=prepared.onboarding_revision,
-                )
-
-            return no_op
-
-        github = self._github
-
-        async def remove_managed_secrets() -> DisconnectDeliveryResult:
-            assert prepared.slug is not None and prepared.credential is not None
-            for environment in ("development", "production"):
-                for secret_name in _MANAGED_SECRET_NAMES:
-                    await github.delete_deployment_environment_secret(
-                        prepared.credential, prepared.slug, environment, secret_name
-                    )
             return _result(
                 prepared.project_id,
                 delivery_connected=False,
                 onboarding_revision=prepared.onboarding_revision,
             )
+        assert prepared.slug is not None and prepared.credential is not None
+        for environment in ("development", "production"):
+            for secret_name in _MANAGED_SECRET_NAMES:
+                await self._github.delete_deployment_environment_secret(
+                    prepared.credential, prepared.slug, environment, secret_name
+                )
+        result = _result(
+            prepared.project_id,
+            delivery_connected=False,
+            onboarding_revision=prepared.onboarding_revision,
+        )
+        return await self._persist(command, result)
 
-        return remove_managed_secrets
-
-    async def persist(
+    async def _persist(
         self,
         command: DisconnectDeliveryCommand,
         result: DisconnectDeliveryResult,
-    ) -> Result[DisconnectDeliveryResult]:
+    ) -> DisconnectDeliveryResult:
         if result.project_id != command.project_id or result.delivery_connected:
             raise HubApplicationError(
                 "delivery_disconnection_changed",
                 "Project delivery changed while management access was revoked",
                 kind="conflict",
             )
-        onboarding = await self._onboardings.get_for_update(project_id=command.project_id)
+        onboarding = await self._hosting.get_onboarding(command.project_id)
         if onboarding is None:
             raise HubApplicationError(
                 "project_onboarding_not_found", "Project onboarding was not found", kind="not_found"
@@ -131,7 +106,7 @@ class DisconnectDeliveryHandler:
         if onboarding.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED:
             if onboarding.revision != result.onboarding_revision:
                 raise _changed()
-            return Result.ok(result)
+            return result
         if (
             onboarding.stage is not ProjectOnboardingStage.DELIVERY_DISCONNECTING
             or onboarding.revision != result.onboarding_revision
@@ -141,13 +116,15 @@ class DisconnectDeliveryHandler:
             disconnected = onboarding.complete_delivery_disconnect()
         except DomainError as error:
             raise _changed() from error
-        if not await self._onboardings.save(disconnected, expected_revision=onboarding.revision):
+        if not await self._hosting.save_onboarding(
+            disconnected, expected_revision=onboarding.revision
+        ):
             raise _changed()
-        return Result.ok(result.model_copy(update={"onboarding_revision": disconnected.revision}))
+        return result.model_copy(update={"onboarding_revision": disconnected.revision})
 
     async def _prepare(self, command: DisconnectDeliveryCommand) -> _PreparedDeliveryDisconnection:
-        project = await self._projects.get(command.project_id)
-        onboarding = await self._onboardings.get_for_update(project_id=command.project_id)
+        project = await self._hosting.get_project(command.project_id)
+        onboarding = await self._hosting.get_onboarding(command.project_id)
         if project is None:
             raise HubApplicationError(
                 "project_not_found", "Project was not found", kind="not_found"
@@ -175,7 +152,7 @@ class DisconnectDeliveryHandler:
                 "Configured customer delivery is required before disconnection",
                 kind="conflict",
             )
-        service = await self._services.get(
+        service = await self._hosting.get_service(
             project_id=command.project_id,
             service_id=onboarding.parameters.service_id,
         )
@@ -183,7 +160,7 @@ class DisconnectDeliveryHandler:
             raise HubApplicationError(
                 "service_not_found", "Service was not found", kind="not_found"
             )
-        repository = await self._integrations.get_repository_state(
+        repository = await self._hosting.get_repository(
             project_id=project.id,
             repository_id=service.source_repository_id,
         )
@@ -197,13 +174,12 @@ class DisconnectDeliveryHandler:
                 "Reconnect the configured GitHub repository to revoke deployment secrets",
                 kind="unavailable",
             )
-        access = await get_repository_provider_access(
-            self._source_control_queries,
+        access = await self._repository_access.get_repository_provider_access(
             project_id=project.id,
             repository_id=repository.id,
         )
         disconnecting = onboarding.begin_delivery_disconnect()
-        if disconnecting is not onboarding and not await self._onboardings.save(
+        if disconnecting is not onboarding and not await self._hosting.save_onboarding(
             disconnecting, expected_revision=onboarding.revision
         ):
             raise _changed()

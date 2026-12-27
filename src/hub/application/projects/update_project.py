@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.projects import ProjectRepository
-from hub.application.projects.get_project import GetProjectResult
+from hub.application.projects.get_project import GetProjectResult, ProjectEnvironmentResult
 from hub.application.shared.errors import resource_not_found
 from hub.domain.projects.project import ProjectName
 from shared.mediator import AuthorizationMetadata, Command, command_handler
@@ -32,4 +32,17 @@ class UpdateProjectHandler:
         project = current.rename(ProjectName(command.name))
         if not await self.repository.save(project):
             raise resource_not_found()
-        return GetProjectResult.from_domain(project)
+        return GetProjectResult(
+            project_id=project.id,
+            organization_id=project.organization_id,
+            name=project.name.value,
+            environments=tuple(
+                ProjectEnvironmentResult(
+                    id=environment.id,
+                    name=environment.name.value,
+                    lifetime=environment.lifetime.value,
+                    maximum_lifetime_seconds=environment.maximum_lifetime_seconds,
+                )
+                for environment in project.environments
+            ),
+        )

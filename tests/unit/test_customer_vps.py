@@ -15,11 +15,11 @@ from hub.application.infrastructure.servers.queries import (
     GetServerVerificationHandler,
     GetServerVerificationQuery,
 )
-from hub.application.infrastructure.servers.register import (
+from hub.application.infrastructure.servers.register_server import (
     RegisterServerCommand,
     RegisterServerHandler,
 )
-from hub.application.infrastructure.servers.verify import (
+from hub.application.infrastructure.servers.verify_server import (
     ServerVerificationResult,
     VerifyServerCommand,
     VerifyServerHandler,

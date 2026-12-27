@@ -33,7 +33,7 @@ class LoginRejectedOutcome(BaseModel):
     rejected: Literal[True] = True
 
 
-class LoginCommand(BaseModel, Command[LoginResult]):
+class LoginCommand(BaseModel, Command[LoginResult | LoginRejectedOutcome]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(mode="public")
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid", hide_input_in_errors=True)

@@ -9,22 +9,15 @@ from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.delivery import GitHubPullRequest
 from hub.application.interfaces.onboarding import (
+    HostingAccess,
     HostingConfigurationRenderer,
-    ProjectOnboardingRepository,
 )
-from hub.application.interfaces.projects import ProjectRepository
-from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
     GitHubConfigurationProvider,
+    GitHubRepositoryAccess,
     SourceArchiveContent,
-    SourceControlQueries,
 )
-from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.queries import (
-    get_repository_provider_access,
-)
 from hub.domain.errors import DomainError
 from hub.domain.hosting.blueprint import HostingBlueprint
 from hub.domain.hosting.onboarding import (
@@ -37,8 +30,6 @@ from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.source_preparation import SourceInspection, SourcePreparationStatus
 from shared.mediator import AuthorizationMetadata, Command, command_handler
-from shared.mediator.staged import DeferredExecution
-from shared.result import Result
 
 
 class ProposeHostingConfigurationResult(BaseModel):
@@ -70,31 +61,23 @@ class _ConfigurationPublication:
     pull_request: GitHubPullRequest
 
 
-@command_handler(ProposeHostingConfigurationCommand, staged=True, persists_result=True)
+@command_handler(ProposeHostingConfigurationCommand, external_io=True)
 class ProposeHostingConfigurationHandler:
     def __init__(
         self,
-        onboardings: ProjectOnboardingRepository,
-        projects: ProjectRepository,
-        services: ServiceRepository,
-        integrations: ConnectedRepositoryRepository,
-        source_control_queries: SourceControlQueries,
+        hosting: HostingAccess,
+        repository_access: GitHubRepositoryAccess,
         github: GitHubConfigurationProvider,
         renderer: HostingConfigurationRenderer,
-        source_preparations: SourcePreparationRepository,
     ) -> None:
-        self._onboardings = onboardings
-        self._projects = projects
-        self._services = services
-        self._integrations = integrations
-        self._source_control_queries = source_control_queries
+        self._hosting = hosting
+        self._repository_access = repository_access
         self._github = github
         self._renderer = renderer
-        self._source_preparations = source_preparations
 
-    async def prepare(
+    async def execute(
         self, command: ProposeHostingConfigurationCommand
-    ) -> DeferredExecution[_ConfigurationPublication]:
+    ) -> ProposeHostingConfigurationResult:
         onboarding, project, service, repository, source_inspection = await self._load_selection(
             command.project_id
         )
@@ -117,13 +100,10 @@ class ProposeHostingConfigurationHandler:
                 "The service configuration changed while a pull request is pending",
                 kind="conflict",
             )
-        access = await get_repository_provider_access(
-            self._source_control_queries,
+        access = await self._repository_access.get_repository_provider_access(
             project_id=project.id,
             repository_id=repository.id,
         )
-        github = self._github
-        default_branch = repository.default_branch
         title = f"Ownlayer: Add {service.specification.service_name} hosting configuration"
         body = (
             f"Ownlayer proposes the reviewed {onboarding.blueprint.id} "
@@ -132,37 +112,37 @@ class ProposeHostingConfigurationHandler:
             "onboarding. No credentials are included."
         )
 
-        async def publish() -> _ConfigurationPublication:
-            pull_request = await github.create_configuration_pull_request(
-                access.installation,
-                repository=access.slug,
-                default_branch=default_branch,
-                branch=branch,
-                title=title,
-                body=body,
-                files=files,
+        pull_request = await self._github.create_configuration_pull_request(
+            access.installation,
+            repository=access.slug,
+            default_branch=repository.default_branch,
+            branch=branch,
+            title=title,
+            body=body,
+            files=files,
+        )
+        if pull_request.head_branch != branch:
+            raise HubApplicationError(
+                "provider_repository_mismatch",
+                "GitHub returned a pull request for a different configuration branch",
+                kind="conflict",
             )
-            if pull_request.head_branch != branch:
-                raise HubApplicationError(
-                    "provider_repository_mismatch",
-                    "GitHub returned a pull request for a different configuration branch",
-                    kind="conflict",
-                )
-            return _ConfigurationPublication(
+        return await self._persist(
+            command,
+            _ConfigurationPublication(
                 onboarding_revision=onboarding.revision,
                 service_configuration_revision=service.configuration_revision,
                 branch=branch,
                 pull_request=pull_request,
-            )
+            ),
+        )
 
-        return publish
-
-    async def persist(
+    async def _persist(
         self,
         command: ProposeHostingConfigurationCommand,
         publication: _ConfigurationPublication,
-    ) -> Result[ProposeHostingConfigurationResult]:
-        onboarding = await self._onboardings.get_for_update(project_id=command.project_id)
+    ) -> ProposeHostingConfigurationResult:
+        onboarding = await self._hosting.get_onboarding(command.project_id)
         if onboarding is None:
             raise HubApplicationError(
                 "project_onboarding_not_found", "Project onboarding was not found", kind="not_found"
@@ -177,12 +157,14 @@ class ProposeHostingConfigurationHandler:
         service = (
             None
             if service_id is None
-            else await self._services.get(project_id=command.project_id, service_id=service_id)
+            else await self._hosting.get_service(
+                project_id=command.project_id, service_id=service_id
+            )
         )
         source_preparation = (
             None
             if onboarding.source_preparation_id is None
-            else await self._source_preparations.get(
+            else await self._hosting.get_source_preparation(
                 project_id=command.project_id,
                 preparation_id=onboarding.source_preparation_id,
             )
@@ -222,7 +204,7 @@ class ProposeHostingConfigurationHandler:
                 "A different configuration proposal is already recorded",
                 kind="conflict",
             ) from error
-        if updated != onboarding and not await self._onboardings.save(
+        if updated != onboarding and not await self._hosting.save_onboarding(
             updated, expected_revision=onboarding.revision
         ):
             raise HubApplicationError(
@@ -230,37 +212,35 @@ class ProposeHostingConfigurationHandler:
                 "Project onboarding changed concurrently",
                 kind="conflict",
             )
-        return Result.ok(
-            ProposeHostingConfigurationResult(
-                project_id=updated.project_id,
-                stage=updated.stage,
-                revision=updated.revision,
-                pull_request_number=pull_request.number,
-                branch=publication.branch,
-                pull_request_url=pull_request.web_url,
-                head_commit_sha=pull_request.head_commit_sha,
-            )
+        return ProposeHostingConfigurationResult(
+            project_id=updated.project_id,
+            stage=updated.stage,
+            revision=updated.revision,
+            pull_request_number=pull_request.number,
+            branch=publication.branch,
+            pull_request_url=pull_request.web_url,
+            head_commit_sha=pull_request.head_commit_sha,
         )
 
     async def _load_selection(
         self, project_id: UUID
     ) -> tuple[ProjectOnboarding, Project, Service, ConnectedRepository, SourceInspection]:
-        onboarding = await self._onboardings.get(project_id=project_id)
+        onboarding = await self._hosting.get_onboarding(project_id)
         if onboarding is None:
             raise HubApplicationError(
                 "project_onboarding_not_found", "Project onboarding was not found", kind="not_found"
             )
         if onboarding.parameters is None:
             raise self._blueprint_required()
-        project = await self._projects.get(project_id)
+        project = await self._hosting.get_project(project_id)
         if project is None:
             raise HubApplicationError("project_not_found", "Project not found", kind="not_found")
-        service = await self._services.get(
+        service = await self._hosting.get_service(
             project_id=project.id, service_id=onboarding.parameters.service_id
         )
         if service is None:
             raise HubApplicationError("service_not_found", "Service not found", kind="not_found")
-        repository = await self._integrations.get_repository_state(
+        repository = await self._hosting.get_repository(
             project_id=project.id, repository_id=service.source_repository_id
         )
         if repository is None or not repository.connected:
@@ -272,7 +252,7 @@ class ProposeHostingConfigurationHandler:
         source_preparation = (
             None
             if onboarding.source_preparation_id is None
-            else await self._source_preparations.get(
+            else await self._hosting.get_source_preparation(
                 project_id=project_id, preparation_id=onboarding.source_preparation_id
             )
         )

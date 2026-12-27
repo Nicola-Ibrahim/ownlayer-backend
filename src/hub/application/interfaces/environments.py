@@ -4,13 +4,30 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 
 if TYPE_CHECKING:
     from hub.application.environments.queries import EnvironmentInstanceResult
+    from hub.application.environments.request_preview_environment import (
+        PreviewEnvironmentAccepted,
+        RequestPreviewEnvironmentCommand,
+        ResolvedPreviewSource,
+    )
+
+
+class PreviewEnvironmentAcceptanceAccess(Protocol):
+    """Accept preview state in a fresh ACTION transaction after provider resolution."""
+
+    async def accept(
+        self,
+        command: RequestPreviewEnvironmentCommand,
+        source: ResolvedPreviewSource,
+        *,
+        actor_id: UUID,
+    ) -> PreviewEnvironmentAccepted: ...
 
 
 class EnvironmentInstanceRepository(ABC):

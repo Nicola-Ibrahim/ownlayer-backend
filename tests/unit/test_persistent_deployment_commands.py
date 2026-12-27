@@ -7,11 +7,11 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.delivery.deployments.promote import (
+from hub.application.delivery.deployments.promote_deployment import (
     PromoteDeploymentCommand,
     PromoteDeploymentHandler,
 )
-from hub.application.delivery.deployments.request_persistent import (
+from hub.application.delivery.deployments.request_persistent_deployment import (
     RequestPersistentDeploymentCommand,
     RequestPersistentDeploymentHandler,
 )

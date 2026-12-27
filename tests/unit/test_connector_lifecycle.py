@@ -4,7 +4,11 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.interfaces.source_control import GitHubRepository
+from hub.application.interfaces.source_control import (
+    GitHubConnectionAccess,
+    GitHubInstallation,
+    GitHubRepository,
+)
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.disconnect_github import (
     DisconnectGitHubCommand,
@@ -18,6 +22,7 @@ from hub.application.source_control.repositories.disconnect_repository import (
     DisconnectRepositoryCommand,
     DisconnectRepositoryHandler,
 )
+from hub.application.source_control.repositories.repository_association import associate_repository
 from hub.domain.errors import DomainError
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 
@@ -172,7 +177,7 @@ def test_provider_integration_can_only_reconnect_after_disconnection() -> None:
     assert reconnected.account_login == integration.account_login
 
 
-def test_connect_repository_revalidates_connector_and_persists_domain_repository() -> None:
+def test_connect_repository_queries_provider_then_associates_local_repository() -> None:
     integration = SourceControlConnection(
         uuid4(),
         uuid4(),
@@ -184,41 +189,42 @@ def test_connect_repository_revalidates_connector_and_persists_domain_repository
         github_user_id=987654,
         github_user_login="octocat",
     )
-    repository = AsyncMock()
-    repository.get_source_control_connection.return_value = integration
-    repository.get_repository_by_provider_id.return_value = None
-    repository.connect_repository.return_value = True
-    handler = ConnectRepositoryHandler(repository, repository, AsyncMock(), AsyncMock())
-    provider_repository = integration.connect_repository(
-        repository_id=uuid4(),
+    access = AsyncMock()
+    access.get_github_connection_access.return_value = GitHubConnectionAccess(
+        connection=integration,
+        installation=GitHubInstallation(installation_id=456),
+        authorizing_user_id=987654,
+        authorizing_user_login="octocat",
+    )
+    access.associate_repository.side_effect = lambda candidate, **_kwargs: candidate
+    provider = AsyncMock()
+    provider.get_repository.return_value = GitHubRepository(
         provider_repository_id="123",
         slug="owner/repository",
         web_url="https://github.com/owner/repository",
         default_branch="main",
+        private=True,
+    )
+    authorization = AsyncMock()
+    authorization.has_repository_write_access.return_value = True
+    handler = ConnectRepositoryHandler(access, provider, authorization)
+    command = ConnectRepositoryCommand(
+        project_id=integration.project_id,
+        connector_id=integration.id,
+        provider_repository_id="123",
     )
 
-    result = asyncio.run(
-        handler.persist(
-            ConnectRepositoryCommand(
-                project_id=integration.project_id,
-                connector_id=integration.id,
-                provider_repository_id="123",
-            ),
-            provider_repository,
-        )
-    )
+    result = asyncio.run(handler.execute(command))
 
-    persisted = repository.connect_repository.await_args.args[0]
-    assert result.value.id == provider_repository.id
-    assert persisted.project_id == integration.project_id
-    assert persisted.connection_id == integration.id
-    assert persisted.provider is integration.provider
-    repository.get_source_control_connection.assert_awaited_once_with(
-        project_id=integration.project_id, connector_id=integration.id, for_update=True
-    )
+    provider.get_repository.assert_awaited_once_with(GitHubInstallation(installation_id=456), "123")
+    candidate = access.associate_repository.await_args.args[0]
+    assert candidate.project_id == integration.project_id
+    assert candidate.connection_id == integration.id
+    assert result.id == candidate.id
+    assert result.slug == "owner/repository"
 
 
-def test_connect_repository_rejects_connector_disconnected_before_persistence() -> None:
+def test_repository_association_revalidates_disconnected_connector() -> None:
     integration = SourceControlConnection(
         uuid4(),
         uuid4(),
@@ -230,10 +236,9 @@ def test_connect_repository_rejects_connector_disconnected_before_persistence() 
         github_user_id=987654,
         github_user_login="octocat",
     )
-    repository = AsyncMock()
-    repository.get_source_control_connection.return_value = integration.disconnect()
-    handler = ConnectRepositoryHandler(repository, repository, AsyncMock(), AsyncMock())
-    provider_repository = integration.connect_repository(
+    connection_repository = AsyncMock()
+    connection_repository.get_source_control_connection.return_value = integration.disconnect()
+    candidate = integration.connect_repository(
         repository_id=uuid4(),
         provider_repository_id="123",
         slug="owner/repository",
@@ -243,18 +248,16 @@ def test_connect_repository_rejects_connector_disconnected_before_persistence() 
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            handler.persist(
-                ConnectRepositoryCommand(
-                    project_id=integration.project_id,
-                    connector_id=integration.id,
-                    provider_repository_id="123",
-                ),
-                provider_repository,
+            associate_repository(
+                connection_repository,
+                AsyncMock(),
+                candidate,
+                allow_existing=False,
+                conflict_message="already connected",
             )
         )
 
     assert error.value.code == "connector_disconnected"
-    repository.connect_repository.assert_not_awaited()
 
 
 def test_connect_repository_fails_closed_when_authorizing_user_lacks_write_permission() -> None:
@@ -269,35 +272,38 @@ def test_connect_repository_fails_closed_when_authorizing_user_lacks_write_permi
         github_user_id=987654,
         github_user_login="octocat",
     )
-    repository = AsyncMock()
-    repository.get_source_control_connection.return_value = integration
-    github = AsyncMock()
-    github.list_repositories.return_value = (
-        GitHubRepository(
-            provider_repository_id="123",
-            slug="owner/repository",
-            web_url="https://github.com/owner/repository",
-            default_branch="main",
-            private=True,
-        ),
+    access = AsyncMock()
+    access.get_github_connection_access.return_value = GitHubConnectionAccess(
+        connection=integration,
+        installation=GitHubInstallation(installation_id=456),
+        authorizing_user_id=987654,
+        authorizing_user_login="octocat",
     )
-    github.has_repository_write_access.return_value = False
-    handler = ConnectRepositoryHandler(repository, repository, github, github)
+    provider = AsyncMock()
+    provider.get_repository.return_value = GitHubRepository(
+        provider_repository_id="123",
+        slug="owner/repository",
+        web_url="https://github.com/owner/repository",
+        default_branch="main",
+        private=True,
+    )
+    authorization = AsyncMock()
+    authorization.has_repository_write_access.return_value = False
+    handler = ConnectRepositoryHandler(access, provider, authorization)
     command = ConnectRepositoryCommand(
         project_id=integration.project_id,
         connector_id=integration.id,
         provider_repository_id="123",
     )
 
-    external_call = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError) as error:
-        asyncio.run(external_call())
+        asyncio.run(handler.execute(command))
 
     assert error.value.code == "github_repository_access_denied"
-    repository.connect_repository.assert_not_awaited()
+    access.associate_repository.assert_not_awaited()
 
 
-def test_connect_repository_rejects_external_result_outside_requested_scope() -> None:
+def test_connect_repository_rejects_access_snapshot_outside_requested_scope() -> None:
     integration = SourceControlConnection(
         uuid4(),
         uuid4(),
@@ -309,33 +315,27 @@ def test_connect_repository_rejects_external_result_outside_requested_scope() ->
         github_user_id=987654,
         github_user_login="octocat",
     )
-    repository = AsyncMock()
-    handler = ConnectRepositoryHandler(repository, repository, AsyncMock(), AsyncMock())
-    provider_repository = integration.connect_repository(
-        repository_id=uuid4(),
-        provider_repository_id="123",
-        slug="owner/repository",
-        web_url="https://github.com/owner/repository",
-        default_branch="main",
+    access = AsyncMock()
+    access.get_github_connection_access.return_value = GitHubConnectionAccess(
+        connection=integration,
+        installation=GitHubInstallation(installation_id=456),
+        authorizing_user_id=987654,
+        authorizing_user_login="octocat",
+    )
+    provider = AsyncMock()
+    handler = ConnectRepositoryHandler(access, provider, AsyncMock())
+    command = ConnectRepositoryCommand(
+        project_id=uuid4(), connector_id=integration.id, provider_repository_id="123"
     )
 
     with pytest.raises(HubApplicationError) as error:
-        asyncio.run(
-            handler.persist(
-                ConnectRepositoryCommand(
-                    project_id=uuid4(),
-                    connector_id=integration.id,
-                    provider_repository_id="123",
-                ),
-                provider_repository,
-            )
-        )
+        asyncio.run(handler.execute(command))
 
     assert error.value.code == "provider_repository_mismatch"
-    repository.get_source_control_connection.assert_not_awaited()
+    provider.get_repository.assert_not_awaited()
 
 
-def test_connect_repository_maps_concurrent_insert_conflict() -> None:
+def test_repository_association_maps_concurrent_insert_conflict() -> None:
     integration = SourceControlConnection(
         uuid4(),
         uuid4(),
@@ -347,12 +347,12 @@ def test_connect_repository_maps_concurrent_insert_conflict() -> None:
         github_user_id=987654,
         github_user_login="octocat",
     )
-    repository = AsyncMock()
-    repository.get_source_control_connection.return_value = integration
-    repository.get_repository_by_provider_id.return_value = None
-    repository.connect_repository.return_value = False
-    handler = ConnectRepositoryHandler(repository, repository, AsyncMock(), AsyncMock())
-    provider_repository = integration.connect_repository(
+    connections = AsyncMock()
+    connections.get_source_control_connection.return_value = integration
+    repositories = AsyncMock()
+    repositories.get_repository_by_provider_id.return_value = None
+    repositories.connect_repository.return_value = False
+    candidate = integration.connect_repository(
         repository_id=uuid4(),
         provider_repository_id="123",
         slug="owner/repository",
@@ -362,13 +362,12 @@ def test_connect_repository_maps_concurrent_insert_conflict() -> None:
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
-            handler.persist(
-                ConnectRepositoryCommand(
-                    project_id=integration.project_id,
-                    connector_id=integration.id,
-                    provider_repository_id="123",
-                ),
-                provider_repository,
+            associate_repository(
+                connections,
+                repositories,
+                candidate,
+                allow_existing=False,
+                conflict_message="already connected",
             )
         )
 

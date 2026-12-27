@@ -33,24 +33,22 @@ from api.hub.delivery.deployments.schemas import (
     PromoteDeploymentRequest,
 )
 from api.hub.delivery.progress import stream_delivery_progress
-from hub.application.delivery.deployments.delete import DeleteDeploymentCommand
-from hub.application.delivery.deployments.promote import PromoteDeploymentCommand
-from hub.application.delivery.deployments.provider_queries import (
-    GetProviderDeploymentQuery,
+from hub.application.delivery.deployments.delete_deployment import DeleteDeploymentCommand
+from hub.application.delivery.deployments.get_deployment import GetDeploymentQuery
+from hub.application.delivery.deployments.get_deployment_logs import GetDeploymentLogsQuery
+from hub.application.delivery.deployments.get_provider_deployment import GetProviderDeploymentQuery
+from hub.application.delivery.deployments.list_deployments import ListDeploymentsQuery
+from hub.application.delivery.deployments.list_provider_deployments import (
     ListProviderDeploymentsQuery,
 )
-from hub.application.delivery.deployments.queries import (
-    GetDeploymentLogsQuery,
-    GetDeploymentQuery,
-    ListDeploymentsQuery,
+from hub.application.delivery.deployments.promote_deployment import PromoteDeploymentCommand
+from hub.application.delivery.deployments.request_persistent_deployment import (
+    RequestPersistentDeploymentCommand,
 )
-from hub.application.delivery.deployments.request import (
+from hub.application.delivery.deployments.request_preview_deployment import (
     DeploymentAccepted,
     DeploymentVariableInput,
     RequestPreviewDeploymentCommand,
-)
-from hub.application.delivery.deployments.request_persistent import (
-    RequestPersistentDeploymentCommand,
 )
 from hub.contracts import HubFacade
 from shared.mediator import Command

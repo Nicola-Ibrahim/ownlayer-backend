@@ -1,31 +1,23 @@
 """Advance onboarding only after GitHub confirms review and merge of its PR."""
 
-from dataclasses import dataclass
 from typing import ClassVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.delivery import GitHubPullRequestReviewStatus
-from hub.application.interfaces.onboarding import ProjectOnboardingRepository
-from hub.application.interfaces.services import ServiceRepository
+from hub.application.interfaces.onboarding import HostingAccess
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    GitHubRepositoryAccess,
     GitHubRepositoryReader,
-    SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.queries import (
-    get_repository_provider_access,
-)
 from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import (
     ProjectOnboardingStage,
 )
 from hub.domain.source_control.connection import SourceControlProvider
 from shared.mediator import AuthorizationMetadata, Command, command_handler
-from shared.mediator.staged import DeferredExecution
-from shared.result import Result
 
 
 class AcceptMergedConfigurationResult(BaseModel):
@@ -48,32 +40,22 @@ class AcceptMergedConfigurationCommand(BaseModel, Command[AcceptMergedConfigurat
     project_id: UUID
 
 
-@dataclass(frozen=True, slots=True)
-class _VerifiedConfigurationMerge:
-    onboarding_revision: int
-    status: GitHubPullRequestReviewStatus
-
-
-@command_handler(AcceptMergedConfigurationCommand, staged=True, persists_result=True)
+@command_handler(AcceptMergedConfigurationCommand, external_io=True)
 class AcceptMergedConfigurationHandler:
     def __init__(
         self,
-        onboardings: ProjectOnboardingRepository,
-        services: ServiceRepository,
-        integrations: ConnectedRepositoryRepository,
-        source_control_queries: SourceControlQueries,
+        hosting: HostingAccess,
+        repository_access: GitHubRepositoryAccess,
         github: GitHubRepositoryReader,
     ) -> None:
-        self._onboardings = onboardings
-        self._services = services
-        self._integrations = integrations
-        self._source_control_queries = source_control_queries
+        self._hosting = hosting
+        self._repository_access = repository_access
         self._github = github
 
-    async def prepare(
+    async def execute(
         self, command: AcceptMergedConfigurationCommand
-    ) -> DeferredExecution[_VerifiedConfigurationMerge]:
-        onboarding = await self._onboardings.get(project_id=command.project_id)
+    ) -> AcceptMergedConfigurationResult:
+        onboarding = await self._hosting.get_onboarding(command.project_id)
         if (
             onboarding is None
             or onboarding.stage
@@ -88,12 +70,12 @@ class AcceptMergedConfigurationHandler:
             or onboarding.configuration_pull_request_url is None
         ):
             raise self._proposal_not_found()
-        service = await self._services.get(
+        service = await self._hosting.get_service(
             project_id=command.project_id, service_id=onboarding.parameters.service_id
         )
         if service is None:
             raise HubApplicationError("service_not_found", "Service not found", kind="not_found")
-        repository = await self._integrations.get_repository_state(
+        repository = await self._hosting.get_repository(
             project_id=command.project_id,
             repository_id=service.source_repository_id,
         )
@@ -109,38 +91,30 @@ class AcceptMergedConfigurationHandler:
                 "The selected hosting blueprint currently requires a GitHub repository",
                 kind="invalid",
             )
-        access = await get_repository_provider_access(
-            self._source_control_queries,
+        access = await self._repository_access.get_repository_provider_access(
             project_id=command.project_id,
             repository_id=repository.id,
         )
-        github = self._github
-        pull_request_number = onboarding.configuration_pull_request_number
-        onboarding_revision = onboarding.revision
+        status = await self._github.get_pull_request_review_status(
+            access.installation, access.slug, onboarding.configuration_pull_request_number
+        )
+        return await self._accept(command, onboarding.revision, status)
 
-        async def verify() -> _VerifiedConfigurationMerge:
-            status = await github.get_pull_request_review_status(
-                access.installation, access.slug, pull_request_number
-            )
-            return _VerifiedConfigurationMerge(onboarding_revision, status)
-
-        return verify
-
-    async def persist(
+    async def _accept(
         self,
         command: AcceptMergedConfigurationCommand,
-        merge: _VerifiedConfigurationMerge,
-    ) -> Result[AcceptMergedConfigurationResult]:
-        onboarding = await self._onboardings.get_for_update(project_id=command.project_id)
+        onboarding_revision: int,
+        status: GitHubPullRequestReviewStatus,
+    ) -> AcceptMergedConfigurationResult:
+        onboarding = await self._hosting.get_onboarding(command.project_id)
         if onboarding is None:
             raise self._proposal_not_found()
-        if onboarding.revision != merge.onboarding_revision:
+        if onboarding.revision != onboarding_revision:
             raise HubApplicationError(
                 "project_onboarding_conflict",
                 "Project onboarding changed while configuration acceptance was verified",
                 kind="conflict",
             )
-        status = merge.status
         if (
             onboarding.configuration_pull_request_number != status.number
             or onboarding.configuration_branch != status.head_branch
@@ -171,7 +145,7 @@ class AcceptMergedConfigurationHandler:
                 "Configuration must have an approval for its current head and be merged",
                 kind="conflict",
             ) from error
-        if updated != onboarding and not await self._onboardings.save(
+        if updated != onboarding and not await self._hosting.save_onboarding(
             updated, expected_revision=onboarding.revision
         ):
             raise HubApplicationError(
@@ -179,15 +153,13 @@ class AcceptMergedConfigurationHandler:
                 "Project onboarding changed concurrently",
                 kind="conflict",
             )
-        return Result.ok(
-            AcceptMergedConfigurationResult(
-                project_id=updated.project_id,
-                stage=updated.stage,
-                revision=updated.revision,
-                pull_request_number=merge.status.number,
-                accepted_head_commit_sha=merge.status.head_commit_sha,
-                pull_request_url=updated.configuration_pull_request_url or merge.status.web_url,
-            )
+        return AcceptMergedConfigurationResult(
+            project_id=updated.project_id,
+            stage=updated.stage,
+            revision=updated.revision,
+            pull_request_number=status.number,
+            accepted_head_commit_sha=status.head_commit_sha,
+            pull_request_url=updated.configuration_pull_request_url or status.web_url,
         )
 
     @staticmethod

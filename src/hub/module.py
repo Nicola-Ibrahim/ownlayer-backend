@@ -3,9 +3,9 @@
 from uuid import UUID
 
 from dishka import AsyncContainer, Provider, Scope, alias, provide
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend_settings import BackendSettings
+from hub.application.environments.request_preview_environment import PreviewEnvironmentAcceptance
 from hub.application.interfaces.delivery import (
     BuildLogReader,
     BuildRepository,
@@ -16,9 +16,11 @@ from hub.application.interfaces.delivery import (
 from hub.application.interfaces.environments import (
     EnvironmentInstanceReader,
     EnvironmentInstanceRepository,
+    PreviewEnvironmentAcceptanceAccess,
 )
 from hub.application.interfaces.infrastructure import (
     AwsConnectionVerifier,
+    AwsCustomerConnectionAccess,
     AwsCustomerConnectionRepository,
     CustomerVpsRepository,
     ServerConfigurationRepository,
@@ -30,6 +32,7 @@ from hub.application.interfaces.infrastructure import (
     VpsVerificationProvider,
 )
 from hub.application.interfaces.onboarding import (
+    HostingAccess,
     HostingConfigurationRenderer,
     ProjectOnboardingRepository,
 )
@@ -40,15 +43,15 @@ from hub.application.interfaces.resources import ResourceRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
+    GitHubAuthorizationAccess,
     GitHubAuthorizationAttemptStore,
+    GitHubAuthorizationProvider,
     GitHubAuthorizationSettings,
     GitHubConfigurationProvider,
     GitHubCustomerWorkflowProvider,
     GitHubDeploymentEnvironmentProvider,
     GitHubDeploymentReader,
-    GitHubInstallationProvider,
-    GitHubOAuthProvider,
-    GitHubRepositoryAuthorizationProvider,
+    GitHubRepositoryAccess,
     GitHubRepositoryProvider,
     GitHubRepositoryReader,
     GitHubSourceProvider,
@@ -76,13 +79,18 @@ from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.build import BuildRetryPolicy
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
 from hub.infra.facade import HubFacade
+from hub.infra.hosting.access import ActionHostingAccess
 from hub.infra.hosting.renderer import FastApiVpsHostingConfigurationRenderer
 from hub.infra.infrastructure.aws_connection import AwsCustomerAccountVerifier
+from hub.infra.infrastructure.aws_connection_access import ActionAwsCustomerConnectionAccess
 from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
 from hub.infra.operation_progress import CurrentOperationProgressReader
 from hub.infra.persistence.authorization_facts import (
     AuthorizationFactsReader,
     SQLAlchemyAuthorizationFactsReader,
+)
+from hub.infra.persistence.execution.preview_environment_acceptance import (
+    ActionPreviewEnvironmentAcceptance,
 )
 from hub.infra.persistence.outbox import (
     SQLAlchemyTransactionalOutbox,
@@ -126,16 +134,16 @@ from hub.infra.security.server_credentials import (
     FernetServerCredentialCipher,
 )
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
+from hub.infra.source_control.authorization_access import ActionGitHubAuthorizationAccess
 from hub.infra.source_control.github.authorization import GitHubAuthorization
 from hub.infra.source_control.github.client import GitHubClient
 from hub.infra.source_control.github.configuration import GitHubConfiguration
 from hub.infra.source_control.github.delivery import GitHubDelivery
 from hub.infra.source_control.github.repositories import GitHubRepositories
 from hub.infra.source_control.github.source import GitHubSource
+from hub.infra.source_control.repository_access import ActionGitHubRepositoryAccess
 from identity.contracts import IdentityFacade as IdentityFacadeContract
-from identity.contracts import IdentityUserDirectory
 from shared.authorization.credentials import RequestCredentials
-from shared.infra.dispatch import register_handlers
 from shared.mediator import HandlerRegistry
 
 
@@ -154,11 +162,11 @@ class HubModule(Provider):
     ) -> HubFacade:
         return HubFacade(container, identity, credentials, self._registry)
 
-    @provide(scope=Scope.ACTION, provides=AuthorizationFactsReader)
-    def authorization_facts_reader(
-        self, session: AsyncSession, identity_users: IdentityUserDirectory
-    ) -> AuthorizationFactsReader:
-        return SQLAlchemyAuthorizationFactsReader(session, identity_users)
+    authorization_facts_reader = provide(
+        SQLAlchemyAuthorizationFactsReader,
+        provides=AuthorizationFactsReader,
+        scope=Scope.ACTION,
+    )
 
     operation_progress_reader = provide(
         CurrentOperationProgressReader,
@@ -166,10 +174,37 @@ class HubModule(Provider):
         scope=Scope.REQUEST,
     )
 
+    github_repository_access = provide(
+        ActionGitHubRepositoryAccess,
+        provides=GitHubRepositoryAccess,
+        scope=Scope.REQUEST,
+    )
+    github_authorization_access = provide(
+        ActionGitHubAuthorizationAccess,
+        provides=GitHubAuthorizationAccess,
+        scope=Scope.REQUEST,
+    )
+    aws_customer_connection_access = provide(
+        ActionAwsCustomerConnectionAccess,
+        provides=AwsCustomerConnectionAccess,
+        scope=Scope.REQUEST,
+    )
+    preview_environment_acceptance_access = provide(
+        ActionPreviewEnvironmentAcceptance,
+        provides=PreviewEnvironmentAcceptanceAccess,
+        scope=Scope.REQUEST,
+    )
+    hosting_access = provide(
+        ActionHostingAccess,
+        provides=HostingAccess,
+        scope=Scope.REQUEST,
+    )
+
     def __init__(self, registry: HandlerRegistry) -> None:
         super().__init__(scope=Scope.ACTION)
         self._registry = registry
-        register_handlers(self, registry)
+        for handler in dict.fromkeys(item.handler_type for item in registry.handlers.values()):
+            self.provide(handler, provides=handler)
 
     @provide(scope=Scope.APP)
     def installation_id(self, settings: BackendSettings) -> UUID | None:
@@ -183,9 +218,11 @@ class HubModule(Provider):
     def build_retry_policy(self) -> BuildRetryPolicy:
         return BuildRetryPolicy()
 
-    @provide(scope=Scope.APP, provides=HostingConfigurationRenderer)
-    def hosting_configuration_renderer(self) -> HostingConfigurationRenderer:
-        return FastApiVpsHostingConfigurationRenderer()
+    hosting_configuration_renderer = provide(
+        FastApiVpsHostingConfigurationRenderer,
+        provides=HostingConfigurationRenderer,
+        scope=Scope.APP,
+    )
 
     @provide(scope=Scope.APP)
     def project_quota_policy(self) -> ProjectQuotaConfiguration:
@@ -204,9 +241,11 @@ class HubModule(Provider):
             settings.customer_server_credential_key_id,
         )
 
-    @provide(scope=Scope.APP, provides=SshDeploymentKeyGenerator)
-    def server_deployment_key_generator(self) -> SshDeploymentKeyGenerator:
-        return Ed25519DeploymentKeyGenerator()
+    server_deployment_key_generator = provide(
+        Ed25519DeploymentKeyGenerator,
+        provides=SshDeploymentKeyGenerator,
+        scope=Scope.APP,
+    )
 
     @provide(scope=Scope.APP, provides=VpsVerificationProvider)
     def vps_verification_provider(self) -> VpsVerificationProvider:
@@ -252,15 +291,15 @@ class HubModule(Provider):
         )
 
     github_authorization = provide(
-        GitHubAuthorization, provides=GitHubInstallationProvider, scope=Scope.APP
+        GitHubAuthorization, provides=GitHubAuthorizationProvider, scope=Scope.APP
     )
-    github_oauth = provide(GitHubAuthorization, provides=GitHubOAuthProvider, scope=Scope.APP)
-    github_repository_authorization = provide(
-        GitHubAuthorization, provides=GitHubRepositoryAuthorizationProvider, scope=Scope.APP
-    )
+
     github_repositories = provide(
-        GitHubRepositories, provides=GitHubRepositoryProvider, scope=Scope.APP
+        GitHubRepositories,
+        provides=GitHubRepositoryProvider,
+        scope=Scope.APP,
     )
+
     github_source = provide(GitHubSource, provides=GitHubSourceProvider, scope=Scope.APP)
     github_configuration = provide(
         GitHubConfiguration, provides=GitHubConfigurationProvider, scope=Scope.APP
@@ -285,9 +324,11 @@ class HubModule(Provider):
         provides=GitHubAuthorizationSettings,
     )
 
-    @provide(scope=Scope.APP, provides=SourceArchiveInspector)
-    def source_archive_inspector(self) -> SourceArchiveInspector:
-        return ZipSourceArchiveInspector()
+    source_archive_inspector = provide(
+        ZipSourceArchiveInspector,
+        provides=SourceArchiveInspector,
+        scope=Scope.APP,
+    )
 
     source_control_connection_repository = provide(
         SQLAlchemySourceControlConnectionRepository,
@@ -414,6 +455,7 @@ class HubModule(Provider):
         scope=Scope.ACTION,
     )
     resource_request_operation = provide(ResourceRequestOperation, scope=Scope.ACTION)
+    preview_environment_acceptance = provide(PreviewEnvironmentAcceptance, scope=Scope.ACTION)
     resource_reader = provide(
         SQLAlchemyResourceReader,
         provides=ResourceReader,

@@ -28,7 +28,6 @@ from identity.infra.security.jwt import JwtSessionTokens
 from identity.infra.security.opaque_secrets import PepperedTokenHasher, SecureTokenGenerator
 from identity.infra.security.passwords import Argon2idPasswordHasher
 from shared.authorization.credentials import RequestCredentials
-from shared.infra.dispatch import register_handlers
 from shared.mediator import HandlerRegistry
 
 
@@ -42,7 +41,8 @@ class IdentityModule(Provider):
     def __init__(self, registry: HandlerRegistry) -> None:
         super().__init__(scope=Scope.ACTION)
         self._registry = registry
-        register_handlers(self, registry)
+        for handler in dict.fromkeys(item.handler_type for item in registry.handlers.values()):
+            self.provide(handler, provides=handler)
 
     authenticated_principal = from_context(AuthenticatedPrincipal, scope=Scope.ACTION)
 

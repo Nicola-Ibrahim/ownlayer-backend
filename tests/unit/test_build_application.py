@@ -4,8 +4,8 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.delivery.builds.queries import BuildResult
-from hub.application.delivery.builds.request import RequestBuildCommand, RequestBuildHandler
+from hub.application.delivery.builds.get_build import GetBuildHandler, GetBuildQuery
+from hub.application.delivery.builds.request_build import RequestBuildCommand, RequestBuildHandler
 from hub.application.interfaces.delivery import BuildRequestAttempt
 from hub.application.interfaces.source_control import GitHubInstallation, RepositoryProviderContext
 from hub.application.resources.catalog import ApprovedResourceCatalog
@@ -86,6 +86,16 @@ class BuildRepositoryFake:
 
     async def get(self, **_kwargs):
         return None
+
+    async def get_in_project(self, *, project_id, build_id):
+        return next(
+            (
+                build
+                for build in self.added
+                if build.project_id == project_id and build.id == build_id
+            ),
+            None,
+        )
 
     async def save(self, _build):
         return True
@@ -280,7 +290,9 @@ def test_request_build_pins_service_revision_and_uses_its_build_paths():
     assert accepted.service_id == service_id
     assert accepted.service_configuration_revision == 3
     assert accepted.execution_strategy.value == "customer_github_actions"
-    result = BuildResult.from_build(build)
+    result = asyncio.run(
+        GetBuildHandler(repository).execute(GetBuildQuery(project_id=project_id, build_id=build.id))
+    )
     assert result.service_id == service_id
     assert result.service_configuration_revision == 3
     assert result.execution_strategy.value == "customer_github_actions"

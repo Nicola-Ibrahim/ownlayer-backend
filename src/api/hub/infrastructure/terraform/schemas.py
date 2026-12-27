@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.infrastructure.terraform.create import TerraformStackResult
-from hub.application.infrastructure.terraform.plan import TerraformRunResult
+from hub.application.infrastructure.terraform.create_terraform_stack import TerraformStackResult
+from hub.application.infrastructure.terraform.request_terraform_plan import TerraformRunResult
 
 
 class TerraformStackPage(BaseModel):

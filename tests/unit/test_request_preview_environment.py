@@ -8,12 +8,17 @@ import pytest
 from hub.application.environments.request_preview_environment import (
     PreviewDeploymentInput,
     PreviewDeploymentVariable,
+    PreviewEnvironmentAcceptance,
     RequestPreviewEnvironmentCommand,
     RequestPreviewEnvironmentHandler,
     ResolvedPreviewSource,
 )
 from hub.application.interfaces.delivery import GitHubPullRequest
-from hub.application.interfaces.source_control import GitHubInstallation, RepositoryProviderContext
+from hub.application.interfaces.source_control import (
+    GitHubInstallation,
+    RepositoryProviderAccess,
+    RepositoryProviderContext,
+)
 from hub.application.resources.catalog import ApprovedResourceCatalog, PostgresOption
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildStatus
@@ -34,6 +39,10 @@ NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 
 
 class IntegrationStore:
+    async def get_repository_provider_access(self, *, project_id, repository_id):
+        del project_id, repository_id
+        return RepositoryProviderAccess("owner/repo", GitHubInstallation(installation_id=456))
+
     async def get_repository_state(self, *, project_id, repository_id):
         self.connector_id = uuid4()
         return ConnectedRepository(
@@ -96,6 +105,7 @@ class GitHub:
 class Store:
     def __init__(self, project):
         self.project = project
+        self.owner_id = None
         self.instances = {}
         self.builds = {}
         self.scheduled = []
@@ -186,9 +196,7 @@ def configured(state="open", commit="a" * 40):
     )
     github = GitHub(state, commit)
     database_requests = ResourceRequestInputs()
-    handler = RequestPreviewEnvironmentHandler(
-        integrations=IntegrationStore(),
-        github=github,
+    handler = PreviewEnvironmentAcceptance(
         projects=type(
             "Projects",
             (),
@@ -222,6 +230,12 @@ def configured(state="open", commit="a" * 40):
             options=(PostgresOption(target_id=deployment_target.id),),
             targets=(target, deployment_target),
         ),
+    )
+    store.owner_id = user_id
+    request_handler = RequestPreviewEnvironmentHandler(
+        access=IntegrationStore(),
+        github=github,
+        acceptance=handler,
         principal=AuthenticatedPrincipal(user_id, uuid4()),
     )
     command = RequestPreviewEnvironmentCommand(
@@ -231,15 +245,12 @@ def configured(state="open", commit="a" * 40):
         pull_request_number=42,
         build_target_id=target.id,
     )
-    return handler, command, github, store, database_requests
+    return handler, command, github, store, database_requests, request_handler
 
 
 def test_preview_request_resolves_open_pull_request_and_schedules_exact_commit_build():
-    handler, command, github, store, _database_requests = configured()
-
-    external_call = asyncio.run(handler.prepare(command))
-    source = asyncio.run(external_call())
-    accepted = asyncio.run(handler.persist(command, source)).value
+    handler, command, github, store, _database_requests, request_handler = configured()
+    accepted = asyncio.run(request_handler.execute(command))
 
     instance = store.instances[accepted.environment_id]
     build = store.builds[accepted.build_id]
@@ -255,7 +266,7 @@ def test_preview_request_resolves_open_pull_request_and_schedules_exact_commit_b
 
 
 def test_preview_request_atomically_includes_configured_postgres_resource():
-    handler, command, _github, store, database_requests = configured()
+    handler, command, _github, store, database_requests, _request_handler = configured()
     command = command.model_copy(update={"database_version": "16"})
     source = ResolvedPreviewSource(
         pull_request_number=42,
@@ -263,7 +274,7 @@ def test_preview_request_atomically_includes_configured_postgres_resource():
         head_commit_sha="a" * 40,
     )
 
-    accepted = asyncio.run(handler.persist(command, source)).value
+    accepted = asyncio.run(handler.accept(command, source, actor_id=store.owner_id))
 
     database_command = database_requests.commands[0]
     instance = store.instances[accepted.environment_id]
@@ -274,7 +285,7 @@ def test_preview_request_atomically_includes_configured_postgres_resource():
 
 
 def test_preview_environment_lifetime_is_capped_by_database_option_lifetime():
-    handler, command, _github, store, database_requests = configured()
+    handler, command, _github, store, database_requests, _request_handler = configured()
     command = command.model_copy(update={"database_version": "16"})
     store.project = store.project.set_environment_maximum_lifetime(
         environment_id=command.environment_definition_id,
@@ -286,7 +297,7 @@ def test_preview_environment_lifetime_is_capped_by_database_option_lifetime():
         head_commit_sha="a" * 40,
     )
 
-    accepted = asyncio.run(handler.persist(command, source)).value
+    accepted = asyncio.run(handler.accept(command, source, actor_id=store.owner_id))
 
     instance = store.instances[accepted.environment_id]
     resource_command = database_requests.commands[0]
@@ -296,7 +307,7 @@ def test_preview_environment_lifetime_is_capped_by_database_option_lifetime():
 
 
 def test_preview_request_persists_selected_deployment_configuration_and_database_reference():
-    handler, command, _github, store, database_requests = configured()
+    handler, command, _github, store, database_requests, _request_handler = configured()
     command = command.model_copy(
         update={
             "database_version": "16",
@@ -317,7 +328,7 @@ def test_preview_request_persists_selected_deployment_configuration_and_database
         head_commit_sha="a" * 40,
     )
 
-    accepted = asyncio.run(handler.persist(command, source)).value
+    accepted = asyncio.run(handler.accept(command, source, actor_id=store.owner_id))
 
     specification = store.instances[accepted.environment_id].deployment_specification
     assert specification is not None
@@ -332,7 +343,7 @@ def test_preview_request_persists_selected_deployment_configuration_and_database
 
 
 def test_preview_rejects_database_and_deployment_on_different_targets_before_requesting_resources():
-    handler, command, _github, store, database_requests = configured()
+    handler, command, _github, store, database_requests, _request_handler = configured()
     command = command.model_copy(
         update={
             "database_version": "16",
@@ -353,7 +364,7 @@ def test_preview_rejects_database_and_deployment_on_different_targets_before_req
     )
 
     with pytest.raises(HubApplicationError, match="same infrastructure target"):
-        asyncio.run(handler.persist(command, source))
+        asyncio.run(handler.accept(command, source, actor_id=store.owner_id))
 
     assert database_requests.commands == []
     assert store.instances == {}
@@ -361,14 +372,14 @@ def test_preview_rejects_database_and_deployment_on_different_targets_before_req
 
 
 def test_repeated_preview_for_same_source_replays_without_duplicate_build():
-    handler, command, _github, store, _database_requests = configured()
+    handler, command, _github, store, _database_requests, _request_handler = configured()
     source = ResolvedPreviewSource(
         pull_request_number=42,
         state="open",
         head_commit_sha="a" * 40,
     )
-    first = asyncio.run(handler.persist(command, source)).value
-    second = asyncio.run(handler.persist(command, source)).value
+    first = asyncio.run(handler.accept(command, source, actor_id=store.owner_id))
+    second = asyncio.run(handler.accept(command, source, actor_id=store.owner_id))
 
     assert second == first
     assert len(store.instances) == 1
@@ -377,13 +388,13 @@ def test_repeated_preview_for_same_source_replays_without_duplicate_build():
 
 
 def test_preview_reuses_legacy_client_identified_environment_for_same_source():
-    handler, command, _github, store, _database_requests = configured()
+    handler, command, _github, store, _database_requests, _request_handler = configured()
     source = ResolvedPreviewSource(
         pull_request_number=42,
         state="open",
         head_commit_sha="a" * 40,
     )
-    original = asyncio.run(handler.persist(command, source)).value
+    original = asyncio.run(handler.accept(command, source, actor_id=store.owner_id))
     instance = store.instances.pop(original.environment_id)
     build = store.builds.pop(original.build_id)
     legacy_environment_id, legacy_build_id = uuid4(), uuid4()
@@ -392,7 +403,7 @@ def test_preview_reuses_legacy_client_identified_environment_for_same_source():
     )
     store.builds[legacy_build_id] = replace(build, id=legacy_build_id)
 
-    replay = asyncio.run(handler.persist(command, source)).value
+    replay = asyncio.run(handler.accept(command, source, actor_id=store.owner_id))
 
     assert replay.environment_id == legacy_environment_id
     assert replay.build_id == legacy_build_id
@@ -402,11 +413,12 @@ def test_preview_reuses_legacy_client_identified_environment_for_same_source():
 
 
 def test_closed_pull_request_is_rejected_without_persisting_state():
-    handler, command, _github, store, _database_requests = configured(state="closed")
-    source = asyncio.run(asyncio.run(handler.prepare(command))())
+    handler, command, _github, store, _database_requests, request_handler = configured(
+        state="closed"
+    )
 
     with pytest.raises(HubApplicationError, match="Only an open pull request"):
-        asyncio.run(handler.persist(command, source))
+        asyncio.run(request_handler.execute(command))
 
     assert store.instances == {}
     assert store.builds == {}
@@ -414,16 +426,16 @@ def test_closed_pull_request_is_rejected_without_persisting_state():
 
 
 def test_changed_pull_request_head_creates_a_new_immutable_preview():
-    handler, command, _github, store, _database_requests = configured()
+    handler, command, _github, store, _database_requests, _request_handler = configured()
     source = ResolvedPreviewSource(
         pull_request_number=42,
         state="open",
         head_commit_sha="a" * 40,
     )
-    first = asyncio.run(handler.persist(command, source)).value
+    first = asyncio.run(handler.accept(command, source, actor_id=store.owner_id))
     changed_source = source.model_copy(update={"head_commit_sha": "b" * 40})
 
-    changed = asyncio.run(handler.persist(command, changed_source)).value
+    changed = asyncio.run(handler.accept(command, changed_source, actor_id=store.owner_id))
 
     assert changed.environment_id != first.environment_id
     assert changed.build_id != first.build_id
@@ -433,16 +445,16 @@ def test_changed_pull_request_head_creates_a_new_immutable_preview():
 
 
 def test_closed_pull_request_replays_an_already_accepted_source_revision():
-    handler, command, _github, store, _database_requests = configured()
+    handler, command, _github, store, _database_requests, _request_handler = configured()
     open_source = ResolvedPreviewSource(
         pull_request_number=42,
         state="open",
         head_commit_sha="a" * 40,
     )
-    accepted = asyncio.run(handler.persist(command, open_source)).value
+    accepted = asyncio.run(handler.accept(command, open_source, actor_id=store.owner_id))
     closed_source = open_source.model_copy(update={"state": "closed"})
 
-    replay = asyncio.run(handler.persist(command, closed_source)).value
+    replay = asyncio.run(handler.accept(command, closed_source, actor_id=store.owner_id))
 
     assert replay == accepted
     assert len(store.instances) == 1
@@ -451,20 +463,21 @@ def test_closed_pull_request_replays_an_already_accepted_source_revision():
 
 
 def test_same_preview_identity_cannot_be_reused_with_different_database_dependency():
-    handler, command, _github, store, database_requests = configured()
+    handler, command, _github, store, database_requests, _request_handler = configured()
     first_command = command.model_copy(update={"database_version": "16"})
     source = ResolvedPreviewSource(
         pull_request_number=42,
         state="open",
         head_commit_sha="a" * 40,
     )
-    asyncio.run(handler.persist(first_command, source))
+    asyncio.run(handler.accept(first_command, source, actor_id=store.owner_id))
 
     with pytest.raises(HubApplicationError, match="different deployment inputs"):
         asyncio.run(
-            handler.persist(
+            handler.accept(
                 command.model_copy(update={"database_version": "15"}),
                 source,
+                actor_id=store.owner_id,
             )
         )
 

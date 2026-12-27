@@ -1,0 +1,69 @@
+"""Read one workflow run in an authorized customer repository."""
+
+from datetime import datetime
+from typing import ClassVar
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from hub.application.interfaces.source_control import GitHubRepositoryAccess, GitHubWorkflowReader
+from shared.mediator import AuthorizationMetadata, Query, query_handler
+
+
+class WorkflowRunResult(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    id: str
+    workflow_id: str
+    workflow_name: str
+    display_title: str | None = None
+    operation_id: UUID | None = None
+    build_id: UUID | None = None
+    status: str
+    conclusion: str | None
+    event: str
+    branch: str
+    commit_sha: str
+    web_url: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class GetWorkflowRunQuery(BaseModel, Query[WorkflowRunResult]):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
+        action="delivery.workflow_runs.get", resource="workflow"
+    )
+
+    project_id: UUID
+    repository_id: UUID
+    run_id: str = Field(pattern=r"^[0-9]{1,20}$")
+
+
+@query_handler(GetWorkflowRunQuery, external_io=True)
+class GetWorkflowRunHandler:
+    def __init__(self, access: GitHubRepositoryAccess, github: GitHubWorkflowReader) -> None:
+        self._access = access
+        self._github = github
+
+    async def execute(self, query: GetWorkflowRunQuery) -> WorkflowRunResult:
+        access = await self._access.get_repository_provider_access(
+            project_id=query.project_id, repository_id=query.repository_id
+        )
+        row = await self._github.get_workflow_run(access.installation, access.slug, query.run_id)
+        return WorkflowRunResult(
+            id=row.id,
+            workflow_id=row.workflow_id,
+            workflow_name=row.workflow_name,
+            display_title=row.display_title,
+            operation_id=row.operation_id,
+            build_id=row.build_id,
+            status=row.status,
+            conclusion=row.conclusion,
+            event=row.event,
+            branch=row.branch,
+            commit_sha=row.commit_sha,
+            web_url=row.web_url,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )

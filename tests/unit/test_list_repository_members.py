@@ -6,7 +6,7 @@ import pytest
 
 from hub.application.interfaces.source_control import SourceControlQueries
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.queries import (
+from hub.application.source_control.repositories.list_repository_members import (
     ListRepositoryMembersHandler,
     ListRepositoryMembersQuery,
 )

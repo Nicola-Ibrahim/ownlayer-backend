@@ -5,12 +5,15 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.infrastructure.servers.configure import (
+from hub.application.infrastructure.servers.configure_server import (
     ServerConfigurationResult,
     server_configuration_result,
 )
-from hub.application.infrastructure.servers.register import CustomerVpsResult, customer_vps_result
-from hub.application.infrastructure.servers.verify import (
+from hub.application.infrastructure.servers.register_server import (
+    CustomerVpsResult,
+    customer_vps_result,
+)
+from hub.application.infrastructure.servers.verify_server import (
     ServerVerificationResult,
     server_verification_result,
 )

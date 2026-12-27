@@ -25,29 +25,29 @@ from api.hub.infrastructure.terraform.schemas import (
     TerraformRunPage,
     TerraformStackPage,
 )
-from hub.application.infrastructure.connect_aws import (
+from hub.application.infrastructure.connect_aws_account import (
     AwsCustomerConnectionResult,
     ConnectAwsAccountCommand,
 )
-from hub.application.infrastructure.terraform.approve import (
+from hub.application.infrastructure.terraform.approve_terraform_plan import (
     ApproveTerraformPlanCommand,
 )
-from hub.application.infrastructure.terraform.create import (
+from hub.application.infrastructure.terraform.create_terraform_stack import (
     CreateTerraformStackCommand,
     TerraformStackResult,
 )
-from hub.application.infrastructure.terraform.disconnect import (
+from hub.application.infrastructure.terraform.disconnect_terraform_stack import (
     DisconnectTerraformStackCommand,
-)
-from hub.application.infrastructure.terraform.plan import (
-    RequestTerraformPlanCommand,
-    TerraformRunResult,
 )
 from hub.application.infrastructure.terraform.queries import (
     GetTerraformRunQuery,
     GetTerraformStackQuery,
     ListTerraformRunsQuery,
     ListTerraformStacksQuery,
+)
+from hub.application.infrastructure.terraform.request_terraform_plan import (
+    RequestTerraformPlanCommand,
+    TerraformRunResult,
 )
 from hub.contracts import HubFacade
 

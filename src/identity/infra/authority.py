@@ -6,7 +6,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from identity.application.authentication.session_validation import validate_session_state
+from identity.application.authentication.session_validation import (
+    authenticate_session,
+    validate_session_state,
+)
 from identity.application.interfaces.security import TokenHasher
 from identity.application.interfaces.sessions import SessionRepository
 from identity.contracts import (
@@ -64,6 +67,29 @@ class SQLAlchemyIdentitySessionAuthority(IdentitySessionAuthority):
     ) -> None:
         self._sessions = sessions
         self._hasher = hasher
+
+    async def authenticate(
+        self,
+        principal: AuthenticatedPrincipal,
+        session_token: str,
+        *,
+        csrf_token: str | None,
+        csrf_required: bool,
+        lock_for_mutation: bool,
+    ) -> AuthenticatedPrincipal:
+        try:
+            return await authenticate_session(
+                self._sessions,
+                self._hasher,
+                session_token,
+                principal.user_id,
+                principal.session_id,
+                csrf_required=csrf_required,
+                csrf_token=csrf_token,
+                lock_for_mutation=lock_for_mutation,
+            )
+        except SessionAuthenticationRejected as error:
+            raise IdentityAuthenticationRejected() from error
 
     async def authorization_facts(
         self,

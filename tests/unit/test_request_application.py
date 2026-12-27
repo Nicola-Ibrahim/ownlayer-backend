@@ -50,6 +50,7 @@ from hub.application.resources.request_resource import (  # noqa: E501  # noqa: 
     RequestResourceCommand,
     RequestResourceHandler,
     ResourceRequestInput,
+    ResourceRequestOperation,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
@@ -277,14 +278,14 @@ def _request_handler(
         async def get(self, project_id):
             return project if project_id == PROJECT_ID else None
 
-    return RequestResourceHandler(
+    operation = ResourceRequestOperation(
         repository,
         ProjectLookup(),
         FakeResourceOperationScheduler(repository.calls),
         catalog,
         INSTALLATION_ID,
-        PRINCIPAL,
     )
+    return RequestResourceHandler(operation, PRINCIPAL)
 
 
 def _command(**overrides) -> ResourceRequestInput:

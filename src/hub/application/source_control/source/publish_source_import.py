@@ -1,7 +1,6 @@
 """Publish a reviewed local source archive into a new private GitHub repository."""
 
 import asyncio
-from functools import partial
 from typing import ClassVar
 from uuid import UUID, uuid4
 
@@ -10,25 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field, SecretBytes
 from hub.application.interfaces.source_control import (
     MAX_SOURCE_ARCHIVE_BYTES,
     MAX_SOURCE_IMPORT_CONTENT_BYTES,
-    ConnectedRepositoryRepository,
-    GitHubInstallation,
-    GitHubRepositoryAuthorizationProvider,
+    GitHubAuthorizationProvider,
+    GitHubRepositoryAccess,
     GitHubRepositoryProvider,
     SourceArchiveInspection,
     SourceArchiveInspector,
-    SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.connections.connection_access import (
-    get_github_authorizing_user,
-    get_github_connection_access,
-)
-from hub.application.source_control.repositories.connect_repository import associate_repository
-from hub.domain.source_control.connection import SourceControlConnection
-from hub.domain.source_control.repository import ConnectedRepository
 from shared.mediator import AuthorizationMetadata, Command, command_handler
-from shared.mediator.staged import DeferredExecution
-from shared.result import Result
 
 
 def _select_import_paths(
@@ -114,51 +102,27 @@ class PublishSourceImportCommand(BaseModel, Command[PublishSourceImportResult]):
     archive: SecretBytes = Field(repr=False)
 
 
-@command_handler(PublishSourceImportCommand, staged=True, persists_result=True)
+@command_handler(PublishSourceImportCommand, external_io=True)
 class PublishSourceImportHandler:
     def __init__(
         self,
-        connections: SourceControlConnectionRepository,
-        repositories: ConnectedRepositoryRepository,
+        access: GitHubRepositoryAccess,
         github_repositories: GitHubRepositoryProvider,
-        github_authorization: GitHubRepositoryAuthorizationProvider,
+        github_authorization: GitHubAuthorizationProvider,
         inspector: SourceArchiveInspector,
     ) -> None:
-        self._connections = connections
-        self._repositories = repositories
+        self._access = access
         self._github_repositories = github_repositories
         self._github_authorization = github_authorization
         self._inspector = inspector
 
-    async def prepare(
-        self, command: PublishSourceImportCommand
-    ) -> DeferredExecution[ConnectedRepository]:
-        integration, credential = await get_github_connection_access(
-            self._connections, project_id=command.project_id, connector_id=command.connector_id
+    async def execute(self, command: PublishSourceImportCommand) -> PublishSourceImportResult:
+        access = await self._access.get_github_connection_access(
+            project_id=command.project_id, connector_id=command.connector_id
         )
-        github_user_id, github_user_login = get_github_authorizing_user(integration)
         archive = command.archive.get_secret_value()
         if len(archive) > MAX_SOURCE_ARCHIVE_BYTES:
             raise _archive_too_large()
-        return partial(
-            self._publish,
-            command,
-            integration,
-            credential,
-            github_user_id,
-            github_user_login,
-            archive,
-        )
-
-    async def _publish(
-        self,
-        command: PublishSourceImportCommand,
-        integration: SourceControlConnection,
-        credential: GitHubInstallation,
-        github_user_id: int,
-        github_user_login: str,
-        archive: bytes,
-    ) -> ConnectedRepository:
         inspection = await asyncio.to_thread(self._inspector.inspect, archive)
         if inspection.sha256 != command.archive_sha256:
             raise HubApplicationError(
@@ -173,68 +137,46 @@ class PublishSourceImportHandler:
         if sum(len(item.content) for item in files) > MAX_SOURCE_IMPORT_CONTENT_BYTES:
             raise _archive_too_large()
         provider_repository = await self._github_repositories.import_private_repository(
-            credential,
-            account=integration.account_login,
+            access.installation,
+            account=access.connection.account_login,
             name=command.repository_name,
             description=command.description,
             import_id=command.import_id,
             archive_sha256=inspection.sha256,
             files=files,
         )
-        if provider_repository.slug.casefold() != (
-            f"{integration.account_login}/{command.repository_name}".casefold()
-        ):
-            raise HubApplicationError(
-                "provider_repository_mismatch",
-                "GitHub repository does not match the connected account",
-                kind="conflict",
-            )
         if not await self._github_authorization.has_repository_write_access(
-            credential, provider_repository.slug, github_user_id, github_user_login
+            access.installation,
+            provider_repository.slug,
+            access.authorizing_user_id,
+            access.authorizing_user_login,
         ):
             raise HubApplicationError(
                 "github_repository_access_denied",
                 "The GitHub user who authorized this connection cannot write to this repository",
                 kind="forbidden",
             )
-        return integration.connect_repository(
+        candidate = access.connection.connect_repository(
             repository_id=uuid4(),
             provider_repository_id=provider_repository.provider_repository_id,
             slug=provider_repository.slug,
             web_url=provider_repository.web_url,
             default_branch=provider_repository.default_branch,
         )
-
-    async def persist(
-        self, command: PublishSourceImportCommand, created: ConnectedRepository
-    ) -> Result[PublishSourceImportResult]:
-        if (
-            created.project_id != command.project_id
-            or created.connection_id != command.connector_id
-        ):
-            raise HubApplicationError(
-                "provider_repository_mismatch",
-                "GitHub returned a repository outside the requested project",
-                kind="conflict",
-            )
-        created = await associate_repository(
-            self._connections,
-            self._repositories,
-            created,
+        created = await self._access.associate_repository(
+            candidate,
             allow_existing=True,
             conflict_message="Imported repository could not be connected to this project",
         )
-        return Result.ok(
-            PublishSourceImportResult(
-                import_id=command.import_id,
-                id=created.id,
-                project_id=created.project_id,
-                connector_id=created.connection_id,
-                provider=created.provider.value,
-                provider_repository_id=created.provider_repository_id,
-                slug=created.slug.value,
-                web_url=created.web_url,
-                default_branch=created.default_branch,
-                connected=created.connected,
-            )
+        return PublishSourceImportResult(
+            import_id=command.import_id,
+            id=created.id,
+            project_id=created.project_id,
+            connector_id=created.connection_id,
+            provider=created.provider.value,
+            provider_repository_id=created.provider_repository_id,
+            slug=created.slug.value,
+            web_url=created.web_url,
+            default_branch=created.default_branch,
+            connected=created.connected,
         )

@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Protocol
 from uuid import UUID
 
 from hub.application.messages import HubMessage
@@ -292,6 +293,14 @@ class AwsCustomerConnectionRepository(ABC):
 
     @abstractmethod
     async def save(self, connection: AwsCustomerConnection, *, expected_version: int) -> bool: ...
+
+
+class AwsCustomerConnectionAccess(Protocol):
+    """Use short authorized ACTION transactions around AWS connection persistence."""
+
+    async def current_time(self) -> datetime: ...
+
+    async def add(self, connection: AwsCustomerConnection) -> bool: ...
 
 
 class TerraformStackRepository(ABC):

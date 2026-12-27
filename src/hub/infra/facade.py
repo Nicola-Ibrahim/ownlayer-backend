@@ -1,10 +1,10 @@
 """Hub's authenticated, authorized command and query boundary."""
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from typing import Any, TypeVar
 from uuid import UUID
 
-from dishka import AsyncContainer
+from dishka import AsyncContainer, Scope
 from pydantic import JsonValue
 
 from hub.application.environments.process_pull_request_closed import (
@@ -34,8 +34,8 @@ from shared.authorization.interfaces import (
 )
 from shared.authorization.models import AuthorizationRequest
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.infra.dispatch import dispatch_registered
-from shared.mediator import Command, HandlerRegistry, Query, UnsupportedCommandOrQuery
+from shared.infra.action import execute_in_action
+from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.result import Result
 
 ResultT = TypeVar("ResultT")
@@ -107,59 +107,81 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
     ) -> Result[ResultT]:
         try:
             mode = getattr(getattr(operation, "authorization", None), "mode", None)
+            principal: AuthenticatedPrincipal | None = None
+            credentials: SessionCredentials | None = None
+            context: Mapping[type[object], object] | None = None
             if trusted_internal:
                 if mode != "internal" or not isinstance(operation, Command):
                     raise AuthorizationDenied()
-                return await dispatch_registered(
-                    self._container,
-                    self._registry,
-                    operation,
-                    self._authorize_internal,
-                )
-            if mode != "protected":
-                raise AuthorizationDenied()
+            else:
+                if mode != "protected":
+                    raise AuthorizationDenied()
+                credentials = self._session_credentials()
+                principal = await self._authenticate(credentials)
 
-            credentials = self._session_credentials()
-            principal = await self._authenticate(credentials)
+                async def authorize_action(
+                    action: AsyncContainer,
+                    message: Command[ResultT] | Query[ResultT],
+                ) -> Command[ResultT] | Query[ResultT]:
+                    facts_reader = await action.get(AuthorizationFactsReader)
+                    authorizer = await action.get(AuthorizationDecisionPort)
+                    facts = await facts_reader.read(subject_id=principal.user_id, operation=message)
+                    authorized = await authorize_operation(message, facts, authorizer)
+                    if credentials.csrf_required:
+                        authority = await action.get(IdentitySessionAuthority)
+                        try:
+                            await authority.validate(
+                                principal,
+                                credentials.session_token or "",
+                                csrf_token=credentials.csrf_token,
+                                csrf_required=True,
+                                lock_for_mutation=credentials.lock_session,
+                            )
+                        except IdentityAuthenticationRejected as error:
+                            raise AuthenticationRequired() from error
+                    return authorized
 
-            async def authorize_action(
-                action: AsyncContainer, message: Command[Any] | Query[Any]
-            ) -> Command[Any] | Query[Any]:
-                facts_reader = await action.get(AuthorizationFactsReader)
-                authorizer = await action.get(AuthorizationDecisionPort)
-                facts = await facts_reader.read(subject_id=principal.user_id, operation=message)
-                authorized = await authorize_operation(message, facts, authorizer)
-                if credentials.csrf_required:
-                    authority = await action.get(IdentitySessionAuthority)
-                    try:
-                        await authority.validate(
-                            principal,
-                            credentials.session_token or "",
-                            csrf_token=credentials.csrf_token,
-                            csrf_required=True,
-                            lock_for_mutation=credentials.lock_session,
-                        )
-                    except IdentityAuthenticationRejected as error:
-                        raise AuthenticationRequired() from error
-                return authorized
+                context = {AuthenticatedPrincipal: principal}
 
-            async def revalidate_before_deferred_execution() -> None:
-                if credentials.csrf_required:
+            async def authorize_message(
+                action: AsyncContainer,
+                message: Command[ResultT] | Query[ResultT],
+            ) -> Command[ResultT] | Query[ResultT]:
+                if trusted_internal:
+                    await self._authorize_internal(action, message)
+                    return message
+                if principal is None or credentials is None:
+                    raise AuthorizationDenied()
+                return await authorize_action(action, message)
+
+            if type(operation) in self._registry.external_io_messages:
+
+                async def authorize_only(
+                    action: AsyncContainer,
+                ) -> Command[ResultT] | Query[ResultT]:
+                    return await authorize_message(action, operation)
+
+                authorized = await execute_in_action(self._container, authorize_only, context)
+                if credentials is not None and credentials.csrf_required:
                     await self._authenticate(
                         SessionCredentials(
                             session_token=credentials.session_token,
                             lock_session=credentials.lock_session,
                         )
                     )
+                async with self._container(
+                    scope=Scope.ACTION,
+                    context=None if context is None else dict(context),
+                ) as action:
+                    value = await Mediator(self._registry, action.get).execute(authorized)
+            else:
 
-            return await dispatch_registered(
-                self._container,
-                self._registry,
-                operation,
-                authorize_action,
-                revalidate_before_deferred_execution,
-                {AuthenticatedPrincipal: principal},
-            )
+                async def execute_action(action: AsyncContainer) -> ResultT:
+                    authorized = await authorize_message(action, operation)
+                    return await Mediator(self._registry, action.get).execute(authorized)
+
+                value = await execute_in_action(self._container, execute_action, context)
+            return Result.ok(value)
         except DatabaseUnavailable as error:
             unavailable = ledger_unavailable()
             unavailable.__cause__ = error
@@ -172,9 +194,8 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
             raise AuthenticationRequired()
         result = await self._identity.authenticate(
             credentials.session_token,
-            csrf_token=credentials.csrf_token,
-            csrf_required=credentials.csrf_required,
-            lock_session=credentials.lock_session,
+            csrf_required=False,
+            lock_session=False,
         )
         if result.is_ok:
             return result.value

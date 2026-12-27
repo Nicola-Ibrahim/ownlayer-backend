@@ -17,7 +17,7 @@ from hub.application.projects.create_environment import (
     CreateProjectEnvironmentCommand,
     CreateProjectEnvironmentHandler,
 )
-from hub.application.projects.get_project import GetProjectResult
+from hub.application.projects.get_project import GetProjectResult, ProjectEnvironmentResult
 from hub.application.resources.catalog import (
     PostgresOption,
     ResourceSize,
@@ -114,7 +114,20 @@ async def seed_project(database, command: ProjectSeed) -> GetProjectResult:
         await SQLAlchemyResourceRepository(session).initialize_project_quota(
             project.id, ProjectQuotaConfiguration().default_capacity
         )
-        return GetProjectResult.from_domain(project)
+        return GetProjectResult(
+            project_id=project.id,
+            organization_id=project.organization_id,
+            name=project.name.value,
+            environments=tuple(
+                ProjectEnvironmentResult(
+                    id=environment.id,
+                    name=environment.name.value,
+                    lifetime=environment.lifetime.value,
+                    maximum_lifetime_seconds=environment.maximum_lifetime_seconds,
+                )
+                for environment in project.environments
+            ),
+        )
 
 
 async def request(

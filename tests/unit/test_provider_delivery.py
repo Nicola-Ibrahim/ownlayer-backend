@@ -30,17 +30,19 @@ from hub.application.interfaces.source_control import (
     SourceArchiveContent,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.pull_requests import (
+from hub.application.source_control.repositories.get_pull_request import (
     GetPullRequestHandler,
     GetPullRequestQuery,
-    ListPullRequestsHandler,
-    ListPullRequestsQuery,
 )
-from hub.application.source_control.repositories.queries import (
+from hub.application.source_control.repositories.list_branches import (
     ListBranchesHandler,
     ListBranchesQuery,
 )
-from hub.application.source_control.source.resolve_revision import (
+from hub.application.source_control.repositories.list_pull_requests import (
+    ListPullRequestsHandler,
+    ListPullRequestsQuery,
+)
+from hub.application.source_control.source.resolve_source_revision import (
     ResolveSourceRevisionHandler,
     ResolveSourceRevisionQuery,
 )
@@ -56,6 +58,10 @@ from hub.infra.source_control.github.source import GitHubSource
 
 
 class IntegrationStoreFake:
+    async def get_repository_provider_access(self, *, project_id, repository_id):
+        self.scope = (project_id, repository_id)
+        return RepositoryProviderAccess("owner/repository", GitHubInstallation(installation_id=456))
+
     async def get_repository_state(self, *, project_id, repository_id):
         self.scope = (project_id, repository_id)
         self.connector_id = uuid4()
@@ -202,6 +208,54 @@ def test_github_app_lists_only_repositories_available_to_its_installation(monkey
     assert repositories[0].slug == "example-org/private-service"
     assert requested[0].url.path == "/installation/repositories"
     assert requested[0].headers["Authorization"] == "Bearer installation-token"
+
+
+def test_github_repository_adapter_owns_available_repository_filter_and_cursor():
+    installation = GitHubInstallation(installation_id=456)
+    repositories = (
+        GitHubRepository(
+            provider_repository_id="connected",
+            slug="team/connected",
+            web_url="https://github.com/team/connected",
+            default_branch="main",
+            private=True,
+        ),
+        GitHubRepository(
+            provider_repository_id="first",
+            slug="team/first",
+            web_url="https://github.com/team/first",
+            default_branch="main",
+            private=True,
+        ),
+        GitHubRepository(
+            provider_repository_id="second",
+            slug="team/second",
+            web_url="https://github.com/team/second",
+            default_branch="main",
+            private=True,
+        ),
+    )
+    authorization = AsyncMock()
+    authorization.has_repository_write_access.return_value = True
+    adapter = GitHubRepositories(GitHubClient(), authorization)
+    adapter.list_repositories = AsyncMock(return_value=repositories)
+
+    page = asyncio.run(
+        adapter.list_available_repositories(
+            installation,
+            github_user_id=987654,
+            github_user_login="octocat",
+            connected_provider_repository_ids=frozenset({"connected"}),
+            offset=0,
+            limit=1,
+        )
+    )
+
+    assert tuple(item.provider_repository_id for item in page.repositories) == ("first",)
+    assert page.has_more
+    assert page.next_offset == 2
+    adapter.list_repositories.assert_awaited_once_with(installation, offset=0, limit=100)
+    assert authorization.has_repository_write_access.await_count == 2
 
 
 def test_github_private_repository_creation_requests_private_authenticated_user_repo(monkeypatch):
@@ -1612,12 +1666,11 @@ def test_list_pull_requests_returns_provider_head_sha_from_authorized_repository
     project_id, repository_id = uuid4(), uuid4()
     integrations = IntegrationStoreFake()
     handler = ListPullRequestsHandler(integrations, GitHub())
-    call = asyncio.run(
-        handler.prepare(
+    result = asyncio.run(
+        handler.execute(
             ListPullRequestsQuery(project_id=project_id, repository_id=repository_id, state="all")
         )
     )
-    result = asyncio.run(call())
 
     assert integrations.scope == (project_id, repository_id)
     assert result.items[0].head_commit_sha == "b" * 40
@@ -1651,8 +1704,7 @@ def test_get_pull_request_returns_immutable_revision_from_scoped_provider():
         repository_id=repository_id,
         pull_request_number=17,
     )
-    call = asyncio.run(handler.prepare(query))
-    result = asyncio.run(call())
+    result = asyncio.run(handler.execute(query))
 
     assert integrations.scope == (project_id, repository_id)
     assert result.state == "closed"
@@ -1682,8 +1734,7 @@ def test_resolve_source_revision_returns_domain_validated_commit_from_scoped_rep
     query = ResolveSourceRevisionQuery(
         project_id=project_id, repository_id=repository_id, ref="feature/work"
     )
-    call = asyncio.run(handler.prepare(query))
-    result = asyncio.run(call())
+    result = asyncio.run(handler.execute(query))
 
     assert integrations.scope == (project_id, repository_id)
     assert result.requested_ref == "feature/work"
@@ -1707,8 +1758,7 @@ def test_list_branches_returns_exact_commit_heads_from_authorized_repository():
     integrations = IntegrationStoreFake()
     handler = ListBranchesHandler(integrations, GitHub())
     query = ListBranchesQuery(project_id=project_id, repository_id=repository_id, offset=1, limit=1)
-    call = asyncio.run(handler.prepare(query))
-    result = asyncio.run(call())
+    result = asyncio.run(handler.execute(query))
 
     assert integrations.scope == (project_id, repository_id)
     assert [item.name for item in result.items] == ["release"]
@@ -1737,7 +1787,7 @@ def test_resolve_source_revision_rejects_malformed_git_ref_before_provider_call(
     handler = ResolveSourceRevisionHandler(IntegrationStoreFake(), GitHub())
     query = ResolveSourceRevisionQuery(project_id=uuid4(), repository_id=uuid4(), ref=ref)
     with pytest.raises(HubApplicationError, match="Source reference is invalid"):
-        asyncio.run(handler.prepare(query))
+        asyncio.run(handler.execute(query))
 
 
 def test_github_deployment_environment_secret_uses_libsodium_sealed_box(monkeypatch):

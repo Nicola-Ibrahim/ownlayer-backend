@@ -9,7 +9,7 @@ from hub.application.interfaces.delivery import (
 )
 from hub.application.interfaces.source_control import GitHubSourceProvider
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.queries import (
+from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
 )
 from hub.domain.delivery.build import Build

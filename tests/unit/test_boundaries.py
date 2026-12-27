@@ -64,8 +64,8 @@ PROJECT_MEMBERSHIP_IMPORTS = {
 # These Hub handlers consume only Identity's stable, minimal principal contract.
 HUB_IDENTITY_PRINCIPAL_IMPORTS = {
     "hub.application.source_control.connections.authorization",
-    "hub.application.source_control.connections.disconnect",
-    "hub.application.source_control.repositories.queries",
+    "hub.application.source_control.connections.disconnect_github",
+    "hub.application.source_control.repositories.list_repositories",
     "hub.application.projects.list_projects",
     "hub.application.projects.manage_project_membership",
     "hub.application.resources.request_resource",

@@ -1,13 +1,17 @@
 """Identity's authenticated, authorized command and query boundary."""
 
-from typing import Any, TypeVar, cast
+from collections.abc import Mapping
+from typing import Any, TypeVar, cast, overload
 from uuid import UUID
 
 from dishka import AsyncContainer
 
-from identity.application.authentication.login import LoginCommand, LoginRejectedOutcome
+from identity.application.authentication.login import (
+    LoginCommand,
+    LoginRejectedOutcome,
+    LoginResult,
+)
 from identity.application.authentication.session_validation import (
-    authenticate_session,
     resolve_signed_principal,
 )
 from identity.application.interfaces.security import TokenHasher
@@ -36,8 +40,8 @@ from shared.authorization.interfaces import (
 )
 from shared.authorization.models import AuthorizationRequest
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.infra.dispatch import dispatch_registered, execute_in_action
-from shared.mediator import Command, HandlerRegistry, Query, UnsupportedCommandOrQuery
+from shared.infra.action import execute_in_action
+from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.result import Result
 
 ResultT = TypeVar("ResultT")
@@ -81,14 +85,12 @@ class IdentityFacade(IdentityFacadeContract):
             principal = await self._resolve_principal(session_token)
 
             async def validate(action: AsyncContainer) -> AuthenticatedPrincipal:
-                sessions = await action.get(SessionRepository)
-                hasher = await action.get(TokenHasher)
-                return await authenticate_session(
-                    sessions,
-                    hasher,
+                authority = cast(
+                    IdentitySessionAuthority, await action.get(IdentitySessionAuthority)
+                )
+                return await authority.authenticate(
+                    principal,
                     session_token,
-                    principal.user_id,
-                    principal.session_id,
                     csrf_required=credentials.csrf_required,
                     csrf_token=credentials.csrf_token,
                     lock_for_mutation=credentials.lock_session,
@@ -123,6 +125,12 @@ class IdentityFacade(IdentityFacadeContract):
         except _EXPECTED_ERRORS as error:
             return Result.fail(error)
 
+    @overload
+    async def execute(self, command: LoginCommand) -> Result[LoginResult]: ...
+
+    @overload
+    async def execute(self, command: Command[ResultT]) -> Result[ResultT]: ...
+
     async def execute(self, command: Command[ResultT]) -> Result[ResultT]:
         return await self._dispatch(command)
 
@@ -143,67 +151,46 @@ class IdentityFacade(IdentityFacadeContract):
         try:
             metadata = getattr(operation, "authorization", None)
             mode = getattr(metadata, "mode", None)
+            context: Mapping[type[object], object] | None
             if trusted_internal:
                 if mode != "internal" or not isinstance(operation, Command):
                     raise AuthorizationDenied()
-                return await dispatch_registered(
-                    self._container,
-                    self._registry,
-                    operation,
-                    self._authorize_internal,
-                )
-            if mode == "internal":
-                raise AuthorizationDenied()
-            if mode == "public":
-                result: Result[ResultT] = await dispatch_registered(
-                    self._container, self._registry, operation
-                )
-                if isinstance(operation, LoginCommand) and isinstance(
-                    result.value, LoginRejectedOutcome
-                ):
-                    return Result.fail(SessionAuthenticationRejected())
-                return result
-            if mode != "protected":
+                context = None
+            elif mode == "public":
+                context = None
+            elif mode == "protected":
+                session = credentials or self._session_credentials()
+                if session.session_token is None:
+                    raise SessionAuthenticationRejected()
+                principal = await self._resolve_principal(session.session_token)
+                context = {AuthenticatedPrincipal: principal}
+            else:
                 raise AuthorizationDenied()
 
-            session = credentials or self._session_credentials()
-            if session.session_token is None:
-                raise SessionAuthenticationRejected()
-            principal = await self._resolve_principal(session.session_token)
+            async def execute_action(action: AsyncContainer) -> ResultT:
+                if trusted_internal:
+                    await self._authorize_internal(action, operation)
+                elif mode == "protected":
+                    authority = cast(
+                        IdentitySessionAuthority, await action.get(IdentitySessionAuthority)
+                    )
+                    await authority.authenticate(
+                        principal,
+                        session.session_token or "",
+                        csrf_required=session.csrf_required,
+                        csrf_token=session.csrf_token,
+                        lock_for_mutation=session.lock_session,
+                    )
+                    facts = await authority.authorization_facts(principal, operation)
+                    authorizer = await action.get(AuthorizationDecisionPort)
+                    await require_authorized(authorizer, operation, facts, AuthorizationDenied())
+                return await Mediator(self._registry, action.get).execute(operation)
 
-            async def authorize_action(
-                action: AsyncContainer, message: Command[Any] | Query[Any]
-            ) -> Command[Any] | Query[Any]:
-                sessions = await action.get(SessionRepository)
-                hasher = await action.get(TokenHasher)
-                await authenticate_session(
-                    sessions,
-                    hasher,
-                    session.session_token or "",
-                    principal.user_id,
-                    principal.session_id,
-                    csrf_required=session.csrf_required,
-                    csrf_token=session.csrf_token,
-                    lock_for_mutation=session.lock_session,
-                )
-                authority = await action.get(IdentitySessionAuthority)
-                facts = await authority.authorization_facts(principal, message)
-                authorizer = await action.get(AuthorizationDecisionPort)
-                await require_authorized(
-                    authorizer,
-                    message,
-                    facts,
-                    AuthorizationDenied(),
-                )
-                return message
+            value = await execute_in_action(self._container, execute_action, context)
 
-            return await dispatch_registered(
-                self._container,
-                self._registry,
-                operation,
-                authorize_action,
-                context={AuthenticatedPrincipal: principal},
-            )
+            if isinstance(operation, LoginCommand) and isinstance(value, LoginRejectedOutcome):
+                return Result.fail(SessionAuthenticationRejected())
+            return Result.ok(value)
         except DatabaseUnavailable as error:
             unavailable = IdentityServiceUnavailable()
             unavailable.__cause__ = error
@@ -230,7 +217,7 @@ class IdentityFacade(IdentityFacadeContract):
     @staticmethod
     async def _authorize_internal(
         action: AsyncContainer, operation: Command[Any] | Query[Any]
-    ) -> Command[Any] | Query[Any]:
+    ) -> None:
         authorizer = await action.get(AuthorizationDecisionPort)
         await require_authorized(
             authorizer,
@@ -238,7 +225,6 @@ class IdentityFacade(IdentityFacadeContract):
             AuthorizationRequest(_SYSTEM_SUBJECT, "", "system", subject_type="system"),
             AuthorizationDenied(),
         )
-        return operation
 
     def _session_credentials(self) -> SessionCredentials:
         if not isinstance(self._credentials.identity, SessionCredentials):

@@ -4,8 +4,8 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.delivery.builds.cancel import CancelBuildCommand, CancelBuildHandler
-from hub.application.delivery.builds.retry import RetryBuildCommand, RetryBuildHandler
+from hub.application.delivery.builds.cancel_build import CancelBuildCommand, CancelBuildHandler
+from hub.application.delivery.builds.retry_build import RetryBuildCommand, RetryBuildHandler
 from hub.application.interfaces.delivery import (
     BuildRepository,
     BuildRequestAttempt,

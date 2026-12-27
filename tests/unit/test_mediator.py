@@ -1,11 +1,9 @@
-"""Contract checks for explicit, lazy context module registration."""
+"""Mediator registration and execute-only resolution contracts."""
 
 import asyncio
 
 import pytest
-from dishka import Provider, Scope, make_async_container
 
-from shared.infra.dispatch import register_handlers
 from shared.mediator import (
     Command,
     HandlerRegistration,
@@ -35,6 +33,15 @@ class ReadNameHandler:
         return "read"
 
 
+class ExternalNameQuery(Query[str]):
+    pass
+
+
+class ExternalNameHandler:
+    async def execute(self, query: ExternalNameQuery) -> str:
+        return "external-read"
+
+
 def test_registry_rejects_duplicates_and_wrong_message_kinds() -> None:
     with pytest.raises(RegistrationError, match="more than one"):
         HandlerRegistry([HandlerRegistration(ChangeNameCommand, ChangeNameHandler, "command")] * 2)
@@ -42,7 +49,7 @@ def test_registry_rejects_duplicates_and_wrong_message_kinds() -> None:
         HandlerRegistry([HandlerRegistration(ReadNameQuery, ReadNameHandler, "command")])
 
 
-def test_dispatch_resolves_only_selected_handler_and_rejects_unknown() -> None:
+def test_mediator_resolves_only_selected_handler_and_rejects_unknown() -> None:
     selected: list[type[object]] = []
     registry = HandlerRegistry(
         [
@@ -68,23 +75,16 @@ def test_dispatch_resolves_only_selected_handler_and_rejects_unknown() -> None:
     asyncio.run(run())
 
 
-def test_registry_also_supplies_dishka_handler_bindings() -> None:
+def test_registry_exposes_only_external_io_execution_metadata() -> None:
     registry = HandlerRegistry(
         [
             HandlerRegistration(ChangeNameCommand, ChangeNameHandler, "command"),
-            HandlerRegistration(ReadNameQuery, ReadNameHandler, "query"),
+            HandlerRegistration(
+                ExternalNameQuery,
+                ExternalNameHandler,
+                "query",
+                external_io=True,
+            ),
         ]
     )
-    provider = Provider(scope=Scope.APP)
-    register_handlers(provider, registry)
-
-    async def run() -> None:
-        container = make_async_container(provider)
-        try:
-            mediator = Mediator(registry, container.get)
-            assert await mediator.execute(ChangeNameCommand()) == "changed"
-            assert await mediator.execute(ReadNameQuery()) == "read"
-        finally:
-            await container.close()
-
-    asyncio.run(run())
+    assert registry.external_io_messages == frozenset({ExternalNameQuery})

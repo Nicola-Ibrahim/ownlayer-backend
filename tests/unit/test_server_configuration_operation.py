@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from cryptography.fernet import Fernet
 
-from hub.application.infrastructure.servers.configure import (
+from hub.application.infrastructure.servers.configure_server import (
     ConfigureServerCommand,
     ConfigureServerHandler,
 )

@@ -20,6 +20,7 @@ from hub.application.environments.process_preview_deployment import (
 )
 from hub.application.environments.request_preview_environment import (
     PreviewDeploymentInput,
+    PreviewEnvironmentAcceptance,
     RequestPreviewEnvironmentCommand,
     RequestPreviewEnvironmentHandler,
 )
@@ -38,7 +39,11 @@ from hub.application.interfaces.delivery import (
     GitHubSourceArchive,
     PublishedImage,
 )
-from hub.application.interfaces.source_control import GitHubInstallation, RepositoryProviderContext
+from hub.application.interfaces.source_control import (
+    GitHubInstallation,
+    RepositoryProviderAccess,
+    RepositoryProviderContext,
+)
 from hub.application.messages.delivery import BuildExecutionRequested, DeploymentExecutionRequested
 from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog, PostgresOption
@@ -490,15 +495,21 @@ class AllowDeploymentEffectFake:
 def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     scenario = PreviewScenario()
     principal = AuthenticatedPrincipal(scenario.user_id, scenario.session_id)
+    acceptance = PreviewEnvironmentAcceptance(
+        scenario, scenario, scenario, scenario, scenario, scenario.catalog
+    )
+
+    class RepositoryAccess:
+        async def get_repository_provider_access(self, *, project_id, repository_id):
+            assert (project_id, repository_id) == (scenario.project_id, scenario.repository_id)
+            return RepositoryProviderAccess(
+                "developers/preview-project", GitHubInstallation(installation_id=456)
+            )
+
     request_preview = RequestPreviewEnvironmentHandler(
-        integrations=scenario,
+        access=RepositoryAccess(),
         github=scenario,
-        projects=scenario,
-        environments=scenario,
-        builds=scenario,
-        outbox=scenario,
-        resource_request=scenario,
-        catalog=scenario.catalog,
+        acceptance=acceptance,
         principal=principal,
     )
     command = RequestPreviewEnvironmentCommand(
@@ -519,9 +530,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         ),
     )
 
-    external_call = asyncio.run(request_preview.prepare(command))
-    source = asyncio.run(external_call())
-    accepted = asyncio.run(request_preview.persist(command, source)).value
+    accepted = asyncio.run(request_preview.execute(command))
     assert accepted.source_commit_sha == COMMIT
     assert scenario.build_scheduled
     assert scenario.build_scheduled[0][0] == accepted.build_id
@@ -640,15 +649,21 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
 
 def test_build_only_preview_reaches_ready_after_immutable_source_build():
     scenario = PreviewScenario()
+    acceptance = PreviewEnvironmentAcceptance(
+        scenario, scenario, scenario, scenario, scenario, scenario.catalog
+    )
+
+    class RepositoryAccess:
+        async def get_repository_provider_access(self, *, project_id, repository_id):
+            assert (project_id, repository_id) == (scenario.project_id, scenario.repository_id)
+            return RepositoryProviderAccess(
+                "developers/preview-project", GitHubInstallation(installation_id=456)
+            )
+
     request_preview = RequestPreviewEnvironmentHandler(
-        integrations=scenario,
+        access=RepositoryAccess(),
         github=scenario,
-        projects=scenario,
-        environments=scenario,
-        builds=scenario,
-        outbox=scenario,
-        resource_request=scenario,
-        catalog=scenario.catalog,
+        acceptance=acceptance,
         principal=AuthenticatedPrincipal(scenario.user_id, scenario.session_id),
     )
     command = RequestPreviewEnvironmentCommand(
@@ -658,9 +673,7 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
         pull_request_number=12,
         build_target_id=scenario.build_target.id,
     )
-    external_call = asyncio.run(request_preview.prepare(command))
-    source = asyncio.run(external_call())
-    accepted = asyncio.run(request_preview.persist(command, source)).value
+    accepted = asyncio.run(request_preview.execute(command))
 
     assert scenario.environment is not None
     assert scenario.environment.deployment_specification is None

@@ -63,11 +63,11 @@ def authorization_facts(
     )
 
 
-async def authorize_operation(
-    operation: Command[Any] | Query[Any],
+async def authorize_operation[OperationT: Command[Any] | Query[Any]](
+    operation: OperationT,
     facts: AuthorizationRequest,
     authorizer: AuthorizationDecisionPort,
-) -> Command[Any] | Query[Any]:
+) -> OperationT:
     """Apply Hub's OPA decision and trusted visibility to an existing query copy."""
     decision = await require_authorized(
         authorizer,
@@ -78,16 +78,16 @@ async def authorize_operation(
     return operation_with_visibility(operation, decision)
 
 
-def operation_with_visibility(
-    operation: Command[Any] | Query[Any], decision: AuthorizationDecision
-) -> Command[Any] | Query[Any]:
+def operation_with_visibility[OperationT: Command[Any] | Query[Any]](
+    operation: OperationT, decision: AuthorizationDecision
+) -> OperationT:
     """Replace requested visibility with OPA's scope; missing facts fail closed."""
     if "visibility" not in getattr(type(operation), "model_fields", {}):
         return operation
     if decision.visibility is None:
         raise AuthorizationDenied()
     return cast(
-        Command[Any] | Query[Any],
+        OperationT,
         cast(BaseModel, operation).model_copy(update={"visibility": decision.visibility}),
     )
 

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.infrastructure.terraform.plan import (
+from hub.application.infrastructure.terraform.request_terraform_plan import (
     TerraformRunResult,
     terraform_run_result,
 )

@@ -9,7 +9,6 @@ from shared.mediator.errors import RegistrationError, UnsupportedCommandOrQuery
 from shared.mediator.mediator import Mediator
 from shared.mediator.messages import AuthorizationMetadata, Command, Query
 from shared.mediator.registry import HandlerRegistration, HandlerRegistry
-from shared.mediator.staged import DeferredExecution
 
 __all__ = [
     "Command",
@@ -22,6 +21,5 @@ __all__ = [
     "RegistrationError",
     "UnsupportedCommandOrQuery",
     "command_handler",
-    "DeferredExecution",
     "query_handler",
 ]

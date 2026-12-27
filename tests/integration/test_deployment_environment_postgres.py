@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
-from hub.application.delivery.builds.queries import GetBuildQuery
-from hub.application.delivery.deployments.delete import DeleteDeploymentCommand
+from hub.application.delivery.builds.get_build import GetBuildQuery
+from hub.application.delivery.deployments.delete_deployment import DeleteDeploymentCommand
 from hub.application.environments.delete_instance import (
     DeleteEnvironmentInstanceCommand,
     DeleteEnvironmentInstanceHandler,

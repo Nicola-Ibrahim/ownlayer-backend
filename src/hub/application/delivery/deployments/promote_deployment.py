@@ -7,7 +7,10 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.delivery.deployments.request import DeploymentAccepted, deployment_accepted
+from hub.application.delivery.deployments.request_preview_deployment import (
+    DeploymentAccepted,
+    deployment_accepted,
+)
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,

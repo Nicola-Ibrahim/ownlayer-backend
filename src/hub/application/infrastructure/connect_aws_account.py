@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from hub.application.interfaces.infrastructure import (
     AwsConnectionVerificationError,
     AwsConnectionVerifier,
-    AwsCustomerConnectionRepository,
+    AwsCustomerConnectionAccess,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
@@ -17,8 +17,6 @@ from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
 from shared.mediator import AuthorizationMetadata, Command, command_handler
-from shared.mediator.staged import DeferredExecution
-from shared.result import Result
 
 
 class AwsCustomerConnectionResult(BaseModel):
@@ -49,19 +47,17 @@ class ConnectAwsAccountCommand(BaseModel, Command[AwsCustomerConnectionResult]):
     state_key_prefix: str = Field(min_length=1, max_length=500)
 
 
-@command_handler(ConnectAwsAccountCommand, staged=True, persists_result=True)
+@command_handler(ConnectAwsAccountCommand, external_io=True)
 class ConnectAwsAccountHandler:
     def __init__(
         self,
-        connections: AwsCustomerConnectionRepository,
+        connections: AwsCustomerConnectionAccess,
         verifier: AwsConnectionVerifier,
     ) -> None:
         self._connections = connections
         self._verifier = verifier
 
-    async def prepare(
-        self, command: ConnectAwsAccountCommand
-    ) -> DeferredExecution[tuple[AwsCustomerConnection, str]]:
+    async def execute(self, command: ConnectAwsAccountCommand) -> AwsCustomerConnectionResult:
         now = await self._connections.current_time()
         connection = AwsCustomerConnection.register(
             connection_id=uuid4(),
@@ -73,36 +69,24 @@ class ConnectAwsAccountHandler:
             state_key_prefix=command.state_key_prefix,
             now=now,
         )
-        verifier = self._verifier
-
-        async def invoke() -> tuple[AwsCustomerConnection, str]:
-            try:
-                account_id = await verifier.verify(connection)
-                return connection, account_id
-            except AwsConnectionVerificationError as error:
-                raise HubApplicationError(
-                    "aws_connection_verification_failed",
-                    "AWS role or Terraform state bucket verification failed",
-                    kind="unavailable",
-                ) from error
-
-        return invoke
-
-    async def persist(
-        self,
-        command: ConnectAwsAccountCommand,
-        provider_result: tuple[AwsCustomerConnection, str],
-    ) -> Result[AwsCustomerConnectionResult]:
-        connection, account_id = provider_result
+        try:
+            account_id = await self._verifier.verify(connection)
+        except AwsConnectionVerificationError as error:
+            raise HubApplicationError(
+                "aws_connection_verification_failed",
+                "AWS role or Terraform state bucket verification failed",
+                kind="unavailable",
+            ) from error
         if connection.organization_id != command.organization_id:
             raise HubApplicationError(
                 "aws_connection_verification_failed",
                 "AWS connection verification did not match the requested organization",
                 kind="conflict",
             )
-        now = await self._connections.current_time()
         try:
-            verified_connection = connection.verify(account_id=account_id, now=now)
+            verified_connection = connection.verify(
+                account_id=account_id, now=await self._connections.current_time()
+            )
         except DomainError as error:
             raise HubApplicationError(
                 "aws_connection_verification_failed",
@@ -122,16 +106,14 @@ class ConnectAwsAccountHandler:
                 "AWS connection did not reach a verified state",
                 kind="conflict",
             )
-        return Result.ok(
-            AwsCustomerConnectionResult(
-                connection_id=verified_connection.id,
-                organization_id=verified_connection.organization_id,
-                account_id=account_id,
-                role_arn=verified_connection.role_arn,
-                region=verified_connection.region,
-                state_bucket=verified_connection.state_bucket,
-                state_key_prefix=verified_connection.state_key_prefix,
-                verified_at=verified_at,
-                version=verified_connection.version,
-            )
+        return AwsCustomerConnectionResult(
+            connection_id=verified_connection.id,
+            organization_id=verified_connection.organization_id,
+            account_id=account_id,
+            role_arn=verified_connection.role_arn,
+            region=verified_connection.region,
+            state_bucket=verified_connection.state_bucket,
+            state_key_prefix=verified_connection.state_key_prefix,
+            verified_at=verified_at,
+            version=verified_connection.version,
         )

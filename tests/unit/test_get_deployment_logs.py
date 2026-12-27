@@ -4,10 +4,10 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.delivery.deployments.queries import (
+from hub.application.delivery.deployments.get_deployment import ManagedDeploymentResult
+from hub.application.delivery.deployments.get_deployment_logs import (
     GetDeploymentLogsHandler,
     GetDeploymentLogsQuery,
-    ManagedDeploymentResult,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.deployment import DeploymentStatus

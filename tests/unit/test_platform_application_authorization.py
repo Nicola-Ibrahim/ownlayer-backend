@@ -3,9 +3,11 @@
 import asyncio
 from uuid import uuid4
 
-from hub.application.delivery.deployments.request import RequestPreviewDeploymentCommand
-from hub.application.delivery.deployments.request_persistent import (
+from hub.application.delivery.deployments.request_persistent_deployment import (
     RequestPersistentDeploymentCommand,
+)
+from hub.application.delivery.deployments.request_preview_deployment import (
+    RequestPreviewDeploymentCommand,
 )
 from hub.application.projects.create_environment import CreateProjectEnvironmentCommand
 from hub.application.projects.update_environment_policy import UpdateEnvironmentPolicyCommand

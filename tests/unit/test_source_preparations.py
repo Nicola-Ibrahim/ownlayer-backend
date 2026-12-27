@@ -7,9 +7,11 @@ import pytest
 from pydantic import ValidationError
 
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.source.preparation import (
+from hub.application.source_control.source.get_source_preparation import (
     GetSourcePreparationHandler,
     GetSourcePreparationQuery,
+)
+from hub.application.source_control.source.request_source_preparation import (
     RequestSourcePreparationCommand,
     RequestSourcePreparationHandler,
 )

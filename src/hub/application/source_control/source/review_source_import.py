@@ -8,13 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, SecretBytes
 
 from hub.application.interfaces.source_control import (
     MAX_SOURCE_ARCHIVE_BYTES,
+    GitHubRepositoryAccess,
     SourceArchiveInspector,
     SourceArchiveWarning,
-    SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
 from shared.mediator import AuthorizationMetadata, Query, query_handler
-from shared.mediator.staged import DeferredExecution
 
 
 class SourceImportFileReview(BaseModel):
@@ -51,30 +50,20 @@ class ReviewSourceImportQuery(BaseModel, Query[SourceImportReviewResult]):
     archive: SecretBytes = Field(repr=False)
 
 
-@query_handler(ReviewSourceImportQuery, staged=True)
+@query_handler(ReviewSourceImportQuery, external_io=True)
 class ReviewSourceImportHandler:
     def __init__(
         self,
-        integrations: SourceControlConnectionRepository,
+        access: GitHubRepositoryAccess,
         inspector: SourceArchiveInspector,
     ) -> None:
-        self._integrations = integrations
+        self._access = access
         self._inspector = inspector
 
-    async def prepare(
-        self, query: ReviewSourceImportQuery
-    ) -> DeferredExecution[SourceImportReviewResult]:
-        connector = await self._integrations.get_source_control_connection(
+    async def execute(self, query: ReviewSourceImportQuery) -> SourceImportReviewResult:
+        await self._access.get_github_connection_access(
             project_id=query.project_id, connector_id=query.connector_id
         )
-        if connector is None:
-            raise HubApplicationError(
-                "connector_not_found", "GitHub connector was not found", kind="not_found"
-            )
-        if not connector.connected:
-            raise HubApplicationError(
-                "connector_disconnected", "The GitHub connector is disconnected", kind="unavailable"
-            )
         archive = query.archive.get_secret_value()
         if len(archive) > MAX_SOURCE_ARCHIVE_BYTES:
             raise HubApplicationError(
@@ -82,23 +71,18 @@ class ReviewSourceImportHandler:
                 "Source archive exceeds the upload size limit",
                 kind="response_too_large",
             )
-        inspector = self._inspector
-
-        async def inspect_archive() -> SourceImportReviewResult:
-            inspection = await asyncio.to_thread(inspector.inspect, archive)
-            return SourceImportReviewResult(
-                import_id=uuid4(),
-                archive_sha256=inspection.sha256,
-                expanded_size_bytes=inspection.expanded_size_bytes,
-                files=tuple(
-                    SourceImportFileReview(
-                        path=item.path,
-                        size_bytes=item.size_bytes,
-                        sha256=item.sha256,
-                        warnings=item.warnings,
-                    )
-                    for item in inspection.files
-                ),
-            )
-
-        return inspect_archive
+        inspection = await asyncio.to_thread(self._inspector.inspect, archive)
+        return SourceImportReviewResult(
+            import_id=uuid4(),
+            archive_sha256=inspection.sha256,
+            expanded_size_bytes=inspection.expanded_size_bytes,
+            files=tuple(
+                SourceImportFileReview(
+                    path=item.path,
+                    size_bytes=item.size_bytes,
+                    sha256=item.sha256,
+                    warnings=item.warnings,
+                )
+                for item in inspection.files
+            ),
+        )

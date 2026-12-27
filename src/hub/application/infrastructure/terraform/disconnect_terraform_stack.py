@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.infrastructure.terraform.create import (
+from hub.application.infrastructure.terraform.create_terraform_stack import (
     TerraformStackResult,
     terraform_stack_result,
 )

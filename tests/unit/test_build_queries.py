@@ -4,14 +4,9 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.delivery.builds.queries import (
-    GetBuildHandler,
-    GetBuildLogsHandler,
-    GetBuildLogsQuery,
-    GetBuildQuery,
-    ListBuildsHandler,
-    ListBuildsQuery,
-)
+from hub.application.delivery.builds.get_build import GetBuildHandler, GetBuildQuery
+from hub.application.delivery.builds.get_build_logs import GetBuildLogsHandler, GetBuildLogsQuery
+from hub.application.delivery.builds.list_builds import ListBuildsHandler, ListBuildsQuery
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import Build, BuildStatus
 from hub.domain.delivery.source_revision import SourceRevision

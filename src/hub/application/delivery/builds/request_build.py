@@ -12,7 +12,7 @@ from hub.application.interfaces.source_control import SourceControlQueries
 from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.queries import (
+from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
 )
 from hub.domain.delivery.build import Build, BuildExecutionStrategy, BuildStatus

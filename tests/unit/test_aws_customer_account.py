@@ -1,10 +1,23 @@
 import asyncio
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 
-from hub.application.interfaces.infrastructure import AwsConnectionVerificationError
+from hub.application.infrastructure.connect_aws_account import (
+    AwsCustomerConnectionResult,
+    ConnectAwsAccountCommand,
+    ConnectAwsAccountHandler,
+)
+from hub.application.interfaces.infrastructure import (
+    AwsConnectionVerificationError,
+    AwsCustomerConnectionAccess,
+)
+from hub.application.interfaces.infrastructure import (
+    AwsConnectionVerifier as AwsConnectionVerifierPort,
+)
+from hub.application.shared.errors import HubApplicationError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
@@ -172,3 +185,68 @@ def test_verifier_does_not_accept_a_role_in_another_account() -> None:
 
     with pytest.raises(AwsConnectionVerificationError, match="identity does not match"):
         asyncio.run(AwsCustomerAccountVerifier(factory).verify(connection()))
+
+
+class ConnectionAccessFake(AwsCustomerConnectionAccess):
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.connections: list[AwsCustomerConnection] = []
+
+    async def current_time(self) -> datetime:
+        self.calls.append("current_time")
+        return datetime(2026, 12, 14, tzinfo=UTC)
+
+    async def add(self, customer_connection: AwsCustomerConnection) -> bool:
+        self.calls.append("add")
+        self.connections.append(customer_connection)
+        return True
+
+
+class ConnectionVerifierFake(AwsConnectionVerifierPort):
+    def __init__(self, account_id: str = "123456789012") -> None:
+        self.account_id = account_id
+        self.calls: list[AwsCustomerConnection] = []
+
+    async def verify(self, customer_connection: AwsCustomerConnection) -> str:
+        self.calls.append(customer_connection)
+        return self.account_id
+
+
+def command() -> ConnectAwsAccountCommand:
+    return ConnectAwsAccountCommand(
+        organization_id=uuid4(),
+        role_arn="arn:aws:iam::123456789012:role/DevelopersHubCustomerInfrastructure",
+        external_id="fixed-external-id-for-test-1234",
+        region="eu-central-1",
+        state_bucket="customer-terraform-state-123456",
+        state_key_prefix="developers-hub/organization",
+    )
+
+
+def test_connect_aws_handler_verifies_outside_persistence_and_returns_typed_result() -> None:
+    access = ConnectionAccessFake()
+    verifier = ConnectionVerifierFake()
+    handler = ConnectAwsAccountHandler(access, verifier)
+    request = command()
+
+    result = asyncio.run(handler.execute(request))
+
+    assert isinstance(result, AwsCustomerConnectionResult)
+    assert result.organization_id == request.organization_id
+    assert result.account_id == "123456789012"
+    assert result.connection_id == access.connections[0].id
+    assert access.connections[0].verified_at == result.verified_at
+    assert access.calls == ["current_time", "current_time", "add"]
+    assert verifier.calls[0].external_id == request.external_id
+
+
+def test_connect_aws_handler_does_not_persist_when_role_identity_verification_fails() -> None:
+    access = ConnectionAccessFake()
+    verifier = ConnectionVerifierFake(account_id="999999999999")
+    handler = ConnectAwsAccountHandler(access, verifier)
+
+    with pytest.raises(HubApplicationError, match="did not match"):
+        asyncio.run(handler.execute(command()))
+
+    assert not access.connections
+    assert access.calls == ["current_time", "current_time"]

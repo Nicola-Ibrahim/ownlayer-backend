@@ -17,22 +17,22 @@ from api.hub.infrastructure.servers.schemas import (
     ServerConfigurationAcceptedView,
     ServerVerificationAcceptedView,
 )
-from hub.application.infrastructure.servers.configure import (
+from hub.application.infrastructure.servers.configure_server import (
     ConfigureServerCommand,
     ServerConfigurationResult,
 )
-from hub.application.infrastructure.servers.disconnect import DisconnectServerCommand
+from hub.application.infrastructure.servers.disconnect_server import DisconnectServerCommand
 from hub.application.infrastructure.servers.queries import (
     GetServerConfigurationQuery,
     GetServerQuery,
     GetServerVerificationQuery,
     ListServersQuery,
 )
-from hub.application.infrastructure.servers.register import (
+from hub.application.infrastructure.servers.register_server import (
     CustomerVpsResult,
     RegisterServerCommand,
 )
-from hub.application.infrastructure.servers.verify import (
+from hub.application.infrastructure.servers.verify_server import (
     ServerVerificationResult,
     VerifyServerCommand,
 )

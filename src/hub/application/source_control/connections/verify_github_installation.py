@@ -1,6 +1,6 @@
 """Verify a GitHub App installation and advance the authorization attempt."""
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime
 from typing import ClassVar
 from urllib.parse import urlencode
@@ -9,20 +9,16 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.source_control import (
-    GitHubAuthorizationAttemptStore,
+    GitHubAuthorizationAccess,
+    GitHubAuthorizationProvider,
     GitHubAuthorizationSettings,
-    GitHubInstallationAccount,
-    GitHubInstallationProvider,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.authorization_attempts import (
     invalid_github_state,
-    load_github_attempt,
 )
 from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
-from shared.mediator.staged import DeferredExecution
-from shared.result import Result
 
 
 class VerifyGitHubInstallationResult(BaseModel):
@@ -43,31 +39,24 @@ class VerifyGitHubInstallationCommand(BaseModel, Command[VerifyGitHubInstallatio
     now: datetime
 
 
-@dataclass(frozen=True, slots=True)
-class InstallationVerificationFailure:
-    error: HubApplicationError
-    retry_installation: bool = False
-
-
-@command_handler(VerifyGitHubInstallationCommand, staged=True, persists_result=True)
+@command_handler(VerifyGitHubInstallationCommand, external_io=True)
 class VerifyGitHubInstallationHandler:
     def __init__(
         self,
-        attempts: GitHubAuthorizationAttemptStore,
-        github: GitHubInstallationProvider,
+        access: GitHubAuthorizationAccess,
+        github: GitHubAuthorizationProvider,
         principal: AuthenticatedPrincipal,
         settings: GitHubAuthorizationSettings,
     ) -> None:
-        self._attempts = attempts
+        self._access = access
         self._github = github
         self._principal = principal
         self._settings = settings
 
-    async def prepare(
+    async def execute(
         self, command: VerifyGitHubInstallationCommand
-    ) -> DeferredExecution[GitHubInstallationAccount | InstallationVerificationFailure]:
-        attempt = await load_github_attempt(
-            self._attempts,
+    ) -> VerifyGitHubInstallationResult:
+        attempt = await self._access.load_attempt(
             self._principal,
             project_id=command.project_id,
             state=command.state,
@@ -75,31 +64,39 @@ class VerifyGitHubInstallationHandler:
         )
         if attempt.status != "install":
             raise invalid_github_state()
-        await self._attempts.update_connection_attempt(
-            replace(attempt, status="verifying_installation")
+        attempt = await self._access.transition_attempt(
+            self._principal,
+            project_id=command.project_id,
+            state=command.state,
+            now=command.now,
+            expected_status="install",
+            attempt=replace(attempt, status="verifying_installation"),
         )
-        github = self._github
-        installation_id = command.installation_id
-
-        async def verify_installation() -> (
-            GitHubInstallationAccount | InstallationVerificationFailure
-        ):
-            try:
-                return await github.verify_installation(installation_id)
-            except HubApplicationError as error:
-                return InstallationVerificationFailure(
-                    error, retry_installation=error.code == "provider_unavailable"
+        try:
+            provider_result = await self._github.verify_installation(command.installation_id)
+        except HubApplicationError as error:
+            current = await self._access.load_attempt(
+                self._principal,
+                project_id=command.project_id,
+                state=command.state,
+                now=command.now,
+            )
+            if current.status != "verifying_installation":
+                raise invalid_github_state() from error
+            if error.code == "provider_unavailable":
+                await self._access.transition_attempt(
+                    self._principal,
+                    project_id=command.project_id,
+                    state=command.state,
+                    now=command.now,
+                    expected_status="verifying_installation",
+                    attempt=replace(current, status="install"),
                 )
+            else:
+                await self._access.complete_attempt(current.state_digest)
+            raise
 
-        return verify_installation
-
-    async def persist(
-        self,
-        command: VerifyGitHubInstallationCommand,
-        provider_result: GitHubInstallationAccount | InstallationVerificationFailure,
-    ) -> Result[VerifyGitHubInstallationResult]:
-        attempt = await load_github_attempt(
-            self._attempts,
+        attempt = await self._access.load_attempt(
             self._principal,
             project_id=command.project_id,
             state=command.state,
@@ -107,38 +104,33 @@ class VerifyGitHubInstallationHandler:
         )
         if attempt.status != "verifying_installation":
             raise invalid_github_state()
-        if isinstance(provider_result, InstallationVerificationFailure):
-            if provider_result.retry_installation:
-                await self._attempts.update_connection_attempt(replace(attempt, status="install"))
-            else:
-                await self._attempts.complete_connection_attempt(attempt.state_digest)
-            return Result.fail(provider_result.error)
         if provider_result.installation_id != command.installation_id:
-            await self._attempts.complete_connection_attempt(attempt.state_digest)
-            return Result.fail(
-                HubApplicationError(
-                    "connector_credential_invalid",
-                    "GitHub returned a different installation identity",
-                    kind="invalid",
-                )
+            await self._access.complete_attempt(attempt.state_digest)
+            raise HubApplicationError(
+                "connector_credential_invalid",
+                "GitHub returned a different installation identity",
+                kind="invalid",
             )
         if provider_result.suspended:
-            await self._attempts.complete_connection_attempt(attempt.state_digest)
-            return Result.fail(
-                HubApplicationError(
-                    "installation_suspended",
-                    "GitHub App installation is suspended",
-                    kind="unavailable",
-                )
+            await self._access.complete_attempt(attempt.state_digest)
+            raise HubApplicationError(
+                "installation_suspended",
+                "GitHub App installation is suspended",
+                kind="unavailable",
             )
-        await self._attempts.update_connection_attempt(
-            replace(
+        await self._access.transition_attempt(
+            self._principal,
+            project_id=command.project_id,
+            state=command.state,
+            now=command.now,
+            expected_status="verifying_installation",
+            attempt=replace(
                 attempt,
                 status="authorize",
                 installation_id=provider_result.installation_id,
                 account_id=provider_result.account_id,
                 account_login=provider_result.login,
-            )
+            ),
         )
         query = urlencode(
             {
@@ -149,9 +141,7 @@ class VerifyGitHubInstallationHandler:
                 "code_challenge_method": "S256",
             }
         )
-        return Result.ok(
-            VerifyGitHubInstallationResult(
-                authorization_url=f"https://github.com/login/oauth/authorize?{query}",
-                project_id=command.project_id,
-            )
+        return VerifyGitHubInstallationResult(
+            authorization_url=f"https://github.com/login/oauth/authorize?{query}",
+            project_id=command.project_id,
         )

@@ -65,6 +65,17 @@ class IdentitySessionAuthority(ABC):
     """Revalidate sessions and provide trusted session ownership facts."""
 
     @abstractmethod
+    async def authenticate(
+        self,
+        principal: AuthenticatedPrincipal,
+        session_token: str,
+        *,
+        csrf_token: str | None,
+        csrf_required: bool,
+        lock_for_mutation: bool,
+    ) -> AuthenticatedPrincipal: ...
+
+    @abstractmethod
     async def authorization_facts(
         self,
         principal: AuthenticatedPrincipal,

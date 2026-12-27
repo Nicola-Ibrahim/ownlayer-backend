@@ -6,15 +6,15 @@ from uuid import uuid4
 from dishka import Scope
 from handler_registries import HUB_HANDLERS
 
-from hub.application.delivery.workflows.queries import ListWorkflowsQuery
+from hub.application.delivery.workflows.list_workflows import ListWorkflowsQuery
 from hub.application.projects.get_project import GetProjectHandler, GetProjectQuery
 from hub.application.projects.get_project_summary import (
     GetProjectSummaryHandler,
     GetProjectSummaryQuery,
 )
 from hub.application.source_control.repositories.connect_repository import ConnectRepositoryCommand
-from hub.application.source_control.repositories.queries import ListRepositoriesQuery
-from hub.application.source_control.source.review_import import (
+from hub.application.source_control.repositories.list_repositories import ListRepositoriesQuery
+from hub.application.source_control.source.review_source_import import (
     ReviewSourceImportHandler,
     ReviewSourceImportQuery,
 )
@@ -275,12 +275,9 @@ def test_opa_denial_prevents_source_archive_inspection():
     calls = []
 
     class Handler:
-        async def prepare(self, query):
+        async def execute(self, query):
             calls.append(query)
-            return _not_executed
-
-    async def _not_executed():
-        raise AssertionError("archive inspection must not happen after OPA denial")
+            raise AssertionError("archive inspection must not happen after OPA denial")
 
     container = _Container(reader, authorizer, Handler(), ReviewSourceImportHandler)
     reader.container = authorizer.container = container
@@ -375,7 +372,7 @@ def test_repository_visibility_is_propagated_only_from_opa_decision():
     assert calls[0].limit == 17
 
 
-def test_external_provider_execution_happens_after_action_session_closes():
+def test_external_io_handler_executes_after_authorization_transaction_closes():
     user_id, project_id = uuid4(), uuid4()
     identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
     reader = _Reader(user_id, project_id)
@@ -383,19 +380,13 @@ def test_external_provider_execution_happens_after_action_session_closes():
     container = None
 
     class Handler:
-        async def prepare(self, query):
+        async def execute(self, query):
             assert container.action_open
-            assert container.in_transaction
-
-            async def invoke():
-                assert not container.action_open
-                assert not container.in_transaction
-                return "provider-result"
-
-            return invoke
+            assert not container.in_transaction
+            return query.project_id
 
     registry = HandlerRegistry(
-        [HandlerRegistration(ListWorkflowsQuery, Handler, "query", staged=True)],
+        [HandlerRegistration(ListWorkflowsQuery, Handler, "query", external_io=True)]
     )
     container = _Container(reader, authorizer, Handler(), Handler)
     reader.container = authorizer.container = container
@@ -410,11 +401,11 @@ def test_external_provider_execution_happens_after_action_session_closes():
         facade.query(ListWorkflowsQuery(project_id=project_id, repository_id=uuid4()))
     )
 
-    assert result.is_ok and result.value == "provider-result"
+    assert result.is_ok and result.value == project_id
     assert container.commits == 1
 
 
-def test_provider_result_is_persisted_in_a_new_authorized_action():
+def test_execute_only_provider_handler_runs_after_authorization_and_csrf_validation():
     user_id, project_id = uuid4(), uuid4()
     identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
     reader = _Reader(user_id, project_id)
@@ -422,27 +413,13 @@ def test_provider_result_is_persisted_in_a_new_authorized_action():
     container = None
 
     class Handler:
-        async def prepare(self, command):
-            assert container.action_open and container.in_transaction
-
-            async def invoke():
-                assert not container.action_open and not container.in_transaction
-                return "validated-provider-repository"
-
-            return invoke
-
-        async def persist(self, command, provider_result):
-            assert container.action_open and container.in_transaction
+        async def execute(self, command):
+            assert container.action_open and not container.in_transaction
             assert container.context[AuthenticatedPrincipal].user_id == user_id
-            assert provider_result == "validated-provider-repository"
-            return Result.ok("repository-view")
+            return "repository-view"
 
     registry = HandlerRegistry(
-        [
-            HandlerRegistration(
-                ConnectRepositoryCommand, Handler, "command", staged=True, persists_result=True
-            )
-        ],
+        [HandlerRegistration(ConnectRepositoryCommand, Handler, "command", external_io=True)],
     )
     container = _Container(reader, authorizer, Handler(), Handler)
     reader.container = authorizer.container = container
@@ -466,44 +443,5 @@ def test_provider_result_is_persisted_in_a_new_authorized_action():
     )
 
     assert result.is_ok and result.value == "repository-view"
-    assert container.commits == 2
+    assert container.commits == 1
     assert len(identity.credentials) == 2
-
-
-def test_unauthorized_staged_operation_never_prepares_or_runs_provider_work():
-    user_id, project_id = uuid4(), uuid4()
-    identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
-    reader = _Reader(user_id, project_id)
-    authorizer = _Authorizer(False)
-
-    class Handler:
-        prepared = False
-
-        async def prepare(self, _query):
-            self.prepared = True
-
-            async def invoke():
-                raise AssertionError("unauthorized provider callback must not run")
-
-            return invoke
-
-    handler = Handler()
-    registry = HandlerRegistry(
-        [HandlerRegistration(ListWorkflowsQuery, Handler, "query", staged=True)]
-    )
-    container = _Container(reader, authorizer, handler, Handler)
-    reader.container = authorizer.container = container
-    facade = HubFacade(
-        container,
-        identity,
-        RequestCredentials(SessionCredentials("browser-jwt")),
-        registry,
-    )
-
-    result = asyncio.run(
-        facade.query(ListWorkflowsQuery(project_id=project_id, repository_id=uuid4()))
-    )
-
-    assert result.is_fail
-    assert not handler.prepared
-    assert container.commits == 0

@@ -28,7 +28,6 @@ from shared.authorization.interfaces import AuthorizationDenied
 from shared.db.errors import DatabaseUnavailable
 from shared.db.settings import DatabaseSettings
 from shared.mediator import HandlerDiscovery, Query
-from shared.result import Result
 
 
 def test_identity_discovery_contains_only_business_cqrs_types() -> None:
@@ -120,21 +119,49 @@ def test_identity_authentication_keeps_invalid_session_as_authentication_failure
     assert isinstance(result.failure.error, SessionAuthenticationRejected)
 
 
-def test_committed_rejected_login_outcome_maps_to_authentication_failure(monkeypatch) -> None:
-    import identity.infra.facade as facade_module
+def test_committed_rejected_login_outcome_maps_to_authentication_failure() -> None:
+    from identity.application.authentication.login import LoginHandler
     from identity.domain.errors import SessionAuthenticationRejected
-    from shared.result import Result
+    from shared.application.interfaces.unit_of_work import UnitOfWork
 
-    facade = IdentityFacade(object(), RequestCredentials(), IDENTITY_HANDLERS)
+    class RejectedLoginHandler:
+        async def execute(self, _command):
+            return LoginRejectedOutcome()
 
-    async def committed_rejection(*_args, **_kwargs):
-        return Result.ok(LoginRejectedOutcome())
+    class ActionContainer:
+        def __init__(self):
+            self.commits = 0
+            self.handler = RejectedLoginHandler()
 
-    monkeypatch.setattr(facade_module, "dispatch_registered", committed_rejection)
+        def __call__(self, *, scope, context=None):
+            assert scope is Scope.ACTION
+            return self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def get(self, dependency):
+            if dependency is UnitOfWork:
+                return self
+            if dependency is LoginHandler:
+                return self.handler
+            raise AssertionError(f"Unexpected dependency: {dependency}")
+
+        async def run(self, action):
+            value = await action()
+            self.commits += 1
+            return value
+
+    container = ActionContainer()
+    facade = IdentityFacade(container, RequestCredentials(), IDENTITY_HANDLERS)
     result = asyncio.run(facade.execute(LoginCommand(username="alice", password="wrong")))
 
     assert result.is_fail
     assert isinstance(result.failure.error, SessionAuthenticationRejected)
+    assert container.commits == 1
 
 
 def test_csrf_pydantic_result_keeps_facade_string_contract(monkeypatch) -> None:
@@ -149,11 +176,34 @@ def test_csrf_pydantic_result_keeps_facade_string_contract(monkeypatch) -> None:
     async def resolve_principal(_token):
         return AuthenticatedPrincipal(uuid4(), uuid4())
 
-    async def dispatch(*_args, **_kwargs):
-        return Result.ok(RecoverCsrfResult(token="rotated-csrf-token"))
+    class Authority:
+        async def authenticate(self, *_args, **_kwargs):
+            return AuthenticatedPrincipal(uuid4(), uuid4())
+
+        async def authorization_facts(self, *_args, **_kwargs):
+            return object()
+
+    class Action:
+        async def get(self, dependency):
+            return Authority()
+
+    class CsrfMediator:
+        def __init__(self, *_args):
+            pass
+
+        async def execute(self, _command):
+            return RecoverCsrfResult(token="rotated-csrf-token")
+
+    async def execute_action(_container, action, _context=None):
+        return await action(Action())
+
+    async def allow_authorization(*_args, **_kwargs):
+        return None
 
     monkeypatch.setattr(facade, "_resolve_principal", resolve_principal)
-    monkeypatch.setattr(facade_module, "dispatch_registered", dispatch)
+    monkeypatch.setattr(facade_module, "Mediator", CsrfMediator)
+    monkeypatch.setattr(facade_module, "execute_in_action", execute_action)
+    monkeypatch.setattr(facade_module, "require_authorized", allow_authorization)
     result = asyncio.run(facade.recover_csrf())
 
     assert result.is_ok
