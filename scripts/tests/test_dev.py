@@ -8,6 +8,8 @@ import time
 import unittest
 from pathlib import Path
 
+import yaml
+
 SOURCE = Path(__file__).resolve().parents[1]
 
 
@@ -72,34 +74,14 @@ class DeveloperCommandTests(unittest.TestCase):
             '  server_enabled="${DOPPLER_TEST_CUSTOMER_SERVER_ENABLED:-false}"\n'
             '  terraform_enabled="${DOPPLER_TEST_TERRAFORM_ENABLED:-false}"\n'
             '  local_enabled="${DOPPLER_TEST_LOCAL_PROVIDER_ENABLED:-false}"\n'
-            '  case "${DOPPLER_TOKEN:-}" in\n'
-            "    api-test-token) "
-            'server_enabled="${DOPPLER_TEST_API_SERVER_ENABLED:-$server_enabled}"; '
-            'terraform_enabled="${DOPPLER_TEST_API_TERRAFORM_ENABLED:-$terraform_enabled}"; '
-            'local_enabled="${DOPPLER_TEST_API_LOCAL_ENABLED:-$local_enabled}" ;;\n'
-            '    worker-test-token) server_enabled="${DOPPLER_TEST_APP_SERVER_ENABLED:-false}"; '
-            'terraform_enabled="${DOPPLER_TEST_APP_TERRAFORM_ENABLED:-false}"; '
-            'local_enabled="${DOPPLER_TEST_APP_LOCAL_ENABLED:-$local_enabled}" ;;\n'
-            "    provisioning-test-token) "
-            'server_enabled="${DOPPLER_TEST_PROVISIONING_SERVER_ENABLED:-$server_enabled}"; '
-            'terraform_enabled="${DOPPLER_TEST_PROVISIONING_TERRAFORM_ENABLED:-'
-            '$terraform_enabled}" ;;\n'
-            "  esac\n"
             '  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED="$server_enabled" '
             'BACKEND_TERRAFORM_EXECUTION_ENABLED="$terraform_enabled" '
             'BACKEND_LOCAL_PROVIDER_ENABLED="$local_enabled" '
-            "DOPPLER_API_SERVICE_TOKEN=api-test-token "
-            "DOPPLER_DATABASE_SERVICE_TOKEN=database-test-token "
-            "DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN=worker-test-token "
-            "DOPPLER_RELAY_SERVICE_TOKEN=relay-test-token "
-            "DOPPLER_SCHEDULER_SERVICE_TOKEN=scheduler-test-token "
-            "DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN=provisioning-test-token "
-            "DOPPLER_PROVISIONING_SCHEDULER_SERVICE_TOKEN=provisioning-scheduler-test-token "
             "POSTGRES_DB=platform POSTGRES_USER=platform POSTGRES_PASSWORD=postgres-test-password "
             "API_PORT=8000 POSTGRES_IMAGE=postgres:16.6 REDIS_IMAGE=redis:7.4-alpine "
             'API_FRONTEND_ORIGIN="${DOPPLER_TEST_FRONTEND_ORIGIN:-https://frontend.test}" '
             'BACKEND_GITHUB_APP_ID="${DOPPLER_TEST_GITHUB_APP_ID:-test-github-app}" '
-            'exec env -u "${DOPPLER_TEST_MISSING_ROLE_TOKEN:-__none__}" "$@"\n'
+            'exec "$@"\n'
             "fi\n"
             'if [ "$1" = login ]; then exit "${DOPPLER_TEST_LOGIN:-0}"; fi\n'
             "exit 0\n"
@@ -170,7 +152,9 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         doppler_calls = (self.root / "doppler.calls").read_text().splitlines()
         run_calls = [
-            call for call in doppler_calls if "--project developers-hub --config dev" in call
+            call
+            for call in doppler_calls
+            if "--project developers-hub --config dev --no-fallback --" in call
         ]
         self.assertEqual(len(run_calls), 1)
         self.assertIn("--project developers-hub --config dev --no-fallback --", run_calls[0])
@@ -224,82 +208,6 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(lock.exists())
 
-    def test_doppler_container_entrypoint_handles_direct_and_scoped_runtime_configuration(self):
-        entrypoint = SOURCE / "docker" / "doppler-entrypoint.sh"
-        command = [
-            "sh",
-            str(entrypoint),
-            "sh",
-            "-c",
-            '[ -z "${DOPPLER_TOKEN:-}" ] && [ -z "${DOPPLER_RUNTIME:-}" ] '
-            '&& [ "$API_FRONTEND_ORIGIN" = "https://frontend.test" ] '
-            '&& [ "$BACKEND_GITHUB_APP_ID" = "test-github-app" ] '
-            '&& [ "$BACKEND_TERRAFORM_EXECUTION_ENABLED" = "true" ]',
-        ]
-        direct = subprocess.run(
-            command,
-            env=dict(
-                self.env,
-                DOPPLER_TOKEN="direct-mode-token-is-removed",
-                API_FRONTEND_ORIGIN="https://frontend.test",
-                BACKEND_GITHUB_APP_ID="test-github-app",
-                BACKEND_TERRAFORM_EXECUTION_ENABLED="true",
-            ),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(direct.returncode, 0, direct.stderr)
-
-        doppler = subprocess.run(
-            command,
-            env=dict(
-                self.env,
-                DOPPLER_TOKEN="scoped-test-token",
-                DOPPLER_RUNTIME="local",
-                DOPPLER_TEST_FRONTEND_ORIGIN="https://frontend.test",
-                DOPPLER_TEST_GITHUB_APP_ID="test-github-app",
-                DOPPLER_TEST_TERRAFORM_ENABLED="true",
-            ),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(doppler.returncode, 0, doppler.stderr)
-        self.assertNotIn("scoped-test-token", doppler.stdout + doppler.stderr)
-        self.assertIn("run --no-fallback --", (self.root / "doppler.calls").read_text())
-        self.assertNotIn("--only-secrets", (self.root / "doppler.calls").read_text())
-        self.assertNotIn("direct-mode-token-is-removed", direct.stdout + direct.stderr)
-
-    def test_doppler_runtime_failure_is_nonzero_and_does_not_log_service_tokens(self):
-        entrypoint = SOURCE / "docker" / "doppler-entrypoint.sh"
-        result = subprocess.run(
-            ["sh", str(entrypoint), "sh", "-c", "exit 0"],
-            env=dict(
-                self.env,
-                DOPPLER_TOKEN="scoped-test-token",
-                DOPPLER_RUNTIME="local",
-                DOPPLER_TEST_RUN_EXIT="19",
-            ),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 19)
-        self.assertNotIn("scoped-test-token", result.stdout + result.stderr)
-
-    def test_doppler_entrypoint_fails_clearly_without_a_local_service_token(self):
-        entrypoint = SOURCE / "docker" / "doppler-entrypoint.sh"
-        result = subprocess.run(
-            ["sh", str(entrypoint), "sh", "-c", "exit 0"],
-            env=dict(self.env, DOPPLER_RUNTIME="local", DOPPLER_TOKEN=""),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("requires a role-scoped service token", result.stderr)
-
     def test_up_and_down_run_full_platform_and_preserve_volumes(self):
         result = self.run_command("up")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -332,55 +240,9 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("network rm test-network", self.log.read_text())
         self.assertNotIn("--volumes", self.log.read_text())
 
-    def test_up_fails_before_docker_when_a_required_role_token_is_missing(self):
-        result = self.run_command("up", DOPPLER_TEST_MISSING_ROLE_TOKEN="DOPPLER_API_SERVICE_TOKEN")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("DOPPLER_API_SERVICE_TOKEN", result.stderr)
-        self.assert_compose_not_started()
-
-    def test_infrastructure_profile_requires_its_scoped_worker_tokens(self):
-        result = self.run_command(
-            "up",
-            "--infrastructure",
-            DOPPLER_TEST_MISSING_ROLE_TOKEN="DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN",
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN", result.stderr)
-        self.assert_compose_not_started()
-
-    def test_api_feature_flags_must_match_their_scoped_runtime_configuration(self):
-        result = self.run_command("up", DOPPLER_TEST_API_SERVER_ENABLED="true")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("differs between the host and API Doppler configurations", result.stderr)
-        self.assert_compose_not_started()
-
-    def test_application_worker_capability_must_match_the_api(self):
-        result = self.run_command(
-            "up",
-            "--local-docker",
-            DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true",
-            DOPPLER_TEST_APP_LOCAL_ENABLED="false",
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("differs between the host and application worker", result.stderr)
-        self.assert_compose_not_started()
-
-    def test_provisioning_worker_capabilities_must_match_the_api(self):
-        result = self.run_command(
-            "up",
-            "--infrastructure",
-            DOPPLER_TEST_CUSTOMER_SERVER_ENABLED="true",
-            DOPPLER_TEST_PROVISIONING_SERVER_ENABLED="false",
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("differs between the host and provisioning worker", result.stderr)
-        self.assert_compose_not_started()
-
     def test_status_remains_available_when_doppler_is_unavailable(self):
         (self.root / "bin/doppler").rename(self.root / "bin/doppler.disabled")
-        result = self.run_command(
-            "status", DOPPLER_TEST_MISSING_ROLE_TOKEN="DOPPLER_API_SERVICE_TOKEN"
-        )
+        result = self.run_command("status")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
             "label=com.docker.compose.project=devops-hub",
@@ -444,9 +306,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("FROM openpolicyagent/opa:1.0.1-static@sha256:", opa_dockerfile)
         self.assertIn("FROM python:3.12-slim@sha256:", api_dockerfile + worker_dockerfile)
         self.assertIn("FROM ghcr.io/astral-sh/uv:0.8.6@sha256:", api_dockerfile + worker_dockerfile)
-        self.assertIn("FROM dopplerhq/cli:3.77.1@sha256:", api_dockerfile + worker_dockerfile)
-        self.assertNotIn("RUN chmod 0755 /usr/local/bin/doppler", api_dockerfile)
-        self.assertIn("COPY --chmod=0755 --from=doppler", api_dockerfile)
+        self.assertNotIn("dopplerhq/cli", api_dockerfile + worker_dockerfile)
         self.assertIn("max_async_tasks=10", worker_start)
         self.assertIn("max_async_tasks=2", worker_start)
         self.assertIn("--max-prefetch 0", worker_start)
@@ -454,27 +314,17 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("--wait-tasks-timeout 60", worker_start)
         compose = (SOURCE.parent / "compose.yaml").read_text()
         self.assertIn("WORKER_ROLE: application", compose)
-        token_names = (
-            "DOPPLER_API_SERVICE_TOKEN",
-            "DOPPLER_DATABASE_SERVICE_TOKEN",
-            "DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN",
-            "DOPPLER_RELAY_SERVICE_TOKEN",
-            "DOPPLER_SCHEDULER_SERVICE_TOKEN",
-            "DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN",
-            "DOPPLER_PROVISIONING_SCHEDULER_SERVICE_TOKEN",
-        )
-        for token_name in token_names:
-            self.assertIn(token_name, compose)
-        self.assertNotIn("DOPPLER_SCOPE", compose)
-        self.assertNotIn("DOPPLER_PROJECT:", compose)
-        self.assertNotIn("DOPPLER_CONFIG:", compose)
+        self.assertNotIn("DOPPLER_TOKEN", compose)
+        self.assertIn("  DATABASE_URL:\n", compose)
+        self.assertIn("  BACKEND_TOKEN_PEPPER:\n", compose)
+        self.assertIn("  TASKIQ_REDIS_URL:\n", compose)
+        self.assertNotIn("${DATABASE_URL", compose)
+        self.assertNotIn("${BACKEND_TOKEN_PEPPER", compose)
+        self.assertNotIn("${TASKIQ_REDIS_URL", compose)
         self.assertNotIn('user: "0:0"', compose)
         self.assertNotIn("cap_add:", compose)
         self.assertNotIn("SETUID", compose)
-        entrypoint = (SOURCE / "docker" / "doppler-entrypoint.sh").read_text()
-        self.assertIn("doppler run --no-fallback", entrypoint)
-        self.assertNotIn("--only-secrets", entrypoint)
-        self.assertNotIn("setpriv", entrypoint)
+        self.assertFalse((SOURCE / "docker" / "doppler-entrypoint.sh").exists())
         self.assertNotIn("worker.infrastructure_runtime", compose)
         self.assertIn("local-docker-worker", compose)
         self.assertEqual(compose.count("command: *scheduler-command"), 2)
@@ -495,6 +345,57 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("--no-editable", api_dockerfile)
         self.assertIn("--no-editable", worker_dockerfile)
         self.assertIn('"src/worker"', package_config)
+
+    def test_compose_explicitly_forwards_bare_settings_with_service_isolation(self):
+        compose = yaml.safe_load((SOURCE.parent / "compose.yaml").read_text())
+        for anchor in (
+            "x-database-environment",
+            "x-taskiq-environment",
+            "x-backend-environment",
+            "x-worker-github-environment",
+            "x-api-environment",
+        ):
+            self.assertTrue(all(value is None for value in compose[anchor].values()), anchor)
+
+        services = compose["services"]
+        api = services["api"]["environment"]
+        worker = services["worker"]["environment"]
+        provisioning = services["provisioning-worker"]["environment"]
+        relay = services["outbox-relay"]["environment"]
+        scheduler = services["scheduler"]["environment"]
+        migrate = services["migrate"]["environment"]
+
+        self.assertIn("BACKEND_TOKEN_PEPPER", api)
+        self.assertIn("BACKEND_GITHUB_WEBHOOK_SECRET", api)
+        self.assertIn("BACKEND_GITHUB_CLIENT_SECRET", api)
+        self.assertIn("BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY", api)
+        self.assertIn("BACKEND_GITHUB_APP_PRIVATE_KEY", worker)
+        for api_only in (
+            "BACKEND_TOKEN_PEPPER",
+            "BACKEND_GITHUB_WEBHOOK_SECRET",
+            "BACKEND_GITHUB_CLIENT_SECRET",
+            "BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY",
+        ):
+            self.assertNotIn(api_only, worker)
+        self.assertNotIn("BACKEND_GITHUB_APP_PRIVATE_KEY", provisioning)
+        self.assertNotIn("BACKEND_ENVIRONMENT", provisioning)
+        self.assertIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", provisioning)
+        self.assertNotIn("BACKEND_", " ".join(relay))
+        self.assertNotIn("API_", " ".join(relay))
+        self.assertNotIn("BACKEND_", " ".join(scheduler))
+        self.assertNotIn("API_", " ".join(scheduler))
+        self.assertNotIn("TASKIQ_", " ".join(migrate))
+        self.assertEqual(
+            services["postgres"]["environment"].keys(),
+            {"POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"},
+        )
+        for name, service in services.items():
+            if name != "postgres":
+                self.assertNotIn("POSTGRES_PASSWORD", service.get("environment", {}))
+
+        for service in services.values():
+            for name in service.get("environment", {}):
+                self.assertFalse(name.startswith("DOPPLER_"))
 
     def test_infrastructure_execution_is_an_optional_compose_profile(self):
         result = self.run_command("up", "--infrastructure")

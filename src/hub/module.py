@@ -1,9 +1,8 @@
 """Hub bounded-context Dishka module."""
 
-from datetime import timedelta
 from uuid import UUID
 
-from dishka import AsyncContainer, Provider, Scope, provide
+from dishka import AsyncContainer, Provider, Scope, alias, provide
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend_settings import BackendSettings
@@ -65,12 +64,7 @@ from hub.application.resources.reader import ResourceReader
 from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.build import BuildRetryPolicy
-from hub.domain.resources.capacity import Capacity, ProjectQuotaConfiguration
-from hub.domain.resources.target import (
-    InfrastructureProvider,
-    InfrastructureTarget,
-    TargetCapability,
-)
+from hub.domain.resources.capacity import ProjectQuotaConfiguration
 from hub.infra.facade import HubFacade
 from hub.infra.hosting.renderer import FastApiVpsHostingConfigurationRenderer
 from hub.infra.infrastructure.aws_connection import AwsCustomerAccountVerifier
@@ -116,6 +110,7 @@ from hub.infra.persistence.repositories.source_preparation import (
     SQLAlchemySourcePreparationRepository,
 )
 from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
+from hub.infra.resource_catalog import create_approved_resource_catalog
 from hub.infra.security.server_credentials import (
     Ed25519DeploymentKeyGenerator,
     FernetServerCredentialCipher,
@@ -137,22 +132,16 @@ from shared.mediator import HandlerRegistry
 class HubModule(Provider):
     """Register Hub handlers, provider clients, and scoped repositories."""
 
-    @provide(scope=Scope.REQUEST, provides=HubFacadeContract)
+    facade_contract = alias(HubFacade, provides=HubFacadeContract)
+    webhook_processor = alias(HubFacade, provides=GitHubWebhookProcessor)
+
+    @provide(scope=Scope.REQUEST)
     def facade(
         self,
         container: AsyncContainer,
         identity: IdentityFacadeContract,
         credentials: RequestCredentials,
     ) -> HubFacade:
-        return HubFacade(container, identity, credentials, self._registry)
-
-    @provide(scope=Scope.REQUEST, provides=GitHubWebhookProcessor)
-    def github_webhook_processor(
-        self,
-        container: AsyncContainer,
-        identity: IdentityFacadeContract,
-        credentials: RequestCredentials,
-    ) -> GitHubWebhookProcessor:
         return HubFacade(container, identity, credentials, self._registry)
 
     @provide(scope=Scope.ACTION, provides=AuthorizationFactsReader)
@@ -231,192 +220,7 @@ class HubModule(Provider):
 
     @provide(scope=Scope.APP)
     def approved_catalog(self, settings: BackendSettings) -> ApprovedResourceCatalog:
-        from hub.application.resources.catalog import (
-            PostgresOption,
-            ResourceSize,
-            VirtualMachineOption,
-        )
-
-        enabled = (
-            settings.local_provider_enabled
-            and settings.installation_id is not None
-            and settings.resource_key is not None
-        )
-        target = InfrastructureTarget(
-            id=settings.docker_target_id,
-            name=settings.docker_target_name,
-            provider=InfrastructureProvider.DOCKER,
-            capabilities=frozenset({TargetCapability.POSTGRES_DATABASE}),
-            available=enabled,
-            configuration_reference="BACKEND_DOCKER_URL",
-            capacity=Capacity(
-                settings.local_target_max_resources,
-                settings.local_target_max_cpu_millis,
-                settings.local_target_max_memory_bytes,
-                settings.local_target_max_storage_bytes,
-            ),
-        )
-        build_targets: tuple[InfrastructureTarget, ...] = ()
-        if settings.build_provider_enabled:
-            assert settings.build_target_max_resources is not None
-            assert settings.build_target_max_cpu_millis is not None
-            assert settings.build_target_max_memory_bytes is not None
-            assert settings.build_target_max_storage_bytes is not None
-            build_target = InfrastructureTarget(
-                id=settings.build_target_id,
-                name=settings.build_target_name,
-                provider=InfrastructureProvider.DOCKER,
-                capabilities=frozenset({TargetCapability.IMAGE_BUILD}),
-                available=True,
-                configuration_reference="BACKEND_BUILD_DOCKER_URL",
-                capacity=Capacity(
-                    settings.build_target_max_resources,
-                    settings.build_target_max_cpu_millis,
-                    settings.build_target_max_memory_bytes,
-                    settings.build_target_max_storage_bytes,
-                ),
-            )
-            build_targets = (build_target,)
-        deployment_targets: tuple[InfrastructureTarget, ...] = ()
-        if settings.deployment_provider_enabled:
-            assert settings.deployment_target_max_resources is not None
-            assert settings.deployment_target_max_cpu_millis is not None
-            assert settings.deployment_target_max_memory_bytes is not None
-            deployment_target = InfrastructureTarget(
-                id=settings.deployment_target_id,
-                name=settings.deployment_target_name,
-                provider=InfrastructureProvider.DOCKER,
-                capabilities=frozenset({TargetCapability.CONTAINER_DEPLOYMENT}),
-                available=True,
-                configuration_reference="BACKEND_DEPLOYMENT_DOCKER_URL",
-                capacity=Capacity(
-                    settings.deployment_target_max_resources,
-                    settings.deployment_target_max_cpu_millis,
-                    settings.deployment_target_max_memory_bytes,
-                    0,
-                ),
-            )
-            deployment_targets = (deployment_target,)
-        vm_targets: tuple[InfrastructureTarget, ...] = ()
-        vm_options: tuple[VirtualMachineOption, ...] = ()
-        if settings.ec2_vm_provider_enabled:
-            assert settings.ec2_vm_target_max_resources is not None
-            assert settings.ec2_vm_target_max_cpu_millis is not None
-            assert settings.ec2_vm_target_max_memory_bytes is not None
-            assert settings.ec2_vm_target_max_storage_bytes is not None
-            assert settings.ec2_vm_cpu_millis is not None
-            assert settings.ec2_vm_memory_bytes is not None
-            assert settings.ec2_vm_root_volume_gib is not None
-            assert settings.ec2_vm_image_version is not None
-            assert settings.ec2_vm_image_id is not None
-            assert settings.ec2_vm_image_owner_id is not None
-            assert settings.ec2_vm_instance_type is not None
-            vm_target = InfrastructureTarget(
-                id=settings.ec2_vm_target_id,
-                name=settings.ec2_vm_target_name,
-                provider=InfrastructureProvider.AWS_EC2,
-                capabilities=frozenset({TargetCapability.VIRTUAL_MACHINE}),
-                available=True,
-                configuration_reference="BACKEND_EC2_VM_*",
-                capacity=Capacity(
-                    settings.ec2_vm_target_max_resources,
-                    settings.ec2_vm_target_max_cpu_millis,
-                    settings.ec2_vm_target_max_memory_bytes,
-                    settings.ec2_vm_target_max_storage_bytes,
-                ),
-            )
-            vm_targets = (vm_target,)
-            vm_options = (
-                VirtualMachineOption(
-                    version=settings.ec2_vm_image_version,
-                    target_id=vm_target.id,
-                    size=ResourceSize(
-                        settings.ec2_vm_instance_type,
-                        settings.ec2_vm_cpu_millis,
-                        settings.ec2_vm_memory_bytes,
-                        settings.ec2_vm_root_volume_gib * 1024**3,
-                    ),
-                    requestable=True,
-                    unavailable_reason=None,
-                    image_id=settings.ec2_vm_image_id,
-                    image_owner_id=settings.ec2_vm_image_owner_id,
-                    network_profile_id=settings.ec2_vm_network_profile_id,
-                ),
-            )
-        rds_targets: tuple[InfrastructureTarget, ...] = ()
-        rds_options: tuple[PostgresOption, ...] = ()
-        if settings.rds_provider_enabled:
-            assert settings.rds_storage_gib is not None
-            assert settings.rds_cpu_millis is not None
-            assert settings.rds_memory_bytes is not None
-            assert settings.rds_target_max_resources is not None
-            assert settings.rds_target_max_cpu_millis is not None
-            assert settings.rds_target_max_memory_bytes is not None
-            assert settings.rds_target_max_storage_bytes is not None
-            assert settings.rds_postgres_version is not None
-            assert settings.rds_instance_class is not None
-            rds_target = InfrastructureTarget(
-                id=settings.rds_target_id,
-                name=settings.rds_target_name,
-                provider=InfrastructureProvider.AWS_RDS,
-                capabilities=frozenset({TargetCapability.POSTGRES_DATABASE}),
-                available=(
-                    settings.installation_id is not None and settings.resource_key is not None
-                ),
-                configuration_reference="BACKEND_RDS_*",
-                capacity=Capacity(
-                    settings.rds_target_max_resources,
-                    settings.rds_target_max_cpu_millis,
-                    settings.rds_target_max_memory_bytes,
-                    settings.rds_target_max_storage_bytes,
-                ),
-                provisioning_timeout=timedelta(hours=2),
-            )
-            rds_targets = (rds_target,)
-            rds_options = (
-                PostgresOption(
-                    version=settings.rds_postgres_version,
-                    target_id=rds_target.id,
-                    size=ResourceSize(
-                        settings.rds_instance_class,
-                        settings.rds_cpu_millis,
-                        settings.rds_memory_bytes,
-                        settings.rds_storage_gib * 1024**3,
-                    ),
-                    requestable=rds_target.available,
-                    unavailable_reason=None if rds_target.available else "provider_not_enabled",
-                ),
-            )
-        if deployment_targets and deployment_targets[0].id == target.id:
-            deployment_target = deployment_targets[0]
-            target = InfrastructureTarget(
-                id=target.id,
-                name=target.name,
-                provider=target.provider,
-                capabilities=target.capabilities | deployment_target.capabilities,
-                available=target.available and deployment_target.available,
-                configuration_reference=target.configuration_reference,
-                capacity=Capacity(
-                    target.capacity.resources + deployment_target.capacity.resources,
-                    target.capacity.cpu_millis + deployment_target.capacity.cpu_millis,
-                    target.capacity.memory_bytes + deployment_target.capacity.memory_bytes,
-                    target.capacity.storage_bytes + deployment_target.capacity.storage_bytes,
-                ),
-            )
-            deployment_targets = ()
-        return ApprovedResourceCatalog(
-            (
-                PostgresOption(
-                    version=settings.postgres_version,
-                    target_id=target.id,
-                    requestable=enabled,
-                    unavailable_reason=None if enabled else "provider_not_enabled",
-                ),
-                *rds_options,
-            ),
-            targets=(target, *build_targets, *deployment_targets, *vm_targets, *rds_targets),
-            virtual_machines=vm_options,
-        )
+        return create_approved_resource_catalog(settings)
 
     @provide(scope=Scope.APP)
     def github_client(self, settings: BackendSettings) -> GitHubClient:
@@ -449,11 +253,10 @@ class HubModule(Provider):
     )
     github_delivery = provide(GitHubDelivery, provides=GitHubDeliveryProvider, scope=Scope.APP)
 
-    @provide(scope=Scope.APP, provides=GitHubAuthorizationSettings)
-    def github_authorization_settings(
-        self, settings: BackendSettings
-    ) -> GitHubAuthorizationSettings:
-        return settings
+    github_authorization_settings = alias(
+        BackendSettings,
+        provides=GitHubAuthorizationSettings,
+    )
 
     @provide(scope=Scope.APP, provides=SourceArchiveInspector)
     def source_archive_inspector(self) -> SourceArchiveInspector:
@@ -480,186 +283,111 @@ class HubModule(Provider):
         scope=Scope.ACTION,
     )
     source_preparation_repository = provide(
-        SQLAlchemySourcePreparationRepository, scope=Scope.ACTION
+        SQLAlchemySourcePreparationRepository,
+        provides=SourcePreparationRepository,
+        scope=Scope.ACTION,
+    )
+    transactional_outbox = provide(
+        SQLAlchemyTransactionalOutbox,
+        provides=TransactionalOutbox,
+        scope=Scope.ACTION,
     )
 
-    @provide(scope=Scope.ACTION, provides=SourcePreparationRepository)
-    def source_preparation_write_repository(
-        self, repository: SQLAlchemySourcePreparationRepository
-    ) -> SourcePreparationRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=TransactionalOutbox)
-    def transactional_outbox(self, session: AsyncSession) -> TransactionalOutbox:
-        return SQLAlchemyTransactionalOutbox(session)
-
     build_repository = provide(SQLAlchemyBuildRepository, scope=Scope.ACTION)
+    build_write_port = alias(SQLAlchemyBuildRepository, provides=BuildRepository)
+    build_log_port = alias(SQLAlchemyBuildRepository, provides=BuildLogReader)
+
     deployment_repository = provide(SQLAlchemyDeploymentRepository, scope=Scope.ACTION)
-    service_repository = provide(SQLAlchemyServiceRepository, scope=Scope.ACTION)
+    deployment_write_port = alias(SQLAlchemyDeploymentRepository, provides=DeploymentRepository)
+    deployment_read_port = alias(SQLAlchemyDeploymentRepository, provides=DeploymentReader)
+    deployment_log_port = alias(SQLAlchemyDeploymentRepository, provides=DeploymentLogReader)
+
     environment_instance_repository = provide(
         SQLAlchemyEnvironmentInstanceRepository, scope=Scope.ACTION
     )
+    environment_instance_write_port = alias(
+        SQLAlchemyEnvironmentInstanceRepository, provides=EnvironmentInstanceRepository
+    )
+    environment_instance_read_port = alias(
+        SQLAlchemyEnvironmentInstanceRepository, provides=EnvironmentInstanceReader
+    )
 
-    @provide(scope=Scope.ACTION, provides=BuildRepository)
-    def build_write_repository(self, repository: SQLAlchemyBuildRepository) -> BuildRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=BuildLogReader)
-    def build_log_reader(self, repository: SQLAlchemyBuildRepository) -> BuildLogReader:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=DeploymentRepository)
-    def deployment_write_repository(
-        self, repository: SQLAlchemyDeploymentRepository
-    ) -> DeploymentRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=DeploymentReader)
-    def deployment_read_repository(
-        self, repository: SQLAlchemyDeploymentRepository
-    ) -> DeploymentReader:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=DeploymentLogReader)
-    def deployment_log_reader(
-        self, repository: SQLAlchemyDeploymentRepository
-    ) -> DeploymentLogReader:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=EnvironmentInstanceRepository)
-    def environment_instance_write_repository(
-        self, repository: SQLAlchemyEnvironmentInstanceRepository
-    ) -> EnvironmentInstanceRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=EnvironmentInstanceReader)
-    def environment_instance_reader(
-        self, repository: SQLAlchemyEnvironmentInstanceRepository
-    ) -> EnvironmentInstanceReader:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=ServiceRepository)
-    def service_write_repository(
-        self, repository: SQLAlchemyServiceRepository
-    ) -> ServiceRepository:
-        return repository
-
+    service_repository = provide(
+        SQLAlchemyServiceRepository,
+        provides=ServiceRepository,
+        scope=Scope.ACTION,
+    )
     project_repository = provide(SQLAlchemyProjectRepository, scope=Scope.ACTION)
+    project_write_port = alias(SQLAlchemyProjectRepository, provides=ProjectRepository)
+    project_read_port = alias(SQLAlchemyProjectRepository, provides=GetProjectReader)
+    project_list_port = alias(SQLAlchemyProjectRepository, provides=ListProjectsReader)
+
     organization_repository = provide(SQLAlchemyOrganizationRepository, scope=Scope.ACTION)
-    onboarding_repository = provide(SQLAlchemyProjectOnboardingRepository, scope=Scope.ACTION)
-    customer_vps_repository = provide(SQLAlchemyCustomerVpsRepository, scope=Scope.ACTION)
+    organization_write_port = alias(
+        SQLAlchemyOrganizationRepository, provides=OrganizationRepository
+    )
+    organization_list_port = alias(
+        SQLAlchemyOrganizationRepository, provides=OrganizationListReader
+    )
+    organization_invitation_port = alias(
+        SQLAlchemyOrganizationRepository, provides=OrganizationInvitationReader
+    )
+    organization_members_port = alias(
+        SQLAlchemyOrganizationRepository, provides=OrganizationMembersReader
+    )
+
+    project_membership_repository = provide(
+        SQLAlchemyProjectMembershipRepository, scope=Scope.ACTION
+    )
+    project_membership_write_port = alias(
+        SQLAlchemyProjectMembershipRepository, provides=ProjectMembershipRepository
+    )
+    project_membership_read_port = alias(
+        SQLAlchemyProjectMembershipRepository, provides=ListProjectMembersReader
+    )
+
+    onboarding_repository = provide(
+        SQLAlchemyProjectOnboardingRepository,
+        provides=ProjectOnboardingRepository,
+        scope=Scope.ACTION,
+    )
+    customer_vps_repository = provide(
+        SQLAlchemyCustomerVpsRepository,
+        provides=CustomerVpsRepository,
+        scope=Scope.ACTION,
+    )
     server_verification_repository = provide(
-        SQLAlchemyServerVerificationRepository, scope=Scope.ACTION
+        SQLAlchemyServerVerificationRepository,
+        provides=ServerVerificationRepository,
+        scope=Scope.ACTION,
     )
     server_configuration_repository = provide(
-        SQLAlchemyServerConfigurationRepository, scope=Scope.ACTION
+        SQLAlchemyServerConfigurationRepository,
+        provides=ServerConfigurationRepository,
+        scope=Scope.ACTION,
     )
     aws_customer_connection_repository = provide(
-        SQLAlchemyAwsCustomerConnectionRepository, scope=Scope.ACTION
+        SQLAlchemyAwsCustomerConnectionRepository,
+        provides=AwsCustomerConnectionRepository,
+        scope=Scope.ACTION,
     )
-    terraform_stack_repository = provide(SQLAlchemyTerraformStackRepository, scope=Scope.ACTION)
-    terraform_run_repository = provide(SQLAlchemyTerraformRunRepository, scope=Scope.ACTION)
-
-    @provide(scope=Scope.ACTION, provides=CustomerVpsRepository)
-    def customer_vps_write_repository(
-        self, repository: SQLAlchemyCustomerVpsRepository
-    ) -> CustomerVpsRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=ServerVerificationRepository)
-    def server_verification_write_repository(
-        self, repository: SQLAlchemyServerVerificationRepository
-    ) -> ServerVerificationRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=ServerConfigurationRepository)
-    def server_configuration_write_repository(
-        self, repository: SQLAlchemyServerConfigurationRepository
-    ) -> ServerConfigurationRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=AwsCustomerConnectionRepository)
-    def aws_customer_connection_write_repository(
-        self, repository: SQLAlchemyAwsCustomerConnectionRepository
-    ) -> AwsCustomerConnectionRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=TerraformStackRepository)
-    def terraform_stack_write_repository(
-        self, repository: SQLAlchemyTerraformStackRepository
-    ) -> TerraformStackRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=TerraformRunRepository)
-    def terraform_run_write_repository(
-        self, repository: SQLAlchemyTerraformRunRepository
-    ) -> TerraformRunRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=OrganizationRepository)
-    def organization_write_repository(
-        self, repository: SQLAlchemyOrganizationRepository
-    ) -> OrganizationRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=ProjectOnboardingRepository)
-    def project_onboarding_repository(
-        self, repository: SQLAlchemyProjectOnboardingRepository
-    ) -> ProjectOnboardingRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=OrganizationListReader)
-    def organization_list_reader(
-        self, repository: SQLAlchemyOrganizationRepository
-    ) -> OrganizationListReader:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=OrganizationInvitationReader)
-    def organization_invitation_reader(
-        self, repository: SQLAlchemyOrganizationRepository
-    ) -> OrganizationInvitationReader:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=OrganizationMembersReader)
-    def organization_members_reader(
-        self, repository: SQLAlchemyOrganizationRepository
-    ) -> OrganizationMembersReader:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=ProjectMembershipRepository)
-    def membership_write_repository(
-        self, session: AsyncSession, identity_users: IdentityUserDirectory
-    ) -> ProjectMembershipRepository:
-        return SQLAlchemyProjectMembershipRepository(session, identity_users)
-
-    @provide(scope=Scope.ACTION, provides=ListProjectMembersReader)
-    def membership_list_reader(
-        self, session: AsyncSession, identity_users: IdentityUserDirectory
-    ) -> ListProjectMembersReader:
-        return SQLAlchemyProjectMembershipRepository(session, identity_users)
-
-    @provide(scope=Scope.ACTION, provides=ProjectRepository)
-    def project_write_repository(
-        self, repository: SQLAlchemyProjectRepository
-    ) -> ProjectRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=GetProjectReader)
-    def get_project_reader(self, repository: SQLAlchemyProjectRepository) -> GetProjectReader:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=ListProjectsReader)
-    def list_projects_reader(self, repository: SQLAlchemyProjectRepository) -> ListProjectsReader:
-        return repository
-
-    resource_repository = provide(SQLAlchemyResourceRepository, scope=Scope.ACTION)
-
-    @provide(scope=Scope.ACTION, provides=ResourceRepository)
-    def resource_write_repository(
-        self, repository: SQLAlchemyResourceRepository
-    ) -> ResourceRepository:
-        return repository
-
-    @provide(scope=Scope.ACTION, provides=ResourceReader)
-    def resource_reader(self, session: AsyncSession) -> ResourceReader:
-        return SQLAlchemyResourceReader(session)
+    terraform_stack_repository = provide(
+        SQLAlchemyTerraformStackRepository,
+        provides=TerraformStackRepository,
+        scope=Scope.ACTION,
+    )
+    terraform_run_repository = provide(
+        SQLAlchemyTerraformRunRepository,
+        provides=TerraformRunRepository,
+        scope=Scope.ACTION,
+    )
+    resource_repository = provide(
+        SQLAlchemyResourceRepository,
+        provides=ResourceRepository,
+        scope=Scope.ACTION,
+    )
+    resource_reader = provide(
+        SQLAlchemyResourceReader,
+        provides=ResourceReader,
+        scope=Scope.ACTION,
+    )

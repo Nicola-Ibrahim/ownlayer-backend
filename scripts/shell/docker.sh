@@ -66,25 +66,19 @@ compose_start_lock_release() {
 }
 
 compose_command() {
-  local api_image="$1" worker_image="$2" opa_image="$3" docker_socket_gid="$4" doppler_scope="$5"
+  local api_image="$1" worker_image="$2" opa_image="$3" docker_socket_gid="$4"
   local -a command
-  shift 5
+  shift 4
   command=(docker compose --env-file /dev/null --file "$REPO_ROOT/compose.yaml"
     --project-directory "$REPO_ROOT" --project-name "${DEVOPS_HUB_PROJECT:-devops-hub}")
-  if [[ "$doppler_scope" == true ]]; then
-    command=(env COMPOSE_DISABLE_ENV_FILE=true doppler run
-      --project "${DEVOPS_HUB_DOPPLER_PROJECT:-developers-hub}" --config dev --no-fallback --
-      env COMPOSE_DISABLE_ENV_FILE=true API_IMAGE="$api_image" WORKER_IMAGE="$worker_image"
-      OPA_IMAGE="$opa_image" DOCKER_SOCKET_GID="$docker_socket_gid" "${command[@]}")
-  else
-    command=(env COMPOSE_DISABLE_ENV_FILE=true API_IMAGE="$api_image" WORKER_IMAGE="$worker_image"
-      OPA_IMAGE="$opa_image" DOCKER_SOCKET_GID="$docker_socket_gid" "${command[@]}")
-  fi
+  command=(env COMPOSE_DISABLE_ENV_FILE=true API_IMAGE="$api_image" WORKER_IMAGE="$worker_image"
+    OPA_IMAGE="$opa_image" DOCKER_SOCKET_GID="$docker_socket_gid" "${command[@]}")
   "${command[@]}" "$@"
 }
 
 local_compose() (
   local api_image worker_image opa_image docker_socket_gid
+  local -a command
   api_image="${API_IMAGE:-ownlayer/api:local}"
   worker_image="${WORKER_IMAGE:-ownlayer/worker:local}"
   opa_image="${OPA_IMAGE:-ownlayer/opa:local}"
@@ -95,7 +89,13 @@ local_compose() (
     fail 'Doppler CLI is unavailable. Install it and run `doppler login`.'
     exit 1
   }
-  compose_command "$api_image" "$worker_image" "$opa_image" "$docker_socket_gid" true "$@"
+  command=(env COMPOSE_DISABLE_ENV_FILE=true doppler run
+    --project "${DEVOPS_HUB_DOPPLER_PROJECT:-developers-hub}" --config dev --no-fallback --
+    env COMPOSE_DISABLE_ENV_FILE=true API_IMAGE="$api_image" WORKER_IMAGE="$worker_image"
+    OPA_IMAGE="$opa_image" DOCKER_SOCKET_GID="$docker_socket_gid"
+    docker compose --env-file /dev/null --file "$REPO_ROOT/compose.yaml"
+    --project-directory "$REPO_ROOT" --project-name "${DEVOPS_HUB_PROJECT:-devops-hub}")
+  "${command[@]}" "$@"
 )
 
 infrastructure_enabled() {
@@ -112,76 +112,6 @@ normalize_feature_flag() {
     false|0|no|off|f|n|'') printf 'false\n' ;;
     *) return 1 ;;
   esac
-}
-
-read_role_feature_flags() {
-  local token="$1" role="$2" result
-  result="$(DOPPLER_TOKEN="$token" doppler run --no-fallback -- \
-    env -u DOPPLER_TOKEN sh -c '
-      printf "%s|%s|%s\n" \
-        "${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}" \
-        "${BACKEND_TERRAFORM_EXECUTION_ENABLED:-false}" \
-        "${BACKEND_LOCAL_PROVIDER_ENABLED:-false}"
-    ')" || {
-    fail "Could not read feature settings from the ${role} Doppler configuration."
-    return 1
-  }
-  [[ "$result" == *'|'*'|'* && "$result" != *$'\n'* ]] || {
-    fail "The ${role} Doppler configuration did not return valid feature settings."
-    return 1
-  }
-  printf '%s\n' "$result"
-}
-
-require_matching_feature_flag() {
-  local expected="$1" actual="$2" setting="$3" role="$4"
-  expected="$(normalize_feature_flag "$expected")" || {
-    fail "${setting} has an invalid value in the host dev configuration."
-    return 1
-  }
-  actual="$(normalize_feature_flag "$actual")" || {
-    fail "${setting} has an invalid value in the ${role} Doppler configuration."
-    return 1
-  }
-  [[ "$expected" == "$actual" ]] || {
-    fail "${setting} differs between the host and ${role} Doppler configurations."
-    return 1
-  }
-}
-
-validate_role_feature_flags() {
-  local infrastructure="$1" api_server api_terraform api_local worker_server worker_terraform worker_local
-  local api_flags application_flags provisioning_flags
-  api_flags="$(read_role_feature_flags "$DOPPLER_API_SERVICE_TOKEN" API)" || return 1
-  IFS='|' read -r api_server api_terraform api_local <<< "$api_flags"
-  require_matching_feature_flag "${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}" \
-    "$api_server" BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED API || return 1
-  require_matching_feature_flag "${BACKEND_TERRAFORM_EXECUTION_ENABLED:-false}" \
-    "$api_terraform" BACKEND_TERRAFORM_EXECUTION_ENABLED API || return 1
-  require_matching_feature_flag "${BACKEND_LOCAL_PROVIDER_ENABLED:-false}" \
-    "$api_local" BACKEND_LOCAL_PROVIDER_ENABLED API || return 1
-
-  application_flags="$(read_role_feature_flags "$DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN" \
-    'application worker')" || return 1
-  IFS='|' read -r worker_server worker_terraform worker_local <<< "$application_flags"
-  [[ -n "$worker_local" ]] || { fail 'Application worker feature settings are incomplete.'; return 1; }
-  require_matching_feature_flag false "$worker_server" \
-    BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED 'application worker' || return 1
-  require_matching_feature_flag false "$worker_terraform" \
-    BACKEND_TERRAFORM_EXECUTION_ENABLED 'application worker' || return 1
-  require_matching_feature_flag "$api_local" "$worker_local" \
-    BACKEND_LOCAL_PROVIDER_ENABLED 'application worker' || return 1
-
-  if [[ "$infrastructure" == true ]]; then
-    provisioning_flags="$(read_role_feature_flags "$DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN" \
-      'provisioning worker')" || return 1
-    IFS='|' read -r worker_server worker_terraform worker_local <<< "$provisioning_flags"
-    [[ -n "$worker_local" ]] || { fail 'Provisioning worker feature settings are incomplete.'; return 1; }
-    require_matching_feature_flag "$api_server" "$worker_server" \
-      BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED 'provisioning worker' || return 1
-    require_matching_feature_flag "$api_terraform" "$worker_terraform" \
-      BACKEND_TERRAFORM_EXECUTION_ENABLED 'provisioning worker' || return 1
-  fi
 }
 
 docker_project_containers() {
@@ -222,46 +152,27 @@ docker_service_logs() {
   wait
 }
 
-require_role_service_tokens() {
-  local with_infrastructure="$1" token_name
-  local -a required_tokens=(
-    DOPPLER_API_SERVICE_TOKEN
-    DOPPLER_DATABASE_SERVICE_TOKEN
-    DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN
-    DOPPLER_RELAY_SERVICE_TOKEN
-    DOPPLER_SCHEDULER_SERVICE_TOKEN
-  )
-  [[ "$with_infrastructure" != true ]] || required_tokens+=(
-    DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN
-    DOPPLER_PROVISIONING_SCHEDULER_SERVICE_TOKEN
-  )
-  local missing=''
-  for token_name in "${required_tokens[@]}"; do
-    if [[ -z "${!token_name:-}" ]]; then
-      [[ -z "$missing" ]] || missing+=', '
-      missing+="$token_name"
-    fi
-  done
-  [[ -z "$missing" ]] || {
-    fail "Doppler dev config is missing role-scoped Service Tokens: ${missing}."
-    return 1
-  }
-}
-
 configured_docker_start() {
   local with_infrastructure="$1" with_local_docker="$2" build_images="$3"
   local api_image="$4" worker_image="$5" opa_image="$6" socket_gid="$7"
   local build_option=--build server_enabled terraform_enabled local_enabled
-  require_role_service_tokens "$with_infrastructure" || return 1
-  validate_role_feature_flags "$with_infrastructure" || return 1
-  server_enabled="${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}"
-  terraform_enabled="${BACKEND_TERRAFORM_EXECUTION_ENABLED:-false}"
+  server_enabled="$(normalize_feature_flag "${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}")" || {
+    fail 'BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED is invalid in the Doppler dev config.'
+    return 1
+  }
+  terraform_enabled="$(normalize_feature_flag "${BACKEND_TERRAFORM_EXECUTION_ENABLED:-false}")" || {
+    fail 'BACKEND_TERRAFORM_EXECUTION_ENABLED is invalid in the Doppler dev config.'
+    return 1
+  }
+  local_enabled="$(normalize_feature_flag "${BACKEND_LOCAL_PROVIDER_ENABLED:-false}")" || {
+    fail 'BACKEND_LOCAL_PROVIDER_ENABLED is invalid in the Doppler dev config.'
+    return 1
+  }
   if [[ "$with_infrastructure" != true ]] &&
     { infrastructure_enabled "$server_enabled" || infrastructure_enabled "$terraform_enabled"; }; then
     fail 'Doppler enables customer infrastructure execution. Start with `scripts/dev.sh up --infrastructure`.'
     return 1
   fi
-  local_enabled="${BACKEND_LOCAL_PROVIDER_ENABLED:-false}"
   if infrastructure_enabled "$local_enabled"; then
     if [[ "$with_local_docker" != true ]]; then
       fail 'Doppler enables local Docker provisioning. Start with `scripts/dev.sh up --local-docker`.'
@@ -275,15 +186,15 @@ configured_docker_start() {
   [[ "$build_images" == true ]] || build_option=--no-build
   if [[ "$with_infrastructure" == true && "$with_local_docker" == true ]]; then
     compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
-      false --profile infrastructure --profile local-docker up "$build_option" --scale worker=0
+      --profile infrastructure --profile local-docker up "$build_option" --scale worker=0
   elif [[ "$with_infrastructure" == true ]]; then
     compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
-      false --profile infrastructure up "$build_option"
+      --profile infrastructure up "$build_option"
   elif [[ "$with_local_docker" == true ]]; then
     compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
-      false --profile local-docker up "$build_option" --scale worker=0
+      --profile local-docker up "$build_option" --scale worker=0
   else
-    compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" false up "$build_option"
+    compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" up "$build_option"
   fi
 }
 

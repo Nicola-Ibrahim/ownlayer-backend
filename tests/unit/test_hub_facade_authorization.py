@@ -27,6 +27,7 @@ from identity.contracts import (
     IdentityServiceUnavailable,
     IdentitySessionAuthority,
 )
+from shared.application.interfaces.unit_of_work import UnitOfWork
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
 from shared.authorization.interfaces import (
     AuthenticationRequired,
@@ -34,7 +35,7 @@ from shared.authorization.interfaces import (
     AuthorizationUnavailable,
 )
 from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
+from shared.db.errors import DatabaseFailure, DatabaseUnavailable
 from shared.mediator import HandlerRegistry
 from shared.result import Result
 
@@ -58,6 +59,7 @@ class _Container:
         self.commits = 0
         self.in_transaction = False
         self.context = {}
+        self.commit_failure = None
 
     def __call__(self, *, scope, context=None):
         assert scope is Scope.ACTION
@@ -86,7 +88,7 @@ class _Container:
                     assert container.action_open and container.in_transaction
 
             return SessionAuthority()
-        if dependency is SQLAlchemyUnitOfWork:
+        if dependency is UnitOfWork:
             container = self
 
             class Unit:
@@ -94,6 +96,8 @@ class _Container:
                     container.in_transaction = True
                     try:
                         result = await action()
+                        if container.commit_failure is not None:
+                            raise container.commit_failure
                         container.commits += 1
                         return result
                     finally:
@@ -205,6 +209,37 @@ def test_identity_store_outage_is_preserved_as_service_unavailable():
     assert isinstance(result.failure.error, IdentityServiceUnavailable)
     assert calls == []
     assert not container.entered
+
+
+def test_identity_database_outage_is_not_misreported_as_invalid_credentials():
+    facade, _, _, _, calls, container, _, project_id = _facade(Result.fail(DatabaseUnavailable()))
+    result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
+    assert result.is_fail
+    assert isinstance(result.failure.error, IdentityServiceUnavailable)
+    assert calls == []
+    assert not container.entered
+
+
+def test_unexpected_identity_database_failure_is_not_misreported_as_invalid_credentials():
+    facade, _, _, _, calls, container, _, project_id = _facade(Result.fail(DatabaseFailure()))
+    result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
+    assert result.is_fail
+    assert isinstance(result.failure.error, DatabaseFailure)
+    assert calls == []
+    assert not container.entered
+
+
+def test_commit_failure_never_becomes_a_successful_hub_result():
+    facade, _, _, _, _, container, _, project_id = _facade(
+        Result.ok(AuthenticatedPrincipal(uuid4(), uuid4()))
+    )
+    failure = DatabaseFailure()
+    container.commit_failure = failure
+
+    result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
+
+    assert result.is_fail
+    assert result.failure.error is failure
 
 
 def test_opa_denial_prevents_handler_and_transaction_commit():

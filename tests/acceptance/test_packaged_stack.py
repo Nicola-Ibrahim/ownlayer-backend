@@ -78,13 +78,6 @@ def test_packaged_stack():
                 "POSTGRES_USER": "platform",
                 "COMPOSE_PROFILES": "infrastructure",
                 "POSTGRES_PASSWORD": password,
-                # The test rewrites every app service to direct environment
-                # injection after Compose expands the repository model.
-                "DOPPLER_API_SERVICE_TOKEN": "unused-acceptance-token",
-                "DOPPLER_DATABASE_SERVICE_TOKEN": "unused-acceptance-token",
-                "DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN": "unused-acceptance-token",
-                "DOPPLER_RELAY_SERVICE_TOKEN": "unused-acceptance-token",
-                "DOPPLER_SCHEDULER_SERVICE_TOKEN": "unused-acceptance-token",
                 "DATABASE_URL": values["platform_database_url"],
                 "BACKEND_ENVIRONMENT": "local",
                 "BACKEND_TOKEN_PEPPER": values["platform_token_pepper"],
@@ -607,7 +600,7 @@ asyncio.run(probe())
                 headers["X-CSRF-Token"] = response.json()["csrf_token"]
                 projects = client.get("/api/v1/projects").json()
                 command = {
-                    "environment_id": projects[0]["environments"][0]["id"],
+                    "environment_id": projects["items"][0]["environments"][0]["id"],
                     "display_name": "packaged-db",
                     "template_id": "postgres",
                     "version": "16",

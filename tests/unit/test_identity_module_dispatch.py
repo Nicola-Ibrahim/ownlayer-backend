@@ -17,11 +17,12 @@ from identity.application.profile.get_profile import GetProfileHandler, GetProfi
 from identity.application.sessions.list_sessions import ListSessionsQuery
 from identity.application.sessions.revoke_session import RevokeSessionCommand
 from identity.application.users.create_user import CreateUserCommand
-from identity.contracts import AuthenticatedPrincipal
+from identity.contracts import AuthenticatedPrincipal, IdentityServiceUnavailable
 from identity.infra.facade import IdentityFacade
 from shared.authorization.credentials import RequestCredentials
 from shared.authorization.dispatch import authorization_action_for
 from shared.authorization.interfaces import AuthorizationDenied
+from shared.db.errors import DatabaseUnavailable
 from shared.db.settings import DatabaseSettings
 from shared.mediator import HandlerDiscovery
 
@@ -66,6 +67,38 @@ def test_internal_command_cannot_enter_ordinary_identity_execution() -> None:
     )
     assert result.is_fail
     assert isinstance(result.failure.error, AuthorizationDenied)
+
+
+def test_identity_authentication_maps_database_outage_to_public_service_error(monkeypatch) -> None:
+    facade = IdentityFacade(object(), RequestCredentials(), IDENTITY_HANDLERS)
+    failure = DatabaseUnavailable(details={"sqlstate": "08006"})
+
+    async def unavailable(_credentials):
+        raise failure
+
+    monkeypatch.setattr(facade, "_validate_in_new_action", unavailable)
+    result = asyncio.run(facade.authenticate("signed-session-token"))
+
+    assert result.is_fail
+    assert isinstance(result.failure.error, IdentityServiceUnavailable)
+    assert result.failure.error.__cause__ is failure
+
+
+def test_identity_authentication_keeps_invalid_session_as_authentication_failure(
+    monkeypatch,
+) -> None:
+    from identity.domain.errors import SessionAuthenticationRejected
+
+    facade = IdentityFacade(object(), RequestCredentials(), IDENTITY_HANDLERS)
+
+    async def rejected(_credentials):
+        raise SessionAuthenticationRejected()
+
+    monkeypatch.setattr(facade, "_validate_in_new_action", rejected)
+    result = asyncio.run(facade.authenticate("invalid-session-token"))
+
+    assert result.is_fail
+    assert isinstance(result.failure.error, SessionAuthenticationRejected)
 
 
 def test_authenticated_principal_is_action_context_and_does_not_leak_between_actions():

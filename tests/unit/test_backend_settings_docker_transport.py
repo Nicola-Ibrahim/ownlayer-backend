@@ -12,8 +12,7 @@ import hub.infra.provisioning.adapters.aws_rds_postgres as aws_rds_provider
 import hub.infra.provisioning.adapters.docker_postgres as docker_provider
 from backend_settings import BackendSettings
 from hub.domain.resources.target import TargetCapability
-from hub.module import HubModule
-from shared.mediator import HandlerRegistry
+from hub.infra.resource_catalog import create_approved_resource_catalog
 from worker.composition import WorkerBackendSettings
 from worker.providers import ApplicationWorkerProvider
 from worker.settings import InfrastructureWorkerSettings
@@ -288,7 +287,7 @@ def test_rds_configuration_is_disabled_by_default_and_requires_network_capacity(
     with pytest.raises(ValidationError, match="target configuration"):
         BackendSettings(**rds_values(rds_target_id="local"))
 
-    catalog = HubModule(HandlerRegistry(commands=(), queries=())).approved_catalog(configured)
+    catalog = create_approved_resource_catalog(configured)
     option = catalog.require_option(
         template_id="postgres", version="16.4", target_id="aws-rds", size_id="db.t4g.micro"
     )
@@ -610,11 +609,7 @@ def test_shared_database_deployment_target_requires_the_same_authenticated_engin
     )
     configured = BackendSettings(**settings_values)
     assert configured.deployment_target_id == configured.docker_target_id
-    target = (
-        HubModule.__new__(HubModule)
-        .approved_catalog(configured)
-        .targets[configured.docker_target_id]
-    )
+    target = create_approved_resource_catalog(configured).targets[configured.docker_target_id]
     assert TargetCapability.POSTGRES_DATABASE in target.capabilities
     assert TargetCapability.CONTAINER_DEPLOYMENT in target.capabilities
 

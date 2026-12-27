@@ -18,7 +18,6 @@ from identity.application.interfaces.session_tokens import SessionTokenVerifier
 from identity.application.interfaces.sessions import SessionRepository
 from identity.application.interfaces.users import UserCredentials
 from identity.application.sessions.revoke_session import RevokeSessionCommand
-from identity.application.shared.errors import IdentityUnavailable
 from identity.application.users.beta_invitations import (
     AcceptBetaInvitationCommand,
     AcceptBetaInvitationHandler,
@@ -34,7 +33,7 @@ from identity.application.users.complete_password_setup import (
     CompletePasswordSetupHandler,
     CompletePasswordSetupResult,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.contracts import AuthenticatedPrincipal, IdentityServiceUnavailable
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from identity.domain.errors import (
     AuthenticationRejected,
@@ -42,6 +41,7 @@ from identity.domain.errors import (
     SessionAuthenticationRejected,
 )
 from identity.domain.user.username import Username
+from shared.application.interfaces.unit_of_work import UnitOfWork
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
 from shared.authorization.dispatch import require_authorized
 from shared.authorization.interfaces import (
@@ -51,7 +51,6 @@ from shared.authorization.interfaces import (
 )
 from shared.authorization.models import AuthorizationRequest
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.mediator import Command, HandlerRegistry, Mediator, Query
 from shared.result import Result
 
@@ -62,7 +61,7 @@ _EXPECTED_ERRORS = (
     AuthenticationRejected,
     SessionAuthenticationRejected,
     IdentityValidationError,
-    IdentityUnavailable,
+    IdentityServiceUnavailable,
     DatabaseFailure,
     AuthorizationDenied,
     AuthorizationUnavailable,
@@ -95,6 +94,10 @@ class IdentityFacade(IdentityFacadeContract):
             )
             principal = await self._validate_in_new_action(credentials)
             return Result.ok(principal)
+        except DatabaseUnavailable as error:
+            unavailable = IdentityServiceUnavailable()
+            unavailable.__cause__ = error
+            return Result.fail(unavailable)
         except _EXPECTED_ERRORS as error:
             return Result.fail(error)
 
@@ -112,7 +115,7 @@ class IdentityFacade(IdentityFacadeContract):
                 context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
             ) as action:
                 sessions = await action.get(SessionRepository)
-                unit = await action.get(SQLAlchemyUnitOfWork)
+                unit = await action.get(UnitOfWork)
                 hasher = await action.get(TokenHasher)
                 generator = cast(TokenGenerator, await action.get(TokenGenerator))
                 authorizer = await action.get(AuthorizationDecisionPort)
@@ -169,7 +172,7 @@ class IdentityFacade(IdentityFacadeContract):
                 raise AuthorizationDenied()
             async with self._container(scope=Scope.ACTION) as action:
                 authorizer = await action.get(AuthorizationDecisionPort)
-                unit = await action.get(SQLAlchemyUnitOfWork)
+                unit = await action.get(UnitOfWork)
                 mediator = Mediator(self._registry, action.get)
 
                 async def run() -> ResultT:
@@ -206,7 +209,7 @@ class IdentityFacade(IdentityFacadeContract):
             context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
         ) as action:
             sessions = await action.get(SessionRepository)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             authorizer = await action.get(AuthorizationDecisionPort)
             mediator = Mediator(self._registry, action.get)
 
@@ -245,7 +248,7 @@ class IdentityFacade(IdentityFacadeContract):
             context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
         ) as action:
             sessions = await action.get(SessionRepository)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             return await self._run_uow(
                 unit, lambda: self._validate_in_action(action, sessions, credentials)
             )
@@ -284,7 +287,7 @@ class IdentityFacade(IdentityFacadeContract):
             async with self._container(scope=Scope.ACTION) as action:
                 sessions = await action.get(SessionRepository)
                 hasher = await action.get(TokenHasher)
-                unit = await action.get(SQLAlchemyUnitOfWork)
+                unit = await action.get(UnitOfWork)
                 session_id = await self._run_uow(
                     unit,
                     lambda: sessions.session_id_for_token(hasher.digest(token), user_id),
@@ -296,13 +299,13 @@ class IdentityFacade(IdentityFacadeContract):
     async def _login(self, command: LoginCommand) -> LoginResult:
         async with self._container(scope=Scope.ACTION) as action:
             handler = await action.get(LoginHandler)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             username = Username(command.username)
             account = await self._run_uow(unit, lambda: handler.get_credentials(username))
             prepared = await handler.verify_credentials(command, account)
         async with self._container(scope=Scope.ACTION) as action:
             handler = await action.get(LoginHandler)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             outcome = await self._run_uow(
                 unit,
                 lambda: handler.persist_attempt(Username(command.username), account, *prepared),
@@ -319,7 +322,7 @@ class IdentityFacade(IdentityFacadeContract):
             context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
         ) as action:
             handler = await action.get(ChangePasswordHandler)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             sessions = await action.get(SessionRepository)
             authorizer = await action.get(AuthorizationDecisionPort)
 
@@ -334,7 +337,7 @@ class IdentityFacade(IdentityFacadeContract):
             context={AuthenticatedPrincipal: claims}, scope=Scope.ACTION
         ) as action:
             handler = await action.get(ChangePasswordHandler)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             sessions = await action.get(SessionRepository)
             authorizer = await action.get(AuthorizationDecisionPort)
 
@@ -372,7 +375,7 @@ class IdentityFacade(IdentityFacadeContract):
         async with self._container(scope=Scope.ACTION) as action:
             handler = await action.get(CompletePasswordSetupHandler)
             prepared = await handler.prepare(command)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             await self._run_uow(unit, lambda: handler.persist(command, prepared))
         return CompletePasswordSetupResult()
 
@@ -382,17 +385,14 @@ class IdentityFacade(IdentityFacadeContract):
         async with self._container(scope=Scope.ACTION) as action:
             handler = await action.get(AcceptBetaInvitationHandler)
             encoded = await handler.prepare(command)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             return await self._run_uow(unit, lambda: handler.persist(command, encoded))
 
     @staticmethod
     async def _run_uow(
-        unit: SQLAlchemyUnitOfWork, action: Callable[[], Awaitable[ActionResultT]]
+        unit: UnitOfWork, action: Callable[[], Awaitable[ActionResultT]]
     ) -> ActionResultT:
-        try:
-            return await unit.run(action)
-        except DatabaseUnavailable as error:
-            raise IdentityUnavailable() from error
+        return await unit.run(action)
 
     def _session_credentials(self) -> SessionCredentials:
         if not isinstance(self._credentials.identity, SessionCredentials):

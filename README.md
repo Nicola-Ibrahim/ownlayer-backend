@@ -50,8 +50,9 @@ doppler setup --project developers-hub --config dev
 scripts/dev.sh up
 ```
 
-Configure the role-scoped Doppler Service Tokens before starting. The [local-development runbook](docs/runbooks/local-development.md)
-covers setup, optional execution profiles, migrations, and startup failures.
+The host `developers-hub/dev` config supplies local Compose settings; no Doppler token is passed
+into a container. The [local-development runbook](docs/runbooks/local-development.md) covers
+settings, optional execution profiles, migrations, and startup failures.
 
 | Command | Purpose |
 | --- | --- |

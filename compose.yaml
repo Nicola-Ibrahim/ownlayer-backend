@@ -28,6 +28,79 @@ x-scheduler-command: &scheduler-command
   - --update-interval
   - "1"
 
+x-database-environment: &database-environment
+  DATABASE_URL:
+  DATABASE_CONNECT_TIMEOUT:
+  DATABASE_POOL_SIZE:
+  DATABASE_MAX_OVERFLOW:
+  DATABASE_POOL_TIMEOUT:
+  DATABASE_POOL_RECYCLE_SECONDS:
+
+x-taskiq-environment: &taskiq-environment
+  TASKIQ_REDIS_URL:
+  TASKIQ_QUEUE_NAME:
+  TASKIQ_CONSUMER_GROUP:
+  TASKIQ_MAX_CONNECTIONS:
+  TASKIQ_STREAM_MAX_LENGTH:
+  TASKIQ_IDLE_TIMEOUT_MS:
+  TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS:
+  TASKIQ_OUTBOX_BATCH_SIZE:
+  TASKIQ_OUTBOX_LEASE_SECONDS:
+  TASKIQ_OUTBOX_RETRY_DELAY_SECONDS:
+  TASKIQ_OUTBOX_POLL_INTERVAL_SECONDS:
+  TASKIQ_RECOVERY_REARM_SECONDS:
+  TASKIQ_RETRY_COUNT:
+  TASKIQ_RETRY_DELAY_SECONDS:
+  TASKIQ_RETRY_MAX_DELAY_SECONDS:
+
+x-backend-environment: &backend-environment
+  BACKEND_ENVIRONMENT:
+  BACKEND_RESOURCE_KEY_ID:
+  BACKEND_DOCKER_URL:
+  BACKEND_POSTGRES_IMAGE:
+  BACKEND_POSTGRES_VERSION:
+  BACKEND_ADVERTISED_HOST:
+  BACKEND_LOCAL_PROVIDER_ENABLED:
+  BACKEND_LOCAL_TARGET_MAX_RESOURCES:
+  BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS:
+  BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES:
+  BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES:
+  BACKEND_OPA_URL:
+  BACKEND_GITHUB_API_URL:
+  BACKEND_INSTALLATION_ID:
+  BACKEND_RESOURCE_KEY:
+
+x-worker-github-environment: &worker-github-environment
+  BACKEND_GITHUB_APP_ID:
+  BACKEND_GITHUB_APP_PRIVATE_KEY:
+
+x-api-environment: &api-environment
+  API_TITLE:
+  API_VERSION:
+  API_DESCRIPTION:
+  API_OPENAPI_URL:
+  API_DOCS_URL:
+  API_REDOC_URL:
+  API_ALLOWED_ORIGINS:
+  API_TRUSTED_HOSTS:
+  API_COOKIE_SECURE:
+  API_METRICS_TOKEN:
+  BACKEND_TOKEN_PEPPER:
+  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
+  BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
+  BACKEND_TERRAFORM_EXECUTION_ENABLED:
+  BACKEND_AWS_CONNECTION_ACCESS_KEY_ID:
+  BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY:
+  BACKEND_AWS_CONNECTION_SESSION_TOKEN:
+  BACKEND_GITHUB_APP_ID:
+  BACKEND_GITHUB_APP_PRIVATE_KEY:
+  BACKEND_GITHUB_APP_SLUG:
+  BACKEND_GITHUB_CLIENT_ID:
+  BACKEND_GITHUB_CLIENT_SECRET:
+  BACKEND_GITHUB_CALLBACK_URL:
+  BACKEND_GITHUB_WEBHOOK_SECRET:
+
 services:
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:16.6}
@@ -97,8 +170,7 @@ services:
     <<: [*process, *api-image]
     restart: "no"
     environment:
-      DOPPLER_RUNTIME: local
-      DOPPLER_TOKEN: ${DOPPLER_DATABASE_SERVICE_TOKEN:-}
+      <<: *database-environment
       MIGRATION_WAIT_FOR_DATABASE: "false"
     command: ["/usr/local/bin/ownlayer-migrate"]
     depends_on:
@@ -108,8 +180,7 @@ services:
   api:
     <<: [*process, *api-image]
     environment:
-      DOPPLER_RUNTIME: local
-      DOPPLER_TOKEN: ${DOPPLER_API_SERVICE_TOKEN:-}
+      <<: [*backend-environment, *database-environment, *taskiq-environment, *api-environment]
     stop_grace_period: 30s
     ports:
       - target: 8000
@@ -136,8 +207,7 @@ services:
   worker:
     <<: [*process, *worker-image]
     environment:
-      DOPPLER_RUNTIME: local
-      DOPPLER_TOKEN: ${DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN:-}
+      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment]
       WORKER_ROLE: application
     stop_grace_period: 60s
     depends_on:
@@ -156,8 +226,7 @@ services:
     <<: [*process, *worker-image]
     profiles: [local-docker]
     environment:
-      DOPPLER_RUNTIME: local
-      DOPPLER_TOKEN: ${DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN:-}
+      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment]
       WORKER_ROLE: application
     stop_grace_period: 60s
     volumes:
@@ -178,8 +247,7 @@ services:
   outbox-relay:
     <<: [*process, *worker-image]
     environment:
-      DOPPLER_RUNTIME: local
-      DOPPLER_TOKEN: ${DOPPLER_RELAY_SERVICE_TOKEN:-}
+      <<: [*database-environment, *taskiq-environment]
     stop_grace_period: 30s
     command: ["python", "-m", "worker.relay"]
     depends_on:
@@ -197,8 +265,7 @@ services:
   scheduler:
     <<: [*process, *worker-image]
     environment:
-      DOPPLER_RUNTIME: local
-      DOPPLER_TOKEN: ${DOPPLER_SCHEDULER_SERVICE_TOKEN:-}
+      <<: *taskiq-environment
       WORKER_ROLE: application
     stop_grace_period: 30s
     command: *scheduler-command
@@ -216,8 +283,11 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      DOPPLER_RUNTIME: local
-      DOPPLER_TOKEN: ${DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN:-}
+      <<: [*database-environment, *taskiq-environment]
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+      BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
+      BACKEND_TERRAFORM_EXECUTION_ENABLED:
       WORKER_ROLE: provisioning
     stop_grace_period: 60s
     depends_on:
@@ -236,8 +306,7 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      DOPPLER_RUNTIME: local
-      DOPPLER_TOKEN: ${DOPPLER_PROVISIONING_SCHEDULER_SERVICE_TOKEN:-}
+      <<: *taskiq-environment
       WORKER_ROLE: provisioning
     stop_grace_period: 30s
     command: *scheduler-command

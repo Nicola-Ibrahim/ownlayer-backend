@@ -7,6 +7,7 @@ from dishka import Provider, Scope, provide
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from shared.application.interfaces.readiness import ReadinessProbe
+from shared.application.interfaces.unit_of_work import UnitOfWork
 from shared.db.engine import create_async_database_engine
 from shared.db.readiness import SQLAlchemyReadinessProbe
 from shared.db.settings import DatabaseSettings
@@ -50,7 +51,7 @@ class DatabaseProvider(Provider):
         async with sessions() as session:
             yield session
 
-    unit = provide(SQLAlchemyUnitOfWork, scope=Scope.ACTION)
+    unit = provide(SQLAlchemyUnitOfWork, provides=UnitOfWork, scope=Scope.ACTION)
 
     @provide(scope=Scope.APP)
     def readiness(self, engine: AsyncEngine) -> ReadinessProbe:

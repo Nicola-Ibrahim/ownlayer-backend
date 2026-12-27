@@ -14,8 +14,6 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv sync --frozen --no-dev --no-editable --extra customer-infrastructure
 
-FROM dopplerhq/cli:3.77.1@sha256:955488ce31f51293e8f956fa1ce138664134699350d5ad690a5d7889ef92af87 AS doppler
-
 FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS worker
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" \
     HOME=/tmp ANSIBLE_HOME=/tmp/ansible \
@@ -45,11 +43,8 @@ RUN set -eu; \
     chmod 0755 /usr/local/bin/terraform; \
     rm /tmp/terraform.zip
 COPY --from=build /app/.venv /app/.venv
-COPY --chmod=0755 --from=doppler /bin/doppler /usr/local/bin/doppler
 COPY --chown=10001:10001 src/worker/templates/ /app/worker/templates/
 COPY --chmod=0755 scripts/docker/process-healthcheck.py /usr/local/bin/ownlayer-process-healthcheck
-COPY --chmod=0755 scripts/docker/doppler-entrypoint.sh /usr/local/bin/ownlayer-doppler-entrypoint
 COPY --chmod=0755 scripts/docker/worker-start.sh /usr/local/bin/ownlayer-worker-start
 USER 10001:10001
-ENTRYPOINT ["/usr/local/bin/ownlayer-doppler-entrypoint"]
 CMD ["/usr/local/bin/ownlayer-worker-start"]

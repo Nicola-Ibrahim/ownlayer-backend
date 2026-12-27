@@ -56,9 +56,10 @@
 - Publish independent API, Worker, and OPA images; all background roles share one Worker image.
 - Run Worker, outbox relay, and schedulers as independent processes with role-scoped settings and queue permissions.
 - Keep `compose.yaml` for local development and integration testing only; never use it as AWS deployment configuration.
-- Use authenticated Doppler integration for local configuration. Use the host `dev` config only for local Compose interpolation and config-scoped, read-only Service Tokens. Each container must receive only its role token and fetch its role config with fallback files disabled. Never pass a developer CLI token to a container. Do not use `.env`, `env_file`, generated environment files, or secret mounts.
-- Keep role settings in their Doppler config scopes instead of source-code secret allowlists. Relay and Scheduler configs must not contain provider credentials.
-- Use Pydantic settings and runtime environment variables; production and CI inject only each process's required configuration directly.
+- Use Doppler on the development host with Container Env Vars integration. Keep `dev`, `stg`, and `prd` in the configured project; local Compose uses `dev`.
+- Forward required settings explicitly through reusable Compose mappings, with each service receiving only what it needs. Keep defaults and validation in Pydantic.
+- Never install Doppler in application images or pass secrets during image builds. Build environment-independent images and inject runtime configuration separately in CI and production.
+- Do not use `.env`, `env_file`, generated environment files, or secret mounts. Never pass Doppler authentication credentials into containers.
 - Keep optional integrations disabled without credentials and fail startup when enabled features lack required settings.
 - Keep host Docker-socket access out of default services; enable it only for the explicit isolated local provisioning profile.
 - Keep Ownlayer deployment configuration under `deployment/` and customer Terraform/Ansible templates under `src/worker/templates/`.

@@ -204,8 +204,8 @@ def test_migration_service_uses_runtime_configuration_source() -> None:
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
     migrate_environment = compose["services"]["migrate"]["environment"]
 
-    assert "DOPPLER_TOKEN" in migrate_environment
-    assert "DATABASE_URL" not in migrate_environment
+    assert "DATABASE_URL" in migrate_environment
+    assert not any(name.startswith("DOPPLER_") for name in migrate_environment)
     assert not any(name.startswith("LEGACY_ORGANIZATION_") for name in migrate_environment)
 
 
@@ -291,7 +291,7 @@ def test_ci_and_release_build_only_component_owned_images() -> None:
     assert "terraform apply" not in workflows.lower()
 
 
-def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
+def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
     services = compose["services"]
     assert set(services) == {
@@ -342,36 +342,39 @@ def test_local_compose_is_local_only_and_scopes_runtime_configuration() -> None:
     assert all("network_mode" not in service for service in services.values())
     assert all("env_file" not in service for service in services.values())
 
-    runtime_environment = {"DOPPLER_RUNTIME", "DOPPLER_TOKEN"}
-    role_tokens = {
-        "api": "DOPPLER_API_SERVICE_TOKEN",
-        "migrate": "DOPPLER_DATABASE_SERVICE_TOKEN",
-        "worker": "DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN",
-        "local-docker-worker": "DOPPLER_APPLICATION_WORKER_SERVICE_TOKEN",
-        "outbox-relay": "DOPPLER_RELAY_SERVICE_TOKEN",
-        "scheduler": "DOPPLER_SCHEDULER_SERVICE_TOKEN",
-        "provisioning-worker": "DOPPLER_PROVISIONING_WORKER_SERVICE_TOKEN",
-        "provisioning-scheduler": "DOPPLER_PROVISIONING_SCHEDULER_SERVICE_TOKEN",
-    }
-    for service_name, token_reference in role_tokens.items():
-        environment = services[service_name]["environment"]
-        expected_environment = {*runtime_environment}
-        if service_name == "migrate":
-            expected_environment.add("MIGRATION_WAIT_FOR_DATABASE")
-        if service_name in {
-            "worker",
-            "local-docker-worker",
-            "scheduler",
-            "provisioning-worker",
-            "provisioning-scheduler",
-        }:
-            expected_environment.add("WORKER_ROLE")
-        assert set(environment) == expected_environment
-        assert environment["DOPPLER_RUNTIME"] == "local"
-        assert environment["DOPPLER_TOKEN"] == f"${{{token_reference}:-}}"
-        if service_name == "migrate":
-            assert environment["MIGRATION_WAIT_FOR_DATABASE"] == "false"
-        assert "DOPPLER_SCOPE" not in environment
+    for service in services.values():
+        assert not any(name.startswith("DOPPLER_") for name in service.get("environment", {}))
+    assert "DATABASE_URL" in services["migrate"]["environment"]
+    assert "BACKEND_TOKEN_PEPPER" in services["api"]["environment"]
+    assert "BACKEND_TOKEN_PEPPER" not in services["worker"]["environment"]
+    assert (
+        "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED"
+        in services["provisioning-worker"]["environment"]
+    )
+    for service_name in ("worker", "local-docker-worker"):
+        application_environment = services[service_name]["environment"]
+        assert "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED" not in application_environment
+        assert "BACKEND_TERRAFORM_EXECUTION_ENABLED" not in application_environment
+        assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY" not in application_environment
+    assert "BACKEND_GITHUB_APP_PRIVATE_KEY" in services["api"]["environment"]
+    assert "BACKEND_GITHUB_APP_PRIVATE_KEY" in services["worker"]["environment"]
+    assert "BACKEND_GITHUB_WEBHOOK_SECRET" in services["api"]["environment"]
+    assert "BACKEND_GITHUB_WEBHOOK_SECRET" not in services["worker"]["environment"]
+    assert "BACKEND_GITHUB_CLIENT_SECRET" in services["api"]["environment"]
+    assert "BACKEND_GITHUB_CLIENT_SECRET" not in services["worker"]["environment"]
+    for service_name in ("outbox-relay", "scheduler", "provisioning-scheduler"):
+        assert not any(
+            name.startswith("BACKEND_") for name in services[service_name]["environment"]
+        )
+    assert services["migrate"]["environment"]["MIGRATION_WAIT_FOR_DATABASE"] == "false"
+    for service_name in (
+        "worker",
+        "local-docker-worker",
+        "scheduler",
+        "provisioning-worker",
+        "provisioning-scheduler",
+    ):
+        assert "WORKER_ROLE" in services[service_name]["environment"]
     assert all("user" not in service for service in services.values())
     assert all("cap_add" not in service for service in services.values())
     assert not any("container_name" in service for service in services.values())

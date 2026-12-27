@@ -1,4 +1,4 @@
-"""Verify migration execution through direct and Doppler entry points."""
+"""Verify migration execution with settings injected by the local Compose process."""
 
 import os
 import subprocess
@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "docker" / "migrate.sh"
-ENTRYPOINT = Path(__file__).resolve().parents[1] / "docker" / "doppler-entrypoint.sh"
 
 
 class MigrationStartupTests(unittest.TestCase):
@@ -55,13 +54,11 @@ class MigrationStartupTests(unittest.TestCase):
             check=False,
         )
 
-    def test_compose_entrypoint_runs_migration_without_connection_retry(self) -> None:
+    def test_compose_migration_runs_without_connection_retry(self) -> None:
         result = subprocess.run(
-            ["sh", str(ENTRYPOINT), "sh", str(SCRIPT)],
+            ["sh", str(SCRIPT)],
             env=dict(
                 self.environment,
-                DOPPLER_RUNTIME="local",
-                DOPPLER_TOKEN="scoped-test-token",
                 MIGRATION_WAIT_FOR_DATABASE="false",
                 MIGRATION_DATABASE_READY="1",
             ),

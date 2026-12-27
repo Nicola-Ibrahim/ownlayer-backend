@@ -35,6 +35,7 @@ from identity.contracts import (
     IdentitySessionAuthority,
 )
 from identity.contracts import IdentityFacade as IdentityFacadeContract
+from shared.application.interfaces.unit_of_work import UnitOfWork
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
 from shared.authorization.dispatch import require_authorized
 from shared.authorization.interfaces import (
@@ -45,7 +46,6 @@ from shared.authorization.interfaces import (
 )
 from shared.authorization.models import AuthorizationRequest
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.mediator.registry import ExternalOperationRegistration
 from shared.result import Result
@@ -123,7 +123,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
                 raise AuthorizationDenied()
             async with self._container(scope=Scope.ACTION) as action:
                 authorizer = await action.get(AuthorizationDecisionPort)
-                unit = await action.get(SQLAlchemyUnitOfWork)
+                unit = await action.get(UnitOfWork)
                 mediator = Mediator(self._registry, action.get)
 
                 async def run() -> ResultT:
@@ -167,6 +167,10 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
                     raise AuthenticationRequired() from identity_error
                 if isinstance(identity_error, IdentityServiceUnavailable):
                     raise identity_error
+                if isinstance(identity_error, DatabaseUnavailable):
+                    raise IdentityServiceUnavailable() from identity_error
+                if isinstance(identity_error, DatabaseFailure):
+                    raise identity_error
                 raise AuthenticationRequired() from identity_error
             principal = identity_result.value
             external_registration = self._registry.external_operations.get(type(operation))
@@ -192,7 +196,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
             ) as action:
                 facts_reader = await action.get(AuthorizationFactsReader)
                 authorizer = await action.get(AuthorizationDecisionPort)
-                unit = await action.get(SQLAlchemyUnitOfWork)
+                unit = await action.get(UnitOfWork)
                 mediator = Mediator(self._registry, action.get)
 
                 async def run() -> ResultT:
@@ -237,7 +241,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
         ) as action:
             facts_reader = await action.get(AuthorizationFactsReader)
             authorizer = await action.get(AuthorizationDecisionPort)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             handler = cast(ExternalProviderOperation[Any, Any], await action.get(handler_type))
 
             async def prepare() -> tuple[Command[ResultT] | Query[ResultT], ExternalCall[Any]]:
@@ -284,7 +288,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
         ) as action:
             facts_reader = await action.get(AuthorizationFactsReader)
             authorizer = await action.get(AuthorizationDecisionPort)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             persistence_handler = cast(
                 ExternalResultPersistence[Any, Any, ResultT], await action.get(handler_type)
             )
@@ -324,7 +328,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
                 return
             facts_reader = await action.get(AuthorizationFactsReader)
             authorizer = await action.get(AuthorizationDecisionPort)
-            unit = await action.get(SQLAlchemyUnitOfWork)
+            unit = await action.get(UnitOfWork)
             failure_persistence = cast(ExternalFailurePersistence[Any], persistence_handler)
 
             async def persist_failure() -> None:
@@ -414,7 +418,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
 
     @staticmethod
     async def _run_uow(
-        unit: SQLAlchemyUnitOfWork, action: Callable[[], Awaitable[ActionResultT]]
+        unit: UnitOfWork, action: Callable[[], Awaitable[ActionResultT]]
     ) -> ActionResultT:
         try:
             return await unit.run(action)

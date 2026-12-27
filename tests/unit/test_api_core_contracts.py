@@ -25,6 +25,7 @@ from api.core.pagination import (
 )
 from api.core.schemas import Contract
 from api.settings.config import BrowserCookiePolicy
+from identity.contracts import IdentityServiceUnavailable
 from shared.authorization.credentials import RequestCredentials
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable, DatabaseUniqueViolation
 
@@ -86,6 +87,7 @@ def test_validation_details_hide_inputs_and_unknown_property_names():
     ("failure", "status", "code"),
     [
         (DatabaseUnavailable(), 503, "database_unavailable"),
+        (IdentityServiceUnavailable(), 503, "database_unavailable"),
         (
             DatabaseUniqueViolation(details={"constraint": "uq_private"}),
             409,
@@ -98,6 +100,7 @@ def test_database_failures_have_safe_http_translations(failure, status, code):
     app = FastAPI()
     app.middleware("http")(request_boundary)
     app.add_exception_handler(DatabaseFailure, handle_application_error)
+    app.add_exception_handler(IdentityServiceUnavailable, handle_application_error)
 
     @app.get("/")
     async def fail():

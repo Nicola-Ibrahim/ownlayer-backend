@@ -103,16 +103,20 @@ and resource providers. The provisioning worker gets customer infrastructure cre
 approved VPS and Terraform operations. Relay settings cover PostgreSQL and broker publication;
 schedulers use their broker settings, with scheduled handlers obtaining their own required runtime
 dependencies. OPA receives policy-evaluation configuration. These are responsibility boundaries,
-not specified AWS IAM policies or network rules. Doppler remains the runtime configuration source.
+not specified AWS IAM policies or network rules. The configured Doppler project keeps the `dev`,
+`stg`, and `prd` environment configurations. Doppler runs on the developer host for local `dev`
+Compose only. AWS runtime secret injection is not implemented by these deployment assets; the
+future AWS runtime must inject each process's required configuration independently.
 
-| Image | Process roles | Runtime configuration |
+| Image | Process roles | Runtime configuration boundary |
 | --- | --- | --- |
-| API | FastAPI | API-scoped Doppler config |
-| Worker | General and isolated provisioning workers, relay, schedulers | Separate Doppler config per role |
+| API | FastAPI | API settings and backend settings required by API capabilities |
+| Worker | Application and provisioning workers, relay, schedulers | Per-process settings; worker credentials stay out of relay and scheduler |
 | OPA | Policy service | Versioned policy bundle in the image |
 
-The runtime pulls these images from the container registry. Doppler supplies role-scoped runtime
-configuration; the API, worker roles, relay, and schedulers do not share one broad config.
+The runtime pulls environment-independent images from the container registry. Local Compose
+forwards explicitly mapped variables from host Doppler. Future AWS runtime configuration must be
+injected independently of image builds; no container-side Doppler integration is used.
 
 ## Transitional EC2 configuration
 

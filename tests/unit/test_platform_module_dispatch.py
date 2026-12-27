@@ -9,8 +9,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.composition import make_api_container
 from backend_settings import BackendSettings
+from hub.application.interfaces.delivery import (
+    BuildLogReader,
+    BuildRepository,
+    DeploymentLogReader,
+    DeploymentReader,
+    DeploymentRepository,
+)
+from hub.application.interfaces.environments import (
+    EnvironmentInstanceReader,
+    EnvironmentInstanceRepository,
+)
+from hub.application.interfaces.organizations import OrganizationRepository
+from hub.application.interfaces.projects import ProjectMembershipRepository, ProjectRepository
 from hub.application.interfaces.resources import ResourceRepository
+from hub.application.organizations.invitations import OrganizationInvitationReader
+from hub.application.organizations.list_organization_members import OrganizationMembersReader
+from hub.application.organizations.list_organizations import OrganizationListReader
 from hub.application.projects.bootstrap_project_admin import BootstrapProjectAdminCommand
+from hub.application.projects.get_project import GetProjectReader
+from hub.application.projects.list_project_members import ListProjectMembersReader
+from hub.application.projects.list_projects import ListProjectsReader
 from hub.application.resources.list_resources import (
     ListResourcesHandler,
 )
@@ -60,7 +79,25 @@ def test_every_platform_handler_resolves_in_operation_scope_without_database_io(
                 webhook_processor = await request_scope.get(GitHubWebhookProcessor)
                 hub_facade = await request_scope.get(HubFacade)
                 assert isinstance(webhook_processor, GitHubWebhookProcessor)
+                assert webhook_processor is hub_facade
                 assert not hasattr(hub_facade, "execute_internal")
+
+                for ports in (
+                    (BuildRepository, BuildLogReader),
+                    (DeploymentRepository, DeploymentReader, DeploymentLogReader),
+                    (EnvironmentInstanceRepository, EnvironmentInstanceReader),
+                    (ProjectRepository, GetProjectReader, ListProjectsReader),
+                    (
+                        OrganizationRepository,
+                        OrganizationListReader,
+                        OrganizationInvitationReader,
+                        OrganizationMembersReader,
+                    ),
+                    (ProjectMembershipRepository, ListProjectMembersReader),
+                ):
+                    resolved = [await scope.get(port) for port in ports]
+                    assert all(repository is resolved[0] for repository in resolved[1:])
+
                 repository = await scope.get(ResourceRepository)
                 reader = await scope.get(ResourceReader)
                 for handler in (

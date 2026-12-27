@@ -8,7 +8,6 @@ from fastapi.responses import JSONResponse
 from api.core.schemas import ErrorResponse, ValidationDetail
 from hub.application.shared.errors import HubApplicationError, HubFailureKind
 from hub.domain.errors import DomainError
-from identity.application.shared.errors import IdentityUnavailable
 from identity.contracts import IdentityServiceUnavailable
 from identity.domain.errors import AuthenticationRejected, IdentityValidationError
 from shared.authorization.interfaces import (
@@ -30,7 +29,6 @@ from shared.result import Failure
 APPLICATION_ERRORS = (
     AuthenticationRejected,
     HubApplicationError,
-    IdentityUnavailable,
     IdentityServiceUnavailable,
     AuthorizationDenied,
     AuthorizationUnavailable,
@@ -138,7 +136,7 @@ def application_error(exc: Exception) -> APIError:
             return APIError(401, exc.code, exc.message)
         case AuthenticationRequired():
             return APIError(401, "authentication_required", "A valid browser session is required")
-        case IdentityUnavailable() | IdentityServiceUnavailable():
+        case IdentityServiceUnavailable():
             return APIError(503, exc.code, exc.message)
         case DatabaseUnavailable():
             return APIError(503, exc.code, exc.message)
