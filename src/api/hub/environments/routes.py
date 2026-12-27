@@ -29,7 +29,9 @@ from hub.application.environments.queries import (
     GetEnvironmentInstanceQuery,
     ListEnvironmentInstancesQuery,
 )
-from hub.application.environments.request_preview import RequestPreviewEnvironmentCommand
+from hub.application.environments.request_preview_environment import (
+    RequestPreviewEnvironmentCommand,
+)
 from hub.contracts import HubFacade
 
 router = APIRouter(prefix="/projects/{project_id}")

@@ -16,12 +16,12 @@ def test_context_discovery_builds_independent_read_only_registries() -> None:
     identity = HandlerDiscovery.discover(identity_application)
     hub = HandlerDiscovery.discover(hub_application)
 
-    assert identity.commands[LoginCommand] is LoginHandler
-    assert LoginCommand not in hub.commands
+    assert identity.handlers[LoginCommand].handler_type is LoginHandler
+    assert LoginCommand not in hub.handlers
     with pytest.raises(TypeError):
-        identity.commands[LoginCommand] = LoginHandler  # type: ignore[index]
+        identity.handlers[LoginCommand] = LoginHandler  # type: ignore[index]
     with pytest.raises(AttributeError):
-        identity.commands = {}  # type: ignore[misc]
+        identity.handlers = {}  # type: ignore[misc]
 
 
 @pytest.mark.parametrize(

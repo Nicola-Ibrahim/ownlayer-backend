@@ -1,6 +1,7 @@
 package devops.environments
 
 import data.devops.environments.allow
+import data.devops.resources.allow as resource_allow
 
 test_verified_pull_request_cleanup_is_internal if {
 	allow with input as {"subject": {"id": "00000000-0000-0000-0000-000000000000", "type": "system"}, "action": "environments.preview.pull_request.closed", "resource": {"kind": "system"}}
@@ -39,4 +40,13 @@ test_preview_request_requires_project_and_repository_write_permission if {
 	allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "developer"}, "action": "environments.previews.request", "requested_project_id": "p1", "resource": {"kind": "repository", "project_id": "p1", "exists": true, "repository_role": "editor"}}
 	not allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "developer"}, "action": "environments.previews.request", "requested_project_id": "p1", "resource": {"kind": "repository", "project_id": "p1", "exists": true, "repository_role": "viewer"}}
 	not allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "admin"}, "action": "environments.previews.request", "requested_project_id": "p1", "resource": {"kind": "repository", "project_id": "p2", "exists": true}}
+}
+
+test_preview_authorization_also_allows_its_dependent_resource_request if {
+	admin := {"subject": {"id": "u1", "type": "user", "project_role": "admin"}, "requested_project_id": "p1"}
+	developer := {"subject": {"id": "u2", "type": "user", "project_role": "developer"}, "requested_project_id": "p1"}
+	allow with input as object.union(admin, {"action": "environments.previews.request", "resource": {"kind": "repository", "project_id": "p1", "exists": true}})
+	resource_allow with input as object.union(admin, {"action": "resources.request", "resource": {"kind": "resources", "project_id": "p1"}})
+	allow with input as object.union(developer, {"action": "environments.previews.request", "resource": {"kind": "repository", "project_id": "p1", "exists": true, "repository_role": "editor"}})
+	resource_allow with input as object.union(developer, {"action": "resources.request", "resource": {"kind": "resources", "project_id": "p1"}})
 }

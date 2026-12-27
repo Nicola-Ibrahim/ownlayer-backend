@@ -41,18 +41,27 @@ from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
     GitHubAuthorizationAttemptStore,
-    GitHubAuthorizationProvider,
     GitHubAuthorizationSettings,
     GitHubConfigurationProvider,
-    GitHubDeliveryProvider,
+    GitHubCustomerWorkflowProvider,
+    GitHubDeploymentEnvironmentProvider,
+    GitHubDeploymentReader,
+    GitHubInstallationProvider,
+    GitHubOAuthProvider,
+    GitHubRepositoryAuthorizationProvider,
     GitHubRepositoryProvider,
+    GitHubRepositoryReader,
     GitHubSourceProvider,
+    GitHubWorkflowExecutor,
+    GitHubWorkflowReader,
     SourceArchiveInspector,
     SourceControlConnectionRepository,
     SourceControlQueries,
 )
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
-from hub.application.organizations.invitations import OrganizationInvitationReader
+from hub.application.organizations.list_my_organization_invitations import (
+    OrganizationInvitationReader,
+)
 from hub.application.organizations.list_organization_members import OrganizationMembersReader
 from hub.application.organizations.list_organizations import OrganizationListReader
 from hub.application.projects.get_project import GetProjectReader
@@ -61,6 +70,7 @@ from hub.application.projects.list_projects import ListProjectsReader
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.resources.get_resource_operation import OperationProgressReader
 from hub.application.resources.reader import ResourceReader
+from hub.application.resources.request_resource import ResourceRequestOperation
 from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.build import BuildRetryPolicy
@@ -242,7 +252,11 @@ class HubModule(Provider):
         )
 
     github_authorization = provide(
-        GitHubAuthorization, provides=GitHubAuthorizationProvider, scope=Scope.APP
+        GitHubAuthorization, provides=GitHubInstallationProvider, scope=Scope.APP
+    )
+    github_oauth = provide(GitHubAuthorization, provides=GitHubOAuthProvider, scope=Scope.APP)
+    github_repository_authorization = provide(
+        GitHubAuthorization, provides=GitHubRepositoryAuthorizationProvider, scope=Scope.APP
     )
     github_repositories = provide(
         GitHubRepositories, provides=GitHubRepositoryProvider, scope=Scope.APP
@@ -251,7 +265,20 @@ class HubModule(Provider):
     github_configuration = provide(
         GitHubConfiguration, provides=GitHubConfigurationProvider, scope=Scope.APP
     )
-    github_delivery = provide(GitHubDelivery, provides=GitHubDeliveryProvider, scope=Scope.APP)
+    github_delivery = provide(GitHubDelivery, provides=GitHubRepositoryReader, scope=Scope.APP)
+    github_workflows = provide(GitHubDelivery, provides=GitHubWorkflowReader, scope=Scope.APP)
+    github_workflow_executor = provide(
+        GitHubDelivery, provides=GitHubWorkflowExecutor, scope=Scope.APP
+    )
+    github_customer_workflow = provide(
+        GitHubDelivery, provides=GitHubCustomerWorkflowProvider, scope=Scope.APP
+    )
+    github_deployment_environment = provide(
+        GitHubDelivery, provides=GitHubDeploymentEnvironmentProvider, scope=Scope.APP
+    )
+    github_deployment_reader = provide(
+        GitHubDelivery, provides=GitHubDeploymentReader, scope=Scope.APP
+    )
 
     github_authorization_settings = alias(
         BackendSettings,
@@ -386,6 +413,7 @@ class HubModule(Provider):
         provides=ResourceRepository,
         scope=Scope.ACTION,
     )
+    resource_request_operation = provide(ResourceRequestOperation, scope=Scope.ACTION)
     resource_reader = provide(
         SQLAlchemyResourceReader,
         provides=ResourceReader,

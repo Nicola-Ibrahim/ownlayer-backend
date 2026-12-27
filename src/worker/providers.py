@@ -56,7 +56,8 @@ from hub.application.interfaces.provisioning import (
     ResourceCredentialCipher,
 )
 from hub.application.interfaces.source_control import (
-    GitHubDeliveryProvider,
+    GitHubCustomerWorkflowProvider,
+    GitHubRepositoryReader,
     GitHubSourceProvider,
 )
 from hub.application.interfaces.source_preparation import SourcePreparationExecutionQueue
@@ -353,7 +354,12 @@ class ApplicationWorkerProvider(Provider):
         )
 
     github_source = provide(GitHubSource, provides=GitHubSourceProvider, scope=Scope.APP)
-    github_delivery = provide(GitHubDelivery, provides=GitHubDeliveryProvider, scope=Scope.APP)
+    github_delivery = provide(
+        GitHubDelivery, provides=GitHubCustomerWorkflowProvider, scope=Scope.APP
+    )
+    github_repository_reader = provide(
+        GitHubDelivery, provides=GitHubRepositoryReader, scope=Scope.APP
+    )
 
     @provide(scope=Scope.APP, provides=BuildSourceProvider)
     def build_source_provider(
@@ -367,7 +373,7 @@ class ApplicationWorkerProvider(Provider):
     def customer_workflow_build_provider(
         self,
         sessions: async_sessionmaker[AsyncSession],
-        github: GitHubDeliveryProvider,
+        github: GitHubCustomerWorkflowProvider,
     ) -> GitHubActionsBuildProvider:
         return GitHubActionsBuildProvider(sessions, github)
 
@@ -375,7 +381,7 @@ class ApplicationWorkerProvider(Provider):
     def customer_workflow_deployment_provider(
         self,
         sessions: async_sessionmaker[AsyncSession],
-        github: GitHubDeliveryProvider,
+        github: GitHubCustomerWorkflowProvider,
     ) -> GitHubActionsDeploymentProvider:
         return GitHubActionsDeploymentProvider(sessions, github)
 
@@ -641,7 +647,7 @@ class WorkerExecutionProvider(Provider):
     def sweep_closed_pull_request_previews_handler(
         self,
         execution: PreviewCleanupExecution,
-        github: GitHubDeliveryProvider,
+        github: GitHubRepositoryReader,
     ) -> SweepClosedPullRequestPreviewsHandler:
         return SweepClosedPullRequestPreviewsHandler(execution, github)
 

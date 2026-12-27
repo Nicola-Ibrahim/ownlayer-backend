@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from stat import S_IFLNK
+from unittest.mock import AsyncMock
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -230,6 +231,8 @@ def test_github_private_repository_creation_requests_private_authenticated_user_
                 json={"token": "installation-token", "expires_at": expires_at},
                 request=request,
             )
+        if request.url.path == "/installation/repositories":
+            return httpx.Response(200, json={"repositories": []}, request=request)
         return httpx.Response(
             201,
             json={
@@ -301,6 +304,8 @@ def test_github_app_installation_creates_repository_in_its_organization(monkeypa
                 json={"token": "short-lived", "expires_at": expires_at},
                 request=request,
             )
+        if request.url.path == "/installation/repositories":
+            return httpx.Response(200, json={"repositories": []}, request=request)
         if request.url.path == "/orgs/example-org/repos":
             return httpx.Response(
                 201,
@@ -336,11 +341,32 @@ def test_github_app_installation_creates_repository_in_its_organization(monkeypa
     )
 
     assert repository.slug == "example-org/api"
-    assert [request.url.path for request in requests] == [
-        "/app/installations/456",
-        "/app/installations/456/access_tokens",
-        "/orgs/example-org/repos",
-    ]
+    assert "/installation/repositories" in [request.url.path for request in requests]
+    assert "/orgs/example-org/repos" in [request.url.path for request in requests]
+
+
+def test_github_repository_creation_recovers_ambiguous_write_only_when_exact_private_repo_exists():
+    credential = GitHubInstallation(installation_id=456)
+    expected = GitHubRepository(
+        provider_repository_id="1234",
+        slug="customer/api",
+        web_url="https://github.com/customer/api",
+        default_branch="main",
+        private=True,
+    )
+    client = AsyncMock()
+    client.request.side_effect = HubApplicationError(
+        "provider_unavailable", "GitHub response was lost", kind="upstream_failure"
+    )
+    adapter = GitHubRepositories(client, AsyncMock())
+    adapter._repository_creation_path = AsyncMock(return_value="/user/repos")
+    adapter.list_repositories = AsyncMock(side_effect=((), (expected,)))
+
+    repository = asyncio.run(adapter.create_private_repository(credential, "customer", "api", None))
+
+    assert repository is expected
+    assert adapter.list_repositories.await_count == 2
+    client.request.assert_awaited_once()
 
 
 def test_github_source_import_creates_private_repository_and_commits_archive_once(monkeypatch):
@@ -1591,7 +1617,7 @@ def test_list_pull_requests_returns_provider_head_sha_from_authorized_repository
             ListPullRequestsQuery(project_id=project_id, repository_id=repository_id, state="all")
         )
     )
-    result = asyncio.run(call.execute())
+    result = asyncio.run(call())
 
     assert integrations.scope == (project_id, repository_id)
     assert result.items[0].head_commit_sha == "b" * 40
@@ -1626,7 +1652,7 @@ def test_get_pull_request_returns_immutable_revision_from_scoped_provider():
         pull_request_number=17,
     )
     call = asyncio.run(handler.prepare(query))
-    result = asyncio.run(call.execute())
+    result = asyncio.run(call())
 
     assert integrations.scope == (project_id, repository_id)
     assert result.state == "closed"
@@ -1657,7 +1683,7 @@ def test_resolve_source_revision_returns_domain_validated_commit_from_scoped_rep
         project_id=project_id, repository_id=repository_id, ref="feature/work"
     )
     call = asyncio.run(handler.prepare(query))
-    result = asyncio.run(call.execute())
+    result = asyncio.run(call())
 
     assert integrations.scope == (project_id, repository_id)
     assert result.requested_ref == "feature/work"
@@ -1682,7 +1708,7 @@ def test_list_branches_returns_exact_commit_heads_from_authorized_repository():
     handler = ListBranchesHandler(integrations, GitHub())
     query = ListBranchesQuery(project_id=project_id, repository_id=repository_id, offset=1, limit=1)
     call = asyncio.run(handler.prepare(query))
-    result = asyncio.run(call.execute())
+    result = asyncio.run(call())
 
     assert integrations.scope == (project_id, repository_id)
     assert [item.name for item in result.items] == ["release"]

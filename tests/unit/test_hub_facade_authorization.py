@@ -12,7 +12,7 @@ from hub.application.projects.get_project_summary import (
     GetProjectSummaryHandler,
     GetProjectSummaryQuery,
 )
-from hub.application.source_control.repositories.connect import ConnectRepositoryCommand
+from hub.application.source_control.repositories.connect_repository import ConnectRepositoryCommand
 from hub.application.source_control.repositories.queries import ListRepositoriesQuery
 from hub.application.source_control.source.review_import import (
     ReviewSourceImportHandler,
@@ -352,9 +352,7 @@ def test_repository_visibility_is_propagated_only_from_opa_decision():
             calls.append(query)
             return ()
 
-    registry = HandlerRegistry(
-        [HandlerRegistration(ListRepositoriesQuery, Handler, "query", staged=True)]
-    )
+    registry = HandlerRegistry([HandlerRegistration(ListRepositoriesQuery, Handler, "query")])
     container = _Container(reader, authorizer, Handler(), Handler)
     reader.container = authorizer.container = container
     facade = HubFacade(
@@ -470,3 +468,42 @@ def test_provider_result_is_persisted_in_a_new_authorized_action():
     assert result.is_ok and result.value == "repository-view"
     assert container.commits == 2
     assert len(identity.credentials) == 2
+
+
+def test_unauthorized_staged_operation_never_prepares_or_runs_provider_work():
+    user_id, project_id = uuid4(), uuid4()
+    identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
+    reader = _Reader(user_id, project_id)
+    authorizer = _Authorizer(False)
+
+    class Handler:
+        prepared = False
+
+        async def prepare(self, _query):
+            self.prepared = True
+
+            async def invoke():
+                raise AssertionError("unauthorized provider callback must not run")
+
+            return invoke
+
+    handler = Handler()
+    registry = HandlerRegistry(
+        [HandlerRegistration(ListWorkflowsQuery, Handler, "query", staged=True)]
+    )
+    container = _Container(reader, authorizer, handler, Handler)
+    reader.container = authorizer.container = container
+    facade = HubFacade(
+        container,
+        identity,
+        RequestCredentials(SessionCredentials("browser-jwt")),
+        registry,
+    )
+
+    result = asyncio.run(
+        facade.query(ListWorkflowsQuery(project_id=project_id, repository_id=uuid4()))
+    )
+
+    assert result.is_fail
+    assert not handler.prepared
+    assert container.commits == 0

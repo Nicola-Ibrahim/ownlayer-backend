@@ -1,3 +1,5 @@
+"""Complete an expiring password setup and update credentials atomically."""
+
 import asyncio
 from datetime import UTC, datetime
 from typing import ClassVar
@@ -11,8 +13,6 @@ from identity.domain.authentication.password_setup import PasswordSetup
 from identity.domain.errors import IdentityValidationError
 from identity.domain.user.password import NewPassword
 from shared.mediator import AuthorizationMetadata, Command, command_handler
-from shared.mediator.staged import DeferredExecution
-from shared.result import Result
 
 
 class CompletePasswordSetupResult(BaseModel):
@@ -30,7 +30,7 @@ class CompletePasswordSetupCommand(BaseModel, Command[CompletePasswordSetupResul
     new_password: str = Field(repr=False)
 
 
-@command_handler(CompletePasswordSetupCommand, staged=True, persists_result=True)
+@command_handler(CompletePasswordSetupCommand)
 class CompletePasswordSetupHandler:
     def __init__(
         self,
@@ -39,37 +39,28 @@ class CompletePasswordSetupHandler:
         passwords: PasswordHasher,
         hasher: TokenHasher,
     ) -> None:
-        self.users = users
-        self.sessions = sessions
-        self.passwords = passwords
-        self.hasher = hasher
+        self._users = users
+        self._sessions = sessions
+        self._passwords = passwords
+        self._hasher = hasher
 
-    async def prepare(self, command: CompletePasswordSetupCommand) -> DeferredExecution[str]:
+    async def execute(self, command: CompletePasswordSetupCommand) -> CompletePasswordSetupResult:
         password = NewPassword(command.new_password)
-        passwords = self.passwords
-
-        async def hash_password() -> str:
-            return await asyncio.to_thread(passwords.hash, password.value)
-
-        return hash_password
-
-    async def persist(
-        self, command: CompletePasswordSetupCommand, encoded: str
-    ) -> Result[CompletePasswordSetupResult]:
-        now = datetime.now(UTC)
-        digest = self.hasher.digest(command.secret)
-        loaded = await self.users.load_password_setup_for_update(digest)
+        encoded_password = await asyncio.to_thread(self._passwords.hash, password=password.value)
+        digest = self._hasher.digest(command.secret)
+        loaded = await self._users.load_password_setup_for_update(digest)
         if loaded is None:
             raise IdentityValidationError("Password setup credential is invalid or expired")
         user, setup = loaded
+        now = datetime.now(UTC)
         consumed_setup: PasswordSetup | None = setup.consume(now=now, user=user)
         if consumed_setup is None:
             raise IdentityValidationError("Password setup credential is invalid or expired")
         updated_user = user.credentials_changed()
-        await self.users.consume_password_setup(
+        await self._users.consume_password_setup(
             setup=consumed_setup,
             user=updated_user,
-            password_hash=encoded,
+            password_hash=encoded_password,
         )
-        await self.sessions.revoke_all(user.id, now)
-        return Result.ok(CompletePasswordSetupResult())
+        await self._sessions.revoke_all(user_id=user.id, now=now)
+        return CompletePasswordSetupResult()

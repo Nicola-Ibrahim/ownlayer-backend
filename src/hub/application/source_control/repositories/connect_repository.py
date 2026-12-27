@@ -5,12 +5,12 @@ from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
-    GitHubAuthorizationProvider,
+    GitHubRepositoryAuthorizationProvider,
     GitHubRepositoryProvider,
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.connections.queries import (
+from hub.application.source_control.connections.connection_access import (
     get_github_authorizing_user,
     get_github_connection_access,
 )
@@ -123,7 +123,7 @@ class ConnectRepositoryHandler:
         connections: SourceControlConnectionRepository,
         repositories: ConnectedRepositoryRepository,
         github_repositories: GitHubRepositoryProvider,
-        github_authorization: GitHubAuthorizationProvider,
+        github_authorization: GitHubRepositoryAuthorizationProvider,
     ) -> None:
         self.connections = connections
         self.repositories = repositories

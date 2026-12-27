@@ -6,15 +6,15 @@ import pytest
 
 from hub.application.interfaces.source_control import GitHubRepository
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.connections.disconnect import (
+from hub.application.source_control.connections.disconnect_github import (
     DisconnectGitHubCommand,
     DisconnectGitHubHandler,
 )
-from hub.application.source_control.repositories.connect import (
+from hub.application.source_control.repositories.connect_repository import (
     ConnectRepositoryCommand,
     ConnectRepositoryHandler,
 )
-from hub.application.source_control.repositories.disconnect import (
+from hub.application.source_control.repositories.disconnect_repository import (
     DisconnectRepositoryCommand,
     DisconnectRepositoryHandler,
 )
@@ -209,7 +209,7 @@ def test_connect_repository_revalidates_connector_and_persists_domain_repository
     )
 
     persisted = repository.connect_repository.await_args.args[0]
-    assert result.id == provider_repository.id
+    assert result.value.id == provider_repository.id
     assert persisted.project_id == integration.project_id
     assert persisted.connection_id == integration.id
     assert persisted.provider is integration.provider
@@ -291,7 +291,7 @@ def test_connect_repository_fails_closed_when_authorizing_user_lacks_write_permi
 
     external_call = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError) as error:
-        asyncio.run(external_call.execute())
+        asyncio.run(external_call())
 
     assert error.value.code == "github_repository_access_denied"
     repository.connect_repository.assert_not_awaited()

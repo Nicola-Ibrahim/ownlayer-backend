@@ -9,10 +9,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.organizations import OrganizationOwnerFact, OrganizationRepository
-from hub.application.organizations.invitations import (
+from hub.application.organizations.invite_organization_member import OrganizationInvitationResult
+from hub.application.organizations.list_my_organization_invitations import (
     MyOrganizationInvitationsResult,
     OrganizationInvitationReader,
-    OrganizationInvitationResult,
 )
 from hub.application.organizations.list_organization_members import OrganizationMembersReader
 from hub.application.organizations.list_organizations import (

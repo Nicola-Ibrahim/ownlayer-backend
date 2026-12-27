@@ -31,13 +31,16 @@ from api.hub.source_control.repositories.schemas import (
     RepositoryView,
     SourceRevisionView,
 )
-from hub.application.source_control.repositories.access import (
-    GrantRepositoryAccessCommand,
-    RevokeRepositoryAccessCommand,
+from hub.application.source_control.repositories.connect_repository import ConnectRepositoryCommand
+from hub.application.source_control.repositories.create_private_repository import (
+    CreatePrivateRepositoryCommand,
 )
-from hub.application.source_control.repositories.connect import ConnectRepositoryCommand
-from hub.application.source_control.repositories.create import CreatePrivateRepositoryCommand
-from hub.application.source_control.repositories.disconnect import DisconnectRepositoryCommand
+from hub.application.source_control.repositories.disconnect_repository import (
+    DisconnectRepositoryCommand,
+)
+from hub.application.source_control.repositories.grant_repository_access import (
+    GrantRepositoryAccessCommand,
+)
 from hub.application.source_control.repositories.pull_requests import (
     GetPullRequestQuery,
     ListPullRequestsQuery,
@@ -48,6 +51,9 @@ from hub.application.source_control.repositories.queries import (
     ListBranchesQuery,
     ListRepositoriesQuery,
     ListRepositoryMembersQuery,
+)
+from hub.application.source_control.repositories.revoke_repository_access import (
+    RevokeRepositoryAccessCommand,
 )
 from hub.application.source_control.source.resolve_revision import ResolveSourceRevisionQuery
 from hub.contracts import HubFacade

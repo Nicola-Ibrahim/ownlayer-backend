@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.access import (
+from hub.application.source_control.repositories.grant_repository_access import (
     GrantRepositoryAccessCommand,
     GrantRepositoryAccessHandler,
 )

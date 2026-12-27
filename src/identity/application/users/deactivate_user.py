@@ -54,6 +54,6 @@ class DeactivateUserHandler:
         now = datetime.now(UTC)
         await self.users.save(deactivated)
         await self.hub_account_deactivation.demote_user_admin_memberships(user.id)
-        await self.sessions.revoke_all(user.id, now)
-        await self.users.invalidate_password_setups(user.id, now)
+        await self.sessions.revoke_all(user_id=user.id, now=now)
+        await self.users.invalidate_password_setups(user_id=user.id, now=now)
         return DeactivateUserResult()

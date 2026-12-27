@@ -68,8 +68,9 @@ class RequestResourceCommand(BaseModel, Command[AcceptedResourceRequest]):
     idempotency_key: str
 
 
-@command_handler(RequestResourceCommand)
-class RequestResourceHandler:
+class ResourceRequestOperation:
+    """Apply the resource request rules inside the caller's ACTION transaction."""
+
     def __init__(
         self,
         repository: ResourceRepository,
@@ -77,17 +78,16 @@ class RequestResourceHandler:
         outbox: TransactionalOutbox,
         catalog: ApprovedResourceCatalog,
         installation_id: UUID | None,
-        principal: AuthenticatedPrincipal,
     ) -> None:
         self.repository = repository
         self.projects = projects
         self.outbox = outbox
         self.catalog = catalog
         self.installation_id = installation_id
-        self.principal = principal
 
-    async def execute(self, command: RequestResourceCommand) -> AcceptedResourceRequest:
-        actor_id = self.principal.user_id
+    async def execute(
+        self, command: RequestResourceCommand, *, actor_id: UUID
+    ) -> AcceptedResourceRequest:
         idempotency_key = IdempotencyKey(command.idempotency_key)
         request = command.request
         replay = await self.repository.replay_request(
@@ -233,6 +233,7 @@ class RequestResourceHandler:
             operation_id=operation.id,
             route=RESOURCE_REQUEST_ROUTE,
             key=idempotency_key,
+            requested_ttl_seconds=request.ttl_seconds,
         )
         await self.outbox.schedule(
             ResourceOperationRequested(operation.id), available_at=admission.accepted_at
@@ -257,10 +258,16 @@ class RequestResourceHandler:
             and resource.specification.version == request.version
             and resource.specification.target_id == request.target_id
             and resource.specification.size_id == request.size_id
-            and int((resource.lease.expires_at - resource.lease.created_at).total_seconds())
-            == request.ttl_seconds
+            and replay.requested_ttl_seconds is not None
+            and replay.requested_ttl_seconds == request.ttl_seconds
         )
         if not matches:
+            if replay.requested_ttl_seconds is None:
+                raise HubApplicationError(
+                    "idempotency_replay_unverifiable",
+                    "This request predates stored immutable request details; use a new key",
+                    kind="conflict",
+                )
             raise HubApplicationError(
                 "idempotency_conflict",
                 "Idempotency key was already used for a different request",
@@ -275,3 +282,23 @@ class RequestResourceHandler:
             status=operation.status,
             replayed=True,
         )
+
+
+@command_handler(RequestResourceCommand)
+class RequestResourceHandler:
+    def __init__(
+        self,
+        repository: ResourceRepository,
+        projects: ProjectRepository,
+        outbox: TransactionalOutbox,
+        catalog: ApprovedResourceCatalog,
+        installation_id: UUID | None,
+        principal: AuthenticatedPrincipal,
+    ) -> None:
+        self._principal = principal
+        self._operation = ResourceRequestOperation(
+            repository, projects, outbox, catalog, installation_id
+        )
+
+    async def execute(self, command: RequestResourceCommand) -> AcceptedResourceRequest:
+        return await self._operation.execute(command, actor_id=self._principal.user_id)

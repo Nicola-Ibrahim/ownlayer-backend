@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.organizations.invitations import OrganizationInvitationResult
+from hub.application.organizations.invite_organization_member import OrganizationInvitationResult
 from hub.application.organizations.list_organization_members import OrganizationMemberDetails
 from hub.application.organizations.list_organizations import OrganizationSummary
 

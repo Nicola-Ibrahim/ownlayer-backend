@@ -17,9 +17,8 @@ from api.settings.config import APISettings, BrowserCookiePolicy, get_api_settin
 from backend_settings import BackendSettings
 from hub.application.resources.catalog import (
     ApprovedResourceCatalog,
-    ListCatalogHandler,
-    ListCatalogQuery,
 )
+from hub.application.resources.list_catalog import ListCatalogHandler, ListCatalogQuery
 from hub.contracts import HubFacade
 from identity.application.profile.get_profile import GetProfileQuery, GetProfileResult
 from identity.contracts import AuthenticatedPrincipal, IdentityFacade

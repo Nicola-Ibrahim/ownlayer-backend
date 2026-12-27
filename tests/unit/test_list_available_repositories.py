@@ -63,7 +63,7 @@ def test_available_repository_listing_excludes_connected_repositories_only():
             ListAvailableRepositoriesQuery(project_id=project_id, connector_id=connector_id)
         )
     )
-    result = asyncio.run(external_call.execute())
+    result = asyncio.run(external_call())
 
     assert [item.provider_repository_id for item in result.items] == ["disconnected-id"]
     repository.connected_provider_repository_ids.assert_awaited_once_with(
@@ -115,7 +115,7 @@ def test_available_repository_pages_resume_from_provider_cursor():
                 project_id=project_id, connector_id=connector_id, offset=offset, limit=1
             )
         )
-        return await external_call.execute()
+        return await external_call()
 
     first_page = asyncio.run(get_page(0))
     second_page = asyncio.run(get_page(first_page.next_offset))

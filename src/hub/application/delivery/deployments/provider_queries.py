@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.delivery import GitHubDeploymentReference
 from hub.application.interfaces.source_control import (
-    GitHubDeliveryProvider,
+    GitHubDeploymentReader,
     SourceControlQueries,
 )
 from hub.application.source_control.repositories.queries import (
@@ -48,7 +48,7 @@ class GetProviderDeploymentHandler:
     def __init__(
         self,
         integrations: SourceControlQueries,
-        github: GitHubDeliveryProvider,
+        github: GitHubDeploymentReader,
     ) -> None:
         self.integrations, self.github = integrations, github
 
@@ -101,7 +101,7 @@ class ListProviderDeploymentsHandler:
     def __init__(
         self,
         integrations: SourceControlQueries,
-        github: GitHubDeliveryProvider,
+        github: GitHubDeploymentReader,
     ) -> None:
         self.integrations, self.github = integrations, github
 

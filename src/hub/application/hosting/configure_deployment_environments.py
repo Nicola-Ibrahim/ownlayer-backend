@@ -18,8 +18,8 @@ from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
-    GitHubDeliveryProvider,
     GitHubDeploymentEnvironment,
+    GitHubDeploymentEnvironmentProvider,
     GitHubEnvironmentSecret,
     GitHubInstallation,
     SourceControlQueries,
@@ -94,7 +94,7 @@ class ConfigureDeploymentEnvironmentsHandler:
         servers: CustomerVpsRepository,
         configurations: ServerConfigurationRepository,
         server_cipher: ServerCredentialCipher | None,
-        github: GitHubDeliveryProvider,
+        github: GitHubDeploymentEnvironmentProvider,
     ) -> None:
         self._projects = projects
         self._onboardings = onboardings

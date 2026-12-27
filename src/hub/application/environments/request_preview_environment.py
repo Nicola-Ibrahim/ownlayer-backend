@@ -13,15 +13,15 @@ from hub.application.interfaces.environments import EnvironmentInstanceRepositor
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.source_control import (
-    GitHubDeliveryProvider,
+    GitHubRepositoryReader,
     SourceControlQueries,
 )
 from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.resources.request_resource import (
     RequestResourceCommand,
-    RequestResourceHandler,
     ResourceRequestInput,
+    ResourceRequestOperation,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.repositories.queries import (
@@ -126,12 +126,12 @@ class RequestPreviewEnvironmentHandler:
     def __init__(
         self,
         integrations: SourceControlQueries,
-        github: GitHubDeliveryProvider,
+        github: GitHubRepositoryReader,
         projects: ProjectRepository,
         environments: EnvironmentInstanceRepository,
         builds: BuildRepository,
         outbox: TransactionalOutbox,
-        database_requests: RequestResourceHandler,
+        resource_request: ResourceRequestOperation,
         catalog: ApprovedResourceCatalog,
         principal: AuthenticatedPrincipal,
     ) -> None:
@@ -141,7 +141,7 @@ class RequestPreviewEnvironmentHandler:
         self._environments = environments
         self._builds = builds
         self._outbox = outbox
-        self._database_requests = database_requests
+        self._resource_request = resource_request
         self._catalog = catalog
         self._principal = principal
 
@@ -301,7 +301,7 @@ class RequestPreviewEnvironmentHandler:
                 effective_lifetime_seconds,
                 option.max_lifetime_seconds,
             )
-            database = await self._database_requests.execute(
+            database = await self._resource_request.execute(
                 RequestResourceCommand(
                     project_id=command.project_id,
                     request=ResourceRequestInput(
@@ -314,7 +314,8 @@ class RequestPreviewEnvironmentHandler:
                         ttl_seconds=effective_lifetime_seconds,
                     ),
                     idempotency_key=(f"preview:{instance_id}:postgres:{command.database_version}"),
-                )
+                ),
+                actor_id=self._principal.user_id,
             )
             resource_dependencies = (
                 EnvironmentDependency(

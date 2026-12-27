@@ -237,11 +237,11 @@ def test_configure_deployment_environments_resolves_scoped_credentials_and_runti
     handler, command, github, repository, servers = _fixture()
 
     call = asyncio.run(handler.prepare(command))
-    result = asyncio.run(call.execute())
+    result = asyncio.run(call())
     persisted = asyncio.run(handler.persist(command, result))
 
     assert result.project_id == command.project_id
-    assert persisted.onboarding_revision == 5
+    assert persisted.value.onboarding_revision == 5
     assert result.repository_id == repository.id
     assert result.environments == ("development", "production")
     assert result.secret_names == (
@@ -297,7 +297,7 @@ def test_production_protection_is_configured_before_development_credentials():
 
     external_call = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError, match="Production protection is unavailable"):
-        asyncio.run(external_call.execute())
+        asyncio.run(external_call())
 
     assert github.configure_deployment_environment.await_count == 1
     configured_environment = github.configure_deployment_environment.await_args.args[2]
@@ -325,10 +325,10 @@ def test_delivery_configuration_persistence_is_idempotent_after_provider_retry()
     handler._onboardings.save.side_effect = save
 
     result = asyncio.run(handler.prepare(command))
-    result = asyncio.run(result.execute())
+    result = asyncio.run(result())
     persisted = asyncio.run(handler.persist(command, result))
 
-    assert persisted.onboarding_revision == configured.revision + 2
+    assert persisted.value.onboarding_revision == configured.revision + 2
     assert current.stage is ProjectOnboardingStage.DELIVERY_CONFIGURED
     assert current.revision == configured.revision + 2
     assert handler._onboardings.save.await_count == 2
@@ -386,12 +386,12 @@ def test_disconnect_delivery_revokes_managed_secrets_without_destroying_customer
 
     call = asyncio.run(disconnector.prepare(command))
     assert current.stage is ProjectOnboardingStage.DELIVERY_DISCONNECTING
-    result = asyncio.run(call.execute())
+    result = asyncio.run(call())
     assert github.delete_deployment_environment_secret.await_count == 12
     persisted = asyncio.run(disconnector.persist(command, result))
 
-    assert persisted.delivery_connected is False
-    assert persisted.onboarding_revision == current.revision
+    assert persisted.value.delivery_connected is False
+    assert persisted.value.onboarding_revision == current.revision
     assert current.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED
     assert len(handler._projects.get.return_value.environments) == 2
 

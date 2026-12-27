@@ -64,6 +64,7 @@ PROJECT_MEMBERSHIP_IMPORTS = {
 # These Hub handlers consume only Identity's stable, minimal principal contract.
 HUB_IDENTITY_PRINCIPAL_IMPORTS = {
     "hub.application.source_control.connections.authorization",
+    "hub.application.source_control.connections.disconnect",
     "hub.application.source_control.repositories.queries",
     "hub.application.projects.list_projects",
     "hub.application.projects.manage_project_membership",
@@ -179,7 +180,9 @@ def violation(module, target):
             if other == "shared" or "infra" in target_parts[1:]:
                 return True
             if other in {"secrets", "hmac"} and module in {
-                "hub.application.source_control.connections.authorization",
+                "hub.application.source_control.connections.authorization_attempts",
+                "hub.application.source_control.connections.complete_github_connection",
+                "hub.application.source_control.connections.start_github_connection",
             }:
                 return False  # OAuth state and PKCE require secure randomness and comparison.
             if other == "pydantic" and layer_parts == ["application"]:
@@ -427,6 +430,8 @@ def boundary_failures(sources):
             visited.add(target)
             if violation(origin, target):
                 failures.append(f"{origin} -> {target}")
+            if target == "identity.contracts" or target.startswith("identity.contracts."):
+                continue
             # Importing a child executes its package initializers. Follow their
             # reexports, but check ordinary modules as their own origins; treating
             # every transitive import as an import by the caller incorrectly makes

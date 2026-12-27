@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.shared.errors import resource_not_found
+from hub.domain.projects.project import Project
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
@@ -26,6 +27,23 @@ class GetProjectResult(BaseModel):
     organization_id: UUID
     name: str
     environments: tuple[ProjectEnvironmentResult, ...]
+
+    @classmethod
+    def from_domain(cls, project: Project) -> "GetProjectResult":
+        return cls(
+            project_id=project.id,
+            organization_id=project.organization_id,
+            name=project.name.value,
+            environments=tuple(
+                ProjectEnvironmentResult(
+                    id=environment.id,
+                    name=environment.name.value,
+                    lifetime=environment.lifetime.value,
+                    maximum_lifetime_seconds=environment.maximum_lifetime_seconds,
+                )
+                for environment in project.environments
+            ),
+        )
 
 
 class GetProjectReader(ABC):

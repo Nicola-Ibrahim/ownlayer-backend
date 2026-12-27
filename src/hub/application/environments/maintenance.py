@@ -10,8 +10,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.source_control import (
-    GitHubDeliveryProvider,
     GitHubInstallation,
+    GitHubRepositoryReader,
 )
 from hub.application.shared.errors import HubApplicationError
 
@@ -128,7 +128,7 @@ class SweepClosedPullRequestPreviewsHandler:
     def __init__(
         self,
         execution: PreviewCleanupExecution,
-        github: GitHubDeliveryProvider,
+        github: GitHubRepositoryReader,
     ) -> None:
         self._execution = execution
         self._github = github

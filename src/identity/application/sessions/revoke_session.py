@@ -30,10 +30,10 @@ class RevokeSessionCommand(BaseModel, Command[RevokeSessionResult]):
 async def revoke_session(
     sessions: SessionRepository, *, user_id: UUID, session_id: UUID, at: datetime
 ) -> None:
-    session = await sessions.get_for_update(user_id, session_id)
+    session = await sessions.get_for_update(user_id=user_id, session_id=session_id)
     if session is None:
         return
-    revoked = session.revoke(at)
+    revoked = session.revoke(at=at)
     if revoked is not session:
         await sessions.save(revoked)
 
@@ -47,7 +47,7 @@ class RevokeSessionHandler:
     async def execute(self, command: RevokeSessionCommand) -> RevokeSessionResult:
         now = datetime.now(UTC)
         await revoke_session(
-            self.sessions,
+            sessions=self.sessions,
             user_id=self.principal.user_id,
             session_id=command.session_id,
             at=now,

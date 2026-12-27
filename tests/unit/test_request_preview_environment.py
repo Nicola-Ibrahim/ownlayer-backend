@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.environments.request_preview import (
+from hub.application.environments.request_preview_environment import (
     PreviewDeploymentInput,
     PreviewDeploymentVariable,
     RequestPreviewEnvironmentCommand,
@@ -150,7 +150,8 @@ class ResourceRequestInputs:
         self.commands = []
         self.resource_id = uuid4()
 
-    async def execute(self, command):
+    async def execute(self, command, *, actor_id):
+        del actor_id
         self.commands.append(command)
         return type("Accepted", (), {"resource_id": self.resource_id})()
 
@@ -216,7 +217,7 @@ def configured(state="open", commit="a" * 40):
             },
         )(),
         outbox=type("Scheduler", (), {"schedule": store.schedule})(),
-        database_requests=database_requests,
+        resource_request=database_requests,
         catalog=ApprovedResourceCatalog(
             options=(PostgresOption(target_id=deployment_target.id),),
             targets=(target, deployment_target),
@@ -237,8 +238,8 @@ def test_preview_request_resolves_open_pull_request_and_schedules_exact_commit_b
     handler, command, github, store, _database_requests = configured()
 
     external_call = asyncio.run(handler.prepare(command))
-    source = asyncio.run(external_call.execute())
-    accepted = asyncio.run(handler.persist(command, source))
+    source = asyncio.run(external_call())
+    accepted = asyncio.run(handler.persist(command, source)).value
 
     instance = store.instances[accepted.environment_id]
     build = store.builds[accepted.build_id]
@@ -262,7 +263,7 @@ def test_preview_request_atomically_includes_configured_postgres_resource():
         head_commit_sha="a" * 40,
     )
 
-    accepted = asyncio.run(handler.persist(command, source))
+    accepted = asyncio.run(handler.persist(command, source)).value
 
     database_command = database_requests.commands[0]
     instance = store.instances[accepted.environment_id]
@@ -285,7 +286,7 @@ def test_preview_environment_lifetime_is_capped_by_database_option_lifetime():
         head_commit_sha="a" * 40,
     )
 
-    accepted = asyncio.run(handler.persist(command, source))
+    accepted = asyncio.run(handler.persist(command, source)).value
 
     instance = store.instances[accepted.environment_id]
     resource_command = database_requests.commands[0]
@@ -316,7 +317,7 @@ def test_preview_request_persists_selected_deployment_configuration_and_database
         head_commit_sha="a" * 40,
     )
 
-    accepted = asyncio.run(handler.persist(command, source))
+    accepted = asyncio.run(handler.persist(command, source)).value
 
     specification = store.instances[accepted.environment_id].deployment_specification
     assert specification is not None
@@ -366,8 +367,8 @@ def test_repeated_preview_for_same_source_replays_without_duplicate_build():
         state="open",
         head_commit_sha="a" * 40,
     )
-    first = asyncio.run(handler.persist(command, source))
-    second = asyncio.run(handler.persist(command, source))
+    first = asyncio.run(handler.persist(command, source)).value
+    second = asyncio.run(handler.persist(command, source)).value
 
     assert second == first
     assert len(store.instances) == 1
@@ -382,7 +383,7 @@ def test_preview_reuses_legacy_client_identified_environment_for_same_source():
         state="open",
         head_commit_sha="a" * 40,
     )
-    original = asyncio.run(handler.persist(command, source))
+    original = asyncio.run(handler.persist(command, source)).value
     instance = store.instances.pop(original.environment_id)
     build = store.builds.pop(original.build_id)
     legacy_environment_id, legacy_build_id = uuid4(), uuid4()
@@ -391,7 +392,7 @@ def test_preview_reuses_legacy_client_identified_environment_for_same_source():
     )
     store.builds[legacy_build_id] = replace(build, id=legacy_build_id)
 
-    replay = asyncio.run(handler.persist(command, source))
+    replay = asyncio.run(handler.persist(command, source)).value
 
     assert replay.environment_id == legacy_environment_id
     assert replay.build_id == legacy_build_id
@@ -402,7 +403,7 @@ def test_preview_reuses_legacy_client_identified_environment_for_same_source():
 
 def test_closed_pull_request_is_rejected_without_persisting_state():
     handler, command, _github, store, _database_requests = configured(state="closed")
-    source = asyncio.run(asyncio.run(handler.prepare(command)).execute())
+    source = asyncio.run(asyncio.run(handler.prepare(command))())
 
     with pytest.raises(HubApplicationError, match="Only an open pull request"):
         asyncio.run(handler.persist(command, source))
@@ -419,10 +420,10 @@ def test_changed_pull_request_head_creates_a_new_immutable_preview():
         state="open",
         head_commit_sha="a" * 40,
     )
-    first = asyncio.run(handler.persist(command, source))
+    first = asyncio.run(handler.persist(command, source)).value
     changed_source = source.model_copy(update={"head_commit_sha": "b" * 40})
 
-    changed = asyncio.run(handler.persist(command, changed_source))
+    changed = asyncio.run(handler.persist(command, changed_source)).value
 
     assert changed.environment_id != first.environment_id
     assert changed.build_id != first.build_id
@@ -438,10 +439,10 @@ def test_closed_pull_request_replays_an_already_accepted_source_revision():
         state="open",
         head_commit_sha="a" * 40,
     )
-    accepted = asyncio.run(handler.persist(command, open_source))
+    accepted = asyncio.run(handler.persist(command, open_source)).value
     closed_source = open_source.model_copy(update={"state": "closed"})
 
-    replay = asyncio.run(handler.persist(command, closed_source))
+    replay = asyncio.run(handler.persist(command, closed_source)).value
 
     assert replay == accepted
     assert len(store.instances) == 1

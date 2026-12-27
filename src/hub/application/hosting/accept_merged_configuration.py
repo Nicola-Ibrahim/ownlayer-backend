@@ -11,7 +11,7 @@ from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
-    GitHubDeliveryProvider,
+    GitHubRepositoryReader,
     SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
@@ -62,7 +62,7 @@ class AcceptMergedConfigurationHandler:
         services: ServiceRepository,
         integrations: ConnectedRepositoryRepository,
         source_control_queries: SourceControlQueries,
-        github: GitHubDeliveryProvider,
+        github: GitHubRepositoryReader,
     ) -> None:
         self._onboardings = onboardings
         self._services = services
@@ -116,30 +116,12 @@ class AcceptMergedConfigurationHandler:
         )
         github = self._github
         pull_request_number = onboarding.configuration_pull_request_number
-        branch = onboarding.configuration_branch
-        pull_request_url = onboarding.configuration_pull_request_url
         onboarding_revision = onboarding.revision
 
         async def verify() -> _VerifiedConfigurationMerge:
             status = await github.get_pull_request_review_status(
                 access.installation, access.slug, pull_request_number
             )
-            if (
-                status.number != pull_request_number
-                or status.head_branch != branch
-                or status.web_url != pull_request_url
-            ):
-                raise HubApplicationError(
-                    "configuration_pull_request_mismatch",
-                    "GitHub returned a different configuration pull request",
-                    kind="conflict",
-                )
-            if status.state != "closed" or not status.merged or status.approved_review_count < 1:
-                raise HubApplicationError(
-                    "configuration_approval_required",
-                    "Configuration must have an approval for its current head and be merged",
-                    kind="conflict",
-                )
             return _VerifiedConfigurationMerge(onboarding_revision, status)
 
         return verify
@@ -158,13 +140,30 @@ class AcceptMergedConfigurationHandler:
                 "Project onboarding changed while configuration acceptance was verified",
                 kind="conflict",
             )
+        status = merge.status
+        if (
+            onboarding.configuration_pull_request_number != status.number
+            or onboarding.configuration_branch != status.head_branch
+            or onboarding.configuration_pull_request_url != status.web_url
+        ):
+            raise HubApplicationError(
+                "configuration_pull_request_mismatch",
+                "GitHub returned a different configuration pull request",
+                kind="conflict",
+            )
+        if status.state != "closed" or not status.merged or status.approved_review_count < 1:
+            raise HubApplicationError(
+                "configuration_approval_required",
+                "Configuration must have an approval for its current head and be merged",
+                kind="conflict",
+            )
         try:
             updated = onboarding.accept_merged_configuration(
-                pull_request_number=merge.status.number,
-                branch=merge.status.head_branch,
-                head_commit_sha=merge.status.head_commit_sha,
-                merged=merge.status.merged,
-                approved_review_count=merge.status.approved_review_count,
+                pull_request_number=status.number,
+                branch=status.head_branch,
+                head_commit_sha=status.head_commit_sha,
+                merged=status.merged,
+                approved_review_count=status.approved_review_count,
             )
         except DomainError as error:
             raise HubApplicationError(

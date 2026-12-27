@@ -30,16 +30,16 @@ def test_deactivation_locks_identity_before_project_policy_and_revokes_related_s
             assert changed.is_active is False
             assert changed.security_version == user.security_version + 1
 
-        async def invalidate_password_setups(self, user_id, at):
+        async def invalidate_password_setups(self, user_id, now):
             events.append("invalidate-password-setups")
             assert user_id == user.id
-            assert at.tzinfo is UTC
+            assert now.tzinfo is UTC
 
     class Sessions:
-        async def revoke_all(self, user_id, at):
+        async def revoke_all(self, user_id, now):
             events.append("revoke-sessions")
             assert user_id == user.id
-            assert at.tzinfo is UTC
+            assert now.tzinfo is UTC
             return 2
 
     class HubAccountDeactivation:

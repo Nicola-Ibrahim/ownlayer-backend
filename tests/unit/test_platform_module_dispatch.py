@@ -23,18 +23,20 @@ from hub.application.interfaces.environments import (
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.interfaces.projects import ProjectMembershipRepository, ProjectRepository
 from hub.application.interfaces.resources import ResourceRepository
-from hub.application.organizations.invitations import OrganizationInvitationReader
+from hub.application.organizations.list_my_organization_invitations import (
+    OrganizationInvitationReader,
+)
 from hub.application.organizations.list_organization_members import OrganizationMembersReader
 from hub.application.organizations.list_organizations import OrganizationListReader
 from hub.application.projects.bootstrap_project_admin import BootstrapProjectAdminCommand
 from hub.application.projects.get_project import GetProjectReader
 from hub.application.projects.list_project_members import ListProjectMembersReader
 from hub.application.projects.list_projects import ListProjectsReader
+from hub.application.resources.get_database_connection import (
+    GetDatabaseConnectionHandler,
+)
 from hub.application.resources.list_resources import (
     ListResourcesHandler,
-)
-from hub.application.resources.read_connection import (
-    GetDatabaseConnectionHandler,
 )
 from hub.application.resources.reader import ResourceReader
 from hub.application.resources.renew_resource_lease import (
@@ -100,11 +102,9 @@ def test_every_platform_handler_resolves_in_operation_scope_without_database_io(
 
                 repository = await scope.get(ResourceRepository)
                 reader = await scope.get(ResourceReader)
-                for handler in (
-                    RequestResourceHandler,
-                    RenewResourceLeaseHandler,
-                    GetDatabaseConnectionHandler,
-                ):
+                request_resource = await scope.get(RequestResourceHandler)
+                assert request_resource._operation.repository is repository
+                for handler in (RenewResourceLeaseHandler, GetDatabaseConnectionHandler):
                     assert (await scope.get(handler)).repository is repository
                 assert isinstance(
                     (await scope.get(ListResourcesHandler)).repository, ResourceReader

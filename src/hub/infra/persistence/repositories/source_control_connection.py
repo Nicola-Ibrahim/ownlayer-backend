@@ -14,7 +14,7 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
     SourceControlQueries,
 )
-from hub.application.source_control.connections.queries import (
+from hub.application.source_control.connections.list_source_control_connections import (
     ListSourceControlConnectionsResult,
     SourceControlConnectionDetails,
 )

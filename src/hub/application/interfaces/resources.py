@@ -24,6 +24,7 @@ class ResourceConnectionSecret:
 class ResourceRequestReplay:
     resource: Resource | None
     operation: ResourceOperation | None
+    requested_ttl_seconds: int | None
 
 
 class ResourceRepository(ABC):
@@ -68,6 +69,7 @@ class ResourceRepository(ABC):
         operation_id: UUID,
         route: str,
         key: IdempotencyKey,
+        requested_ttl_seconds: int,
     ) -> None: ...
 
     @abstractmethod

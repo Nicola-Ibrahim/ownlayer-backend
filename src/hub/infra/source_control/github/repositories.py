@@ -8,8 +8,8 @@ from uuid import UUID
 
 from hub.application.interfaces.source_control import (
     MAX_SOURCE_IMPORT_CONTENT_BYTES,
-    GitHubAuthorizationProvider,
     GitHubInstallation,
+    GitHubInstallationProvider,
     GitHubRepository,
     SourceArchiveContent,
 )
@@ -21,7 +21,7 @@ _REPOSITORY_PATH = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 
 
 class GitHubRepositories:
-    def __init__(self, client: GitHubClient, authorization: GitHubAuthorizationProvider) -> None:
+    def __init__(self, client: GitHubClient, authorization: GitHubInstallationProvider) -> None:
         self.client = client
         self._authorization = authorization
 
@@ -126,17 +126,61 @@ class GitHubRepositories:
         name: str,
         description: str | None,
     ) -> GitHubRepository:
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", account) or not re.fullmatch(
+            r"[A-Za-z0-9_.-]{1,100}", name
+        ):
             raise HubApplicationError(
                 "repository_name_invalid", "ConnectedRepository name is invalid", kind="invalid"
             )
-        data = await self.client.request(
-            credential,
-            "POST",
-            await self._repository_creation_path(credential, account),
-            json={"name": name, "private": True, "description": description or ""},
-            expected={201},
+        expected_slug = f"{account}/{name}".casefold()
+        path = await self._repository_creation_path(credential, account)
+        existing = next(
+            (
+                repository
+                for repository in await self.list_repositories(credential)
+                if repository.slug.casefold() == expected_slug
+            ),
+            None,
         )
+        if existing is not None:
+            if not existing.private:
+                raise HubApplicationError(
+                    "repository_name_conflict",
+                    "A public repository already uses this name. "
+                    "Hub will not change its visibility.",
+                    kind="conflict",
+                )
+            return existing
+
+        try:
+            data = await self.client.request(
+                credential,
+                "POST",
+                path,
+                json={"name": name, "private": True, "description": description or ""},
+                expected={201},
+            )
+        except HubApplicationError as error:
+            if error.code not in {"provider_unavailable", "provider_request_invalid"}:
+                raise
+            existing = next(
+                (
+                    repository
+                    for repository in await self.list_repositories(credential)
+                    if repository.slug.casefold() == expected_slug
+                ),
+                None,
+            )
+            if existing is None:
+                raise
+            if not existing.private:
+                raise HubApplicationError(
+                    "repository_name_conflict",
+                    "A public repository already uses this name. "
+                    "Hub will not change its visibility.",
+                    kind="conflict",
+                ) from error
+            return existing
         if not isinstance(data, dict):
             raise self.client.invalid_response()
         repository_id = data.get("id")
@@ -150,6 +194,7 @@ class GitHubRepositories:
             or repository_id < 1
             or not isinstance(slug, str)
             or not _REPOSITORY_PATH.fullmatch(slug)
+            or slug.casefold() != expected_slug
             or not isinstance(web_url, str)
             or not isinstance(default_branch, str)
             or not default_branch

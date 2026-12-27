@@ -1,17 +1,13 @@
-from datetime import datetime
-from typing import ClassVar
-from uuid import UUID
+"""Resolve validated GitHub connection and account access for application use cases."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from uuid import UUID
 
 from hub.application.interfaces.source_control import (
     GitHubInstallation,
     SourceControlConnectionRepository,
-    SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.source_control.connection import SourceControlConnection
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 async def get_github_connection_access(
@@ -45,48 +41,3 @@ def get_github_authorizing_user(connection: SourceControlConnection) -> tuple[in
             kind="unavailable",
         )
     return connection.github_user_id, connection.github_user_login
-
-
-class SourceControlConnectionDetails(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-
-    id: UUID
-    project_id: UUID
-    provider: str
-    account: str
-    connected_by: UUID
-    connected_at: datetime
-    connected: bool
-
-
-class ListSourceControlConnectionsResult(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-
-    items: tuple[SourceControlConnectionDetails, ...]
-    has_more: bool
-
-
-class ListSourceControlConnectionsQuery(BaseModel, Query[ListSourceControlConnectionsResult]):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
-        action="source_control.connections.list", resource="repository"
-    )
-
-    project_id: UUID
-    after: tuple[datetime, UUID] | None = None
-    limit: int = Field(default=50, ge=1, le=100)
-
-
-@query_handler(ListSourceControlConnectionsQuery)
-class ListSourceControlConnectionsHandler:
-    def __init__(self, repository: SourceControlQueries) -> None:
-        self.repository = repository
-
-    async def execute(
-        self, query: ListSourceControlConnectionsQuery
-    ) -> ListSourceControlConnectionsResult:
-        return await self.repository.list_source_control_connections(
-            project_id=query.project_id,
-            after=query.after,
-            limit=query.limit,
-        )

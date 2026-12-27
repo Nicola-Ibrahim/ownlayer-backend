@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
-from hub.application.source_control.connections.disconnect import (
+from hub.application.source_control.connections.disconnect_github import (
     DisconnectGitHubCommand,
     DisconnectGitHubHandler,
 )

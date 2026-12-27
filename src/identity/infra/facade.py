@@ -5,6 +5,7 @@ from uuid import UUID
 
 from dishka import AsyncContainer
 
+from identity.application.authentication.login import LoginCommand, LoginRejectedOutcome
 from identity.application.authentication.session_validation import (
     authenticate_session,
     resolve_signed_principal,
@@ -114,7 +115,11 @@ class IdentityFacade(IdentityFacadeContract):
                 csrf_required=False,
                 lock_session=True,
             )
-            return await self._dispatch(RecoverCsrfCommand(), credentials=recovery_credentials)
+            result = await self._dispatch(RecoverCsrfCommand(), credentials=recovery_credentials)
+            return result.on_match(
+                lambda value: Result.ok(value.token),
+                lambda failure: Result.fail(failure.error, details=failure.details),
+            )
         except _EXPECTED_ERRORS as error:
             return Result.fail(error)
 
@@ -150,7 +155,14 @@ class IdentityFacade(IdentityFacadeContract):
             if mode == "internal":
                 raise AuthorizationDenied()
             if mode == "public":
-                return await dispatch_registered(self._container, self._registry, operation)
+                result: Result[ResultT] = await dispatch_registered(
+                    self._container, self._registry, operation
+                )
+                if isinstance(operation, LoginCommand) and isinstance(
+                    result.value, LoginRejectedOutcome
+                ):
+                    return Result.fail(SessionAuthenticationRejected())
+                return result
             if mode != "protected":
                 raise AuthorizationDenied()
 
@@ -192,6 +204,10 @@ class IdentityFacade(IdentityFacadeContract):
                 authorize_action,
                 context={AuthenticatedPrincipal: principal},
             )
+        except DatabaseUnavailable as error:
+            unavailable = IdentityServiceUnavailable()
+            unavailable.__cause__ = error
+            return Result.fail(unavailable)
         except _EXPECTED_ERRORS as error:
             return Result.fail(error)
 
@@ -202,7 +218,10 @@ class IdentityFacade(IdentityFacadeContract):
             async def lookup(action: AsyncContainer) -> UUID | None:
                 sessions = await action.get(SessionRepository)
                 hasher = await action.get(TokenHasher)
-                return await sessions.session_id_for_token(hasher.digest(legacy_token), user_id)
+                return cast(
+                    UUID | None,
+                    await sessions.session_id_for_token(hasher.digest(legacy_token), user_id),
+                )
 
             return await execute_in_action(self._container, lookup)
 

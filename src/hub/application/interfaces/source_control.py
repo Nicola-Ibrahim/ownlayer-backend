@@ -16,7 +16,7 @@ from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.repository_access import RepositoryAccess
 
 if TYPE_CHECKING:
-    from hub.application.source_control.connections.queries import (
+    from hub.application.source_control.connections.list_source_control_connections import (
         ListSourceControlConnectionsResult,
     )
     from hub.application.source_control.repositories.queries import (
@@ -312,13 +312,17 @@ class SourceControlQueries(ABC):
     ) -> ListRepositoryMembersResult | None: ...
 
 
-class GitHubAuthorizationProvider(Protocol):
+class GitHubInstallationProvider(Protocol):
     async def verify_installation(self, installation_id: int) -> GitHubInstallationAccount: ...
 
+
+class GitHubOAuthProvider(Protocol):
     async def verify_authorized_installation(
         self, *, code: str, verifier: str, installation_id: int
     ) -> GitHubAuthorizedUser | None: ...
 
+
+class GitHubRepositoryAuthorizationProvider(Protocol):
     async def has_repository_write_access(
         self,
         installation: GitHubInstallation,
@@ -382,7 +386,7 @@ class GitHubSourceProvider(Protocol):
     ) -> GitHubSourceArchive: ...
 
 
-class GitHubDeliveryProvider(Protocol):
+class GitHubRepositoryReader(Protocol):
     async def list_branches(
         self,
         credential: GitHubInstallation,
@@ -410,6 +414,8 @@ class GitHubDeliveryProvider(Protocol):
         self, credential: GitHubInstallation, repository: str, number: int
     ) -> GitHubPullRequestReviewStatus: ...
 
+
+class GitHubWorkflowReader(Protocol):
     async def list_workflows(
         self,
         credential: GitHubInstallation,
@@ -437,6 +443,8 @@ class GitHubDeliveryProvider(Protocol):
         self, credential: GitHubInstallation, repository: str, run_id: str
     ) -> tuple[tuple[str, str], ...]: ...
 
+
+class GitHubWorkflowExecutor(Protocol):
     async def trigger_workflow(
         self,
         credential: GitHubInstallation,
@@ -450,6 +458,8 @@ class GitHubDeliveryProvider(Protocol):
         self, credential: GitHubInstallation, repository: str, run_id: str
     ) -> None: ...
 
+
+class GitHubDeploymentEnvironmentProvider(Protocol):
     async def configure_deployment_environment(
         self,
         credential: GitHubInstallation,
@@ -465,6 +475,8 @@ class GitHubDeliveryProvider(Protocol):
         secret_name: str,
     ) -> None: ...
 
+
+class GitHubDeploymentReader(Protocol):
     async def list_deployments(
         self,
         credential: GitHubInstallation,
@@ -477,6 +489,12 @@ class GitHubDeliveryProvider(Protocol):
     async def get_deployment(
         self, credential: GitHubInstallation, repository: str, deployment_id: str
     ) -> GitHubDeployment: ...
+
+
+class GitHubCustomerWorkflowProvider(
+    GitHubWorkflowExecutor, GitHubWorkflowReader, GitHubDeploymentReader, Protocol
+):
+    """Provider surface used by the customer workflow worker adapters."""
 
 
 if TYPE_CHECKING:

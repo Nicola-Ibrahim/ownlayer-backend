@@ -8,17 +8,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
-    GitHubAuthorizationProvider,
-    GitHubDeliveryProvider,
     GitHubInstallation,
     GitHubRepository,
+    GitHubRepositoryAuthorizationProvider,
     GitHubRepositoryProvider,
+    GitHubRepositoryReader,
     RepositoryProviderAccess,
     SourceControlConnectionRepository,
     SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.connections.queries import (
+from hub.application.source_control.connections.connection_access import (
     get_github_authorizing_user,
     get_github_connection_access,
 )
@@ -99,7 +99,7 @@ class ListAvailableRepositoriesHandler:
         connections: SourceControlConnectionRepository,
         repositories: ConnectedRepositoryRepository,
         github_repositories: GitHubRepositoryProvider,
-        github_authorization: GitHubAuthorizationProvider,
+        github_authorization: GitHubRepositoryAuthorizationProvider,
     ) -> None:
         self.connections = connections
         self.repositories = repositories
@@ -118,6 +118,7 @@ class ListAvailableRepositoriesHandler:
         )
         github_repositories = self.github_repositories
         github_authorization = self.github_authorization
+        result_mapper = self._result
 
         async def invoke() -> ListAvailableRepositoriesResult:
             available: list[AvailableRepositoryResult] = []
@@ -154,7 +155,7 @@ class ListAvailableRepositoriesHandler:
                         batch, permissions, strict=True
                     ):
                         if has_write_access:
-                            available.append(self._result(repository))
+                            available.append(result_mapper(repository))
                             if len(available) > query.limit:
                                 next_offset = repository_offset
                                 break
@@ -332,7 +333,7 @@ class ListBranchesQuery(BaseModel, Query[ListBranchesResult]):
 
 @query_handler(ListBranchesQuery, staged=True)
 class ListBranchesHandler:
-    def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
+    def __init__(self, integrations: SourceControlQueries, github: GitHubRepositoryReader) -> None:
         self.integrations, self.github = integrations, github
 
     async def prepare(self, query: ListBranchesQuery) -> DeferredExecution[ListBranchesResult]:

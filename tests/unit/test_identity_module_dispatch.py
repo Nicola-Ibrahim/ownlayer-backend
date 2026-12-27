@@ -2,29 +2,33 @@
 
 import asyncio
 import importlib
+from typing import get_args, get_type_hints
 from uuid import uuid4
 
 import pytest
 from dishka import Scope
 from handler_registries import IDENTITY_HANDLERS
+from pydantic import BaseModel
 
 from api.composition import make_api_container
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
 from identity.application import __name__ as identity_application_package
-from identity.application.authentication.login import LoginCommand
+from identity.application.authentication.login import LoginCommand, LoginRejectedOutcome
 from identity.application.profile.get_profile import GetProfileHandler, GetProfileQuery
 from identity.application.sessions.list_sessions import ListSessionsQuery
+from identity.application.sessions.recover_csrf import RecoverCsrfResult
 from identity.application.sessions.revoke_session import RevokeSessionCommand
 from identity.application.users.create_user import CreateUserCommand
 from identity.contracts import AuthenticatedPrincipal, IdentityServiceUnavailable
 from identity.infra.facade import IdentityFacade
-from shared.authorization.credentials import RequestCredentials
+from shared.authorization.credentials import RequestCredentials, SessionCredentials
 from shared.authorization.dispatch import authorization_action_for
 from shared.authorization.interfaces import AuthorizationDenied
 from shared.db.errors import DatabaseUnavailable
 from shared.db.settings import DatabaseSettings
 from shared.mediator import HandlerDiscovery, Query
+from shared.result import Result
 
 
 def test_identity_discovery_contains_only_business_cqrs_types() -> None:
@@ -47,6 +51,16 @@ def test_identity_discovery_contains_only_business_cqrs_types() -> None:
     assert not any(
         "AuthenticateSession" in command_or_query.__name__ for command_or_query in cqrs_types
     )
+
+
+def test_every_identity_handler_returns_only_pydantic_models() -> None:
+    for registration in IDENTITY_HANDLERS.handlers.values():
+        return_type = get_type_hints(registration.handler_type.execute)["return"]
+        return_types = get_args(return_type) or (return_type,)
+        assert all(
+            isinstance(value_type, type) and issubclass(value_type, BaseModel)
+            for value_type in return_types
+        ), registration.handler_type.__qualname__
 
 
 def test_business_action_ids_and_public_classification_are_explicit() -> None:
@@ -104,6 +118,46 @@ def test_identity_authentication_keeps_invalid_session_as_authentication_failure
 
     assert result.is_fail
     assert isinstance(result.failure.error, SessionAuthenticationRejected)
+
+
+def test_committed_rejected_login_outcome_maps_to_authentication_failure(monkeypatch) -> None:
+    import identity.infra.facade as facade_module
+    from identity.domain.errors import SessionAuthenticationRejected
+    from shared.result import Result
+
+    facade = IdentityFacade(object(), RequestCredentials(), IDENTITY_HANDLERS)
+
+    async def committed_rejection(*_args, **_kwargs):
+        return Result.ok(LoginRejectedOutcome())
+
+    monkeypatch.setattr(facade_module, "dispatch_registered", committed_rejection)
+    result = asyncio.run(facade.execute(LoginCommand(username="alice", password="wrong")))
+
+    assert result.is_fail
+    assert isinstance(result.failure.error, SessionAuthenticationRejected)
+
+
+def test_csrf_pydantic_result_keeps_facade_string_contract(monkeypatch) -> None:
+    import identity.infra.facade as facade_module
+
+    facade = IdentityFacade(
+        object(),
+        RequestCredentials(identity=SessionCredentials("signed-session-token")),
+        IDENTITY_HANDLERS,
+    )
+
+    async def resolve_principal(_token):
+        return AuthenticatedPrincipal(uuid4(), uuid4())
+
+    async def dispatch(*_args, **_kwargs):
+        return Result.ok(RecoverCsrfResult(token="rotated-csrf-token"))
+
+    monkeypatch.setattr(facade, "_resolve_principal", resolve_principal)
+    monkeypatch.setattr(facade_module, "dispatch_registered", dispatch)
+    result = asyncio.run(facade.recover_csrf())
+
+    assert result.is_ok
+    assert result.value == "rotated-csrf-token"
 
 
 def test_authenticated_principal_is_action_context_and_does_not_leak_between_actions():

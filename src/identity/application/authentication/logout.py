@@ -36,7 +36,7 @@ class LogoutHandler:
     async def execute(self, command: LogoutCommand) -> LogoutResult:
         now = datetime.now(UTC)
         await revoke_session(
-            self.sessions,
+            sessions=self.sessions,
             user_id=self.principal.user_id,
             session_id=self.principal.session_id,
             at=now,

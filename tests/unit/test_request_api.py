@@ -34,6 +34,10 @@ from hub.application.projects.update_environment_policy import (
     EnvironmentPolicyUpdated,
     UpdateEnvironmentPolicyCommand,
 )
+from hub.application.resources.get_database_connection import (
+    DatabaseConnection,
+    GetDatabaseConnectionQuery,
+)
 from hub.application.resources.get_resource import (
     GetResourceQuery,
     GetResourceResult,
@@ -48,10 +52,6 @@ from hub.application.resources.get_virtual_machine_endpoint import (
     VirtualMachineEndpointResult,
 )
 from hub.application.resources.list_resources import ListResourcesQuery, ListResourcesResult
-from hub.application.resources.read_connection import (
-    DatabaseConnection,
-    GetDatabaseConnectionQuery,
-)
 from hub.application.resources.request_resource import (  # noqa: E501
     AcceptedResourceRequest,
     RequestResourceCommand,

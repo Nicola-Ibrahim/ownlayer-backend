@@ -60,9 +60,9 @@ def test_dispatch_resolves_only_selected_handler_and_rejects_unknown() -> None:
     async def run() -> None:
         assert await module.execute(ChangeNameCommand()) == "changed"
         assert selected == [ChangeNameHandler]
-        assert await module.query(ReadNameQuery()) == "read"
+        assert await module.execute(ReadNameQuery()) == "read"
         assert selected == [ChangeNameHandler, ReadNameHandler]
-        with pytest.raises(UnsupportedCommandOrQuery, match="Unsupported command"):
+        with pytest.raises(UnsupportedCommandOrQuery, match="Unsupported command or query"):
             await Mediator(HandlerRegistry(), resolve).execute(ChangeNameCommand())
 
     asyncio.run(run())
@@ -83,7 +83,7 @@ def test_registry_also_supplies_dishka_handler_bindings() -> None:
         try:
             mediator = Mediator(registry, container.get)
             assert await mediator.execute(ChangeNameCommand()) == "changed"
-            assert await mediator.query(ReadNameQuery()) == "read"
+            assert await mediator.execute(ReadNameQuery()) == "read"
         finally:
             await container.close()
 

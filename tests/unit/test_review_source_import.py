@@ -52,7 +52,7 @@ def test_source_import_review_is_scoped_and_never_returns_file_contents():
 
     handler = ReviewSourceImportHandler(integrations, inspector)
     external_call = asyncio.run(handler.prepare(query))
-    result = asyncio.run(external_call.execute())
+    result = asyncio.run(external_call())
 
     integrations.get_source_control_connection.assert_awaited_once_with(
         project_id=project_id, connector_id=connector_id

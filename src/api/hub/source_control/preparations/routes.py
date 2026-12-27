@@ -19,13 +19,13 @@ from api.hub.source_control.preparations.schemas import (
 )
 from hub.application.interfaces.source_control import MAX_SOURCE_ARCHIVE_BYTES
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.source.import_source import (
-    PublishSourceImportCommand,
-    PublishSourceImportResult,
-)
 from hub.application.source_control.source.preparation import (
     GetSourcePreparationQuery,
     RequestSourcePreparationCommand,
+)
+from hub.application.source_control.source.publish_source_import import (
+    PublishSourceImportCommand,
+    PublishSourceImportResult,
 )
 from hub.application.source_control.source.review_import import (
     ReviewSourceImportQuery,

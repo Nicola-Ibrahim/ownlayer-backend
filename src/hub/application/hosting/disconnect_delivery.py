@@ -11,7 +11,7 @@ from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
-    GitHubDeliveryProvider,
+    GitHubDeploymentEnvironmentProvider,
     GitHubInstallation,
     SourceControlQueries,
 )
@@ -71,7 +71,7 @@ class DisconnectDeliveryHandler:
         services: ServiceRepository,
         integrations: ConnectedRepositoryRepository,
         source_control_queries: SourceControlQueries,
-        github: GitHubDeliveryProvider,
+        github: GitHubDeploymentEnvironmentProvider,
     ) -> None:
         self._projects = projects
         self._onboardings = onboardings
@@ -95,11 +95,13 @@ class DisconnectDeliveryHandler:
 
             return no_op
 
-        async def revoke() -> DisconnectDeliveryResult:
+        github = self._github
+
+        async def remove_managed_secrets() -> DisconnectDeliveryResult:
             assert prepared.slug is not None and prepared.credential is not None
             for environment in ("development", "production"):
                 for secret_name in _MANAGED_SECRET_NAMES:
-                    await self._github.delete_deployment_environment_secret(
+                    await github.delete_deployment_environment_secret(
                         prepared.credential, prepared.slug, environment, secret_name
                     )
             return _result(
@@ -108,7 +110,7 @@ class DisconnectDeliveryHandler:
                 onboarding_revision=prepared.onboarding_revision,
             )
 
-        return revoke
+        return remove_managed_secrets
 
     async def persist(
         self,

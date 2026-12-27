@@ -18,16 +18,20 @@ from api.hub.organizations.schemas import (
     OrganizationProjectBody,
     TransferOrganizationOwnershipBody,
 )
+from hub.application.organizations.accept_organization_invitation import (
+    AcceptOrganizationInvitationCommand,
+    AcceptOrganizationInvitationResult,
+)
 from hub.application.organizations.create_organization import (
     CreateOrganizationCommand,
     CreateOrganizationResult,
 )
-from hub.application.organizations.invitations import (
-    AcceptOrganizationInvitationCommand,
-    AcceptOrganizationInvitationResult,
+from hub.application.organizations.invite_organization_member import (
     InviteOrganizationMemberCommand,
-    ListMyOrganizationInvitationsQuery,
     OrganizationInvitationResult,
+)
+from hub.application.organizations.list_my_organization_invitations import (
+    ListMyOrganizationInvitationsQuery,
 )
 from hub.application.organizations.list_organization_members import (
     ListOrganizationMembersQuery,

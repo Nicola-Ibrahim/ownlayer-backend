@@ -38,5 +38,5 @@ class ActivateUserHandler:
         if activated == user:
             return ActivateUserResult()
         await self.users.save(activated)
-        await self.users.invalidate_password_setups(user.id, datetime.now(UTC))
+        await self.users.invalidate_password_setups(user_id=user.id, now=datetime.now(UTC))
         return ActivateUserResult()

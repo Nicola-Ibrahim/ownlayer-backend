@@ -9,13 +9,10 @@ from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
 from api.core.pagination import PageCursor, PageLimit, decode_cursor, encode_cursor
 from api.hub.services.schemas import ServiceBody, ServicePage
-from hub.application.services.create_service import (
-    CreateServiceCommand,
-    ServiceResult,
-)
-from hub.application.services.get_service import GetServiceQuery
+from hub.application.services.create_service import CreateServiceCommand, ServiceResult
+from hub.application.services.get_service import GetServiceQuery, GetServiceResult
 from hub.application.services.list_services import ListServicesQuery
-from hub.application.services.update_service import UpdateServiceCommand
+from hub.application.services.update_service import UpdateServiceCommand, UpdateServiceResult
 from hub.contracts import HubFacade
 
 router = APIRouter(tags=["services"])
@@ -55,7 +52,7 @@ async def update_service(
     body: ServiceBody,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> ServiceResult:
+) -> UpdateServiceResult:
     command = UpdateServiceCommand(
         project_id=project_id,
         service_id=service_id,
@@ -89,7 +86,7 @@ async def list_services(
     )
     return result.on_match(
         lambda value: ServicePage(
-            items=list(value.items),
+            items=[ServiceResult.model_validate(item) for item in value.items],
             next_cursor=(
                 encode_cursor(str(value.items[-1].service_id))
                 if value.has_more and value.items
@@ -111,6 +108,6 @@ async def get_service(
     service_id: UUID,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> ServiceResult:
+) -> GetServiceResult:
     result = await module.query(GetServiceQuery(project_id=project_id, service_id=service_id))
     return result.on_match(lambda value: value, raise_application_error)

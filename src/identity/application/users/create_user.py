@@ -34,15 +34,15 @@ class CreateUserCommand(BaseModel, Command[UserCreated]):
 @command_handler(CreateUserCommand)
 class CreateUserHandler:
     def __init__(self, users: UserRepository, passwords: PasswordHasher) -> None:
-        self.users = users
-        self.passwords = passwords
+        self._users = users
+        self._passwords = passwords
 
     async def execute(self, command: CreateUserCommand) -> UserCreated:
         username = Username(command.username)
         password = NewPassword(command.password)
         now = datetime.now(UTC)
-        user = User.register(uuid4(), username, now)
-        encoded = await asyncio.to_thread(self.passwords.hash, password.value)
+        user = User.register(user_id=uuid4(), username=username, now=now)
+        encoded = await asyncio.to_thread(self._passwords.hash, password=password.value)
 
-        user_id = await self.users.add(user, encoded)
+        user_id = await self._users.add(user=user, password_hash=encoded)
         return UserCreated(user_id=user_id, username=user.username.value)

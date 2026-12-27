@@ -18,7 +18,7 @@ from hub.application.environments.delete_instance import (
 from hub.application.environments.process_preview_deployment import (
     ProcessPreviewDeploymentHandler,
 )
-from hub.application.environments.request_preview import (
+from hub.application.environments.request_preview_environment import (
     PreviewDeploymentInput,
     RequestPreviewEnvironmentCommand,
     RequestPreviewEnvironmentHandler,
@@ -315,7 +315,8 @@ class PreviewScenario:
             status="succeeded",
         )
 
-    async def execute(self, command):
+    async def execute(self, command, *, actor_id):
+        assert actor_id == self.user_id
         return await self.request_database(command)
 
     async def claim_candidate(self, *, build_id, generation):
@@ -496,7 +497,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         environments=scenario,
         builds=scenario,
         outbox=scenario,
-        database_requests=scenario,
+        resource_request=scenario,
         catalog=scenario.catalog,
         principal=principal,
     )
@@ -519,10 +520,11 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     )
 
     external_call = asyncio.run(request_preview.prepare(command))
-    source = asyncio.run(external_call.invoke())
-    accepted = asyncio.run(request_preview.persist(command, source))
+    source = asyncio.run(external_call())
+    accepted = asyncio.run(request_preview.persist(command, source)).value
     assert accepted.source_commit_sha == COMMIT
     assert scenario.build_scheduled
+    assert scenario.build_scheduled[0][0] == accepted.build_id
     assert scenario.environment is not None
     assert scenario.resource is not None
     assert scenario.resource.project_id == scenario.environment.project_id
@@ -645,7 +647,7 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
         environments=scenario,
         builds=scenario,
         outbox=scenario,
-        database_requests=scenario,
+        resource_request=scenario,
         catalog=scenario.catalog,
         principal=AuthenticatedPrincipal(scenario.user_id, scenario.session_id),
     )
@@ -657,8 +659,8 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
         build_target_id=scenario.build_target.id,
     )
     external_call = asyncio.run(request_preview.prepare(command))
-    source = asyncio.run(external_call.invoke())
-    accepted = asyncio.run(request_preview.persist(command, source))
+    source = asyncio.run(external_call())
+    accepted = asyncio.run(request_preview.persist(command, source)).value
 
     assert scenario.environment is not None
     assert scenario.environment.deployment_specification is None

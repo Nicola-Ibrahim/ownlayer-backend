@@ -4,7 +4,6 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import ClassVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -17,7 +16,6 @@ from hub.domain.resources.target import (
     InfrastructureTargetUnavailable,
     TargetCapability,
 )
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 _CATALOG_ID = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}\Z")
 _DATABASE_VERSION = re.compile(r"[0-9]{1,3}(?:\.[0-9]{1,3})?\Z")
@@ -290,26 +288,3 @@ class ApprovedResourceCatalog:
                 kind="unavailable",
             )
         return target
-
-
-class ListCatalogQuery(BaseModel, Query[CatalogResult]):
-    authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
-        action="resources.catalog.list", resource="catalog"
-    )
-
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-
-    project_id: UUID
-
-
-@query_handler(ListCatalogQuery)
-class ListCatalogHandler:
-    def __init__(self, catalog: ApprovedResourceCatalog) -> None:
-        self.catalog = catalog
-
-    async def execute(self, query: ListCatalogQuery) -> CatalogResult:
-        return CatalogResult(
-            project_id=query.project_id,
-            templates=self.catalog.options,
-            virtual_machines=self.catalog.virtual_machines,
-        )

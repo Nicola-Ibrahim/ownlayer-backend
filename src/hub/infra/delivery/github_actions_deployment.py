@@ -11,7 +11,7 @@ from hub.application.interfaces.delivery import (
     ExternalDeploymentProviderFailure,
 )
 from hub.application.interfaces.source_control import (
-    GitHubDeliveryProvider,
+    GitHubCustomerWorkflowProvider,
     GitHubInstallation,
 )
 from hub.application.shared.errors import HubApplicationError
@@ -50,7 +50,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
-        github: GitHubDeliveryProvider,
+        github: GitHubCustomerWorkflowProvider,
     ) -> None:
         self._sessions = sessions
         self._github = github

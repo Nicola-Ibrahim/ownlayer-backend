@@ -35,8 +35,8 @@ from shared.mediator import HandlerRegistry
 class IdentityModule(Provider):
     """Register Identity services and decorated application handlers.
 
-    Identity handlers and repositories resolve in the enclosing ACTION
-    transaction provided by ``shared.db``.
+    Handlers and repositories resolve in the ACTION transaction from
+    ``shared.db``.
     """
 
     def __init__(self, registry: HandlerRegistry) -> None:

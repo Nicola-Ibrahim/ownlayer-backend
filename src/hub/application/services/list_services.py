@@ -1,20 +1,38 @@
 """List services visible through project and repository authorization."""
 
+from datetime import datetime
 from typing import ClassVar, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.services import ServiceRepository
-from hub.application.services.create_service import ServiceResult, _result
+from hub.domain.delivery.specification import DeploymentSpecification
 from hub.domain.services.active_release import ActiveServiceRelease
 from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
+class ListedServiceReleaseResult(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    environment_id: UUID
+    deployment_id: UUID
+    activated_at: datetime
+
+
+class ListedServiceResult(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    service_id: UUID
+    project_id: UUID
+    source_repository_id: UUID
+    configuration_revision: int
+    specification: DeploymentSpecification
+    active_releases: tuple[ListedServiceReleaseResult, ...] = ()
+
+
 class ListServicesResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    items: tuple[ServiceResult, ...]
+    items: tuple[ListedServiceResult, ...]
     has_more: bool
 
 
@@ -54,7 +72,22 @@ class ListServicesHandler:
             by_service.setdefault(release.service_id, []).append(release)
         return ListServicesResult(
             items=tuple(
-                _result(service, tuple(by_service.get(service.id, ()))) for service in services
+                ListedServiceResult(
+                    service_id=service.id,
+                    project_id=service.project_id,
+                    source_repository_id=service.source_repository_id,
+                    configuration_revision=service.configuration_revision,
+                    specification=service.specification,
+                    active_releases=tuple(
+                        ListedServiceReleaseResult(
+                            environment_id=release.environment_id,
+                            deployment_id=release.deployment_id,
+                            activated_at=release.activated_at,
+                        )
+                        for release in by_service.get(service.id, ())
+                    ),
+                )
+                for service in services
             ),
             has_more=has_more,
         )

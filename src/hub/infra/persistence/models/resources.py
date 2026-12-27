@@ -145,6 +145,7 @@ class IdempotencyRecord(Base):
     key: Mapped[str] = mapped_column(String(128))
     resource_id: Mapped[UUID] = mapped_column(ForeignKey("resources.id"))
     operation_id: Mapped[UUID] = mapped_column(ForeignKey("operations.id"))
+    requested_ttl_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 

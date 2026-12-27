@@ -12,7 +12,7 @@ from hub.application.interfaces.provisioning import (
 from hub.application.interfaces.resources import (
     ResourceConnectionSecret,
 )
-from hub.application.resources.read_connection import (
+from hub.application.resources.get_database_connection import (
     GetDatabaseConnectionHandler,
     GetDatabaseConnectionQuery,
 )

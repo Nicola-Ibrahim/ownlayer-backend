@@ -7,12 +7,11 @@ from uuid import UUID
 
 from hub.application.resources.catalog import (
     ApprovedResourceCatalog,
-    ListCatalogHandler,
-    ListCatalogQuery,
     PostgresOption,
     ResourceSize,
     VirtualMachineOption,
 )
+from hub.application.resources.list_catalog import ListCatalogHandler, ListCatalogQuery
 from hub.domain.resources.capacity import Capacity
 from hub.domain.resources.target import (
     InfrastructureProvider,

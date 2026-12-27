@@ -46,9 +46,9 @@ class ListSessionsHandler:
 
     async def execute(self, query: ListSessionsQuery) -> ListSessionsResult:
         sessions = await self.repository.list_sessions(
-            self.principal.user_id,
-            self.principal.session_id,
-            datetime.now(UTC),
+            user_id=self.principal.user_id,
+            current_session_id=self.principal.session_id,
+            now=datetime.now(UTC),
             limit=query.limit,
             before=query.before,
             current=query.current,

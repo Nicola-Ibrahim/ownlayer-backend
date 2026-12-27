@@ -20,8 +20,10 @@ from hub.infra.persistence.resource_request_authority import project_roles_for_o
 from identity.application.authentication.login import LoginCommand
 from identity.application.profile.get_profile import GetProfileQuery
 from identity.application.profile.update_profile import UpdateProfileCommand
+from identity.application.users.accept_beta_invitation import AcceptBetaInvitationCommand
+from identity.application.users.complete_password_setup import CompletePasswordSetupCommand
 from identity.contracts import AuthenticatedPrincipal, IdentityFacade
-from identity.domain.errors import SessionAuthenticationRejected
+from identity.domain.errors import IdentityValidationError, SessionAuthenticationRejected
 from identity.domain.session.session import Session as BrowserSession
 from identity.domain.user.user import User
 from identity.domain.user.username import Username
@@ -30,7 +32,7 @@ from identity.infra.authority import (
     SQLAlchemyIdentityUserDirectory,
 )
 from identity.infra.persistence.models.session import SessionRow
-from identity.infra.persistence.models.user import PasswordSetupRow, UserRow
+from identity.infra.persistence.models.user import BetaInvitationRow, PasswordSetupRow, UserRow
 from identity.infra.persistence.repositories.sessions import SQLAlchemySessionRepository
 from identity.infra.persistence.repositories.users import SQLAlchemyUserRepository
 from identity.infra.security.opaque_secrets import PepperedTokenHasher
@@ -38,6 +40,97 @@ from shared.authorization.credentials import RequestCredentials, SessionCredenti
 from shared.db.settings import DatabaseSettings
 
 pytestmark = pytest.mark.postgres
+
+
+def test_invitation_and_password_setup_consumption_are_concurrency_safe(postgres_engine):
+    backend_settings = BackendSettings(token_pepper=PEPPER)
+    database_settings = DatabaseSettings(
+        database_url="postgresql+psycopg://localhost/devops_hub_test"
+    )
+    api_settings = APISettings(allowed_origins=(ORIGIN,), cookie_secure=False)
+    database = async_engine_for(postgres_engine)
+    container = make_api_container(
+        backend_settings, database_settings, api_settings=api_settings, engine=database
+    )
+    token_hasher = PepperedTokenHasher(PEPPER)
+    invitation_secret = "one-time-beta-invitation-secret-123456"
+    invitation_digest = token_hasher.digest(invitation_secret)
+    invitation_username = f"invited-{uuid4().hex}"
+    now = datetime.now(UTC)
+    with Session(postgres_engine) as session, session.begin():
+        session.add(
+            BetaInvitationRow(
+                id=uuid4(),
+                username=invitation_username,
+                token_digest=invitation_digest,
+                created_at=now,
+                expires_at=now + timedelta(hours=1),
+            )
+        )
+
+    async def execute_concurrently(command):
+        async def execute_once():
+            async with container() as scope:
+                identity = await scope.get(IdentityFacade)
+                return await identity.execute(command)
+
+        return await asyncio.gather(execute_once(), execute_once())
+
+    async def exercise() -> None:
+        try:
+            invitation_results = await execute_concurrently(
+                AcceptBetaInvitationCommand(
+                    secret=invitation_secret,
+                    password="Strong-invitation-password-123",
+                )
+            )
+            invitation_successes = [result for result in invitation_results if result.is_ok]
+            invitation_failures = [result for result in invitation_results if result.is_fail]
+            assert len(invitation_successes) == 1
+            assert len(invitation_failures) == 1
+            assert isinstance(invitation_failures[0].failure.error, IdentityValidationError)
+
+            created_user_id = invitation_successes[0].value.user_id
+            setup_secret = "one-time-password-setup-secret-12345"
+            setup_digest = token_hasher.digest(setup_secret)
+            setup_now = datetime.now(UTC)
+            with Session(postgres_engine) as session, session.begin():
+                session.add(
+                    PasswordSetupRow(
+                        id=uuid4(),
+                        user_id=created_user_id,
+                        digest=setup_digest,
+                        created_at=setup_now,
+                        expires_at=setup_now + timedelta(hours=1),
+                        consumed_at=None,
+                        invalidated_at=None,
+                    )
+                )
+
+            setup_results = await execute_concurrently(
+                CompletePasswordSetupCommand(
+                    secret=setup_secret,
+                    new_password="Strong-setup-password-456",
+                )
+            )
+            setup_successes = [result for result in setup_results if result.is_ok]
+            setup_failures = [result for result in setup_results if result.is_fail]
+            assert len(setup_successes) == 1
+            assert len(setup_failures) == 1
+            assert isinstance(setup_failures[0].failure.error, IdentityValidationError)
+
+            with Session(postgres_engine) as session:
+                user = session.get(UserRow, created_user_id)
+                setup = session.scalar(
+                    select(PasswordSetupRow).where(PasswordSetupRow.digest == setup_digest)
+                )
+                assert user is not None and user.security_version == 2
+                assert setup is not None and setup.consumed_at is not None
+        finally:
+            await container.close()
+            await database.dispose()
+
+    asyncio.run(exercise())
 
 
 def test_profile_is_user_owned_and_csrf_failure_rolls_back(

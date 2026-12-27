@@ -24,7 +24,7 @@ from api.settings.config import BrowserCookiePolicy
 from identity.application.authentication.login import LoginCommand
 from identity.application.authentication.logout import LogoutCommand
 from identity.application.sessions.revoke_all_sessions import RevokeAllSessionsCommand
-from identity.application.users.beta_invitations import (
+from identity.application.users.accept_beta_invitation import (
     AcceptBetaInvitationCommand,
     AcceptBetaInvitationResult,
 )

@@ -12,9 +12,8 @@ from hub.application.projects.update_environment_policy import UpdateEnvironment
 from hub.application.projects.update_project import UpdateProjectCommand
 from hub.application.resources.catalog import (
     ApprovedResourceCatalog,
-    ListCatalogHandler,
-    ListCatalogQuery,
 )
+from hub.application.resources.list_catalog import ListCatalogHandler, ListCatalogQuery
 from shared.authorization.dispatch import authorization_action_for
 
 

@@ -390,9 +390,12 @@ from pathlib import Path
 from uuid import uuid4
 from api.composition import make_api_container
 from hub.application.projects.bootstrap_project_admin import BootstrapProjectAdminCommand
-from hub.application.projects.register_project import RegisterProjectCommand
 from hub.contracts import HubFacade
 from hub.infra.persistence.models.organizations import OrganizationMembershipRow, OrganizationRow
+from hub.domain.projects.project import Project, ProjectName
+from hub.domain.resources.capacity import ProjectQuotaConfiguration
+from hub.infra.persistence.repositories.projects import SQLAlchemyProjectRepository
+from hub.infra.persistence.repositories.resource import SQLAlchemyResourceRepository
 from identity.application.users.create_user import CreateUserCommand
 from identity.contracts import IdentityFacade
 from backend_settings import BackendSettings
@@ -414,6 +417,13 @@ async def seed():
             user_id = created_user.value.user_id
             organization_id = uuid4()
             sessions = await request_scope.get(async_sessionmaker[AsyncSession])
+            project = Project.register(
+                project_id=uuid4(),
+                organization_id=organization_id,
+                name=ProjectName("demo"),
+                environment_names=Project.validate_environment_names(("dev",)),
+                environment_ids=(uuid4(),),
+            )
             async with sessions() as session, session.begin():
                 session.add(OrganizationRow(id=organization_id, name="demo"))
                 await session.flush()
@@ -425,28 +435,22 @@ async def seed():
                         active=True,
                     )
                 )
-            hub = await request_scope.get(HubFacade)
-            project_result = await hub._execute_internal(
-                RegisterProjectCommand(
-                    organization_id=organization_id,
-                    name="demo",
-                    environments=("dev",),
+                await SQLAlchemyProjectRepository(session).add(project)
+                await SQLAlchemyResourceRepository(session).initialize_project_quota(
+                    project.id, ProjectQuotaConfiguration().default_capacity
                 )
-            )
-            if project_result.is_fail:
-                raise project_result.failure.error
-            project = project_result.value
+            hub = await request_scope.get(HubFacade)
             bootstrap = await hub._execute_internal(
                 BootstrapProjectAdminCommand(
                     user_id=user_id,
-                    project_id=project.project_id,
+                    project_id=project.id,
                     now=datetime.now(UTC),
                 )
             )
             if bootstrap.is_fail:
                 raise bootstrap.failure.error
         print(
-            json.dumps({"project_id": str(project.project_id), "user_id": str(user_id)})
+            json.dumps({"project_id": str(project.id), "user_id": str(user_id)})
         )
     finally:
         await container.close()

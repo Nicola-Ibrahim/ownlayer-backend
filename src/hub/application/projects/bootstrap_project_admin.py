@@ -40,6 +40,16 @@ class BootstrapProjectAdminHandler:
         state = await self.repository.membership_state(
             user_id=command.user_id, project_id=command.project_id
         )
+        if (
+            state.active_user
+            and state.membership is not None
+            and state.membership.role is ProjectRole.ADMIN
+        ):
+            return ProjectAdminBootstrapped(
+                project_id=command.project_id,
+                user_id=command.user_id,
+                role=state.membership.role.value,
+            )
         try:
             ProjectMembershipPolicy(state.active_admin_count).require_first_admin(
                 active_user=state.active_user

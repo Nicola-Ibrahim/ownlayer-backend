@@ -20,15 +20,24 @@ class HandlerMetadata:
 
 
 def command_handler(
-    command_type: type[Command[Any]], *, staged: bool = False, persists_result: bool = False
+    command_type: type[Command[Any]],
+    *,
+    staged: bool = False,
+    persists_result: bool = False,
 ) -> Callable[[HandlerClassT], HandlerClassT]:
     return _handler_decorator(
-        "command", command_type, staged=staged, persists_result=persists_result
+        "command",
+        command_type,
+        staged=staged,
+        persists_result=persists_result,
     )
 
 
 def query_handler(
-    query_type: type[Query[Any]], *, staged: bool = False, persists_result: bool = False
+    query_type: type[Query[Any]],
+    *,
+    staged: bool = False,
+    persists_result: bool = False,
 ) -> Callable[[HandlerClassT], HandlerClassT]:
     return _handler_decorator("query", query_type, staged=staged, persists_result=persists_result)
 

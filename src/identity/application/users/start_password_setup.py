@@ -46,8 +46,8 @@ class StartPasswordSetupHandler:
         if user is None:
             raise IdentityValidationError("User does not exist or is disabled")
         setup = PasswordSetup.issue(
-            uuid4(),
-            user,
+            setup_id=uuid4(),
+            user=user,
             issued_at=now,
             expires_at=now + timedelta(hours=1),
         )
@@ -55,4 +55,4 @@ class StartPasswordSetupHandler:
             setup=setup,
             digest=self.hasher.digest(secret),
         )
-        return PasswordSetupStarted(user_id=command.user_id, secret=secret)
+        return PasswordSetupStarted(user_id=user.id, secret=secret)

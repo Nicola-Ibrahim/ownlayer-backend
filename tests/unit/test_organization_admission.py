@@ -7,9 +7,11 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.organizations.invitations import (
+from hub.application.organizations.accept_organization_invitation import (
     AcceptOrganizationInvitationCommand,
     AcceptOrganizationInvitationHandler,
+)
+from hub.application.organizations.invite_organization_member import (
     InviteOrganizationMemberCommand,
     InviteOrganizationMemberHandler,
 )

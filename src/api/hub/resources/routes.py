@@ -33,6 +33,9 @@ from api.hub.resources.schemas import (
 from hub.application.resources.delete_resource import (
     DeleteResourceCommand,
 )
+from hub.application.resources.get_database_connection import (
+    GetDatabaseConnectionQuery,
+)
 from hub.application.resources.get_resource import GetResourceQuery, GetResourceResult
 from hub.application.resources.get_resource_operation import GetResourceOperationQuery
 from hub.application.resources.get_virtual_machine_endpoint import (
@@ -40,9 +43,6 @@ from hub.application.resources.get_virtual_machine_endpoint import (
 )
 from hub.application.resources.list_resources import (
     ListResourcesQuery,
-)
-from hub.application.resources.read_connection import (
-    GetDatabaseConnectionQuery,
 )
 from hub.application.resources.renew_resource_lease import (
     RenewResourceLeaseCommand,

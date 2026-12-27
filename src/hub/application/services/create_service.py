@@ -10,7 +10,6 @@ from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import ConnectedRepositoryRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.specification import DeploymentSpecification
-from hub.domain.services.active_release import ActiveServiceRelease
 from hub.domain.services.service import Service
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
@@ -72,24 +71,10 @@ class CreateServiceHandler:
                 "A service with this name already exists in the project",
                 kind="conflict",
             )
-        return _result(service)
-
-
-def _result(
-    service: Service, active_releases: tuple[ActiveServiceRelease, ...] = ()
-) -> ServiceResult:
-    return ServiceResult(
-        service_id=service.id,
-        project_id=service.project_id,
-        source_repository_id=service.source_repository_id,
-        configuration_revision=service.configuration_revision,
-        specification=service.specification,
-        active_releases=tuple(
-            ActiveServiceReleaseResult(
-                environment_id=release.environment_id,
-                deployment_id=release.deployment_id,
-                activated_at=release.activated_at,
-            )
-            for release in active_releases
-        ),
-    )
+        return ServiceResult(
+            service_id=service.id,
+            project_id=service.project_id,
+            source_repository_id=service.source_repository_id,
+            configuration_revision=service.configuration_revision,
+            specification=service.specification,
+        )

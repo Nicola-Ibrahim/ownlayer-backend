@@ -73,10 +73,11 @@ class ConnectAwsAccountHandler:
             state_key_prefix=command.state_key_prefix,
             now=now,
         )
+        verifier = self._verifier
 
         async def invoke() -> tuple[AwsCustomerConnection, str]:
             try:
-                account_id = await self._verifier.verify(connection)
+                account_id = await verifier.verify(connection)
                 return connection, account_id
             except AwsConnectionVerificationError as error:
                 raise HubApplicationError(

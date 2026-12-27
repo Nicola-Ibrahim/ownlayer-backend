@@ -99,6 +99,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         return ResourceRequestReplay(
             resource=resource_from_row(resource_row) if resource_row is not None else None,
             operation=(resource_operation_from_row(operation) if operation is not None else None),
+            requested_ttl_seconds=prior.requested_ttl_seconds,
         )
 
     async def get_for_update(
@@ -191,6 +192,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         operation_id: UUID,
         route: str,
         key: IdempotencyKey,
+        requested_ttl_seconds: int,
     ) -> None:
         self._session.add(
             IdempotencyRecord(
@@ -200,6 +202,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
                 key=key.value,
                 resource_id=resource.id,
                 operation_id=operation_id,
+                requested_ttl_seconds=requested_ttl_seconds,
                 created_at=resource.created_at,
             )
         )

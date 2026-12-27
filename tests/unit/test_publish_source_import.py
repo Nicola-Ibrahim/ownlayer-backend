@@ -9,7 +9,7 @@ import pytest
 
 from hub.application.interfaces.source_control import GitHubInstallation, GitHubRepository
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.source.import_source import (
+from hub.application.source_control.source.publish_source_import import (
     PublishSourceImportCommand,
     PublishSourceImportHandler,
 )
@@ -67,7 +67,7 @@ def test_publish_import_requires_exact_review_and_persists_connected_repository(
     )
 
     external_call = asyncio.run(handler.prepare(command))
-    repository = asyncio.run(external_call.execute())
+    repository = asyncio.run(external_call())
     result = asyncio.run(handler.persist(command, repository))
 
     github.import_private_repository.assert_awaited_once()
@@ -76,8 +76,8 @@ def test_publish_import_requires_exact_review_and_persists_connected_repository(
     assert [(item.path, item.content) for item in provider_call.kwargs["files"]] == [
         ("src/main.py", b"app = 'safe'\n")
     ]
-    assert result.slug == "customer/sample"
-    assert result.import_id == import_id
+    assert result.value.slug == "customer/sample"
+    assert result.value.import_id == import_id
     integrations.connect_repository.assert_awaited_once()
 
 
@@ -112,7 +112,7 @@ def test_publish_import_requires_review_decision_for_sensitive_files():
 
     external_call = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError) as failure:
-        asyncio.run(external_call.execute())
+        asyncio.run(external_call())
 
     assert failure.value.code == "source_import_review_required"
     github.import_private_repository.assert_not_awaited()
@@ -158,7 +158,7 @@ def test_publish_import_requires_explicit_acknowledgement_for_provider_workflows
 
     unreviewed = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError) as failure:
-        asyncio.run(unreviewed.execute())
+        asyncio.run(unreviewed())
     assert failure.value.code == "source_import_review_required"
     github.import_private_repository.assert_not_awaited()
 
@@ -166,7 +166,7 @@ def test_publish_import_requires_explicit_acknowledgement_for_provider_workflows
         update={"approved_warning_paths": (".github/workflows/deploy.yml",)}
     )
     acknowledged = asyncio.run(handler.prepare(acknowledged_command))
-    asyncio.run(acknowledged.execute())
+    asyncio.run(acknowledged())
     github.import_private_repository.assert_awaited_once()
 
 
@@ -201,7 +201,7 @@ def test_publish_import_rejects_archive_different_from_review_before_provider_wr
 
     external_call = asyncio.run(handler.prepare(command))
     with pytest.raises(HubApplicationError) as failure:
-        asyncio.run(external_call.execute())
+        asyncio.run(external_call())
 
     assert failure.value.code == "source_archive_changed"
     github.import_private_repository.assert_not_awaited()

@@ -11,7 +11,7 @@ from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
-    GitHubDeliveryProvider,
+    GitHubRepositoryReader,
     SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
@@ -61,7 +61,7 @@ class GetConfigurationPullRequestStatusHandler:
         services: ServiceRepository,
         integrations: ConnectedRepositoryRepository,
         source_control_queries: SourceControlQueries,
-        github: GitHubDeliveryProvider,
+        github: GitHubRepositoryReader,
     ) -> None:
         self._onboardings = onboardings
         self._services = services

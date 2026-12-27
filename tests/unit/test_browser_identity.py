@@ -1,5 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -13,12 +14,13 @@ from api.identity.authentication.credentials import (
 from identity.application.authentication.login import (
     LoginCommand,
     LoginHandler,
+    LoginRejectedOutcome,
 )
 from identity.application.interfaces.users import LoginAttemptState, UserCredentials
 from identity.application.users.change_password import (
     ChangePasswordCommand,
     ChangePasswordHandler,
-    PreparedPasswordChange,
+    ChangePasswordResult,
 )
 from identity.contracts import AuthenticatedPrincipal
 from identity.domain.authentication.login_throttle import LoginThrottle
@@ -111,7 +113,7 @@ def test_password_adapter_keeps_legacy_scrypt_verification_and_requests_rehash()
     assert hasher.needs_rehash(legacy)
 
 
-def test_login_handler_records_rejected_credentials_before_returning_rejection():
+def test_login_handler_records_rejected_credentials_before_returning_rejection_outcome():
     events = []
 
     class ConnectedRepository:
@@ -139,23 +141,22 @@ def test_login_handler_records_rejected_credentials_before_returning_rejection()
             events.append("jwt-issued")
             return "session-jwt"
 
+    users = ConnectedRepository()
+    sessions = ConnectedRepository()
     handler = LoginHandler(
-        ConnectedRepository(),
-        ConnectedRepository(),
+        users,
+        sessions,
         Argon2idPasswordHasher(),
         Tokens(),
         PepperedTokenHasher("synthetic-pepper-for-login-tests" * 2),
         SessionTokenIssuer(),
     )
 
-    async def login() -> None:
+    async def login():
         command = LoginCommand(username=" Alice ", password="wrong")
-        deferred = await handler.prepare(command)
-        outcome = await handler.persist(command, await deferred())
-        assert outcome.is_fail
-        assert isinstance(outcome.failure.error, SessionAuthenticationRejected)
+        return await handler.execute(command)
 
-    asyncio.run(login())
+    assert isinstance(asyncio.run(login()), LoginRejectedOutcome)
     assert events == [
         ("find", "alice"),
         ("lock_login_state", "alice"),
@@ -167,28 +168,34 @@ def test_password_change_checks_current_password_and_preserves_version_fence():
     hasher = Argon2idPasswordHasher()
     user = User.register(uuid4(), Username("alice"), datetime.now(UTC))
     account = UserCredentials(user, hasher.hash("current-password-value"))
-    handler = ChangePasswordHandler(None, None, hasher, AuthenticatedPrincipal(user.id, uuid4()))
+    users = AsyncMock()
+    users.get_credentials_by_user_id.return_value = account
+    sessions = AsyncMock()
+    handler = ChangePasswordHandler(
+        users, sessions, hasher, AuthenticatedPrincipal(user.id, uuid4())
+    )
 
     async def check() -> None:
-        prepared = await handler.prepare_password_change(
-            ChangePasswordCommand(
-                current_password="current-password-value",
-                new_password="new-password-value",
-            ),
-            account,
+        command = ChangePasswordCommand(
+            current_password="current-password-value",
+            new_password="new-password-value",
         )
-        assert isinstance(prepared, PreparedPasswordChange)
-        assert prepared.expected_version == 1
-        assert prepared.user.security_version == 2
-        assert hasher.verify("new-password-value", prepared.encoded_password)
-        assert "new-password-value" not in repr(prepared)
+        outcome = await handler.execute(command)
+        assert isinstance(outcome, ChangePasswordResult)
+        assert users.save_credentials.await_args.kwargs["expected_version"] == 1
+        assert users.save_credentials.await_args.kwargs["user"].security_version == 2
+        assert hasher.verify(
+            "new-password-value", users.save_credentials.await_args.kwargs["password_hash"]
+        )
+        assert "new-password-value" not in repr(users.save_credentials.await_args.kwargs)
+        sessions.revoke_all.assert_awaited_once()
+        users.invalidate_password_setups.assert_awaited_once()
         with pytest.raises(SessionAuthenticationRejected):
-            await handler.prepare_password_change(
+            await handler.execute(
                 ChangePasswordCommand(
                     current_password="incorrect-current-password",
-                    new_password="short",
-                ),
-                account,
+                    new_password="valid-new-password",
+                )
             )
 
     asyncio.run(check())

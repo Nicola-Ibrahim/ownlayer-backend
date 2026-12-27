@@ -34,30 +34,38 @@ def test_session_commands_have_no_actor_or_session_context_fields() -> None:
 
 
 def test_revoke_and_logout_handlers_use_authenticated_principal(monkeypatch) -> None:
-    now = datetime(2026, 1, 1, tzinfo=UTC)
+    expected_now = datetime(2026, 1, 1, tzinfo=UTC)
     user_id, session_id = uuid4(), uuid4()
     principal = AuthenticatedPrincipal(user_id, session_id)
-    session = Session(session_id, user_id, 1, now, now, SessionExpiry.from_login(now), None)
+    session = Session(
+        session_id,
+        user_id,
+        1,
+        expected_now,
+        expected_now,
+        SessionExpiry.from_login(expected_now),
+        None,
+    )
 
     class ConnectedRepository:
-        async def get_for_update(self, owner_id, target_id):
-            assert owner_id == user_id
-            self.target_id = target_id
+        async def get_for_update(self, user_id, session_id):
+            assert user_id == principal.user_id
+            self.target_id = session_id
             return session
 
         async def save(self, updated):
             self.updated = updated
 
-        async def revoke_all(self, owner_id, at):
-            assert owner_id == user_id
-            assert at == now
+        async def revoke_all(self, user_id, now):
+            assert user_id == principal.user_id
+            assert now == expected_now
             return 3
 
     class FixedDateTime:
         @staticmethod
         def now(tz=None):
             assert tz is UTC
-            return now
+            return expected_now
 
     monkeypatch.setattr("identity.application.sessions.revoke_session.datetime", FixedDateTime)
     monkeypatch.setattr("identity.application.authentication.logout.datetime", FixedDateTime)
@@ -69,10 +77,10 @@ def test_revoke_and_logout_handlers_use_authenticated_principal(monkeypatch) -> 
         )
     )
     assert repository.target_id == session_id
-    assert repository.updated.revoked_at == now
+    assert repository.updated.revoked_at == expected_now
     asyncio.run(LogoutHandler(repository, principal).execute(LogoutCommand()))
     assert repository.target_id == session_id
-    assert repository.updated.revoked_at == now
+    assert repository.updated.revoked_at == expected_now
     assert (
         asyncio.run(
             RevokeAllSessionsHandler(repository, principal).execute(RevokeAllSessionsCommand())

@@ -21,13 +21,21 @@ from api.hub.source_control.connections.schemas import (
     SourceControlConnectionView,
 )
 from api.settings.config import APISettings, BrowserCookiePolicy
-from hub.application.source_control.connections.authorization import (
+from hub.application.source_control.connections.complete_github_connection import (
     CompleteGitHubConnectionCommand,
+)
+from hub.application.source_control.connections.disconnect_github import DisconnectGitHubCommand
+from hub.application.source_control.connections.list_source_control_connections import (
+    ListSourceControlConnectionsQuery,
+)
+from hub.application.source_control.connections.reject_github_connection import (
+    RejectGitHubConnectionCommand,
+)
+from hub.application.source_control.connections.start_github_connection import (
     StartGitHubConnectionCommand,
 )
-from hub.application.source_control.connections.disconnect import DisconnectGitHubCommand
-from hub.application.source_control.connections.queries import (
-    ListSourceControlConnectionsQuery,
+from hub.application.source_control.connections.verify_github_installation import (
+    VerifyGitHubInstallationCommand,
 )
 from hub.contracts import HubFacade
 
@@ -90,22 +98,41 @@ async def complete_github_connection(
             400, "github_state_invalid", "GitHub authorization state is invalid"
         ) from None
     verifier = request.cookies.get(_GITHUB_PKCE_COOKIE)
-    command = CompleteGitHubConnectionCommand(
-        project_id=project_id,
-        state=state,
-        installation_id=installation_id,
-        code=code,
-        verifier=verifier,
-        rejected=error is not None,
-        now=datetime.now(UTC),
-    )
-    result = await module.execute(command)
-    value = result.on_match(lambda item: item, raise_application_error)
-    if value.authorization_url is not None:
-        return Response(status_code=303, headers={"Location": value.authorization_url})
-    target = f"{api_settings.frontend_origin}/projects/{project_id}"
-    if value.rejected:
-        target = f"{target}?github=cancelled"
+    if error is not None:
+        reject_result = await module.execute(
+            RejectGitHubConnectionCommand(
+                project_id=project_id,
+                state=state,
+                now=datetime.now(UTC),
+            )
+        )
+        reject_result.on_match(lambda _item: None, raise_application_error)
+        target = f"{api_settings.frontend_origin}/projects/{project_id}?github=cancelled"
+    elif installation_id is not None:
+        installation_result = await module.execute(
+            VerifyGitHubInstallationCommand(
+                project_id=project_id,
+                state=state,
+                installation_id=installation_id,
+                now=datetime.now(UTC),
+            )
+        )
+        installation = installation_result.on_match(lambda item: item, raise_application_error)
+        return Response(status_code=303, headers={"Location": installation.authorization_url})
+    elif code is not None and verifier is not None:
+        completion_result = await module.execute(
+            CompleteGitHubConnectionCommand(
+                project_id=project_id,
+                state=state,
+                code=code,
+                verifier=verifier,
+                now=datetime.now(UTC),
+            )
+        )
+        completion_result.on_match(lambda _item: None, raise_application_error)
+        target = f"{api_settings.frontend_origin}/projects/{project_id}"
+    else:
+        raise APIError(400, "github_callback_invalid", "GitHub authorization callback is invalid")
     response.status_code = 303
     response.headers["Location"] = target
     response.delete_cookie(

@@ -1186,18 +1186,18 @@ def test_configuration_proposal_publishes_files_and_persists_pull_request_progre
 
     async def run():
         external_call = await handler.prepare(command)
-        publication = await external_call.execute()
+        publication = await external_call()
         return await handler.persist(command, publication)
 
     result = asyncio.run(run())
 
-    assert result.project_id == project_id
-    assert result.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
-    assert result.revision == onboarding.revision + 1
-    assert result.pull_request_number == 17
+    assert result.value.project_id == project_id
+    assert result.value.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
+    assert result.value.revision == onboarding.revision + 1
+    assert result.value.pull_request_number == 17
     saved = onboardings.save.await_args.args[0]
-    assert saved.configuration_branch == result.branch
-    assert saved.configuration_pull_request_url == result.pull_request_url
+    assert saved.configuration_branch == result.value.branch
+    assert saved.configuration_pull_request_url == result.value.pull_request_url
     assert saved.configuration_head_commit_sha == "a" * 40
 
 
@@ -1283,14 +1283,14 @@ def test_merged_configuration_is_accepted_only_after_a_current_head_approval():
 
     async def run():
         external_call = await handler.prepare(command)
-        verified_merge = await external_call.execute()
+        verified_merge = await external_call()
         return await handler.persist(command, verified_merge)
 
     result = asyncio.run(run())
 
-    assert result.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED
-    assert result.revision == proposal.revision + 1
-    assert result.accepted_head_commit_sha == "b" * 40
+    assert result.value.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED
+    assert result.value.revision == proposal.revision + 1
+    assert result.value.accepted_head_commit_sha == "b" * 40
     assert onboardings.save.await_args.args[0].configuration_head_commit_sha == "b" * 40
 
 

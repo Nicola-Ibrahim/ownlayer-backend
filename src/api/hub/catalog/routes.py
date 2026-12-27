@@ -13,7 +13,7 @@ from api.hub.catalog.schemas import (
     PostgresOptionView,
     VirtualMachineOptionView,
 )
-from hub.application.resources.catalog import ListCatalogQuery
+from hub.application.resources.list_catalog import ListCatalogQuery
 from hub.contracts import HubFacade
 
 router = APIRouter(prefix="/projects/{project_id}")

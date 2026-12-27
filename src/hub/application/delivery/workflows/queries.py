@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.source_control import (
-    GitHubDeliveryProvider,
+    GitHubWorkflowReader,
     SourceControlQueries,
 )
 from hub.application.source_control.repositories.queries import (
@@ -48,7 +48,7 @@ class ListWorkflowsQuery(BaseModel, Query[ListWorkflowsResult]):
 
 @query_handler(ListWorkflowsQuery, staged=True)
 class ListWorkflowsHandler:
-    def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
+    def __init__(self, integrations: SourceControlQueries, github: GitHubWorkflowReader) -> None:
         self.integrations, self.github = integrations, github
 
     async def prepare(self, query: ListWorkflowsQuery) -> DeferredExecution[ListWorkflowsResult]:
@@ -122,7 +122,7 @@ class ListWorkflowRunsQuery(BaseModel, Query[ListWorkflowRunsResult]):
 
 @query_handler(ListWorkflowRunsQuery, staged=True)
 class ListWorkflowRunsHandler:
-    def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
+    def __init__(self, integrations: SourceControlQueries, github: GitHubWorkflowReader) -> None:
         self.integrations, self.github = integrations, github
 
     async def prepare(
@@ -183,7 +183,7 @@ class GetWorkflowRunHandler:
     def __init__(
         self,
         integrations: SourceControlQueries,
-        github: GitHubDeliveryProvider,
+        github: GitHubWorkflowReader,
     ) -> None:
         self.integrations, self.github = integrations, github
 
@@ -241,7 +241,7 @@ class GetWorkflowLogsQuery(BaseModel, Query[GetWorkflowLogsResult]):
 
 @query_handler(GetWorkflowLogsQuery, staged=True)
 class GetWorkflowLogsHandler:
-    def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
+    def __init__(self, integrations: SourceControlQueries, github: GitHubWorkflowReader) -> None:
         self.integrations, self.github = integrations, github
 
     async def prepare(

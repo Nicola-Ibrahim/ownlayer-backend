@@ -37,9 +37,11 @@ def test_platform_di_binds_both_context_repositories_to_one_operation_session():
                         request = await action_scope.get(RequestResourceHandler)
                         read = await action_scope.get(ListResourcesHandler)
                         unit = await action_scope.get(UnitOfWork)
-                        assert request.repository._session is read.repository._session
+                        assert request._operation.repository._session is read.repository._session
                         assert read.repository._session is unit._session
-                        snapshots.append((request.repository, read.repository, unit._session))
+                        snapshots.append(
+                            (request._operation.repository, read.repository, unit._session)
+                        )
                         await unit._session.close()
                 assert snapshots[0][0] is not snapshots[1][0]
                 assert snapshots[0][1] is not snapshots[1][1]

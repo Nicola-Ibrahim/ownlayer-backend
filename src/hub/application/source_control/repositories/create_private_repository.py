@@ -7,16 +7,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryRepository,
-    GitHubAuthorizationProvider,
+    GitHubRepositoryAuthorizationProvider,
     GitHubRepositoryProvider,
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.connections.queries import (
+from hub.application.source_control.connections.connection_access import (
     get_github_authorizing_user,
     get_github_connection_access,
 )
-from hub.application.source_control.repositories.connect import associate_repository
+from hub.application.source_control.repositories.connect_repository import associate_repository
 from hub.domain.source_control.repository import ConnectedRepository
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 from shared.mediator.staged import DeferredExecution
@@ -55,7 +55,7 @@ class CreatePrivateRepositoryHandler:
         connections: SourceControlConnectionRepository,
         repositories: ConnectedRepositoryRepository,
         github_repositories: GitHubRepositoryProvider,
-        github_authorization: GitHubAuthorizationProvider,
+        github_authorization: GitHubRepositoryAuthorizationProvider,
     ) -> None:
         self._connections = connections
         self._repositories = repositories
@@ -72,46 +72,14 @@ class CreatePrivateRepositoryHandler:
         github_repositories = self._github_repositories
         github_authorization = self._github_authorization
 
-        async def invoke() -> ConnectedRepository:
-            expected_slug = f"{integration.account_login}/{command.name}".casefold()
-            repositories = await github_repositories.list_repositories(credential)
-            created = next(
-                (item for item in repositories if item.slug.casefold() == expected_slug),
-                None,
+        account = integration.account_login
+        name = command.name
+        description = command.description
+
+        async def create_private_repository() -> ConnectedRepository:
+            created = await github_repositories.create_private_repository(
+                credential, account, name, description
             )
-            if created is not None and not created.private:
-                raise HubApplicationError(
-                    "repository_name_conflict",
-                    "A public repository already uses this name. "
-                    "Hub will not change its visibility.",
-                    kind="conflict",
-                )
-            if created is None:
-                try:
-                    created = await github_repositories.create_private_repository(
-                        credential,
-                        integration.account_login,
-                        command.name,
-                        command.description,
-                    )
-                except HubApplicationError as error:
-                    # The API outcome can be ambiguous if GitHub accepts the write but
-                    # the response is lost. Read the exact account/name to recover it.
-                    if error.code not in {"provider_unavailable", "provider_request_invalid"}:
-                        raise
-                    repositories = await github_repositories.list_repositories(credential)
-                    created = next(
-                        (item for item in repositories if item.slug.casefold() == expected_slug),
-                        None,
-                    )
-                    if created is None:
-                        raise
-            if created.slug.casefold() != expected_slug or not created.private:
-                raise HubApplicationError(
-                    "provider_repository_mismatch",
-                    "GitHub repository does not match the authorized account and private target",
-                    kind="conflict",
-                )
             if not await github_authorization.has_repository_write_access(
                 credential, created.slug, github_user_id, github_user_login
             ):
@@ -129,7 +97,7 @@ class CreatePrivateRepositoryHandler:
                 default_branch=created.default_branch,
             )
 
-        return invoke
+        return create_private_repository
 
     async def persist(
         self, command: CreatePrivateRepositoryCommand, created: ConnectedRepository

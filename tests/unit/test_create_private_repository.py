@@ -6,7 +6,7 @@ import pytest
 
 from hub.application.interfaces.source_control import GitHubInstallation, GitHubRepository
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.create import (
+from hub.application.source_control.repositories.create_private_repository import (
     CreatePrivateRepositoryCommand,
     CreatePrivateRepositoryHandler,
 )
@@ -50,16 +50,16 @@ def test_create_private_repository_creates_remotely_then_persists_scoped_reposit
     )
 
     external_call = asyncio.run(handler.prepare(command))
-    created = asyncio.run(external_call.execute())
+    created = asyncio.run(external_call())
     result = asyncio.run(handler.persist(command, created))
 
     github.create_private_repository.assert_awaited_once_with(
         credential, "customer", "api", "API service"
     )
     repository.connect_repository.assert_awaited_once_with(created)
-    assert result.project_id == project_id
-    assert result.connector_id == connector_id
-    assert result.slug == "customer/api"
+    assert result.value.project_id == project_id
+    assert result.value.connector_id == connector_id
+    assert result.value.slug == "customer/api"
     assert created.project_id == project_id
     assert created.connection_id == connector_id
 
@@ -94,14 +94,12 @@ def test_create_private_repository_recovers_a_private_repository_after_retry():
     )
     repository.get_installation.return_value = GitHubInstallation(installation_id=456)
     github = AsyncMock()
-    github.list_repositories.return_value = (
-        GitHubRepository(
-            provider_repository_id="1234",
-            slug="customer/api",
-            web_url="https://github.com/customer/api",
-            default_branch="main",
-            private=True,
-        ),
+    github.create_private_repository.return_value = GitHubRepository(
+        provider_repository_id="1234",
+        slug="customer/api",
+        web_url="https://github.com/customer/api",
+        default_branch="main",
+        private=True,
     )
     handler = CreatePrivateRepositoryHandler(repository, repository, github, github)
     command = CreatePrivateRepositoryCommand(
@@ -109,7 +107,7 @@ def test_create_private_repository_recovers_a_private_repository_after_retry():
     )
 
     call = asyncio.run(handler.prepare(command))
-    created = asyncio.run(call.execute())
+    created = asyncio.run(call())
 
-    github.create_private_repository.assert_not_awaited()
+    github.create_private_repository.assert_awaited_once()
     assert created.slug.value == "customer/api"

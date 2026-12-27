@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.source_control import (
-    GitHubDeliveryProvider,
+    GitHubRepositoryReader,
     SourceControlQueries,
 )
 from hub.application.source_control.repositories.queries import get_repository_provider_access
@@ -41,7 +41,7 @@ class GetPullRequestQuery(BaseModel, Query[PullRequestResult]):
 
 @query_handler(GetPullRequestQuery, staged=True)
 class GetPullRequestHandler:
-    def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
+    def __init__(self, integrations: SourceControlQueries, github: GitHubRepositoryReader) -> None:
         self.integrations, self.github = integrations, github
 
     async def prepare(self, query: GetPullRequestQuery) -> DeferredExecution[PullRequestResult]:
@@ -90,7 +90,7 @@ class ListPullRequestsQuery(BaseModel, Query[ListPullRequestsResult]):
 
 @query_handler(ListPullRequestsQuery, staged=True)
 class ListPullRequestsHandler:
-    def __init__(self, integrations: SourceControlQueries, github: GitHubDeliveryProvider) -> None:
+    def __init__(self, integrations: SourceControlQueries, github: GitHubRepositoryReader) -> None:
         self.integrations, self.github = integrations, github
 
     async def prepare(

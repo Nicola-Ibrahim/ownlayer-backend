@@ -13,7 +13,7 @@ from hub.application.interfaces.infrastructure import ServerConfigurationReposit
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.projects.get_project import GetProjectReader, GetProjectResult
-from hub.application.services.create_service import ServiceResult, _result
+from hub.application.services.create_service import ActiveServiceReleaseResult, ServiceResult
 from hub.application.shared.errors import resource_not_found
 from hub.domain.services.active_release import ActiveServiceRelease
 from identity.contracts import AuthenticatedPrincipal
@@ -106,7 +106,21 @@ class GetProjectSummaryHandler:
         return GetProjectSummaryResult(
             project=project,
             services=tuple(
-                _result(service, tuple(releases_by_service.get(service.id, ())))
+                ServiceResult(
+                    service_id=service.id,
+                    project_id=service.project_id,
+                    source_repository_id=service.source_repository_id,
+                    configuration_revision=service.configuration_revision,
+                    specification=service.specification,
+                    active_releases=tuple(
+                        ActiveServiceReleaseResult(
+                            environment_id=release.environment_id,
+                            deployment_id=release.deployment_id,
+                            activated_at=release.activated_at,
+                        )
+                        for release in releases_by_service.get(service.id, ())
+                    ),
+                )
                 for service in service_records
             ),
             onboarding=onboarding_result,

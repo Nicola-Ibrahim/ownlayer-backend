@@ -18,10 +18,6 @@ from hub.application.projects.get_project import (
     GetProjectResult,
     ProjectEnvironmentResult,
 )
-from hub.application.projects.register_project import (
-    RegisterProjectCommand,
-    RegisterProjectHandler,
-)
 from hub.application.projects.update_environment_policy import (
     UpdateEnvironmentPolicyCommand,
     UpdateEnvironmentPolicyHandler,
@@ -29,8 +25,6 @@ from hub.application.projects.update_environment_policy import (
 from hub.application.projects.update_project import UpdateProjectCommand, UpdateProjectHandler
 from hub.application.resources.catalog import (
     ApprovedResourceCatalog,
-    ListCatalogHandler,
-    ListCatalogQuery,
     PostgresOption,
     ResourceSize,
     VirtualMachineOption,
@@ -45,6 +39,7 @@ from hub.application.resources.get_resource_operation import (
     GetResourceOperationQuery,
     GetResourceOperationResult,
 )
+from hub.application.resources.list_catalog import ListCatalogHandler, ListCatalogQuery
 from hub.application.resources.list_resources import (
     ListResourcesHandler,
     ListResourcesQuery,
@@ -60,10 +55,10 @@ from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.projects.environment import Environment, EnvironmentLifetime, EnvironmentName
 from hub.domain.projects.project import Project, ProjectName
-from hub.domain.resources.capacity import Capacity, ProjectQuotaConfiguration, ResourceAdmission
+from hub.domain.resources.capacity import Capacity, ResourceAdmission
 from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
-from hub.domain.resources.resource import Resource, ResourceName
+from hub.domain.resources.resource import Resource, ResourceName, ResourceRevision
 from hub.domain.resources.specification import DatabaseSpecification, VirtualMachineSpecification
 from hub.domain.resources.target import (
     InfrastructureProvider,
@@ -109,6 +104,7 @@ class FakePlatformLedgerRepository:
         self.replay_after_admission = False
         self.replay_calls = 0
         self.replay_hash_mismatch = False
+        self.replay_ttl_seconds: int | None = 1800
         self.replay_operation_missing = False
         self.environment_maximum_lifetime_seconds = 86_400
         self.active_resources_for_environment = False
@@ -186,6 +182,7 @@ class FakePlatformLedgerRepository:
         return ResourceRequestReplay(
             resource=resource,
             operation=None if self.replay_operation_missing else self.replay,
+            requested_ttl_seconds=self.replay_ttl_seconds,
         )
 
     async def lock_admission(self, *, project_id, resource):
@@ -215,7 +212,9 @@ class FakePlatformLedgerRepository:
     async def reserve_capacity(self, resource):
         self.calls.append(("reserve_capacity", resource))
 
-    async def record_idempotent_request(self, *, actor_id, resource, operation_id, route, key):
+    async def record_idempotent_request(
+        self, *, actor_id, resource, operation_id, route, key, requested_ttl_seconds
+    ):
         self.calls.append(
             (
                 "record_idempotent_request",
@@ -224,8 +223,12 @@ class FakePlatformLedgerRepository:
                 operation_id,
                 route,
                 key,
+                requested_ttl_seconds,
             )
         )
+        self.replay = next(call[1] for call in self.calls if call[0] == "add_operation")
+        self.replay_resource = next(call[1] for call in self.calls if call[0] == "add_resource")
+        self.replay_ttl_seconds = requested_ttl_seconds
 
     async def list_resources(self, project_id, after, limit, *, status=None):
         self.calls.append(("list_resources", project_id, after, limit, status))
@@ -358,70 +361,6 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
                     Environment(UUID(int=56), PROJECT_ID, EnvironmentName("dev")),
                 ),
             )
-
-    async def test_create_project_handler_builds_and_persists_project_aggregate(self) -> None:
-        repository = FakePlatformLedgerRepository()
-
-        await RegisterProjectHandler(repository, repository, ProjectQuotaConfiguration()).execute(
-            RegisterProjectCommand(
-                organization_id=ORGANIZATION_ID,
-                name="demo",
-                environments=("dev",),
-            )
-        )
-
-        self.assertEqual(repository.calls[0], ("get_by_name", ORGANIZATION_ID, "demo"))
-        self.assertEqual(repository.calls[1][0], "add")
-        self.assertEqual(repository.calls[1][1].name.value, "demo")
-
-    async def test_repeated_registration_preserves_project_and_environment_ids(self) -> None:
-        repository = FakePlatformLedgerRepository()
-        handler = RegisterProjectHandler(repository, repository, ProjectQuotaConfiguration())
-        command = RegisterProjectCommand(
-            organization_id=ORGANIZATION_ID,
-            name="demo",
-            environments=("dev", "prod"),
-        )
-
-        first = await handler.execute(command)
-        second = await handler.execute(
-            RegisterProjectCommand(
-                organization_id=ORGANIZATION_ID,
-                name="demo",
-                environments=("prod", "dev"),
-            )
-        )
-
-        self.assertEqual(first.project_id, second.project_id)
-        self.assertEqual(
-            tuple(item.id for item in first.environments),
-            tuple(item.id for item in second.environments),
-        )
-        self.assertEqual(sum(call[0] == "add" for call in repository.calls), 1)
-        self.assertEqual(sum(call[0] == "save" for call in repository.calls), 0)
-
-    async def test_project_registration_rejects_changed_configuration(self) -> None:
-        repository = FakePlatformLedgerRepository()
-        handler = RegisterProjectHandler(repository, repository, ProjectQuotaConfiguration())
-        await handler.execute(
-            RegisterProjectCommand(
-                organization_id=ORGANIZATION_ID,
-                name="demo",
-                environments=("dev",),
-            )
-        )
-
-        with self.assertRaises(HubApplicationError) as error:
-            await handler.execute(
-                RegisterProjectCommand(
-                    organization_id=ORGANIZATION_ID,
-                    name="demo",
-                    environments=("production",),
-                )
-            )
-
-        self.assertEqual(error.exception.code, "project_registration_conflict")
-        self.assertEqual(sum(call[0] == "save" for call in repository.calls), 0)
 
     async def test_project_rename_preserves_environment_identity_and_configuration(self) -> None:
         repository = FakePlatformLedgerRepository()
@@ -893,6 +832,96 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         self.assertEqual([call[0] for call in repository.calls], ["replay_request"])
+
+    async def test_original_request_replays_after_resource_lease_renewal(self) -> None:
+        option = PostgresOption(
+            version="16",
+            size=ResourceSize("small", 250, 512, 1024),
+            max_lifetime_seconds=7200,
+            requestable=True,
+            unavailable_reason=None,
+        )
+        repository = FakePlatformLedgerRepository()
+        service = _request_handler(
+            repository, ApprovedResourceCatalog((option,), targets=(available_local_target(),))
+        )
+        command = RequestResourceCommand(
+            project_id=PROJECT_ID, request=_command(ttl_seconds=1800), idempotency_key="same-key"
+        )
+
+        first = await service.execute(command)
+        resource = repository.replay_resource
+        assert resource is not None
+        repository.replay_resource = resource.renew(
+            expected_revision=ResourceRevision(resource.revision),
+            requested_expiry=NOW + timedelta(seconds=2700),
+            now=NOW + timedelta(seconds=900),
+        )
+        replay = await service.execute(command)
+
+        self.assertEqual(replay.resource_id, first.resource_id)
+        self.assertTrue(replay.replayed)
+        self.assertEqual(sum(call[0] == "add_resource" for call in repository.calls), 1)
+        self.assertEqual(sum(call[0] == "add_operation" for call in repository.calls), 1)
+        self.assertEqual(sum(call[0] == "schedule" for call in repository.calls), 1)
+
+    async def test_changed_request_replay_with_same_key_conflicts_after_renewal(self) -> None:
+        option = PostgresOption(
+            version="16",
+            size=ResourceSize("small", 250, 512, 1024),
+            max_lifetime_seconds=7200,
+            requestable=True,
+            unavailable_reason=None,
+        )
+        repository = FakePlatformLedgerRepository()
+        service = _request_handler(
+            repository, ApprovedResourceCatalog((option,), targets=(available_local_target(),))
+        )
+        await service.execute(
+            RequestResourceCommand(
+                project_id=PROJECT_ID,
+                request=_command(ttl_seconds=1800),
+                idempotency_key="same-key",
+            )
+        )
+        resource = repository.replay_resource
+        assert resource is not None
+        repository.replay_resource = resource.renew(
+            expected_revision=ResourceRevision(resource.revision),
+            requested_expiry=NOW + timedelta(seconds=2700),
+            now=NOW + timedelta(seconds=900),
+        )
+
+        with self.assertRaises(HubApplicationError) as error:
+            await service.execute(
+                RequestResourceCommand(
+                    project_id=PROJECT_ID,
+                    request=_command(ttl_seconds=1200),
+                    idempotency_key="same-key",
+                )
+            )
+
+        self.assertEqual(error.exception.code, "idempotency_conflict")
+        self.assertEqual(sum(call[0] == "add_resource" for call in repository.calls), 1)
+        self.assertEqual(sum(call[0] == "schedule" for call in repository.calls), 1)
+
+    async def test_legacy_replay_without_immutable_ttl_is_rejected_explicitly(self) -> None:
+        repository = FakePlatformLedgerRepository()
+        repository.replay = ResourceOperation.provisioning_requested(
+            operation_id=UUID(int=502), resource_id=UUID(int=501), generation=1, now=NOW
+        )
+        repository.replay_resource = _replay_resource(repository.replay.resource_id, _command())
+        repository.replay_ttl_seconds = None
+
+        with self.assertRaises(HubApplicationError) as error:
+            await _request_handler(repository, ApprovedResourceCatalog()).execute(
+                RequestResourceCommand(
+                    project_id=PROJECT_ID, request=_command(), idempotency_key="legacy-key"
+                )
+            )
+
+        self.assertEqual(error.exception.code, "idempotency_replay_unverifiable")
+        self.assertEqual(sum(call[0] == "add_resource" for call in repository.calls), 0)
 
     async def test_replay_is_rechecked_after_admission_locks_are_acquired(self) -> None:
         original = ResourceOperation.provisioning_requested(

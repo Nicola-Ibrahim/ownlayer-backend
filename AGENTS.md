@@ -24,6 +24,12 @@
 - Separate command and query handlers.
 - Own transactions at the Facade/UoW boundary using ACTION-scoped sessions.
 - Keep handlers and repositories free of transaction ownership.
+- Identity handlers execute within Facade-managed atomic transactions and receive repositories and application ports through constructor injection.
+- Identity handlers expose `execute()` and orchestrate one business use case; they do not open, commit or resolve transactions.
+- Local password hashing and verification use `asyncio.to_thread()` and do not require a separate transaction framework.
+- Facades coordinate authorization, execution and `Result` mapping; Modules contain dependency and handler registration only.
+- Do not hold database transactions open during unpredictable external network operations; run long-running infrastructure work through workers.
+- Avoid premature optimization and unnecessary execution abstractions.
 - Enforce business invariants within domain models.
 - Use repositories for persistence and queries, not business logic.
 - Use transactional outbox and Taskiq for durable asynchronous operations.
