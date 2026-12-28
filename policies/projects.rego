@@ -5,7 +5,7 @@ import data.devops.common
 default allow := false
 
 allow if {
-	input.action in {"projects.create", "projects.admin.bootstrap"}
+	input.action == "projects.admin.bootstrap"
 	input.subject.type == "system"
 	input.subject.id == "00000000-0000-0000-0000-000000000000"
 	input.resource.kind == "system"

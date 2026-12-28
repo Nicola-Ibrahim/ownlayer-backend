@@ -16,7 +16,6 @@ allow if {
 
 allow if {
 	input.action in {
-		"onboarding.create",
 		"onboarding.blueprints.select",
 		"onboarding.configuration.publish",
 		"onboarding.configuration.accept",

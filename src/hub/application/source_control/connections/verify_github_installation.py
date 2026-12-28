@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.source_control import (
-    GitHubAuthorizationAccess,
+    GitHubAuthorizationPersistence,
     GitHubAuthorizationProvider,
     GitHubAuthorizationSettings,
 )
@@ -43,12 +43,12 @@ class VerifyGitHubInstallationCommand(BaseModel, Command[VerifyGitHubInstallatio
 class VerifyGitHubInstallationHandler:
     def __init__(
         self,
-        access: GitHubAuthorizationAccess,
+        persistence: GitHubAuthorizationPersistence,
         github: GitHubAuthorizationProvider,
         principal: AuthenticatedPrincipal,
         settings: GitHubAuthorizationSettings,
     ) -> None:
-        self._access = access
+        self._persistence = persistence
         self._github = github
         self._principal = principal
         self._settings = settings
@@ -56,7 +56,7 @@ class VerifyGitHubInstallationHandler:
     async def execute(
         self, command: VerifyGitHubInstallationCommand
     ) -> VerifyGitHubInstallationResult:
-        attempt = await self._access.load_attempt(
+        attempt = await self._persistence.load_attempt(
             self._principal,
             project_id=command.project_id,
             state=command.state,
@@ -64,7 +64,7 @@ class VerifyGitHubInstallationHandler:
         )
         if attempt.status != "install":
             raise invalid_github_state()
-        attempt = await self._access.transition_attempt(
+        attempt = await self._persistence.transition_attempt(
             self._principal,
             project_id=command.project_id,
             state=command.state,
@@ -75,7 +75,7 @@ class VerifyGitHubInstallationHandler:
         try:
             provider_result = await self._github.verify_installation(command.installation_id)
         except HubApplicationError as error:
-            current = await self._access.load_attempt(
+            current = await self._persistence.load_attempt(
                 self._principal,
                 project_id=command.project_id,
                 state=command.state,
@@ -84,7 +84,7 @@ class VerifyGitHubInstallationHandler:
             if current.status != "verifying_installation":
                 raise invalid_github_state() from error
             if error.code == "provider_unavailable":
-                await self._access.transition_attempt(
+                await self._persistence.transition_attempt(
                     self._principal,
                     project_id=command.project_id,
                     state=command.state,
@@ -93,7 +93,7 @@ class VerifyGitHubInstallationHandler:
                     attempt=replace(current, status="install"),
                 )
             else:
-                await self._access.complete_attempt(
+                await self._persistence.complete_attempt(
                     self._principal,
                     project_id=command.project_id,
                     state=command.state,
@@ -102,7 +102,7 @@ class VerifyGitHubInstallationHandler:
                 )
             raise
 
-        attempt = await self._access.load_attempt(
+        attempt = await self._persistence.load_attempt(
             self._principal,
             project_id=command.project_id,
             state=command.state,
@@ -111,7 +111,7 @@ class VerifyGitHubInstallationHandler:
         if attempt.status != "verifying_installation":
             raise invalid_github_state()
         if provider_result.installation_id != command.installation_id:
-            await self._access.complete_attempt(
+            await self._persistence.complete_attempt(
                 self._principal,
                 project_id=command.project_id,
                 state=command.state,
@@ -124,7 +124,7 @@ class VerifyGitHubInstallationHandler:
                 kind="invalid",
             )
         if provider_result.suspended:
-            await self._access.complete_attempt(
+            await self._persistence.complete_attempt(
                 self._principal,
                 project_id=command.project_id,
                 state=command.state,
@@ -136,7 +136,7 @@ class VerifyGitHubInstallationHandler:
                 "GitHub App installation is suspended",
                 kind="unavailable",
             )
-        await self._access.transition_attempt(
+        await self._persistence.transition_attempt(
             self._principal,
             project_id=command.project_id,
             state=command.state,

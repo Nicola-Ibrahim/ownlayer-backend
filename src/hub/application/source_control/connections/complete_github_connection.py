@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.source_control import (
-    GitHubAuthorizationAccess,
+    GitHubAuthorizationPersistence,
     GitHubAuthorizationProvider,
 )
 from hub.application.shared.errors import HubApplicationError
@@ -44,18 +44,18 @@ class CompleteGitHubConnectionCommand(BaseModel, Command[CompleteGitHubConnectio
 class CompleteGitHubConnectionHandler:
     def __init__(
         self,
-        access: GitHubAuthorizationAccess,
+        persistence: GitHubAuthorizationPersistence,
         github: GitHubAuthorizationProvider,
         principal: AuthenticatedPrincipal,
     ) -> None:
-        self._access = access
+        self._persistence = persistence
         self._github = github
         self._principal = principal
 
     async def execute(
         self, command: CompleteGitHubConnectionCommand
     ) -> CompleteGitHubConnectionResult:
-        attempt = await self._access.load_attempt(
+        attempt = await self._persistence.load_attempt(
             self._principal,
             project_id=command.project_id,
             state=command.state,
@@ -70,7 +70,7 @@ class CompleteGitHubConnectionHandler:
         )
         if not hmac.compare_digest(challenge, attempt.pkce_challenge):
             raise invalid_github_state()
-        await self._access.transition_attempt(
+        await self._persistence.transition_attempt(
             self._principal,
             project_id=command.project_id,
             state=command.state,
@@ -85,7 +85,7 @@ class CompleteGitHubConnectionHandler:
                 installation_id=attempt.installation_id,
             )
         except HubApplicationError:
-            await self._access.complete_attempt(
+            await self._persistence.complete_attempt(
                 self._principal,
                 project_id=command.project_id,
                 state=command.state,
@@ -93,7 +93,7 @@ class CompleteGitHubConnectionHandler:
                 state_digest=attempt.state_digest,
             )
             raise
-        current = await self._access.load_attempt(
+        current = await self._persistence.load_attempt(
             self._principal,
             project_id=command.project_id,
             state=command.state,
@@ -102,7 +102,7 @@ class CompleteGitHubConnectionHandler:
         if current.status != "verifying_user":
             raise invalid_github_state()
         if provider_result is None:
-            await self._access.complete_attempt(
+            await self._persistence.complete_attempt(
                 self._principal,
                 project_id=command.project_id,
                 state=command.state,
@@ -119,7 +119,7 @@ class CompleteGitHubConnectionHandler:
             or current.account_id is None
             or current.account_login is None
         ):
-            await self._access.complete_attempt(
+            await self._persistence.complete_attempt(
                 self._principal,
                 project_id=command.project_id,
                 state=command.state,
@@ -142,7 +142,7 @@ class CompleteGitHubConnectionHandler:
             github_user_id=provider_result.user_id,
             github_user_login=provider_result.login,
         )
-        existing = await self._access.get_connection_by_account(
+        existing = await self._persistence.get_connection_by_account(
             project_id=current.project_id,
             provider=SourceControlProvider.GITHUB.value,
             account_id=current.account_id,
@@ -150,7 +150,7 @@ class CompleteGitHubConnectionHandler:
         )
         if existing is not None:
             if existing.connected:
-                await self._access.complete_attempt(
+                await self._persistence.complete_attempt(
                     self._principal,
                     project_id=command.project_id,
                     state=command.state,
@@ -170,7 +170,7 @@ class CompleteGitHubConnectionHandler:
                 github_user_id=provider_result.user_id,
                 github_user_login=provider_result.login,
             )
-        if not await self._access.persist_authorized_connection(
+        if not await self._persistence.persist_authorized_connection(
             self._principal,
             project_id=command.project_id,
             state=command.state,

@@ -40,7 +40,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from hub.infra.persistence.authorization_facts import SQLAlchemyAuthorizationFactsReader
+from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.delivery.deployment_models import DeploymentExecutionLogRow
 from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
@@ -385,10 +385,10 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             with pytest.raises(ResourceQuotaExceeded):
                 observed_capacity.require_available(ApplicationResources(1, 1))
 
-            facts_reader = SQLAlchemyAuthorizationFactsReader(
+            authorization_repository = SQLAlchemyAuthorizationRepository(
                 session, SQLAlchemyIdentityUserDirectory(session)
             )
-            authorization_facts = await facts_reader.read(
+            authorization_facts = await authorization_repository.read(
                 subject_id=user_id,
                 operation=DeleteDeploymentCommand(
                     project_id=project_id,
@@ -401,14 +401,14 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             assert authorization_facts.repository_role == "editor"
             assert authorization_facts.target_exists is True
 
-            build_facts = await facts_reader.read(
+            build_facts = await authorization_repository.read(
                 subject_id=user_id,
                 operation=GetBuildQuery(project_id=project_id, build_id=build.id),
             )
             assert build_facts.project_id == project_id
             assert build_facts.repository_role == "editor"
             assert build_facts.target_exists is True
-            cross_project_build_facts = await facts_reader.read(
+            cross_project_build_facts = await authorization_repository.read(
                 subject_id=user_id,
                 operation=GetBuildQuery(project_id=uuid4(), build_id=build.id),
             )
@@ -417,7 +417,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             assert cross_project_build_facts.repository_role == "editor"
             assert cross_project_build_facts.target_exists is True
 
-            cross_project_facts = await facts_reader.read(
+            cross_project_facts = await authorization_repository.read(
                 subject_id=user_id,
                 operation=DeleteDeploymentCommand(
                     project_id=uuid4(),

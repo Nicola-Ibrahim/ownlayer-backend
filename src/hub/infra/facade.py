@@ -10,15 +10,18 @@ from dishka import AsyncContainer, Scope
 from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
 )
+from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.application.resources.get_resource_operation import OperationProgressReader
 from hub.application.shared.errors import HubApplicationError, ledger_unavailable
+from hub.authorization import authorize_operation
 from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.errors import DomainError
-from hub.infra.authorization import authorize_protected_operation
 from identity.contracts import (
     AuthenticatedPrincipal,
+    IdentityAuthenticationRejected,
     IdentityServiceUnavailable,
+    IdentitySessionAuthority,
 )
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.credentials import RequestCredentials, SessionCredentials
@@ -185,12 +188,23 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
         elif principal is None:
             raise AuthorizationDenied()
         else:
-            return await authorize_protected_operation(
-                action,
-                operation,
-                principal=principal,
-                credentials=self._credentials,
-            )
+            credentials = self._session_credentials()
+            authority = await action.get(IdentitySessionAuthority)
+            try:
+                await authority.authenticate(
+                    principal,
+                    credentials.session_token or "",
+                    csrf_required=credentials.csrf_required,
+                    csrf_token=credentials.csrf_token,
+                    lock_for_mutation=credentials.lock_session,
+                )
+            except IdentityAuthenticationRejected as error:
+                raise AuthenticationRequired() from error
+
+            repository = await action.get(AuthorizationRepository)
+            authorizer = await action.get(AuthorizationDecisionPort)
+            facts = await repository.read(subject_id=principal.user_id, operation=operation)
+            return await authorize_operation(operation, facts, authorizer)
         return operation
 
     async def _mediate(

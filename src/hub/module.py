@@ -4,9 +4,11 @@ from collections.abc import AsyncIterator
 from uuid import UUID
 
 from dishka import AsyncContainer, Provider, Scope, alias, provide
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend_settings import BackendSettings
 from hub.application.environments.request_preview_environment import PreviewEnvironmentAcceptance
+from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.application.interfaces.delivery import (
     BuildRepository,
     DeploymentRepository,
@@ -32,8 +34,8 @@ from hub.application.interfaces.resources import ResourceRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
-    GitHubAuthorizationAccess,
     GitHubAuthorizationAttemptStore,
+    GitHubAuthorizationPersistence,
     GitHubAuthorizationProvider,
     GitHubAuthorizationSettings,
     GitHubDeploymentReader,
@@ -66,10 +68,7 @@ from hub.infra.github.workflows import GitHubWorkflows
 from hub.infra.infrastructure.aws_connection import AwsCustomerAccountVerifier
 from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
 from hub.infra.operation_progress import CurrentOperationProgressReader
-from hub.infra.persistence.authorization_facts import (
-    AuthorizationFactsReader,
-    SQLAlchemyAuthorizationFactsReader,
-)
+from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.environments.repository import SQLAlchemyEnvironmentInstanceRepository
@@ -96,6 +95,7 @@ from hub.infra.persistence.resources.repository import SQLAlchemyResourceReposit
 from hub.infra.persistence.services.repository import SQLAlchemyServiceRepository
 from hub.infra.persistence.source_control.connections import (
     SQLAlchemyGitHubAuthorizationAttemptStore,
+    SQLAlchemyGitHubAuthorizationPersistence,
     SQLAlchemySourceControlConnectionRepository,
     SQLAlchemySourceControlQueries,
 )
@@ -115,7 +115,6 @@ from hub.infra.security.server_credentials import (
     FernetServerCredentialCipher,
 )
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
-from hub.infra.source_control.authorization_access import ActionGitHubAuthorizationAccess
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.credentials import RequestCredentials
 from shared.mediator import HandlerRegistry
@@ -136,9 +135,9 @@ class HubModule(Provider):
     ) -> HubFacade:
         return HubFacade(container, identity, credentials, self._registry)
 
-    authorization_facts_reader = provide(
-        SQLAlchemyAuthorizationFactsReader,
-        provides=AuthorizationFactsReader,
+    authorization_repository = provide(
+        SQLAlchemyAuthorizationRepository,
+        provides=AuthorizationRepository,
         scope=Scope.ACTION,
     )
 
@@ -148,11 +147,11 @@ class HubModule(Provider):
         scope=Scope.REQUEST,
     )
 
-    github_authorization_access = provide(
-        ActionGitHubAuthorizationAccess,
-        provides=GitHubAuthorizationAccess,
-        scope=Scope.REQUEST,
-    )
+    @provide(scope=Scope.REQUEST)
+    def github_authorization_persistence(
+        self, sessions: async_sessionmaker[AsyncSession]
+    ) -> GitHubAuthorizationPersistence:
+        return SQLAlchemyGitHubAuthorizationPersistence(sessions)
 
     def __init__(self, registry: HandlerRegistry) -> None:
         super().__init__(scope=Scope.ACTION)

@@ -3,11 +3,11 @@ package devops.projects
 test_default_deny if allow == false
 
 test_internal_project_creation_requires_system_subject if {
-	allow with input as {"subject": {"id": "00000000-0000-0000-0000-000000000000", "type": "system"}, "action": "projects.create", "resource": {"kind": "system", "project_id": null}}
+	allow with input as {"subject": {"id": "00000000-0000-0000-0000-000000000000", "type": "system"}, "action": "projects.admin.bootstrap", "resource": {"kind": "system", "project_id": null}}
 }
 
-test_project_creation_denies_regular_subject if {
-	result := allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "admin"}, "action": "projects.create", "resource": {"kind": "projects", "project_id": null}}
+test_internal_project_creation_denies_regular_subject if {
+	result := allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "admin"}, "action": "projects.admin.bootstrap", "resource": {"kind": "projects", "project_id": null}}
 	result == false
 }
 

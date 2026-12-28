@@ -7,6 +7,7 @@ from dishka import Scope
 from handler_registries import HUB_HANDLERS
 
 from hub.application.delivery.workflows.list_workflows import ListWorkflowsQuery
+from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.application.projects.get_project import GetProjectHandler, GetProjectQuery
 from hub.application.projects.get_project_summary import (
     GetProjectSummaryHandler,
@@ -19,7 +20,6 @@ from hub.application.source_control.source.review_source_import import (
     ReviewSourceImportQuery,
 )
 from hub.infra.facade import HubFacade
-from hub.infra.persistence.authorization_facts import AuthorizationFactsReader
 from identity.contracts import (
     AuthenticatedPrincipal,
     IdentityServiceUnavailable,
@@ -75,7 +75,7 @@ class _Container:
         return False
 
     async def get(self, dependency):
-        if dependency is AuthorizationFactsReader:
+        if dependency is AuthorizationRepository:
             return self.reader
         if dependency is AuthorizationDecisionPort:
             return self.authorizer

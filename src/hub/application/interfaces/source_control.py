@@ -183,8 +183,8 @@ class GitHubAuthorizationAttemptStore(ABC):
     async def complete_connection_attempt(self, state_digest: str) -> None: ...
 
 
-class GitHubAuthorizationAccess(Protocol):
-    """Use GitHub authorization state through fresh ACTION transactions."""
+class GitHubAuthorizationPersistence(Protocol):
+    """Perform one narrowly scoped OAuth persistence operation per transaction."""
 
     async def load_attempt(
         self,

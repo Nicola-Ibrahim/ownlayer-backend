@@ -91,3 +91,20 @@ test_repository_read_denied_without_requested_project_fact if {
 	result := allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "admin"}, "action": "source_control.repositories.get", "resource": {"kind": "source_control", "project_id": "p1", "exists": true}}
 	result == false
 }
+
+test_creation_status_is_visible_to_its_requester if {
+	allow with input as {"subject": {"id": "u1", "type": "user", "project_role": "developer"}, "action": "source_control.repositories.create_status", "requested_project_id": "p1", "resource": {"kind": "source_control", "project_id": "p1", "exists": true, "owner_id": "u1"}}
+}
+
+test_source_import_status_is_visible_to_project_admin if {
+	allow with input as {"subject": {"id": "u2", "type": "user", "project_role": "admin"}, "action": "source_control.source_import.get", "requested_project_id": "p1", "resource": {"kind": "source_control", "project_id": "p1", "exists": true, "owner_id": "u1"}}
+}
+
+test_status_is_not_visible_to_another_project_member if {
+	result := allow with input as {"subject": {"id": "u2", "type": "user", "project_role": "developer"}, "action": "source_control.source_import.get", "requested_project_id": "p1", "resource": {"kind": "source_control", "project_id": "p1", "exists": true, "owner_id": "u1"}}
+	result == false
+}
+
+test_missing_status_target_is_not_found_for_project_member if {
+	target_not_found with input as {"subject": {"id": "u1", "type": "user", "project_role": "developer"}, "action": "source_control.source_import.get", "requested_project_id": "p1", "resource": {"kind": "source_control", "project_id": "p1", "exists": false}}
+}

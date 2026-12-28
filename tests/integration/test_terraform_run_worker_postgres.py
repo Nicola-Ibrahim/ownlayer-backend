@@ -26,7 +26,7 @@ from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
     TerraformStackStatus,
 )
-from hub.infra.persistence.authorization_facts import SQLAlchemyAuthorizationFactsReader
+from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.infrastructure.aws import (
     SQLAlchemyAwsCustomerConnectionRepository,
 )
@@ -34,6 +34,7 @@ from hub.infra.persistence.infrastructure.terraform import (
     SQLAlchemyTerraformRunRepository,
     SQLAlchemyTerraformStackRepository,
 )
+from identity.infra.authority import SQLAlchemyIdentityUserDirectory
 from identity.infra.persistence.models.user import UserRow
 from worker.jobs.terraform.contracts import TerraformPlanArtifact
 from worker.jobs.terraform.execute import ExecuteTerraformJob
@@ -110,15 +111,17 @@ def test_terraform_plan_and_approved_apply_are_persisted_around_external_executi
             assert await SQLAlchemyTerraformRunRepository(session).add(run)
 
         async with sessions() as session:
-            facts_reader = SQLAlchemyAuthorizationFactsReader(session, identity_users=None)
-            existing_stack_facts = await facts_reader.read(
+            authorization_repository = SQLAlchemyAuthorizationRepository(
+                session, SQLAlchemyIdentityUserDirectory(session)
+            )
+            existing_stack_facts = await authorization_repository.read(
                 subject_id=user_id,
                 operation=DisconnectTerraformStackCommand(
                     organization_id=organization_id,
                     stack_id=stack_id,
                 ),
             )
-            cross_tenant_stack_facts = await facts_reader.read(
+            cross_tenant_stack_facts = await authorization_repository.read(
                 subject_id=user_id,
                 operation=DisconnectTerraformStackCommand(
                     organization_id=uuid4(),

@@ -86,7 +86,7 @@ def _stored_attempt_repository(attempt):
     return repository, stored
 
 
-class _AuthorizationAccess:
+class _AuthorizationPersistence:
     def __init__(self, repository):
         self.repository = repository
 
@@ -160,7 +160,7 @@ def test_installation_verification_advances_attempt_and_returns_oauth_url():
     account = GitHubInstallationAccount(123, 456, "example-org", False, "Organization")
     github.verify_installation.return_value = account
     handler = VerifyGitHubInstallationHandler(
-        _AuthorizationAccess(repository),
+        _AuthorizationPersistence(repository),
         github,
         AuthenticatedPrincipal(user_id, session_id),
         _settings(),
@@ -189,7 +189,7 @@ def test_installation_callback_cannot_be_replayed_after_advancing_to_authorizati
         123, 456, "example-org", False, "Organization"
     )
     handler = VerifyGitHubInstallationHandler(
-        _AuthorizationAccess(repository),
+        _AuthorizationPersistence(repository),
         github,
         AuthenticatedPrincipal(user_id, session_id),
         _settings(),
@@ -247,7 +247,7 @@ def test_github_installation_and_user_authorization_complete_connection():
         project_id=project_id, state=started.state, installation_id=123, now=NOW
     )
     repository.get_connection_by_account.return_value = None
-    access = _AuthorizationAccess(repository)
+    access = _AuthorizationPersistence(repository)
     verify_handler = VerifyGitHubInstallationHandler(access, github, principal, settings)
     verify_result = asyncio.run(verify_handler.execute(install))
     assert verify_result.project_id == project_id
@@ -288,7 +288,7 @@ def test_installation_provider_failure_restores_retryable_install_state():
         "provider_unavailable", "GitHub is unavailable", kind="unavailable"
     )
     handler = VerifyGitHubInstallationHandler(
-        _AuthorizationAccess(repository),
+        _AuthorizationPersistence(repository),
         github,
         AuthenticatedPrincipal(user_id, session_id),
         _settings(),
@@ -319,7 +319,9 @@ def test_oauth_provider_failure_consumes_attempt_and_requires_new_flow():
         "provider_unavailable", "GitHub is unavailable", kind="unavailable"
     )
     principal = AuthenticatedPrincipal(user_id, session_id)
-    handler = CompleteGitHubConnectionHandler(_AuthorizationAccess(repository), github, principal)
+    handler = CompleteGitHubConnectionHandler(
+        _AuthorizationPersistence(repository), github, principal
+    )
     command = CompleteGitHubConnectionCommand(
         project_id=project_id, state=state, code="single-use", verifier=verifier, now=NOW
     )
@@ -397,7 +399,7 @@ def test_expired_authorization_attempt_is_rejected_before_provider_execution():
     )
     github = AsyncMock()
     handler = VerifyGitHubInstallationHandler(
-        _AuthorizationAccess(repository),
+        _AuthorizationPersistence(repository),
         github,
         AuthenticatedPrincipal(user_id, session_id),
         _settings(),

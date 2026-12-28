@@ -1,6 +1,7 @@
 """PostgreSQL durability for accepted source-control provider mutations."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import uuid4
 
@@ -8,11 +9,12 @@ import pytest
 from conftest import add_test_organization
 from pydantic import SecretBytes
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
 from hub.application.interfaces.source_control import (
+    GitHubConnectionAttempt,
     SourceArchiveContent,
     SourceArchiveFile,
     SourceArchiveInspection,
@@ -24,33 +26,116 @@ from hub.application.messages.source_control import (
 from hub.application.source_control.repositories.create_private_repository import (
     CreatePrivateRepositoryCommand,
     CreatePrivateRepositoryHandler,
+    GetPrivateRepositoryCreationQuery,
 )
 from hub.application.source_control.source.publish_source_import import (
+    GetSourceImportQuery,
     PublishSourceImportCommand,
     PublishSourceImportHandler,
 )
 from hub.domain.source_control.repository_creation import RepositoryCreationStatus
+from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.projects.models import ProjectRow
 from hub.infra.persistence.source_control.connections import (
+    SQLAlchemyGitHubAuthorizationPersistence,
     SQLAlchemySourceControlConnectionRepository,
 )
 from hub.infra.persistence.source_control.imports import (
     SQLAlchemyPrivateRepositoryCreationRepository,
     SQLAlchemySourceImportRepository,
 )
-from hub.infra.persistence.source_control.models import SourceControlConnectionRow
+from hub.infra.persistence.source_control.models import (
+    GitHubConnectionAttemptRow,
+    SourceControlConnectionRow,
+)
 from hub.infra.persistence.source_control.operation_models import (
     PrivateRepositoryCreationRow,
     SourceImportArchiveRow,
     SourceImportRow,
 )
 from identity.contracts import AuthenticatedPrincipal
+from identity.infra.authority import SQLAlchemyIdentityUserDirectory
+from identity.infra.persistence.models.session import SessionRow
 from identity.infra.persistence.models.user import UserRow
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.outbox.model import OutboxMessage
 
 pytestmark = pytest.mark.postgres
+
+
+def test_github_authorization_transition_is_single_use_under_concurrency(postgres_engine):
+    user_id, project_id, _ = _seed_source_context(postgres_engine)
+    session_id = uuid4()
+    state = f"{project_id}.concurrent-callback"
+    state_digest = sha256(state.encode()).hexdigest()
+    now = datetime.now(UTC)
+    with Session(postgres_engine) as session, session.begin():
+        session.add(
+            SessionRow(
+                id=session_id,
+                user_id=user_id,
+                token_digest=sha256(b"test-session-token").hexdigest(),
+                csrf_digest=sha256(b"test-csrf-token").hexdigest(),
+                security_version=1,
+                idle_expires_at=now + timedelta(hours=1),
+                absolute_expires_at=now + timedelta(hours=2),
+            )
+        )
+        session.add(
+            GitHubConnectionAttemptRow(
+                state_digest=state_digest,
+                project_id=project_id,
+                user_id=user_id,
+                session_id=session_id,
+                pkce_challenge="challenge",
+                status="authorize",
+                installation_id=123,
+                expires_at=now + timedelta(minutes=10),
+            )
+        )
+
+    database = async_engine_for(postgres_engine)
+
+    async def transition_twice():
+        persistence = SQLAlchemyGitHubAuthorizationPersistence(
+            async_sessionmaker(database, expire_on_commit=False)
+        )
+        attempt = GitHubConnectionAttempt(
+            state_digest=state_digest,
+            project_id=project_id,
+            user_id=user_id,
+            session_id=session_id,
+            pkce_challenge="challenge",
+            status="verifying_user",
+            installation_id=123,
+            expires_at=now + timedelta(minutes=10),
+        )
+        principal = AuthenticatedPrincipal(user_id, session_id)
+        results = await asyncio.gather(
+            *(
+                persistence.transition_attempt(
+                    principal,
+                    project_id=project_id,
+                    state=state,
+                    now=now,
+                    expected_status="authorize",
+                    attempt=attempt,
+                )
+                for _ in range(2)
+            ),
+            return_exceptions=True,
+        )
+        assert sum(not isinstance(result, Exception) for result in results) == 1
+        assert sum(isinstance(result, Exception) for result in results) == 1
+        async with AsyncSession(database) as session:
+            row = await session.get(GitHubConnectionAttemptRow, state_digest)
+            assert row is not None and row.status == "verifying_user"
+
+    try:
+        asyncio.run(transition_twice())
+    finally:
+        asyncio.run(database.dispose())
 
 
 def _seed_source_context(engine):
@@ -112,6 +197,14 @@ def test_private_repository_acceptance_commits_operation_and_outbox_together(pos
 
         async with AsyncSession(database) as session:
             creation = await session.get(PrivateRepositoryCreationRow, accepted.creation_id)
+            facts = await SQLAlchemyAuthorizationRepository(
+                session, SQLAlchemyIdentityUserDirectory(session)
+            ).read(
+                subject_id=user_id,
+                operation=GetPrivateRepositoryCreationQuery(
+                    project_id=project_id, creation_id=accepted.creation_id
+                ),
+            )
             message = await session.scalar(
                 select(OutboxMessage).where(
                     OutboxMessage.topic == PRIVATE_REPOSITORY_CREATION,
@@ -120,6 +213,8 @@ def test_private_repository_acceptance_commits_operation_and_outbox_together(pos
             )
             assert creation is not None and creation.status == "pending"
             assert message is not None
+            assert facts.target_exists is True
+            assert facts.owner_id == user_id
 
     try:
         asyncio.run(accept_and_read())
@@ -241,6 +336,12 @@ def test_source_import_acceptance_commits_archive_and_outbox(postgres_engine):
 
         async with AsyncSession(database) as session:
             operation = await session.get(SourceImportRow, accepted.import_id)
+            facts = await SQLAlchemyAuthorizationRepository(
+                session, SQLAlchemyIdentityUserDirectory(session)
+            ).read(
+                subject_id=user_id,
+                operation=GetSourceImportQuery(project_id=project_id, import_id=accepted.import_id),
+            )
             archived = await session.get(SourceImportArchiveRow, accepted.import_id)
             message = await session.scalar(
                 select(OutboxMessage).where(
@@ -250,6 +351,8 @@ def test_source_import_acceptance_commits_archive_and_outbox(postgres_engine):
             )
             assert accepted.status.value == "pending"
             assert operation is not None and operation.status == "pending"
+            assert facts.target_exists is True
+            assert facts.owner_id == user_id
             assert archived is not None and archived.content == archive
             assert message is not None
 

@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -5,14 +6,19 @@ from uuid import UUID
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.application.interfaces.source_control import (
     GitHubAuthorizationAttemptStore,
+    GitHubAuthorizationPersistence,
     GitHubConnectionAttempt,
     RepositoryProviderContext,
     SourceControlConnectionRepository,
     SourceControlQueries,
+)
+from hub.application.source_control.connections.authorization_attempts import (
+    invalid_github_state,
+    load_github_attempt,
 )
 from hub.application.source_control.connections.list_source_control_connections import (
     ListSourceControlConnectionsResult,
@@ -34,6 +40,9 @@ from hub.infra.persistence.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
+from identity.contracts import AuthenticatedPrincipal
+from shared.application.interfaces.unit_of_work import UnitOfWork
+from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 
 
 class SQLAlchemySourceControlConnectionRepository(SourceControlConnectionRepository):
@@ -234,6 +243,128 @@ class SQLAlchemyGitHubAuthorizationAttemptStore(GitHubAuthorizationAttemptStore)
                 GitHubConnectionAttemptRow.state_digest == state_digest
             )
         )
+
+
+class SQLAlchemyGitHubAuthorizationPersistence(GitHubAuthorizationPersistence):
+    """Own short database transactions around each OAuth state transition."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
+
+    async def load_attempt(
+        self,
+        principal: AuthenticatedPrincipal,
+        *,
+        project_id: UUID,
+        state: str,
+        now: datetime,
+    ) -> GitHubConnectionAttempt:
+        async def read(session: AsyncSession) -> GitHubConnectionAttempt:
+            attempts = SQLAlchemyGitHubAuthorizationAttemptStore(session)
+            return await load_github_attempt(
+                attempts, principal, project_id=project_id, state=state, now=now
+            )
+
+        return await self._run(read)
+
+    async def transition_attempt(
+        self,
+        principal: AuthenticatedPrincipal,
+        *,
+        project_id: UUID,
+        state: str,
+        now: datetime,
+        expected_status: str,
+        attempt: GitHubConnectionAttempt,
+    ) -> GitHubConnectionAttempt:
+        async def transition(session: AsyncSession) -> GitHubConnectionAttempt:
+            attempts = SQLAlchemyGitHubAuthorizationAttemptStore(session)
+            current = await load_github_attempt(
+                attempts, principal, project_id=project_id, state=state, now=now
+            )
+            if current.status != expected_status or attempt.state_digest != current.state_digest:
+                raise invalid_github_state()
+            await attempts.update_connection_attempt(attempt)
+            return attempt
+
+        return await self._run(transition)
+
+    async def complete_attempt(
+        self,
+        principal: AuthenticatedPrincipal,
+        *,
+        project_id: UUID,
+        state: str,
+        now: datetime,
+        state_digest: str,
+    ) -> None:
+        async def complete(session: AsyncSession) -> None:
+            attempts = SQLAlchemyGitHubAuthorizationAttemptStore(session)
+            current = await load_github_attempt(
+                attempts, principal, project_id=project_id, state=state, now=now
+            )
+            if current.state_digest != state_digest:
+                raise invalid_github_state()
+            await attempts.complete_connection_attempt(state_digest)
+
+        await self._run(complete)
+
+    async def get_connection_by_account(
+        self,
+        *,
+        project_id: UUID,
+        provider: str,
+        account_id: int,
+        account_login: str,
+    ) -> SourceControlConnection | None:
+        async def read(session: AsyncSession) -> SourceControlConnection | None:
+            connections = SQLAlchemySourceControlConnectionRepository(session)
+            return await connections.get_connection_by_account(
+                project_id=project_id,
+                provider=provider,
+                account_id=account_id,
+                account_login=account_login,
+            )
+
+        return await self._run(read)
+
+    async def persist_authorized_connection(
+        self,
+        principal: AuthenticatedPrincipal,
+        *,
+        project_id: UUID,
+        state: str,
+        now: datetime,
+        integration: SourceControlConnection,
+    ) -> bool:
+        async def persist(session: AsyncSession) -> bool:
+            attempts = SQLAlchemyGitHubAuthorizationAttemptStore(session)
+            connections = SQLAlchemySourceControlConnectionRepository(session)
+            current = await load_github_attempt(
+                attempts, principal, project_id=project_id, state=state, now=now
+            )
+            if current.status != "verifying_user":
+                raise invalid_github_state()
+            if (
+                integration.project_id != current.project_id
+                or integration.connected_by != current.user_id
+                or integration.installation_id != current.installation_id
+                or integration.account_id != current.account_id
+                or integration.account_login != current.account_login
+            ):
+                raise invalid_github_state()
+            connected = await connections.connect_source_control(integration=integration, now=now)
+            await attempts.complete_connection_attempt(current.state_digest)
+            return connected
+
+        return await self._run(persist)
+
+    async def _run[ResponseT](
+        self, operation: Callable[[AsyncSession], Awaitable[ResponseT]]
+    ) -> ResponseT:
+        async with self._sessions() as session:
+            unit: UnitOfWork = SQLAlchemyUnitOfWork(session)
+            return await unit.run(lambda: operation(session))
 
 
 class SQLAlchemySourceControlQueries(SourceControlQueries):

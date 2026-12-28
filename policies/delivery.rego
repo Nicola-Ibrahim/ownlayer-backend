@@ -13,7 +13,6 @@ project_read_actions := {
 	"delivery.pull_requests.list",
 	"delivery.branches.list",
 	"delivery.source_revisions.resolve",
-	"delivery.source_archives.get",
 	"delivery.builds.list",
 	"delivery.deployments.list",
 	"delivery.source_preparations.get",

@@ -15,8 +15,9 @@ from test_foundation_postgres import async_engine_for, dispatch_browser
 from api.composition import make_api_container
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
+from hub.application.projects.get_project import GetProjectQuery
+from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.projects.memberships import SQLAlchemyProjectMembershipRepository
-from hub.infra.persistence.resource_request_authority import project_roles_for_operation
 from identity.application.authentication.login import LoginCommand
 from identity.application.profile.get_profile import GetProfileQuery
 from identity.application.profile.update_profile import UpdateProfileCommand
@@ -414,10 +415,13 @@ def test_hub_authorization_and_identity_session_revalidation_share_lock_order(po
         try:
             async with AsyncSession(database) as action_session, action_session.begin():
                 identity_users = SQLAlchemyIdentityUserDirectory(action_session)
-                roles = await project_roles_for_operation(
-                    action_session, identity_users, user_id, (project_id,)
+                facts = await SQLAlchemyAuthorizationRepository(
+                    action_session, identity_users
+                ).read(
+                    subject_id=user_id,
+                    operation=GetProjectQuery(project_id=project_id),
                 )
-                assert roles[project_id] == "admin"
+                assert facts.role == "admin"
 
                 # The Hub read must not retain a shared lock on Identity's account
                 # row. Otherwise the independent exclusive check used by nested
@@ -433,7 +437,7 @@ def test_hub_authorization_and_identity_session_revalidation_share_lock_order(po
                     ),
                     hasher,
                 )
-                await authority.validate(
+                await authority.authenticate(
                     AuthenticatedPrincipal(user_id, session_id),
                     token,
                     csrf_token=csrf,

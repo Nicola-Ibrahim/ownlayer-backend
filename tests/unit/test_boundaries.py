@@ -55,10 +55,6 @@ PROJECT_MEMBERSHIP_IMPORTS = {
         "identity.infra.persistence.models.user",
         "identity.infra.persistence.models.user.UserRow",
     },
-    "hub.infra.persistence.resource_request_authority": {
-        "identity.infra.persistence.models.user",
-        "identity.infra.persistence.models.user.UserRow",
-    },
 }
 
 # These Hub handlers consume only Identity's stable, minimal principal contract.
@@ -130,6 +126,10 @@ def violation(module, target):
     if module == "identity.contracts" and target.split(".")[:2] in (
         ["shared", "mediator"],
         ["shared", "result"],
+    ):
+        return False
+    if module == "hub.application.interfaces.authorization" and target.startswith(
+        "shared.authorization."
     ):
         return False
     if module == "api.composition" and context_name(target) is not None:
