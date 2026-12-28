@@ -1,11 +1,11 @@
 """List organizations the authenticated user belongs to."""
 
-from abc import ABC, abstractmethod
 from typing import ClassVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from hub.application.interfaces.organizations import OrganizationRepository
 from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
@@ -25,13 +25,6 @@ class ListOrganizationsResult(BaseModel):
     has_more: bool
 
 
-class OrganizationListReader(ABC):
-    @abstractmethod
-    async def list_organizations(
-        self, user_id: UUID, *, after: UUID | None, limit: int
-    ) -> ListOrganizationsResult: ...
-
-
 class ListOrganizationsQuery(BaseModel, Query[ListOrganizationsResult]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="organizations.list", resource="organization"
@@ -43,7 +36,7 @@ class ListOrganizationsQuery(BaseModel, Query[ListOrganizationsResult]):
 
 @query_handler(ListOrganizationsQuery)
 class ListOrganizationsHandler:
-    def __init__(self, reader: OrganizationListReader, principal: AuthenticatedPrincipal) -> None:
+    def __init__(self, reader: OrganizationRepository, principal: AuthenticatedPrincipal) -> None:
         self._reader = reader
         self._principal = principal
 

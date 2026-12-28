@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.interfaces.source_control import ConnectedRepositoryRepository
+from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -30,7 +30,7 @@ class RevokeRepositoryAccessCommand(BaseModel, Command[RepositoryAccessRevoked])
 
 @command_handler(RevokeRepositoryAccessCommand)
 class RevokeRepositoryAccessHandler:
-    def __init__(self, repository: ConnectedRepositoryRepository) -> None:
+    def __init__(self, repository: ConnectedRepositoryStore) -> None:
         self.repository = repository
 
     async def execute(self, command: RevokeRepositoryAccessCommand) -> RepositoryAccessRevoked:

@@ -181,7 +181,7 @@ def make_provider(monkeypatch, github: GitHubFake, project) -> GitHubActionsDepl
         lambda _session: integrations,
     )
     monkeypatch.setattr(
-        "worker.providers.github.actions_deployment.SQLAlchemyConnectedRepositoryRepository",
+        "worker.providers.github.actions_deployment.SQLAlchemyConnectedRepositoryStore",
         lambda _session: integrations,
     )
     monkeypatch.setattr(

@@ -22,7 +22,7 @@ from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.projects.environment import Environment, EnvironmentLifetime
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryRepository,
+    SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.persistence.repositories.onboarding import SQLAlchemyProjectOnboardingRepository
 from hub.infra.persistence.repositories.projects import SQLAlchemyProjectRepository
@@ -243,7 +243,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                     raise ExternalDeploymentProviderFailure(
                         "unsupported_deployment_environment", retryable=False
                     )
-                integrations = SQLAlchemyConnectedRepositoryRepository(session)
+                integrations = SQLAlchemyConnectedRepositoryStore(session)
                 source_control_queries = SQLAlchemySourceControlQueries(session)
                 repository = await integrations.get_repository_state(
                     project_id=deployment.project_id,

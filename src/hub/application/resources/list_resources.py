@@ -3,8 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from hub.application.interfaces.resources import ResourceRepository
 from hub.application.resources.get_resource import GetResourceResult
-from hub.application.resources.reader import ResourceReader
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.resources.resource import ResourceStatus
 from shared.mediator import AuthorizationMetadata, Query, query_handler
@@ -31,7 +31,7 @@ class ListResourcesQuery(BaseModel, Query[ListResourcesResult]):
 
 @query_handler(ListResourcesQuery)
 class ListResourcesHandler:
-    def __init__(self, repository: ResourceReader) -> None:
+    def __init__(self, repository: ResourceRepository) -> None:
         self.repository = repository
 
     async def execute(self, query: ListResourcesQuery) -> ListResourcesResult:

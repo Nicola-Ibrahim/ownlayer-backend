@@ -11,12 +11,10 @@ from hub.application.interfaces.projects import (
     ProjectRepository,
 )
 from hub.application.projects.get_project import (
-    GetProjectReader,
     GetProjectResult,
     ProjectEnvironmentResult,
 )
 from hub.application.projects.list_projects import (
-    ListProjectsReader,
     ListProjectsResult,
 )
 from hub.application.shared.errors import HubApplicationError
@@ -38,7 +36,7 @@ from hub.infra.persistence.models.project import (
 )
 
 
-class SQLAlchemyProjectRepository(ProjectRepository, GetProjectReader, ListProjectsReader):
+class SQLAlchemyProjectRepository(ProjectRepository):
     """Persist and reconstruct project state on the caller-owned transaction."""
 
     def __init__(self, session: AsyncSession) -> None:

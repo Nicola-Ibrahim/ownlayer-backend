@@ -9,8 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.delivery.deployments.get_deployment import ManagedDeploymentResult
 from hub.application.interfaces.delivery import (
-    DeploymentLogReader,
-    DeploymentReader,
     DeploymentRepository,
     DeploymentRequestAttempt,
 )
@@ -27,7 +25,7 @@ from hub.infra.persistence.models.deployments import (
 from shared.db.errors import DatabaseFailure
 
 
-class SQLAlchemyDeploymentRepository(DeploymentRepository, DeploymentReader, DeploymentLogReader):
+class SQLAlchemyDeploymentRepository(DeploymentRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 

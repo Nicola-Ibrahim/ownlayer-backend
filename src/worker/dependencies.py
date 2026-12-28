@@ -21,7 +21,7 @@ from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.provisioning import ResourceCredentialCipher
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubAuthorizationProvider,
     GitHubConfigurationProvider,
     GitHubCustomerWorkflowProvider,
@@ -48,7 +48,7 @@ from hub.infra.hosting.renderer import FastApiVpsHostingConfigurationRenderer
 from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryRepository,
+    SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
@@ -706,9 +706,9 @@ class WorkerExecutionProvider(Provider):
     service_repository = provide(
         SQLAlchemyServiceRepository, provides=ServiceRepository, scope=Scope.ACTION
     )
-    connected_repository_repository = provide(
-        SQLAlchemyConnectedRepositoryRepository,
-        provides=ConnectedRepositoryRepository,
+    connected_repository_store = provide(
+        SQLAlchemyConnectedRepositoryStore,
+        provides=ConnectedRepositoryStore,
         scope=Scope.ACTION,
     )
     source_control_connection_repository = provide(

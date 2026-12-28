@@ -58,6 +58,9 @@ class BuildRepositoryFake(BuildRepository):
         self.saved = None
         self.retry_requests = {}
 
+    async def get_logs(self, *, project_id, repository_id, build_id):
+        return None
+
     async def current_time(self):
         return NOW + timedelta(seconds=10)
 

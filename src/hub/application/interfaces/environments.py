@@ -15,9 +15,23 @@ if TYPE_CHECKING:
 
 class EnvironmentInstanceRepository(ABC):
     @abstractmethod
-    async def current_time(self) -> datetime: ...
+    async def get_result(
+        self, *, project_id: UUID, instance_id: UUID
+    ) -> EnvironmentInstanceResult | None: ...
 
     @abstractmethod
+    async def list(
+        self,
+        *,
+        project_id: UUID,
+        after: UUID | None,
+        limit: int,
+        status: EnvironmentInstanceStatus | None,
+    ) -> tuple[EnvironmentInstanceResult, ...]: ...
+
+    @abstractmethod
+    async def current_time(self) -> datetime: ...
+
     @abstractmethod
     async def get(self, *, project_id: UUID, instance_id: UUID) -> EnvironmentInstance | None: ...
 
@@ -49,22 +63,3 @@ class EnvironmentInstanceRepository(ABC):
     async def preview_instances_for_pull_request(
         self, *, project_id: UUID, repository_id: UUID, pull_request_number: int
     ) -> tuple[EnvironmentInstance, ...]: ...
-
-
-class EnvironmentInstanceReader(ABC):
-    """Project-scoped read model access for environment monitoring queries."""
-
-    @abstractmethod
-    async def get_result(
-        self, *, project_id: UUID, instance_id: UUID
-    ) -> EnvironmentInstanceResult | None: ...
-
-    @abstractmethod
-    async def list(
-        self,
-        *,
-        project_id: UUID,
-        after: UUID | None,
-        limit: int,
-        status: EnvironmentInstanceStatus | None,
-    ) -> tuple[EnvironmentInstanceResult, ...]: ...

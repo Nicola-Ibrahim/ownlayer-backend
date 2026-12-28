@@ -171,6 +171,11 @@ class BuildRetryAttempt:
 
 class BuildRepository(ABC):
     @abstractmethod
+    async def get_logs(
+        self, *, project_id: UUID, repository_id: UUID, build_id: UUID
+    ) -> str | None: ...
+
+    @abstractmethod
     async def current_time(self) -> datetime: ...
 
     @abstractmethod
@@ -234,14 +239,27 @@ class BuildRepository(ABC):
     async def save(self, build: Build) -> bool: ...
 
 
-class BuildLogReader(ABC):
+class DeploymentRepository(ABC):
+    @abstractmethod
+    async def get_result(
+        self, *, project_id: UUID, deployment_id: UUID
+    ) -> ManagedDeploymentResult | None: ...
+
+    @abstractmethod
+    async def list_results(
+        self,
+        *,
+        project_id: UUID,
+        repository_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
+    ) -> tuple[ManagedDeploymentResult, ...]: ...
+
     @abstractmethod
     async def get_logs(
-        self, *, project_id: UUID, repository_id: UUID, build_id: UUID
+        self, *, project_id: UUID, repository_id: UUID, deployment_id: UUID
     ) -> str | None: ...
 
-
-class DeploymentRepository(ABC):
     @abstractmethod
     async def current_time(self) -> datetime: ...
 
@@ -272,29 +290,3 @@ class DeploymentRepository(ABC):
 
     @abstractmethod
     async def save(self, deployment: Deployment) -> bool: ...
-
-
-class DeploymentReader(ABC):
-    """Project and repository scoped read models for Hub-managed deployments."""
-
-    @abstractmethod
-    async def get_result(
-        self, *, project_id: UUID, deployment_id: UUID
-    ) -> ManagedDeploymentResult | None: ...
-
-    @abstractmethod
-    async def list_results(
-        self,
-        *,
-        project_id: UUID,
-        repository_id: UUID,
-        after: tuple[datetime, UUID] | None,
-        limit: int,
-    ) -> tuple[ManagedDeploymentResult, ...]: ...
-
-
-class DeploymentLogReader(ABC):
-    @abstractmethod
-    async def get_logs(
-        self, *, project_id: UUID, repository_id: UUID, deployment_id: UUID
-    ) -> str | None: ...

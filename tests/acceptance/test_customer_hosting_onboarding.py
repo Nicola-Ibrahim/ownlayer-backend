@@ -53,7 +53,7 @@ from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubInstallation,
     RepositoryProviderAccess,
     RepositoryProviderContext,
@@ -824,7 +824,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
                 ProjectOnboardingRepository: onboarding_store,
                 ProjectRepository: project_store,
                 ServiceRepository: service_store,
-                ConnectedRepositoryRepository: integration_store,
+                ConnectedRepositoryStore: integration_store,
                 SourcePreparationRepository: preparation_store,
                 SourceControlConnectionRepository: integration_store,
                 CustomerVpsRepository: ServerStore(scenario),

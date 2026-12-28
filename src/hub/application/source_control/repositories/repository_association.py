@@ -1,7 +1,7 @@
 """Apply local repository association rules against freshly loaded state."""
 
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
@@ -11,7 +11,7 @@ from hub.domain.source_control.repository import ConnectedRepository
 
 async def associate_repository(
     connections: SourceControlConnectionRepository,
-    repositories: ConnectedRepositoryRepository,
+    repositories: ConnectedRepositoryStore,
     candidate: ConnectedRepository,
     *,
     allow_existing: bool,

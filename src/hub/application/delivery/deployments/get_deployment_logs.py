@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.delivery import DeploymentLogReader, DeploymentReader
+from hub.application.interfaces.delivery import DeploymentRepository
 from hub.application.shared.errors import HubApplicationError
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
@@ -30,9 +30,8 @@ class GetDeploymentLogsQuery(BaseModel, Query[GetDeploymentLogsResult]):
 
 @query_handler(GetDeploymentLogsQuery)
 class GetDeploymentLogsHandler:
-    def __init__(self, deployments: DeploymentReader, logs: DeploymentLogReader) -> None:
+    def __init__(self, deployments: DeploymentRepository) -> None:
         self._deployments = deployments
-        self._logs = logs
 
     async def execute(self, query: GetDeploymentLogsQuery) -> GetDeploymentLogsResult:
         deployment = await self._deployments.get_result(
@@ -42,7 +41,7 @@ class GetDeploymentLogsHandler:
             raise HubApplicationError(
                 "deployment_not_found", "Deployment was not found", kind="not_found"
             )
-        content = await self._logs.get_logs(
+        content = await self._deployments.get_logs(
             project_id=query.project_id,
             repository_id=deployment.repository_id,
             deployment_id=query.deployment_id,

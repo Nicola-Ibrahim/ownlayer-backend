@@ -16,7 +16,7 @@ from hub.application.source_control.connections.connection_access import (
 )
 from hub.domain.delivery.build import Build, BuildExecutionStrategy
 from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryRepository,
+    SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.persistence.repositories.source_control_connection import (
     SQLAlchemySourceControlQueries,
@@ -214,7 +214,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
     async def _provider_access(self, build: Build) -> tuple[str, str, GitHubInstallation]:
         try:
             async with self._sessions() as session, session.begin():
-                integrations = SQLAlchemyConnectedRepositoryRepository(session)
+                integrations = SQLAlchemyConnectedRepositoryStore(session)
                 source_control_queries = SQLAlchemySourceControlQueries(session)
                 repository = await integrations.get_repository_state(
                     project_id=build.project_id,

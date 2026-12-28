@@ -9,7 +9,7 @@ from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
-from hub.application.interfaces.source_control import ConnectedRepositoryRepository
+from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.messages.hosting import HostingConfigurationPublicationRequested
 from hub.application.shared.errors import HubApplicationError
@@ -48,7 +48,7 @@ class ProposeHostingConfigurationHandler:
         onboardings: ProjectOnboardingRepository,
         projects: ProjectRepository,
         services: ServiceRepository,
-        repositories: ConnectedRepositoryRepository,
+        repositories: ConnectedRepositoryStore,
         preparations: SourcePreparationRepository,
         outbox: TransactionalOutbox,
     ) -> None:

@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.interfaces.source_control import ConnectedRepositoryRepository
+from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.shared.errors import HubApplicationError
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
@@ -27,7 +27,7 @@ class DisconnectRepositoryCommand(BaseModel, Command[RepositoryDisconnected]):
 
 @command_handler(DisconnectRepositoryCommand)
 class DisconnectRepositoryHandler:
-    def __init__(self, repository: ConnectedRepositoryRepository) -> None:
+    def __init__(self, repository: ConnectedRepositoryStore) -> None:
         self.repository = repository
 
     async def execute(self, command: DisconnectRepositoryCommand) -> RepositoryDisconnected:

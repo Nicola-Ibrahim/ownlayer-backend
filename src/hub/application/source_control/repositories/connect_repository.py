@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubAuthorizationProvider,
     GitHubRepositoryProvider,
     SourceControlConnectionRepository,
@@ -48,7 +48,7 @@ class ConnectRepositoryHandler:
     def __init__(
         self,
         connections: SourceControlConnectionRepository,
-        repositories: ConnectedRepositoryRepository,
+        repositories: ConnectedRepositoryStore,
         github_repositories: GitHubRepositoryProvider,
         github_authorization: GitHubAuthorizationProvider,
     ) -> None:

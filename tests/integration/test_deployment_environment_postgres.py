@@ -55,7 +55,7 @@ from hub.infra.persistence.models.source_control import (
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryRepository,
+    SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.repositories.environments import (
@@ -371,7 +371,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
                 pull_request_number=27,
             )
             assert tuple(item.id for item in preview_matches) == (environment_id,)
-            connected_repositories = await SQLAlchemyConnectedRepositoryRepository(
+            connected_repositories = await SQLAlchemyConnectedRepositoryStore(
                 session
             ).find_repositories_by_provider_id(provider_repository_id=provider_repository_id)
             assert tuple(item.id for item in connected_repositories) == (repository_id,)

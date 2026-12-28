@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.application.interfaces.source_control import ConnectedRepositoryRepository
+from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.messages.source_control import SourcePreparationRequested
 from hub.application.shared.errors import HubApplicationError
@@ -104,7 +104,7 @@ class RequestSourcePreparationHandler:
     def __init__(
         self,
         preparations: SourcePreparationRepository,
-        integrations: ConnectedRepositoryRepository,
+        integrations: ConnectedRepositoryStore,
         outbox: TransactionalOutbox,
     ) -> None:
         self._preparations = preparations

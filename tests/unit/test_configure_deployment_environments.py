@@ -20,7 +20,7 @@ from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubDeploymentEnvironmentProvider,
     GitHubInstallation,
     SourceControlConnectionRepository,
@@ -223,7 +223,7 @@ def _fixture(onboarding=None):
     projects.get.return_value = project
     services = AsyncMock(spec=ServiceRepository)
     services.get.return_value = service
-    repositories = AsyncMock(spec=ConnectedRepositoryRepository)
+    repositories = AsyncMock(spec=ConnectedRepositoryStore)
     repositories.get_repository_state.return_value = repository
     connections = AsyncMock(spec=SourceControlConnectionRepository)
     connections.get_source_control_connection.return_value = connection
@@ -380,7 +380,7 @@ def test_delivery_disconnection_worker_removes_managed_secrets_then_records_succ
             ProjectOnboardingRepository: fixture.onboardings,
             ProjectRepository: AsyncMock(**{"get.return_value": fixture.project}),
             ServiceRepository: AsyncMock(**{"get.return_value": fixture.service}),
-            ConnectedRepositoryRepository: AsyncMock(
+            ConnectedRepositoryStore: AsyncMock(
                 **{"get_repository_state.return_value": fixture.repository}
             ),
             SourceControlConnectionRepository: connections,

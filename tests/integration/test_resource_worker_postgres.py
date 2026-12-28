@@ -35,7 +35,6 @@ from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
 )
-from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from hub.infra.security.credentials import FernetResourceCredentialCipher
 from identity.infra.persistence.models.user import UserRow
 from shared.outbox.model import OutboxMessage
@@ -608,7 +607,7 @@ def test_resource_discovery_prefers_the_terminal_reconciliation_for_current_gene
                     select(Resource.project_id).where(Resource.id == resource_id)
                 )
                 assert project_id is not None
-                return await SQLAlchemyResourceReader(session).find_resource(
+                return await SQLAlchemyResourceRepository(session).find_resource(
                     resource_id, project_id=project_id
                 )
         finally:

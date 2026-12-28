@@ -38,7 +38,7 @@ def result(*, endpoint: str | None = None) -> ManagedDeploymentResult:
     )
 
 
-class DeploymentReaderStub:
+class DeploymentRepositoryStub:
     def __init__(self, value: ManagedDeploymentResult | None) -> None:
         self.value = value
         self.calls = []
@@ -54,7 +54,7 @@ class DeploymentReaderStub:
 
 def test_get_deployment_uses_project_scoped_read():
     deployment = result(endpoint="https://preview.example.test")
-    reader = DeploymentReaderStub(deployment)
+    reader = DeploymentRepositoryStub(deployment)
     handler = GetDeploymentHandler(reader)
     query = GetDeploymentQuery(
         project_id=deployment.project_id,
@@ -77,7 +77,7 @@ def test_get_deployment_uses_project_scoped_read():
 
 def test_managed_deployment_list_is_scoped_and_limited():
     deployment = result()
-    reader = DeploymentReaderStub(deployment)
+    reader = DeploymentRepositoryStub(deployment)
     handler = ListDeploymentsHandler(reader)
     query = ListDeploymentsQuery(
         project_id=deployment.project_id,
@@ -104,7 +104,7 @@ def test_managed_deployment_list_is_scoped_and_limited():
 
 def test_managed_deployment_list_passes_a_compound_cursor_to_the_reader():
     deployment = result()
-    reader = DeploymentReaderStub(deployment)
+    reader = DeploymentRepositoryStub(deployment)
     cursor = (deployment.created_at, uuid4())
 
     observed = asyncio.run(
@@ -134,7 +134,7 @@ def test_managed_deployment_list_passes_a_compound_cursor_to_the_reader():
 
 def test_get_deployment_returns_not_found_for_other_project():
     deployment = result()
-    reader = DeploymentReaderStub(None)
+    reader = DeploymentRepositoryStub(None)
     handler = GetDeploymentHandler(reader)
     query = GetDeploymentQuery(
         project_id=uuid4(),

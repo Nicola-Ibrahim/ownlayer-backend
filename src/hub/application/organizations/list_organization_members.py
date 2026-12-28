@@ -1,12 +1,11 @@
 """List active members of an organization for its administrators and members."""
 
-from abc import ABC, abstractmethod
 from typing import ClassVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.domain.organizations.organization import OrganizationMembership
+from hub.application.interfaces.organizations import OrganizationRepository
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
@@ -22,13 +21,6 @@ class ListOrganizationMembersResult(BaseModel):
     has_more: bool
 
 
-class OrganizationMembersReader(ABC):
-    @abstractmethod
-    async def list_member_page(
-        self, organization_id: UUID, *, after: UUID | None, limit: int
-    ) -> tuple[OrganizationMembership, ...]: ...
-
-
 class ListOrganizationMembersQuery(BaseModel, Query[ListOrganizationMembersResult]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="organizations.members.list", resource="organization"
@@ -41,7 +33,7 @@ class ListOrganizationMembersQuery(BaseModel, Query[ListOrganizationMembersResul
 
 @query_handler(ListOrganizationMembersQuery)
 class ListOrganizationMembersHandler:
-    def __init__(self, reader: OrganizationMembersReader) -> None:
+    def __init__(self, reader: OrganizationRepository) -> None:
         self._reader = reader
 
     async def execute(self, query: ListOrganizationMembersQuery) -> ListOrganizationMembersResult:

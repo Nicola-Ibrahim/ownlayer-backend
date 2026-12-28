@@ -152,7 +152,7 @@ def make_provider(monkeypatch, github: GitHubFake):
         repository_factory,
     )
     monkeypatch.setattr(
-        "worker.providers.github.actions_build.SQLAlchemyConnectedRepositoryRepository",
+        "worker.providers.github.actions_build.SQLAlchemyConnectedRepositoryStore",
         repository_factory,
     )
 

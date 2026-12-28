@@ -1,9 +1,9 @@
-from abc import ABC, abstractmethod
 from typing import ClassVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from hub.application.interfaces.projects import ProjectMembershipRepository
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
@@ -23,13 +23,6 @@ class ListProjectMembersResult(BaseModel):
     has_more: bool
 
 
-class ListProjectMembersReader(ABC):
-    @abstractmethod
-    async def list_project_members(
-        self, *, project_id: UUID, after: UUID | None, limit: int
-    ) -> ListProjectMembersResult: ...
-
-
 class ListProjectMembersQuery(BaseModel, Query[ListProjectMembersResult]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="projects.members.list", resource="project"
@@ -44,7 +37,7 @@ class ListProjectMembersQuery(BaseModel, Query[ListProjectMembersResult]):
 
 @query_handler(ListProjectMembersQuery)
 class ListProjectMembersHandler:
-    def __init__(self, repository: ListProjectMembersReader) -> None:
+    def __init__(self, repository: ProjectMembershipRepository) -> None:
         self.repository = repository
 
     async def execute(self, query: ListProjectMembersQuery) -> ListProjectMembersResult:

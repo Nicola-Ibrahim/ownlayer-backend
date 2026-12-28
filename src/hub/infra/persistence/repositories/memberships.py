@@ -10,7 +10,6 @@ from hub.application.interfaces.projects import (
     ProjectMembershipRepository,
 )
 from hub.application.projects.list_project_members import (
-    ListProjectMembersReader,
     ListProjectMembersResult,
     ProjectMemberDetails,
 )
@@ -30,7 +29,7 @@ from hub.infra.persistence.models.project import (
 from identity.contracts import IdentityUserDirectory
 
 
-class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository, ListProjectMembersReader):
+class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository):
     def __init__(self, session: AsyncSession, identity_users: IdentityUserDirectory) -> None:
         self._session = session
         self._identity_users = identity_users

@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.delivery.deployments.get_deployment import ManagedDeploymentResult
-from hub.application.interfaces.delivery import DeploymentReader
+from hub.application.interfaces.delivery import DeploymentRepository
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
@@ -32,7 +32,7 @@ class ListDeploymentsQuery(BaseModel, Query[ListDeploymentsResult]):
 
 @query_handler(ListDeploymentsQuery)
 class ListDeploymentsHandler:
-    def __init__(self, reader: DeploymentReader) -> None:
+    def __init__(self, reader: DeploymentRepository) -> None:
         self._reader = reader
 
     async def execute(self, query: ListDeploymentsQuery) -> ListDeploymentsResult:

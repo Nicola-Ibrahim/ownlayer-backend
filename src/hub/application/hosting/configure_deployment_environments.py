@@ -14,7 +14,7 @@ from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     SourceControlConnectionRepository,
 )
 from hub.application.messages.hosting import HostingDeliveryConfigurationRequested
@@ -61,7 +61,7 @@ class ConfigureDeploymentEnvironmentsHandler:
         onboardings: ProjectOnboardingRepository,
         projects: ProjectRepository,
         services: ServiceRepository,
-        repositories: ConnectedRepositoryRepository,
+        repositories: ConnectedRepositoryStore,
         connections: SourceControlConnectionRepository,
         servers: CustomerVpsRepository,
         configurations: ServerConfigurationRepository,

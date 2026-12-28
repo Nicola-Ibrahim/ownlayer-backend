@@ -1,8 +1,11 @@
 """Organization persistence contracts."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from hub.domain.organizations.organization import (
@@ -10,6 +13,12 @@ from hub.domain.organizations.organization import (
     OrganizationInvitation,
     OrganizationMembership,
 )
+
+if TYPE_CHECKING:
+    from hub.application.organizations.list_my_organization_invitations import (
+        MyOrganizationInvitationsResult,
+    )
+    from hub.application.organizations.list_organizations import ListOrganizationsResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +29,11 @@ class OrganizationOwnerFact:
 
 
 class OrganizationRepository(ABC):
+    @abstractmethod
+    async def list_organizations(
+        self, user_id: UUID, *, after: UUID | None, limit: int
+    ) -> ListOrganizationsResult: ...
+
     @abstractmethod
     async def create(self, organization: Organization, owner: OrganizationMembership) -> None: ...
 
@@ -41,6 +55,11 @@ class OrganizationRepository(ABC):
     async def invitations_for_user(self, user_id: UUID) -> tuple[OrganizationInvitation, ...]: ...
 
     @abstractmethod
+    async def list_my_invitations(
+        self, user_id: UUID, *, after: UUID | None, limit: int
+    ) -> MyOrganizationInvitationsResult: ...
+
+    @abstractmethod
     async def get_invitation_for_update(
         self, invitation_id: UUID
     ) -> OrganizationInvitation | None: ...
@@ -55,6 +74,11 @@ class OrganizationRepository(ABC):
 
     @abstractmethod
     async def list_members(self, organization_id: UUID) -> tuple[OrganizationMembership, ...]: ...
+
+    @abstractmethod
+    async def list_member_page(
+        self, organization_id: UUID, *, after: UUID | None, limit: int
+    ) -> tuple[OrganizationMembership, ...]: ...
 
     @abstractmethod
     async def save_membership(self, membership: OrganizationMembership) -> bool: ...

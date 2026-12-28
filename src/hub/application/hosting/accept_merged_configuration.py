@@ -9,7 +9,7 @@ from hub.application.interfaces.delivery import GitHubPullRequestReviewStatus
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubRepositoryReader,
     SourceControlQueries,
 )
@@ -51,7 +51,7 @@ class AcceptMergedConfigurationHandler:
         self,
         onboardings: ProjectOnboardingRepository,
         services: ServiceRepository,
-        repositories: ConnectedRepositoryRepository,
+        repositories: ConnectedRepositoryStore,
         source_control: SourceControlQueries,
         github: GitHubRepositoryReader,
     ) -> None:

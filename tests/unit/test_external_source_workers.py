@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubAuthorizationProvider,
     GitHubRepository,
     GitHubRepositoryProvider,
@@ -141,13 +141,13 @@ def _creation_worker(creation, provider, authorization, *, save_results=(True,))
     creations.save.side_effect = save
     connections = AsyncMock(spec=SourceControlConnectionRepository)
     connections.get_source_control_connection.return_value = _connection(creation)
-    repositories = AsyncMock(spec=ConnectedRepositoryRepository)
+    repositories = AsyncMock(spec=ConnectedRepositoryStore)
     outbox = AsyncMock(spec=TransactionalOutbox)
     container = _ActionContainer(
         {
             PrivateRepositoryCreationRepository: creations,
             SourceControlConnectionRepository: connections,
-            ConnectedRepositoryRepository: repositories,
+            ConnectedRepositoryStore: repositories,
             TransactionalOutbox: outbox,
         }
     )
@@ -322,7 +322,7 @@ def test_source_import_worker_reads_durable_archive_and_persists_actual_result(m
     imports.save.side_effect = save
     connections = AsyncMock(spec=SourceControlConnectionRepository)
     connections.get_source_control_connection.return_value = _connection(source_import)
-    repositories = AsyncMock(spec=ConnectedRepositoryRepository)
+    repositories = AsyncMock(spec=ConnectedRepositoryStore)
     provider = AsyncMock(spec=GitHubRepositoryProvider)
     provider.import_private_repository.return_value = _repository()
     authorization = AsyncMock(spec=GitHubAuthorizationProvider)
@@ -338,7 +338,7 @@ def test_source_import_worker_reads_durable_archive_and_persists_actual_result(m
         {
             SourceImportRepository: imports,
             SourceControlConnectionRepository: connections,
-            ConnectedRepositoryRepository: repositories,
+            ConnectedRepositoryStore: repositories,
         }
     )
     worker = PublishSourceImportJob(container, provider, authorization, _Inspector())

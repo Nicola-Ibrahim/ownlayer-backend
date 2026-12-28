@@ -299,7 +299,7 @@ class SourceControlConnectionRepository(ABC):
     ) -> SourceControlConnection | None: ...
 
 
-class ConnectedRepositoryRepository(ABC):
+class ConnectedRepositoryStore(ABC):
     @abstractmethod
     async def list_repositories_for_connector(
         self, *, project_id: UUID, connector_id: UUID, for_update: bool = False

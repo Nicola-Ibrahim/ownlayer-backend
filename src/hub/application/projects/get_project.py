@@ -1,9 +1,9 @@
-from abc import ABC, abstractmethod
 from typing import ClassVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from hub.application.interfaces.projects import ProjectRepository
 from hub.application.shared.errors import resource_not_found
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
@@ -28,11 +28,6 @@ class GetProjectResult(BaseModel):
     environments: tuple[ProjectEnvironmentResult, ...]
 
 
-class GetProjectReader(ABC):
-    @abstractmethod
-    async def get_project(self, project_id: UUID) -> GetProjectResult | None: ...
-
-
 class GetProjectQuery(BaseModel, Query[GetProjectResult]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="projects.get", resource="project"
@@ -45,7 +40,7 @@ class GetProjectQuery(BaseModel, Query[GetProjectResult]):
 
 @query_handler(GetProjectQuery)
 class GetProjectHandler:
-    def __init__(self, repository: GetProjectReader) -> None:
+    def __init__(self, repository: ProjectRepository) -> None:
         self.repository = repository
 
     async def execute(self, query: GetProjectQuery) -> GetProjectResult:

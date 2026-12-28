@@ -4,7 +4,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hub.application.interfaces.source_control import ConnectedRepositoryRepository
+from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.repository_access import RepositoryAccess
@@ -12,7 +12,7 @@ from hub.infra.persistence.models.project import ProjectRow
 from hub.infra.persistence.models.source_control import RepositoryAccessRow, RepositoryRow
 
 
-class SQLAlchemyConnectedRepositoryRepository(ConnectedRepositoryRepository):
+class SQLAlchemyConnectedRepositoryStore(ConnectedRepositoryStore):
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 

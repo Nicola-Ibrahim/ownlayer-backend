@@ -6,7 +6,7 @@ import pytest
 from dishka import Scope
 
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubAuthorizationAttemptStore,
     GitHubConnectionAttempt,
     SourceControlConnectionRepository,
@@ -112,7 +112,7 @@ class _Container:
             return self.attempts
         if dependency is SourceControlConnectionRepository:
             return self.connections
-        if dependency is ConnectedRepositoryRepository:
+        if dependency is ConnectedRepositoryStore:
             self.repo_reads += 1
             if dependency in self.dependencies:
                 return self.dependencies[dependency]

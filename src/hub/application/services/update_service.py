@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.services import ServiceRepository
-from hub.application.interfaces.source_control import ConnectedRepositoryRepository
+from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.specification import DeploymentSpecification
 from hub.domain.errors import DomainError
@@ -44,9 +44,7 @@ class UpdateServiceCommand(BaseModel, Command[UpdateServiceResult]):
 
 @command_handler(UpdateServiceCommand)
 class UpdateServiceHandler:
-    def __init__(
-        self, services: ServiceRepository, integrations: ConnectedRepositoryRepository
-    ) -> None:
+    def __init__(self, services: ServiceRepository, integrations: ConnectedRepositoryStore) -> None:
         self._services = services
         self._integrations = integrations
 

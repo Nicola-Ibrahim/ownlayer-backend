@@ -8,7 +8,6 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.delivery import (
-    BuildLogReader,
     BuildRepository,
     BuildRequestAttempt,
     BuildRetryAttempt,
@@ -29,7 +28,7 @@ from hub.infra.persistence.models.resources import QuotaBudget
 from shared.db.errors import DatabaseFailure
 
 
-class SQLAlchemyBuildRepository(BuildRepository, BuildLogReader):
+class SQLAlchemyBuildRepository(BuildRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 

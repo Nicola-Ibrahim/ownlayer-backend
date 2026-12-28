@@ -17,7 +17,7 @@ from hub.application.interfaces.onboarding import (
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubDeploymentEnvironment,
     GitHubDeploymentEnvironmentProvider,
     GitHubEnvironmentSecret,
@@ -73,7 +73,7 @@ class ConfigureHostingDeliveryJob:
             ):
                 return None
             projects = await action.get(ProjectRepository)
-            repositories = await action.get(ConnectedRepositoryRepository)
+            repositories = await action.get(ConnectedRepositoryStore)
             services = await action.get(ServiceRepository)
             connections = await action.get(SourceControlConnectionRepository)
             project = await projects.get(project_id)

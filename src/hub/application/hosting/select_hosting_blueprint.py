@@ -9,7 +9,7 @@ from hub.application.interfaces.infrastructure import CustomerVpsRepository
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
-from hub.application.interfaces.source_control import ConnectedRepositoryRepository
+from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
@@ -74,7 +74,7 @@ class SelectHostingBlueprintHandler:
         onboardings: ProjectOnboardingRepository,
         projects: ProjectRepository,
         services: ServiceRepository,
-        integrations: ConnectedRepositoryRepository,
+        integrations: ConnectedRepositoryStore,
         servers: CustomerVpsRepository,
         source_preparations: SourcePreparationRepository,
     ) -> None:

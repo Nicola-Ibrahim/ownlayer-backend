@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.delivery import BuildLogReader, BuildRepository
+from hub.application.interfaces.delivery import BuildRepository
 from hub.application.shared.errors import HubApplicationError
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
@@ -30,9 +30,8 @@ class GetBuildLogsQuery(BaseModel, Query[GetBuildLogsResult]):
 
 @query_handler(GetBuildLogsQuery)
 class GetBuildLogsHandler:
-    def __init__(self, builds: BuildRepository, logs: BuildLogReader) -> None:
+    def __init__(self, builds: BuildRepository) -> None:
         self._builds = builds
-        self._logs = logs
 
     async def execute(self, query: GetBuildLogsQuery) -> GetBuildLogsResult:
         build = await self._builds.get_in_project(
@@ -40,7 +39,7 @@ class GetBuildLogsHandler:
         )
         if build is None:
             raise HubApplicationError("build_not_found", "Build was not found", kind="not_found")
-        content = await self._logs.get_logs(
+        content = await self._builds.get_logs(
             project_id=query.project_id,
             repository_id=build.repository_id,
             build_id=query.build_id,

@@ -7,10 +7,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.environments.queries import EnvironmentInstanceResult
-from hub.application.interfaces.environments import (
-    EnvironmentInstanceReader,
-    EnvironmentInstanceRepository,
-)
+from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.infra.persistence.environment_mapping import (
     environment_instance_associations,
@@ -25,9 +22,7 @@ from hub.infra.persistence.models.environments import (
 from shared.db.errors import DatabaseFailure
 
 
-class SQLAlchemyEnvironmentInstanceRepository(
-    EnvironmentInstanceRepository, EnvironmentInstanceReader
-):
+class SQLAlchemyEnvironmentInstanceRepository(EnvironmentInstanceRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 

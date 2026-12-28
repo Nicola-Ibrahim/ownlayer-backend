@@ -35,7 +35,7 @@ from hub.infra.persistence.models.source_control import (
 )
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryRepository,
+    SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.persistence.repositories.source_control_connection import (
     SQLAlchemySourceControlConnectionRepository,
@@ -239,7 +239,7 @@ def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgre
                 == ()
             )
         async with AsyncSession(database) as session, session.begin():
-            integrations = SQLAlchemyConnectedRepositoryRepository(session)
+            integrations = SQLAlchemyConnectedRepositoryStore(session)
             repository_state = await integrations.get_repository_state(
                 project_id=project_id, repository_id=repository_id
             )
@@ -428,7 +428,7 @@ def test_disconnect_source_control_disables_its_repositories_and_revokes_access(
 
     async def disconnect() -> None:
         async with AsyncSession(database) as session, session.begin():
-            integrations = SQLAlchemyConnectedRepositoryRepository(session)
+            integrations = SQLAlchemyConnectedRepositoryStore(session)
             connections = SQLAlchemySourceControlConnectionRepository(session)
             result = await DisconnectGitHubHandler(connections, integrations).execute(
                 DisconnectGitHubCommand(

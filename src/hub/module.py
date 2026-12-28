@@ -7,16 +7,10 @@ from dishka import AsyncContainer, Provider, Scope, alias, provide
 from backend_settings import BackendSettings
 from hub.application.environments.request_preview_environment import PreviewEnvironmentAcceptance
 from hub.application.interfaces.delivery import (
-    BuildLogReader,
     BuildRepository,
-    DeploymentLogReader,
-    DeploymentReader,
     DeploymentRepository,
 )
-from hub.application.interfaces.environments import (
-    EnvironmentInstanceReader,
-    EnvironmentInstanceRepository,
-)
+from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.infrastructure import (
     AwsConnectionVerifier,
     AwsCustomerConnectionRepository,
@@ -39,7 +33,7 @@ from hub.application.interfaces.projects import ProjectMembershipRepository, Pro
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubAuthorizationAccess,
     GitHubAuthorizationAttemptStore,
     GitHubAuthorizationProvider,
@@ -60,17 +54,8 @@ from hub.application.interfaces.source_control import (
     SourceImportRepository,
 )
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
-from hub.application.organizations.list_my_organization_invitations import (
-    OrganizationInvitationReader,
-)
-from hub.application.organizations.list_organization_members import OrganizationMembersReader
-from hub.application.organizations.list_organizations import OrganizationListReader
-from hub.application.projects.get_project import GetProjectReader
-from hub.application.projects.list_project_members import ListProjectMembersReader
-from hub.application.projects.list_projects import ListProjectsReader
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.resources.get_resource_operation import OperationProgressReader
-from hub.application.resources.reader import ResourceReader
 from hub.application.resources.request_resource import ResourceRequestOperation
 from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
@@ -90,7 +75,7 @@ from hub.infra.persistence.outbox import (
 )
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryRepository,
+    SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
@@ -124,7 +109,6 @@ from hub.infra.persistence.repositories.source_control_connection import (
 from hub.infra.persistence.repositories.source_preparation import (
     SQLAlchemySourcePreparationRepository,
 )
-from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from hub.infra.resource_catalog import create_approved_resource_catalog
 from hub.infra.security.server_credentials import (
     Ed25519DeploymentKeyGenerator,
@@ -306,9 +290,9 @@ class HubModule(Provider):
         provides=SourceControlConnectionRepository,
         scope=Scope.ACTION,
     )
-    connected_repository_repository = provide(
-        SQLAlchemyConnectedRepositoryRepository,
-        provides=ConnectedRepositoryRepository,
+    connected_repository_store = provide(
+        SQLAlchemyConnectedRepositoryStore,
+        provides=ConnectedRepositoryStore,
         scope=Scope.ACTION,
     )
     private_repository_creation_repository = provide(
@@ -342,23 +326,22 @@ class HubModule(Provider):
         scope=Scope.ACTION,
     )
 
-    build_repository = provide(SQLAlchemyBuildRepository, scope=Scope.ACTION)
-    build_write_port = alias(SQLAlchemyBuildRepository, provides=BuildRepository)
-    build_log_port = alias(SQLAlchemyBuildRepository, provides=BuildLogReader)
+    build_repository = provide(
+        SQLAlchemyBuildRepository,
+        provides=BuildRepository,
+        scope=Scope.ACTION,
+    )
 
-    deployment_repository = provide(SQLAlchemyDeploymentRepository, scope=Scope.ACTION)
-    deployment_write_port = alias(SQLAlchemyDeploymentRepository, provides=DeploymentRepository)
-    deployment_read_port = alias(SQLAlchemyDeploymentRepository, provides=DeploymentReader)
-    deployment_log_port = alias(SQLAlchemyDeploymentRepository, provides=DeploymentLogReader)
+    deployment_repository = provide(
+        SQLAlchemyDeploymentRepository,
+        provides=DeploymentRepository,
+        scope=Scope.ACTION,
+    )
 
     environment_instance_repository = provide(
-        SQLAlchemyEnvironmentInstanceRepository, scope=Scope.ACTION
-    )
-    environment_instance_write_port = alias(
-        SQLAlchemyEnvironmentInstanceRepository, provides=EnvironmentInstanceRepository
-    )
-    environment_instance_read_port = alias(
-        SQLAlchemyEnvironmentInstanceRepository, provides=EnvironmentInstanceReader
+        SQLAlchemyEnvironmentInstanceRepository,
+        provides=EnvironmentInstanceRepository,
+        scope=Scope.ACTION,
     )
 
     service_repository = provide(
@@ -366,33 +349,22 @@ class HubModule(Provider):
         provides=ServiceRepository,
         scope=Scope.ACTION,
     )
-    project_repository = provide(SQLAlchemyProjectRepository, scope=Scope.ACTION)
-    project_write_port = alias(SQLAlchemyProjectRepository, provides=ProjectRepository)
-    project_read_port = alias(SQLAlchemyProjectRepository, provides=GetProjectReader)
-    project_list_port = alias(SQLAlchemyProjectRepository, provides=ListProjectsReader)
+    project_repository = provide(
+        SQLAlchemyProjectRepository,
+        provides=ProjectRepository,
+        scope=Scope.ACTION,
+    )
 
-    organization_repository = provide(SQLAlchemyOrganizationRepository, scope=Scope.ACTION)
-    organization_write_port = alias(
-        SQLAlchemyOrganizationRepository, provides=OrganizationRepository
-    )
-    organization_list_port = alias(
-        SQLAlchemyOrganizationRepository, provides=OrganizationListReader
-    )
-    organization_invitation_port = alias(
-        SQLAlchemyOrganizationRepository, provides=OrganizationInvitationReader
-    )
-    organization_members_port = alias(
-        SQLAlchemyOrganizationRepository, provides=OrganizationMembersReader
+    organization_repository = provide(
+        SQLAlchemyOrganizationRepository,
+        provides=OrganizationRepository,
+        scope=Scope.ACTION,
     )
 
     project_membership_repository = provide(
-        SQLAlchemyProjectMembershipRepository, scope=Scope.ACTION
-    )
-    project_membership_write_port = alias(
-        SQLAlchemyProjectMembershipRepository, provides=ProjectMembershipRepository
-    )
-    project_membership_read_port = alias(
-        SQLAlchemyProjectMembershipRepository, provides=ListProjectMembersReader
+        SQLAlchemyProjectMembershipRepository,
+        provides=ProjectMembershipRepository,
+        scope=Scope.ACTION,
     )
 
     onboarding_repository = provide(
@@ -437,8 +409,3 @@ class HubModule(Provider):
     )
     resource_request_operation = provide(ResourceRequestOperation, scope=Scope.ACTION)
     preview_environment_acceptance = provide(PreviewEnvironmentAcceptance, scope=Scope.ACTION)
-    resource_reader = provide(
-        SQLAlchemyResourceReader,
-        provides=ResourceReader,
-        scope=Scope.ACTION,
-    )

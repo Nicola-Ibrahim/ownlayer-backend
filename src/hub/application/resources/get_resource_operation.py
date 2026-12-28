@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.resources.reader import ResourceReader
+from hub.application.interfaces.resources import ResourceRepository
 from hub.application.shared.errors import resource_not_found
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 from shared.result import Result
@@ -62,7 +62,7 @@ class GetResourceOperationQuery(BaseModel, Query[GetResourceOperationResult]):
 
 @query_handler(GetResourceOperationQuery)
 class GetResourceOperationHandler:
-    def __init__(self, repository: ResourceReader) -> None:
+    def __init__(self, repository: ResourceRepository) -> None:
         self.repository = repository
 
     async def execute(self, query: GetResourceOperationQuery) -> GetResourceOperationResult:

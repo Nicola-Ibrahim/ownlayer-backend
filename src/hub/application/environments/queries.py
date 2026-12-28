@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.environments import EnvironmentInstanceReader
+from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from shared.mediator import AuthorizationMetadata, Query, query_handler
@@ -49,7 +49,7 @@ class GetEnvironmentInstanceQuery(BaseModel, Query[EnvironmentInstanceResult]):
 
 @query_handler(GetEnvironmentInstanceQuery)
 class GetEnvironmentInstanceHandler:
-    def __init__(self, repository: EnvironmentInstanceReader) -> None:
+    def __init__(self, repository: EnvironmentInstanceRepository) -> None:
         self.repository = repository
 
     async def execute(self, query: GetEnvironmentInstanceQuery) -> EnvironmentInstanceResult:
@@ -87,7 +87,7 @@ class ListEnvironmentInstancesQuery(BaseModel, Query[ListEnvironmentInstancesRes
 
 @query_handler(ListEnvironmentInstancesQuery)
 class ListEnvironmentInstancesHandler:
-    def __init__(self, repository: EnvironmentInstanceReader) -> None:
+    def __init__(self, repository: EnvironmentInstanceRepository) -> None:
         self.repository = repository
 
     async def execute(self, query: ListEnvironmentInstancesQuery) -> ListEnvironmentInstancesResult:

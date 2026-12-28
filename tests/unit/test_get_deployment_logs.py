@@ -33,31 +33,26 @@ def result(project_id, repository_id, deployment_id):
     )
 
 
-class DeploymentReader:
+class DeploymentRepository:
     def __init__(self, value):
         self.value = value
         self.request = None
+        self.logs = "application started\n"
+        self.log_request = None
 
     async def get_result(self, **kwargs):
         self.request = kwargs
         return self.value
 
-
-class DeploymentLogs:
-    def __init__(self, content):
-        self.content = content
-        self.request = None
-
     async def get_logs(self, **kwargs):
-        self.request = kwargs
-        return self.content
+        self.log_request = kwargs
+        return self.logs
 
 
 def test_deployment_logs_resolve_repository_from_project_scoped_deployment():
     project_id, repository_id, deployment_id = uuid4(), uuid4(), uuid4()
-    deployments = DeploymentReader(result(project_id, repository_id, deployment_id))
-    logs = DeploymentLogs("application started\n")
-    handler = GetDeploymentLogsHandler(deployments, logs)
+    deployments = DeploymentRepository(result(project_id, repository_id, deployment_id))
+    handler = GetDeploymentLogsHandler(deployments)
 
     deployment_logs = asyncio.run(
         handler.execute(
@@ -69,7 +64,7 @@ def test_deployment_logs_resolve_repository_from_project_scoped_deployment():
     )
 
     assert deployments.request == {"project_id": project_id, "deployment_id": deployment_id}
-    assert logs.request == {
+    assert deployments.log_request == {
         "project_id": project_id,
         "repository_id": repository_id,
         "deployment_id": deployment_id,
@@ -79,9 +74,8 @@ def test_deployment_logs_resolve_repository_from_project_scoped_deployment():
 
 
 def test_deployment_logs_hide_nonexistent_or_cross_project_deployments():
-    deployments = DeploymentReader(None)
-    logs = DeploymentLogs("must not be read")
-    handler = GetDeploymentLogsHandler(deployments, logs)
+    deployments = DeploymentRepository(None)
+    handler = GetDeploymentLogsHandler(deployments)
 
     with pytest.raises(HubApplicationError) as error:
         asyncio.run(
@@ -89,4 +83,4 @@ def test_deployment_logs_hide_nonexistent_or_cross_project_deployments():
         )
 
     assert error.value.code == "deployment_not_found"
-    assert logs.request is None
+    assert deployments.log_request is None

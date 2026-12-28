@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
@@ -33,7 +33,7 @@ class DisconnectGitHubHandler:
     def __init__(
         self,
         connections: SourceControlConnectionRepository,
-        repositories: ConnectedRepositoryRepository,
+        repositories: ConnectedRepositoryStore,
     ) -> None:
         self.connections = connections
         self.repositories = repositories

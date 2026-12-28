@@ -10,7 +10,6 @@ from hub.application.interfaces.provisioning import (
 from hub.application.interfaces.resources import (
     ResourceRepository,
 )
-from hub.application.resources.reader import ResourceReader
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import ResourceNotReady
 from hub.domain.resources.specification import DatabaseSpecification
@@ -44,7 +43,7 @@ class GetDatabaseConnectionHandler:
     def __init__(
         self,
         repository: ResourceRepository,
-        reader: ResourceReader,
+        reader: ResourceRepository,
         cipher: ResourceCredentialCipher | None,
     ) -> None:
         self.repository, self.reader, self.cipher = repository, reader, cipher

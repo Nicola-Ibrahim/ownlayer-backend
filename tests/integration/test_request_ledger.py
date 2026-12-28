@@ -62,7 +62,6 @@ from hub.infra.persistence.repositories.projects import (
 from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
 )
-from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from identity.infra.persistence.models.user import UserRow
 from shared.outbox.model import OutboxMessage
 
@@ -744,7 +743,7 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
 
         async def assert_project_scoping():
             async with AsyncSession(database) as session:
-                reader = SQLAlchemyResourceReader(session)
+                reader = SQLAlchemyResourceRepository(session)
                 resource = await reader.find_resource(
                     accepted.resource_id, project_id=project_ids[0]
                 )

@@ -12,12 +12,9 @@ from hub.application.interfaces.organizations import OrganizationOwnerFact, Orga
 from hub.application.organizations.invite_organization_member import OrganizationInvitationResult
 from hub.application.organizations.list_my_organization_invitations import (
     MyOrganizationInvitationsResult,
-    OrganizationInvitationReader,
 )
-from hub.application.organizations.list_organization_members import OrganizationMembersReader
 from hub.application.organizations.list_organizations import (
     ListOrganizationsResult,
-    OrganizationListReader,
     OrganizationSummary,
 )
 from hub.domain.organizations.organization import (
@@ -34,12 +31,7 @@ from hub.infra.persistence.models.organizations import (
 from identity.contracts import IdentityUserDirectory
 
 
-class SQLAlchemyOrganizationRepository(
-    OrganizationRepository,
-    OrganizationListReader,
-    OrganizationInvitationReader,
-    OrganizationMembersReader,
-):
+class SQLAlchemyOrganizationRepository(OrganizationRepository):
     def __init__(self, session: AsyncSession, identity_users: IdentityUserDirectory) -> None:
         self._session = session
         self._identity_users = identity_users

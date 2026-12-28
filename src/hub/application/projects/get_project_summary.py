@@ -11,8 +11,9 @@ from hub.application.hosting.get_project_onboarding import (
 )
 from hub.application.interfaces.infrastructure import ServerConfigurationRepository
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
+from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
-from hub.application.projects.get_project import GetProjectReader, GetProjectResult
+from hub.application.projects.get_project import GetProjectResult
 from hub.application.services.create_service import ActiveServiceReleaseResult, ServiceResult
 from hub.application.shared.errors import resource_not_found
 from hub.domain.services.active_release import ActiveServiceRelease
@@ -42,7 +43,7 @@ class GetProjectSummaryQuery(BaseModel, Query[GetProjectSummaryResult]):
 class GetProjectSummaryHandler:
     def __init__(
         self,
-        projects: GetProjectReader,
+        projects: ProjectRepository,
         services: ServiceRepository,
         onboardings: ProjectOnboardingRepository,
         server_configurations: ServerConfigurationRepository,

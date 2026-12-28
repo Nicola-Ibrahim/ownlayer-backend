@@ -15,7 +15,7 @@ from hub.application.source_control.connections.connection_access import (
 )
 from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryRepository,
+    SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.repositories.environments import (
@@ -84,7 +84,7 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
         self, *, provider_repository_id: str, pull_request_number: int
     ) -> tuple[EnvironmentCleanupCandidate, ...]:
         async with self._sessions() as session:
-            repositories = await SQLAlchemyConnectedRepositoryRepository(
+            repositories = await SQLAlchemyConnectedRepositoryStore(
                 session
             ).find_repositories_by_provider_id(provider_repository_id=provider_repository_id)
             environments = SQLAlchemyEnvironmentInstanceRepository(session)

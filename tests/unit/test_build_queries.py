@@ -147,7 +147,7 @@ def test_get_build_logs_is_project_and_repository_scoped():
     reader = BuildReaderFake((accepted,))
 
     result = asyncio.run(
-        GetBuildLogsHandler(reader, reader).execute(
+        GetBuildLogsHandler(reader).execute(
             GetBuildLogsQuery(
                 project_id=project_id,
                 build_id=accepted.id,
@@ -167,7 +167,7 @@ def test_get_build_logs_rejects_builds_outside_the_project():
 
     with pytest.raises(HubApplicationError, match="Build was not found"):
         asyncio.run(
-            GetBuildLogsHandler(reader, reader).execute(
+            GetBuildLogsHandler(reader).execute(
                 GetBuildLogsQuery(
                     project_id=uuid4(),
                     build_id=accepted.id,

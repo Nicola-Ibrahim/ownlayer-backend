@@ -7,7 +7,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from dishka import AsyncContainer
 
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryRepository,
+    ConnectedRepositoryStore,
     GitHubAuthorizationProvider,
     GitHubInstallation,
     GitHubRepositoryProvider,
@@ -131,7 +131,7 @@ class PublishSourceImportJob:
             if current is None or current.status is not SourceImportStatus.PENDING:
                 return False
             connections = await action.get(SourceControlConnectionRepository)
-            repositories = await action.get(ConnectedRepositoryRepository)
+            repositories = await action.get(ConnectedRepositoryStore)
             fresh_connection = await connections.get_source_control_connection(
                 project_id=current.project_id, connector_id=current.connector_id, for_update=True
             )
