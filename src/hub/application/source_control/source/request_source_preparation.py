@@ -10,13 +10,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
-from hub.application.messages.source_control import SourcePreparationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.source_control.source_preparation import (
     SourceInspection,
     SourcePreparation,
     SourcePreparationStatus,
 )
+from shared.contracts.hub.source_control import SourcePreparationRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

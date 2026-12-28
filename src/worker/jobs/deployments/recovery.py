@@ -2,8 +2,8 @@
 
 from datetime import UTC, datetime, timedelta
 
-from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
+from shared.contracts.hub.delivery import DeploymentExecutionRequested
 from worker.jobs.deployments.contracts import DeploymentExecutionQueue
 from worker.jobs.outbox_contracts import OutboxRecovery
 

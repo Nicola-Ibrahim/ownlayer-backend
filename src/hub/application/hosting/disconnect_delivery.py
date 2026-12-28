@@ -13,10 +13,10 @@ from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
     SourceControlConnectionRepository,
 )
-from hub.application.messages.hosting import HostingDeliveryDisconnectionRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
+from shared.contracts.hub.hosting import HostingDeliveryDisconnectionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

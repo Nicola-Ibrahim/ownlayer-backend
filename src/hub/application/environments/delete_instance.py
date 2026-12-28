@@ -12,14 +12,14 @@ from hub.application.interfaces.delivery import (
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.resources import ResourceRepository
-from hub.application.messages.delivery import DeploymentExecutionRequested
-from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildStatus
 from hub.domain.delivery.deployment import DeploymentStatus
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.resource import ResourceStatus
+from shared.contracts.hub.delivery import DeploymentExecutionRequested
+from shared.contracts.hub.resources import ResourceOperationRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 
-from hub.application.messages import HubMessage
+from shared.contracts.hub import HubMessage
 
 
 class TransactionalOutbox(ABC):

@@ -9,7 +9,6 @@ from hub.application.interfaces.source_control import (
     PrivateRepositoryCreationRepository,
     SourceControlConnectionRepository,
 )
-from hub.application.messages.source_control import PrivateRepositoryCreationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.repositories.create_private_repository import (
     CreatePrivateRepositoryCommand,
@@ -23,6 +22,7 @@ from hub.domain.source_control.repository_creation import (
     RepositoryCreationStatus,
 )
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.source_control import PrivateRepositoryCreationRequested
 
 
 def _connection(*, connected: bool = True) -> SourceControlConnection:

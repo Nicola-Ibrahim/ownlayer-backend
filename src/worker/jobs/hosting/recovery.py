@@ -5,14 +5,14 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.messages.hosting import (
+from hub.domain.hosting.onboarding import ProjectOnboardingStage
+from shared.contracts.hub.hosting import (
     HostingConfigurationPublicationRequested,
     HostingDeliveryConfigurationRequested,
     HostingDeliveryDisconnectionRequested,
 )
-from hub.domain.hosting.onboarding import ProjectOnboardingStage
-from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
+from shared.db.database_time import database_now
+from shared.infra.persistence.hub.onboarding.models import ProjectOnboardingRow
 from worker.persistence.outbox import WorkerTransactionalOutbox
 
 

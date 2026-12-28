@@ -15,19 +15,22 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncEngine
 from taskiq_redis import ListRedisScheduleSource, RedisStreamBroker
 
-from hub.application.messages.delivery import (
+from hub.domain.delivery.build import BuildExecutionStrategy
+from hub.domain.delivery.deployment import DeploymentExecutionStrategy
+from hub.infra.persistence.outbox import enqueue_hub_message
+from shared.contracts.hub.delivery import (
     BUILD_RECOVERY,
     DEPLOYMENT_RECOVERY,
     PREVIEW_DEPLOYMENT_RECOVERY,
     BuildExecutionRequested,
     DeploymentExecutionRequested,
 )
-from hub.application.messages.environments import (
+from shared.contracts.hub.environments import (
     CLOSED_PULL_REQUEST_PREVIEW_SWEEP,
     ENVIRONMENT_INSTANCE_EXPIRY,
     PULL_REQUEST_PREVIEW_CLEANUP,
 )
-from hub.application.messages.infrastructure import (
+from shared.contracts.hub.infrastructure import (
     CUSTOMER_VPS_VERIFICATION,
     SERVER_CONFIGURATION_RECOVERY,
     SERVER_VERIFICATION_RECOVERY,
@@ -35,16 +38,13 @@ from hub.application.messages.infrastructure import (
     TerraformExecutionStage,
     TerraformRunRequested,
 )
-from hub.application.messages.resources import (
+from shared.contracts.hub.resources import (
     EXPIRED_RESOURCE_SWEEP,
     RESOURCE_OPERATION,
     RESOURCE_OPERATION_RECOVERY,
     RESOURCE_PROVIDER_RECONCILIATION,
 )
-from hub.application.messages.source_control import SOURCE_PREPARATION_RECOVERY
-from hub.domain.delivery.build import BuildExecutionStrategy
-from hub.domain.delivery.deployment import DeploymentExecutionStrategy
-from hub.infra.persistence.outbox import enqueue_hub_message
+from shared.contracts.hub.source_control import SOURCE_PREPARATION_RECOVERY
 from shared.db.settings import DatabaseSettings
 from worker.brokers import application_broker as broker
 from worker.brokers import infrastructure_broker

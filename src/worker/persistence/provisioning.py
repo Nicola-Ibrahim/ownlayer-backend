@@ -8,31 +8,29 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.application.interfaces.provisioning import DatabaseCredentials, ResourceCredentialCipher
-from hub.application.messages.environments import PreviewDeploymentRequested
-from hub.application.messages.resources import ResourceOperationRequested
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.resources.operation import OperationAction, ResourceOperation
 from hub.domain.resources.resource import Resource
-from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.environments.mapping import (
+from shared.contracts.hub.environments import PreviewDeploymentRequested
+from shared.contracts.hub.resources import ResourceOperationRequested
+from shared.db.database_time import database_now
+from shared.infra.persistence.hub.environments.mapping import (
     apply_environment_instance_state,
+    reconstruct_environment_instances,
 )
-from hub.infra.persistence.environments.models import (
+from shared.infra.persistence.hub.environments.models import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.environments.repository import (
-    reconstruct_environment_instances,
-)
-from hub.infra.persistence.projects.models import ProjectEnvironmentRow
-from hub.infra.persistence.resources.mapping import (
+from shared.infra.persistence.hub.projects.models import ProjectEnvironmentRow
+from shared.infra.persistence.hub.resources.mapping import (
     apply_resource_operation,
     apply_resource_state,
     operation_row_from_state,
     resource_from_row,
     resource_operation_from_row,
 )
-from hub.infra.persistence.resources.models import (
+from shared.infra.persistence.hub.resources.models import (
     ProviderOrphanRow,
     ReservationRow,
     ResourceOperationRow,

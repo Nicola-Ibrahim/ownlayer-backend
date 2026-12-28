@@ -1,4 +1,4 @@
-"""Validated PostgreSQL clocks used by persistence concurrency checks."""
+"""Database timestamps consistent with the current SQL transaction."""
 
 from datetime import UTC, datetime
 from typing import Literal

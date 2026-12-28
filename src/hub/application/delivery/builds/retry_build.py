@@ -8,12 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from hub.application.interfaces.delivery import BuildRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildExecutionStrategy, BuildRetryPolicy, BuildStatus
 from hub.domain.errors import TransitionViolation
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.delivery import BuildExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

@@ -13,7 +13,6 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
     SourceImportRepository,
 )
-from hub.application.messages.source_control import SourceImportRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.source.publish_source_import import (
     GetSourceImportHandler,
@@ -26,6 +25,7 @@ from hub.domain.source_control.connection import SourceControlConnection, Source
 from hub.domain.source_control.source_import import SourceImportStatus
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.source_control import SourceImportRequested
 from shared.mediator.decorators import HANDLER_METADATA
 
 

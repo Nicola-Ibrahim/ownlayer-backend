@@ -9,35 +9,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.authorization import authorization_facts
-from hub.infra.persistence.delivery.build_models import BuildRow
-from hub.infra.persistence.delivery.deployment_models import DeploymentRow
-from hub.infra.persistence.environments.models import EnvironmentInstanceRow
-from hub.infra.persistence.infrastructure.models import (
+from identity.contracts import IdentityUserDirectory
+from shared.authorization.models import AuthorizationRequest
+from shared.infra.persistence.hub.delivery.build_models import BuildRow
+from shared.infra.persistence.hub.delivery.deployment_models import DeploymentRow
+from shared.infra.persistence.hub.environments.models import EnvironmentInstanceRow
+from shared.infra.persistence.hub.infrastructure.models import (
     AwsCustomerConnectionRow,
     CustomerVpsRow,
     TerraformRunRow,
     TerraformStackRow,
 )
-from hub.infra.persistence.organizations.models import (
+from shared.infra.persistence.hub.organizations.models import (
     OrganizationInvitationRow,
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
-from hub.infra.persistence.resources.models import ResourceOperationRow, ResourceRow
-from hub.infra.persistence.services.models import ServiceRow
-from hub.infra.persistence.source_control.models import (
+from shared.infra.persistence.hub.projects.models import ProjectMembershipRow, ProjectRow
+from shared.infra.persistence.hub.resources.models import ResourceOperationRow, ResourceRow
+from shared.infra.persistence.hub.services.models import ServiceRow
+from shared.infra.persistence.hub.source_control.models import (
     RepositoryAccessRow,
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from hub.infra.persistence.source_control.operation_models import (
+from shared.infra.persistence.hub.source_control.operation_models import (
     PrivateRepositoryCreationRow,
     SourceImportRow,
 )
-from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
-from identity.contracts import IdentityUserDirectory
-from shared.authorization.models import AuthorizationRequest
+from shared.infra.persistence.hub.source_control.preparation_models import SourcePreparationRow
 from shared.mediator.messages import Command, Query
 
 type ProjectRole = Literal["developer", "admin"]

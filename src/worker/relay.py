@@ -13,13 +13,13 @@ from dishka import AsyncContainer, make_async_container
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.messages.infrastructure import (
+from shared.backend.providers import RuntimeContext
+from shared.contracts.hub.infrastructure import (
     CUSTOMER_TERRAFORM_APPLY,
     CUSTOMER_TERRAFORM_PLAN,
     CUSTOMER_VPS_CONFIGURATION,
     CUSTOMER_VPS_VERIFICATION,
 )
-from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
 from shared.outbox.model import OutboxMessage, OutboxStatus

@@ -2,7 +2,7 @@
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.messages.environments import (
+from shared.contracts.hub.environments import (
     CLOSED_PULL_REQUEST_PREVIEW_SWEEP,
     ENVIRONMENT_INSTANCE_EXPIRY,
     PULL_REQUEST_PREVIEW_CLEANUP,

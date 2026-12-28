@@ -18,7 +18,7 @@ from hub.domain.environments.instance import (
 )
 from hub.domain.errors import DomainError, TransitionViolation
 from hub.domain.projects.environment import Environment, EnvironmentLifetime, EnvironmentName
-from hub.infra.persistence.environments.mapping import (
+from shared.infra.persistence.hub.environments.mapping import (
     apply_environment_instance_state,
     environment_instance_associations,
     environment_instance_from_rows,

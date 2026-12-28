@@ -7,13 +7,13 @@ from dishka import AsyncContainer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.application.messages.hosting import (
+from hub.application.shared.errors import HubApplicationError, HubFailureKind
+from shared.contracts.hub.hosting import (
     HostingConfigurationPublicationRequested,
     HostingDeliveryConfigurationRequested,
     HostingDeliveryDisconnectionRequested,
 )
-from hub.application.shared.errors import HubApplicationError, HubFailureKind
-from hub.infra.persistence.database_time import database_now
+from shared.db.database_time import database_now
 from shared.infra.action import execute_in_action
 
 _MANAGED_SECRET_NAMES = (

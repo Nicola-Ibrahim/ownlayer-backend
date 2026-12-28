@@ -7,13 +7,13 @@ from hub.application.interfaces.infrastructure import (
     ServerCredentialCipher,
     ServerCredentialCipherError,
 )
-from hub.application.messages.infrastructure import ServerConfigurationRequested
 from hub.domain.errors import DomainError
 from hub.domain.execution.claim import claim_is_expired
 from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationStatus,
 )
+from shared.contracts.hub.infrastructure import ServerConfigurationRequested
 from worker.jobs.servers.contracts import (
     ServerConfigurationError,
     ServerConfigurationExecution,

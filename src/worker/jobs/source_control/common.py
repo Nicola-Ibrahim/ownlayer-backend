@@ -7,11 +7,11 @@ from dishka import AsyncContainer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.application.messages import HubMessage
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository_creation import PrivateRepositoryCreation
 from hub.domain.source_control.source_import import SourceImport
-from hub.infra.persistence.database_time import database_now
+from shared.contracts.hub import HubMessage
+from shared.db.database_time import database_now
 from shared.infra.action import execute_in_action
 
 

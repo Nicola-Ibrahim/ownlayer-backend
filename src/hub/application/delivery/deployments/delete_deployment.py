@@ -8,10 +8,10 @@ from pydantic import BaseModel, ConfigDict
 from hub.application.interfaces.delivery import DeploymentRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.deployment import DeploymentStatus
 from hub.domain.errors import TransitionViolation
+from shared.contracts.hub.delivery import DeploymentExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

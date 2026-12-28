@@ -5,13 +5,13 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.messages.delivery import (
+from shared.contracts.hub.delivery import (
     CUSTOMER_DEPLOYMENT_EXECUTION,
     DEPLOYMENT_EXECUTION,
     DEPLOYMENT_RECOVERY,
     PREVIEW_DEPLOYMENT_RECOVERY,
 )
-from hub.application.messages.environments import PREVIEW_DEPLOYMENT
+from shared.contracts.hub.environments import PREVIEW_DEPLOYMENT
 from worker.brokers import application_broker as broker
 from worker.jobs.deployments.customer_workflow import (
     CustomerWorkflowDeploymentJob,

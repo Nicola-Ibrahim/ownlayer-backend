@@ -21,15 +21,15 @@ from test_foundation_postgres import (
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
 from hub.domain.resources.operation import OperationRetryPolicy
-from hub.infra.persistence.resources.models import (
+from hub.infra.security.credentials import FernetResourceCredentialCipher
+from shared.db.settings import DatabaseSettings
+from shared.infra.persistence.hub.resources.models import (
     QuotaBudgetRow,
     ReservationRow,
     ResourceOperationRow,
     ResourceRow,
     ResourceSecretRow,
 )
-from hub.infra.security.credentials import FernetResourceCredentialCipher
-from shared.db.settings import DatabaseSettings
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.provision import (
     ProvisionResourceJob,

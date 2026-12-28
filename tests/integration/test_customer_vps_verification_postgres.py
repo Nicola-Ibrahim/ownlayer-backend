@@ -11,19 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
-from hub.application.messages.infrastructure import (
-    CUSTOMER_VPS_CONFIGURATION,
-    CUSTOMER_VPS_VERIFICATION,
-    ServerConfigurationRequested,
-    ServerVerificationRequested,
-)
 from hub.domain.infrastructure.server import CustomerVps
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
-from hub.infra.persistence.infrastructure.models import (
-    CustomerVpsRow,
-    ServerVerificationOperationRow,
-)
 from hub.infra.persistence.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
@@ -31,7 +21,17 @@ from hub.infra.persistence.infrastructure.servers import (
 )
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from identity.infra.persistence.models.user import UserRow
+from shared.contracts.hub.infrastructure import (
+    CUSTOMER_VPS_CONFIGURATION,
+    CUSTOMER_VPS_VERIFICATION,
+    ServerConfigurationRequested,
+    ServerVerificationRequested,
+)
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
+from shared.infra.persistence.hub.infrastructure.models import (
+    CustomerVpsRow,
+    ServerVerificationOperationRow,
+)
 from shared.outbox.model import OutboxMessage
 
 pytestmark = pytest.mark.postgres

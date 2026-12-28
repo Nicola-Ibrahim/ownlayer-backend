@@ -3,19 +3,20 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.environments.queries import EnvironmentInstanceResult
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
-from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.environments.mapping import (
+from shared.db.database_time import database_now
+from shared.infra.persistence.hub.environments.mapping import (
     environment_instance_associations,
-    environment_instance_from_rows,
     environment_instance_row_from_state,
+    reconstruct_environment_instance,
+    reconstruct_environment_instances,
 )
-from hub.infra.persistence.environments.models import (
+from shared.infra.persistence.hub.environments.models import (
     EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
@@ -329,76 +330,3 @@ class SQLAlchemyEnvironmentInstanceRepository(EnvironmentInstanceRepository):
         row.completed_at = instance.completed_at
         row.cleanup_requested_at = instance.cleanup_requested_at
         row.failure_code = instance.failure_code
-
-
-async def reconstruct_environment_instance(
-    session: AsyncSession, row: EnvironmentInstanceRow
-) -> EnvironmentInstance:
-    return (await reconstruct_environment_instances(session, (row,)))[0]
-
-
-async def reconstruct_environment_instances(
-    session: AsyncSession, rows: tuple[EnvironmentInstanceRow, ...]
-) -> tuple[EnvironmentInstance, ...]:
-    """Rebuild environment aggregates using batched association reads."""
-    if not rows:
-        return ()
-    by_id = {row.id: row for row in rows}
-    environment_keys = tuple((row.project_id, row.id) for row in rows)
-    resources = tuple(
-        await session.scalars(
-            select(EnvironmentInstanceResourceRow)
-            .where(
-                tuple_(
-                    EnvironmentInstanceResourceRow.project_id,
-                    EnvironmentInstanceResourceRow.environment_id,
-                ).in_(environment_keys)
-            )
-            .order_by(
-                EnvironmentInstanceResourceRow.environment_id,
-                EnvironmentInstanceResourceRow.resource_id,
-            )
-        )
-    )
-    deployments = tuple(
-        await session.scalars(
-            select(EnvironmentInstanceDeploymentRow)
-            .where(
-                tuple_(
-                    EnvironmentInstanceDeploymentRow.project_id,
-                    EnvironmentInstanceDeploymentRow.environment_id,
-                ).in_(environment_keys)
-            )
-            .order_by(
-                EnvironmentInstanceDeploymentRow.environment_id,
-                EnvironmentInstanceDeploymentRow.deployment_id,
-            )
-        )
-    )
-    resources_by_environment: dict[UUID, list[EnvironmentInstanceResourceRow]] = {
-        instance_id: [] for instance_id in by_id
-    }
-    deployments_by_environment: dict[UUID, list[EnvironmentInstanceDeploymentRow]] = {
-        instance_id: [] for instance_id in by_id
-    }
-    for resource_association in resources:
-        if resource_association.project_id == by_id[resource_association.environment_id].project_id:
-            resources_by_environment[resource_association.environment_id].append(
-                resource_association
-            )
-    for deployment_association in deployments:
-        if (
-            deployment_association.project_id
-            == by_id[deployment_association.environment_id].project_id
-        ):
-            deployments_by_environment[deployment_association.environment_id].append(
-                deployment_association
-            )
-    return tuple(
-        environment_instance_from_rows(
-            row,
-            tuple(resources_by_environment[row.id]),
-            tuple(deployments_by_environment[row.id]),
-        )
-        for row in rows
-    )

@@ -14,13 +14,13 @@ from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
     SourceControlConnectionRepository,
 )
-from hub.application.messages.hosting import (
-    HostingDeliveryDisconnectionRequested,
-)
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlConnection
 from hub.domain.source_control.repository import ConnectedRepository
+from shared.contracts.hub.hosting import (
+    HostingDeliveryDisconnectionRequested,
+)
 from shared.infra.action import execute_in_action
 from worker.jobs.hosting.common import _MANAGED_SECRET_NAMES, _error_code, _operation_error, _rearm
 from worker.jobs.source_control.contracts import GitHubInstallation

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.messages.source_control import (
+from shared.contracts.hub.source_control import (
     PRIVATE_REPOSITORY_CREATION,
     SOURCE_IMPORT_EXECUTION,
     SOURCE_PREPARATION_EXECUTION,

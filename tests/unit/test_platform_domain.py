@@ -41,7 +41,7 @@ from hub.domain.resources.specification import (
     ResourceSpecification,
     VirtualMachineSpecification,
 )
-from hub.infra.persistence.resources.mapping import (
+from shared.infra.persistence.hub.resources.mapping import (
     apply_resource_state,
     resource_from_row,
     resource_row_from_state,

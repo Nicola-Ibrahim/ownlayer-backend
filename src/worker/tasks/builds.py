@@ -5,7 +5,7 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.messages.delivery import (
+from shared.contracts.hub.delivery import (
     BUILD_EXECUTION,
     BUILD_RECOVERY,
     CUSTOMER_BUILD_CANCELLATION,

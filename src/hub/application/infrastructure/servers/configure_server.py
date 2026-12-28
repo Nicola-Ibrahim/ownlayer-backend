@@ -14,13 +14,13 @@ from hub.application.interfaces.infrastructure import (
     SshDeploymentKeyGenerator,
 )
 from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.application.messages.infrastructure import ServerConfigurationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationOperation,
     ServerConfigurationStatus,
 )
+from shared.contracts.hub.infrastructure import ServerConfigurationRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

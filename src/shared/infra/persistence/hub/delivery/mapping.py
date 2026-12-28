@@ -20,8 +20,8 @@ from hub.domain.delivery.specification import (
     RuntimeVariable,
     SecretReference,
 )
-from hub.infra.persistence.delivery.build_models import BuildRow
-from hub.infra.persistence.delivery.deployment_models import DeploymentRow
+from shared.infra.persistence.hub.delivery.build_models import BuildRow
+from shared.infra.persistence.hub.delivery.deployment_models import DeploymentRow
 
 
 def build_from_row(row: BuildRow) -> Build:

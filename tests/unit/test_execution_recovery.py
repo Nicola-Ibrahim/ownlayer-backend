@@ -3,17 +3,17 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
-from hub.application.messages.delivery import (
+from hub.domain.delivery.build import BuildExecutionStrategy
+from hub.domain.delivery.deployment import DeploymentExecutionStrategy
+from shared.contracts.hub.delivery import (
     BUILD_EXECUTION,
     CUSTOMER_BUILD_CANCELLATION,
     CUSTOMER_BUILD_EXECUTION,
     CUSTOMER_DEPLOYMENT_EXECUTION,
     DEPLOYMENT_EXECUTION,
 )
-from hub.application.messages.environments import PREVIEW_DEPLOYMENT
-from hub.application.messages.source_control import SOURCE_PREPARATION_EXECUTION
-from hub.domain.delivery.build import BuildExecutionStrategy
-from hub.domain.delivery.deployment import DeploymentExecutionStrategy
+from shared.contracts.hub.environments import PREVIEW_DEPLOYMENT
+from shared.contracts.hub.source_control import SOURCE_PREPARATION_EXECUTION
 from worker.jobs.builds.recovery import RecoverBuildExecutionsJob
 from worker.jobs.deployments.preview import (
     RecoverPreviewDeploymentsJob,

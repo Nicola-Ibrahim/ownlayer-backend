@@ -9,12 +9,12 @@ from hub.application.interfaces.infrastructure import (
     VpsVerificationError,
     VpsVerificationProvider,
 )
-from hub.application.messages.infrastructure import ServerVerificationRequested
 from hub.domain.errors import DomainError
 from hub.domain.execution.claim import claim_is_expired
 from hub.domain.infrastructure.server_verification import (
     ServerVerificationStatus,
 )
+from shared.contracts.hub.infrastructure import ServerVerificationRequested
 from worker.jobs.servers.contracts import ServerVerificationExecution
 
 _CLAIM_DURATION = timedelta(seconds=60)

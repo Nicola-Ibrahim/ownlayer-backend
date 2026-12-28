@@ -2,11 +2,11 @@
 
 from datetime import UTC, datetime, timedelta
 
-from hub.application.messages.delivery import (
+from hub.domain.delivery.build import BuildExecutionStrategy
+from shared.contracts.hub.delivery import (
     BuildExecutionRequested,
     CustomerBuildCancellationRequested,
 )
-from hub.domain.delivery.build import BuildExecutionStrategy
 from worker.jobs.builds.contracts import BuildExecutionQueue
 from worker.jobs.outbox_contracts import OutboxRecovery
 

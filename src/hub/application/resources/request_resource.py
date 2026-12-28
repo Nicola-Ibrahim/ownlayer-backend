@@ -12,7 +12,6 @@ from hub.application.interfaces.resources import (
     ResourceRepository,
     ResourceRequestReplay,
 )
-from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog, VirtualMachineOption
 from hub.application.shared.errors import HubApplicationError, resource_not_found
 from hub.domain.errors import (
@@ -31,6 +30,7 @@ from hub.domain.resources.specification import (
     VirtualMachineSpecification,
 )
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.resources import ResourceOperationRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 RESOURCE_REQUEST_ROUTE = "/api/v1/resources"

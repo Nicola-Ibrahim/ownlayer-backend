@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy.dialects import postgresql
 
-from hub.application.messages.environments import PreviewDeploymentRequested
+from shared.contracts.hub.environments import PreviewDeploymentRequested
 from worker.persistence import provisioning as worker_queue
 
 

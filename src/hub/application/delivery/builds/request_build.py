@@ -9,7 +9,6 @@ from hub.application.interfaces.delivery import BuildRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import SourceControlQueries
-from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.connection_access import (
@@ -19,6 +18,7 @@ from hub.domain.delivery.build import Build, BuildExecutionStrategy, BuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.resources.target import TargetCapability
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.delivery import BuildExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

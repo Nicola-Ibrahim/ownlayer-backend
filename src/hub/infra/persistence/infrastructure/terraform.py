@@ -22,7 +22,7 @@ from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
     TerraformStackStatus,
 )
-from hub.infra.persistence.infrastructure.models import (
+from shared.infra.persistence.hub.infrastructure.models import (
     TerraformRunRow,
     TerraformStackRow,
 )

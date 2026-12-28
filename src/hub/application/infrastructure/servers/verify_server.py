@@ -12,12 +12,12 @@ from hub.application.interfaces.infrastructure import (
     ServerVerificationRepository,
 )
 from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.application.messages.infrastructure import ServerVerificationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
+from shared.contracts.hub.infrastructure import ServerVerificationRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

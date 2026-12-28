@@ -28,8 +28,6 @@ from hub.application.interfaces.source_control import (
     GitHubInstallation,
     RepositoryProviderContext,
 )
-from hub.application.messages.delivery import BuildExecutionRequested, DeploymentExecutionRequested
-from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog, PostgresOption
 from hub.application.resources.request_resource import AcceptedResourceRequest
 from hub.domain.delivery.build import Build, BuildRetryPolicy
@@ -52,6 +50,8 @@ from hub.domain.resources.target import (
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.delivery import BuildExecutionRequested, DeploymentExecutionRequested
+from shared.contracts.hub.resources import ResourceOperationRequested
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
     BuildClaim,

@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from hub.application.messages.resources import ResourceOperationRequested
+from shared.contracts.hub.resources import ResourceOperationRequested
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.resources.contracts import ProvisioningQueue
 

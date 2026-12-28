@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.domain.hosting.onboarding import ProjectOnboarding
-from hub.infra.persistence.onboarding.mapping import onboarding_from_row, onboarding_values
-from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
+from shared.infra.persistence.hub.onboarding.mapping import onboarding_from_row, onboarding_values
+from shared.infra.persistence.hub.onboarding.models import ProjectOnboardingRow
 
 
 class SQLAlchemyProjectOnboardingRepository(ProjectOnboardingRepository):

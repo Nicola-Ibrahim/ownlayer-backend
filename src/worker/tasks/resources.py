@@ -5,7 +5,7 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.messages.resources import (
+from shared.contracts.hub.resources import (
     EXPIRED_RESOURCE_SWEEP,
     RESOURCE_OPERATION,
     RESOURCE_OPERATION_RECOVERY,

@@ -12,14 +12,14 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
     SourceImportRepository,
 )
-from hub.application.messages.source_control import (
-    SourceImportRequested,
-)
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.repositories.repository_association import associate_repository
 from hub.application.source_control.source.publish_source_import import select_source_import_paths
 from hub.domain.source_control.connection import SourceControlConnection
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
+from shared.contracts.hub.source_control import (
+    SourceImportRequested,
+)
 from shared.infra.action import execute_in_action
 from worker.jobs.source_control.common import rearm, safe_error_code, same_connection
 from worker.jobs.source_control.contracts import GitHubInstallation

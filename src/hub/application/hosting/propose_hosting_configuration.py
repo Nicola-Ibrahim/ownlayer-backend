@@ -11,12 +11,12 @@ from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
-from hub.application.messages.hosting import HostingConfigurationPublicationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.source_preparation import SourcePreparationStatus
+from shared.contracts.hub.hosting import HostingConfigurationPublicationRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

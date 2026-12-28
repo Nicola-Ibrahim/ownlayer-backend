@@ -13,11 +13,11 @@ from test_foundation_postgres import client_for
 
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
-from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
 from identity.infra.persistence.models.session import LoginThrottleRow, SessionRow
 from identity.infra.persistence.models.user import UserRow
 from identity.infra.security.passwords import Argon2idPasswordHasher
 from shared.db.settings import DatabaseSettings
+from shared.infra.persistence.hub.projects.models import ProjectMembershipRow, ProjectRow
 
 pytestmark = pytest.mark.postgres
 

@@ -26,7 +26,7 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
-from hub.infra.persistence.infrastructure.models import (
+from shared.infra.persistence.hub.infrastructure.models import (
     CustomerVpsRow,
     ServerConfigurationOperationRow,
     ServerVerificationOperationRow,

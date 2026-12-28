@@ -10,15 +10,15 @@ from hub.application.interfaces.provisioning import ResourceCredentialCipher
 from hub.domain.delivery.deployment import Deployment
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.domain.errors import ResourceNotReady
-from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.environments.mapping import environment_instance_from_rows
-from hub.infra.persistence.environments.models import (
+from shared.db.database_time import database_now
+from shared.infra.persistence.hub.environments.mapping import environment_instance_from_rows
+from shared.infra.persistence.hub.environments.models import (
     EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.resources.mapping import resource_from_row
-from hub.infra.persistence.resources.models import ResourceRow, ResourceSecretRow
+from shared.infra.persistence.hub.resources.mapping import resource_from_row
+from shared.infra.persistence.hub.resources.models import ResourceRow, ResourceSecretRow
 from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,

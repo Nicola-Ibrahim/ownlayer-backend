@@ -10,12 +10,12 @@ import pytest
 from sqlalchemy.dialects.postgresql import dialect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.messages.environments import (
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox, enqueue_hub_message
+from shared.contracts.hub.environments import (
     PULL_REQUEST_PREVIEW_CLEANUP,
     PullRequestPreviewCleanupRequested,
 )
-from hub.application.messages.resources import ResourceOperationRequested
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox, enqueue_hub_message
+from shared.contracts.hub.resources import ResourceOperationRequested
 from shared.outbox.model import OutboxMessage, OutboxStatus
 from shared.outbox.repository import enqueue_or_rearm_outbox_message, enqueue_outbox_message
 from worker.persistence import outbox as worker_outbox

@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from hub.application.messages.source_control import (
+from shared.contracts.hub.source_control import (
     SourcePreparationRequested,
 )
 from worker.jobs.outbox_contracts import OutboxRecovery

@@ -42,28 +42,28 @@ from hub.domain.resources.target import (
 )
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.delivery.deployment_models import DeploymentExecutionLogRow
 from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.environments.repository import (
     SQLAlchemyEnvironmentInstanceRepository,
 )
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.projects.models import (
-    ProjectEnvironmentRow,
-    ProjectMembershipRow,
-    ProjectRow,
-)
 from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
-from hub.infra.persistence.source_control.models import (
-    RepositoryAccessRow,
-    RepositoryRow,
-    SourceControlConnectionRow,
-)
 from hub.infra.persistence.source_control.repositories import (
     SQLAlchemyConnectedRepositoryStore,
 )
 from identity.infra.authority import SQLAlchemyIdentityUserDirectory
 from identity.infra.persistence.models.user import UserRow
+from shared.infra.persistence.hub.delivery.deployment_models import DeploymentExecutionLogRow
+from shared.infra.persistence.hub.projects.models import (
+    ProjectEnvironmentRow,
+    ProjectMembershipRow,
+    ProjectRow,
+)
+from shared.infra.persistence.hub.source_control.models import (
+    RepositoryAccessRow,
+    RepositoryRow,
+    SourceControlConnectionRow,
+)
 
 pytestmark = pytest.mark.postgres
 

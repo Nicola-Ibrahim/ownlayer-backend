@@ -20,9 +20,6 @@ from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
     SourceControlConnectionRepository,
 )
-from hub.application.messages.hosting import (
-    HostingDeliveryConfigurationRequested,
-)
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.infrastructure.server import (
@@ -33,6 +30,9 @@ from hub.domain.infrastructure.server import (
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository
+from shared.contracts.hub.hosting import (
+    HostingDeliveryConfigurationRequested,
+)
 from shared.infra.action import execute_in_action
 from worker.jobs.hosting.common import _error_code, _operation_error, _rearm
 from worker.jobs.source_control.contracts import GitHubInstallation

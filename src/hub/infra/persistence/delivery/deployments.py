@@ -14,16 +14,16 @@ from hub.application.interfaces.delivery import (
 )
 from hub.domain.delivery.deployment import Deployment, DeploymentCapacity, DeploymentStatus
 from hub.domain.resources.capacity import Capacity
-from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.delivery.deployment_models import (
+from shared.db.database_time import database_now
+from shared.db.errors import DatabaseFailure
+from shared.infra.persistence.hub.delivery.deployment_models import (
     DeploymentExecutionLogRow,
     DeploymentRow,
 )
-from hub.infra.persistence.delivery.mapping import (
+from shared.infra.persistence.hub.delivery.mapping import (
     deployment_from_row,
     deployment_row_from_state,
 )
-from shared.db.errors import DatabaseFailure
 
 
 class SQLAlchemyDeploymentRepository(DeploymentRepository):

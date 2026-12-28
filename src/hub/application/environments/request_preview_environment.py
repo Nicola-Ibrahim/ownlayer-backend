@@ -18,7 +18,6 @@ from hub.application.interfaces.source_control import (
     GitHubRepositoryReader,
     SourceControlQueries,
 )
-from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.resources.request_resource import (
     RequestResourceCommand,
@@ -47,6 +46,7 @@ from hub.domain.environments.instance import (
 from hub.domain.projects.environment import EnvironmentLifetime
 from hub.domain.resources.target import TargetCapability
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.delivery import BuildExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

@@ -19,10 +19,6 @@ from hub.application.interfaces.source_control import (
     SourceArchiveFile,
     SourceArchiveInspection,
 )
-from hub.application.messages.source_control import (
-    PRIVATE_REPOSITORY_CREATION,
-    SOURCE_IMPORT_EXECUTION,
-)
 from hub.application.source_control.repositories.create_private_repository import (
     CreatePrivateRepositoryCommand,
     CreatePrivateRepositoryHandler,
@@ -36,7 +32,6 @@ from hub.application.source_control.source.publish_source_import import (
 from hub.domain.source_control.repository_creation import RepositoryCreationStatus
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.projects.models import ProjectRow
 from hub.infra.persistence.source_control.connections import (
     SQLAlchemyGitHubAuthorizationPersistence,
     SQLAlchemySourceControlConnectionRepository,
@@ -45,20 +40,25 @@ from hub.infra.persistence.source_control.imports import (
     SQLAlchemyPrivateRepositoryCreationRepository,
     SQLAlchemySourceImportRepository,
 )
-from hub.infra.persistence.source_control.models import (
-    GitHubConnectionAttemptRow,
-    SourceControlConnectionRow,
-)
-from hub.infra.persistence.source_control.operation_models import (
-    PrivateRepositoryCreationRow,
-    SourceImportArchiveRow,
-    SourceImportRow,
-)
 from identity.contracts import AuthenticatedPrincipal
 from identity.infra.authority import SQLAlchemyIdentityUserDirectory
 from identity.infra.persistence.models.session import SessionRow
 from identity.infra.persistence.models.user import UserRow
+from shared.contracts.hub.source_control import (
+    PRIVATE_REPOSITORY_CREATION,
+    SOURCE_IMPORT_EXECUTION,
+)
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
+from shared.infra.persistence.hub.projects.models import ProjectRow
+from shared.infra.persistence.hub.source_control.models import (
+    GitHubConnectionAttemptRow,
+    SourceControlConnectionRow,
+)
+from shared.infra.persistence.hub.source_control.operation_models import (
+    PrivateRepositoryCreationRow,
+    SourceImportArchiveRow,
+    SourceImportRow,
+)
 from shared.outbox.model import OutboxMessage
 
 pytestmark = pytest.mark.postgres

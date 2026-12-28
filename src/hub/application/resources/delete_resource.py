@@ -5,10 +5,10 @@ from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.resources import ResourceRepository
-from hub.application.messages.resources import ResourceOperationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.operation import OperationStatus
+from shared.contracts.hub.resources import ResourceOperationRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

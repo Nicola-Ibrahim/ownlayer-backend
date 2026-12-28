@@ -14,19 +14,19 @@ from hub.application.interfaces.delivery import (
 )
 from hub.domain.delivery.build import Build, BuildCapacity, BuildStatus
 from hub.domain.resources.capacity import Capacity
-from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.delivery.build_models import (
+from shared.db.database_time import database_now
+from shared.db.errors import DatabaseFailure
+from shared.infra.persistence.hub.delivery.build_models import (
     BuildExecutionLogRow,
     BuildRetryRequestRow,
     BuildRow,
 )
-from hub.infra.persistence.delivery.mapping import (
+from shared.infra.persistence.hub.delivery.mapping import (
     apply_build_lifecycle,
     build_from_row,
     build_row_from_state,
 )
-from hub.infra.persistence.resources.models import QuotaBudgetRow
-from shared.db.errors import DatabaseFailure
+from shared.infra.persistence.hub.resources.models import QuotaBudgetRow
 
 
 class SQLAlchemyBuildRepository(BuildRepository):

@@ -1,4 +1,4 @@
-from hub.infra.persistence.resources.models import (
+from shared.infra.persistence.hub.resources.models import (
     IdempotencyRecordRow,
     ResourceOperationRow,
     ResourceRow,

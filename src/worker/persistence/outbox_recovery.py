@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.messages import HubMessage
+from shared.contracts.hub import HubMessage
 from shared.outbox.repository import enqueue_or_rearm_outbox_message
 from worker.jobs.outbox_contracts import OutboxRecovery
 

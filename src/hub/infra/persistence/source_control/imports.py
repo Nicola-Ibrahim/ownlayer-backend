@@ -15,7 +15,7 @@ from hub.domain.source_control.repository_creation import (
     RepositoryCreationStatus,
 )
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
-from hub.infra.persistence.source_control.operation_models import (
+from shared.infra.persistence.hub.source_control.operation_models import (
     PrivateRepositoryCreationRow,
     SourceImportArchiveRow,
     SourceImportRow,

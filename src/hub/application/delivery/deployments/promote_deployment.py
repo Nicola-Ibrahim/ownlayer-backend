@@ -18,7 +18,6 @@ from hub.application.interfaces.delivery import (
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
-from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.deployment import (
     Deployment,
@@ -29,6 +28,7 @@ from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.projects.environment import EnvironmentLifetime
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.delivery import DeploymentExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

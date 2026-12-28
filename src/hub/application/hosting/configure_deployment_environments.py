@@ -17,12 +17,12 @@ from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
     SourceControlConnectionRepository,
 )
-from hub.application.messages.hosting import HostingDeliveryConfigurationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from hub.domain.source_control.connection import SourceControlProvider
+from shared.contracts.hub.hosting import HostingDeliveryConfigurationRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

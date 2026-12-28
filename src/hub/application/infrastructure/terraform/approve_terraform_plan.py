@@ -16,13 +16,13 @@ from hub.application.interfaces.infrastructure import (
     TerraformStackRepository,
 )
 from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.application.messages.infrastructure import TerraformExecutionStage, TerraformRunRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.infrastructure.terraform_run import (
     TerraformRunStatus,
 )
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.infrastructure import TerraformExecutionStage, TerraformRunRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

@@ -59,13 +59,6 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
 )
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
-from hub.application.messages.delivery import BuildExecutionRequested, DeploymentExecutionRequested
-from hub.application.messages.hosting import (
-    HostingConfigurationPublicationRequested,
-    HostingDeliveryConfigurationRequested,
-)
-from hub.application.messages.infrastructure import ServerConfigurationRequested
-from hub.application.messages.source_control import SourcePreparationRequested
 from hub.application.source_control.source.request_source_preparation import (
     RequestSourcePreparationCommand,
     RequestSourcePreparationHandler,
@@ -89,6 +82,13 @@ from hub.domain.source_control.repository import ConnectedRepository, Repository
 from hub.domain.source_control.source_preparation import SourcePreparation
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.delivery import BuildExecutionRequested, DeploymentExecutionRequested
+from shared.contracts.hub.hosting import (
+    HostingConfigurationPublicationRequested,
+    HostingDeliveryConfigurationRequested,
+)
+from shared.contracts.hub.infrastructure import ServerConfigurationRequested
+from shared.contracts.hub.source_control import SourcePreparationRequested
 from worker.jobs.builds.contracts import (
     BuildTransitionCandidate,
     ExternalBuildObservation,

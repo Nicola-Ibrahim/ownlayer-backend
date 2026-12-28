@@ -4,7 +4,10 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.messages.infrastructure import (
+from hub.domain.infrastructure.terraform_run import (
+    TerraformRunStage,
+)
+from shared.contracts.hub.infrastructure import (
     CUSTOMER_TERRAFORM_APPLY,
     CUSTOMER_TERRAFORM_PLAN,
     CUSTOMER_VPS_CONFIGURATION,
@@ -12,9 +15,6 @@ from hub.application.messages.infrastructure import (
     SERVER_CONFIGURATION_RECOVERY,
     SERVER_VERIFICATION_RECOVERY,
     TERRAFORM_RUN_RECOVERY,
-)
-from hub.domain.infrastructure.terraform_run import (
-    TerraformRunStage,
 )
 from worker.brokers import infrastructure_broker as broker
 from worker.jobs.servers.configure import (

@@ -10,7 +10,6 @@ from hub.application.interfaces.source_control import (
     PrivateRepositoryCreationRepository,
     SourceControlConnectionRepository,
 )
-from hub.application.messages.source_control import PrivateRepositoryCreationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.repository_creation import (
@@ -18,6 +17,7 @@ from hub.domain.source_control.repository_creation import (
     RepositoryCreationStatus,
 )
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.source_control import PrivateRepositoryCreationRequested
 from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
 
 

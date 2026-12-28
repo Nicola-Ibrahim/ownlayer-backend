@@ -5,7 +5,7 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.messages.hosting import (
+from shared.contracts.hub.hosting import (
     HOSTING_CONFIGURATION_PUBLICATION,
     HOSTING_DELIVERY_CONFIGURATION,
     HOSTING_DELIVERY_DISCONNECTION,

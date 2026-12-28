@@ -15,11 +15,11 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
     SourceImportRepository,
 )
-from hub.application.messages.source_control import SourceImportRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.source_control import SourceImportRequested
 from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
 
 

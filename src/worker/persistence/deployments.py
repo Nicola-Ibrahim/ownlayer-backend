@@ -6,7 +6,6 @@ from uuid import UUID
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.domain.delivery.deployment import (
     Deployment,
     DeploymentExecutionStrategy,
@@ -16,27 +15,28 @@ from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.services.active_release import ActiveServiceRelease
-from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.delivery.build_models import BuildRow
-from hub.infra.persistence.delivery.deployment_models import (
+from shared.contracts.hub.delivery import DeploymentExecutionRequested
+from shared.db.database_time import database_now
+from shared.infra.persistence.hub.delivery.build_models import BuildRow
+from shared.infra.persistence.hub.delivery.deployment_models import (
     DeploymentExecutionLogRow,
     DeploymentRow,
 )
-from hub.infra.persistence.delivery.mapping import (
+from shared.infra.persistence.hub.delivery.mapping import (
     deployment_from_row,
     deployment_row_from_state,
 )
-from hub.infra.persistence.environments.mapping import (
+from shared.infra.persistence.hub.environments.mapping import (
     apply_environment_instance_state,
+    reconstruct_environment_instance,
 )
-from hub.infra.persistence.environments.models import (
+from shared.infra.persistence.hub.environments.models import (
     EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.environments.repository import reconstruct_environment_instance
-from hub.infra.persistence.onboarding.mapping import onboarding_from_row
-from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
-from hub.infra.persistence.services.models import ActiveServiceReleaseRow
+from shared.infra.persistence.hub.onboarding.mapping import onboarding_from_row
+from shared.infra.persistence.hub.onboarding.models import ProjectOnboardingRow
+from shared.infra.persistence.hub.services.models import ActiveServiceReleaseRow
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.deployments.contracts import (
     DeploymentClaim,

@@ -12,7 +12,6 @@ from hub.application.interfaces.delivery import (
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
-from hub.application.messages.delivery import DeploymentExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import Build
@@ -31,6 +30,7 @@ from hub.domain.environments.instance import (
 )
 from hub.domain.resources.target import TargetCapability
 from identity.contracts import AuthenticatedPrincipal
+from shared.contracts.hub.delivery import DeploymentExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

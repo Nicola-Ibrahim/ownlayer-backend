@@ -8,7 +8,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from hub.application.messages import HubMessage
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
@@ -18,6 +17,7 @@ from hub.domain.infrastructure.terraform_run import (
 from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
 )
+from shared.contracts.hub import HubMessage
 
 MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
 

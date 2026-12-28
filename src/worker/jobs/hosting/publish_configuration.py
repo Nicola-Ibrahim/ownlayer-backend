@@ -15,15 +15,15 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
 )
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
-from hub.application.messages.hosting import (
-    HostingConfigurationPublicationRequested,
-)
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.source_preparation import SourceInspection, SourcePreparationStatus
+from shared.contracts.hub.hosting import (
+    HostingConfigurationPublicationRequested,
+)
 from shared.infra.action import execute_in_action
 from worker.jobs.hosting.common import _error_code, _operation_error, _rearm
 from worker.jobs.hosting.contracts import HostingConfigurationRenderer

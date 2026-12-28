@@ -3,10 +3,6 @@
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from hub.application.messages.infrastructure import (
-    TerraformExecutionStage,
-    TerraformRunRequested,
-)
 from hub.domain.errors import DomainError
 from hub.domain.execution.claim import claim_is_expired
 from hub.domain.infrastructure.aws_connection import AwsConnectionStatus
@@ -14,6 +10,10 @@ from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
     TerraformRunStage,
     TerraformRunStatus,
+)
+from shared.contracts.hub.infrastructure import (
+    TerraformExecutionStage,
+    TerraformRunRequested,
 )
 from worker.jobs.terraform.contracts import (
     TerraformExecution,

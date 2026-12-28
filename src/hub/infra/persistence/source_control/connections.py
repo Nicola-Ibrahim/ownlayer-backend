@@ -34,15 +34,15 @@ from hub.application.source_control.repositories.list_repository_members import 
     RepositoryMemberResult,
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from hub.infra.persistence.source_control.models import (
+from identity.contracts import AuthenticatedPrincipal
+from shared.application.interfaces.unit_of_work import UnitOfWork
+from shared.db.unit_of_work import SQLAlchemyUnitOfWork
+from shared.infra.persistence.hub.source_control.models import (
     GitHubConnectionAttemptRow,
     RepositoryAccessRow,
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from identity.contracts import AuthenticatedPrincipal
-from shared.application.interfaces.unit_of_work import UnitOfWork
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 
 
 class SQLAlchemySourceControlConnectionRepository(SourceControlConnectionRepository):

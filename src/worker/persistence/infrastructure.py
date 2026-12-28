@@ -6,7 +6,6 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.messages import HubMessage
 from hub.domain.infrastructure.server import CustomerVps
 from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationOperation,
@@ -18,14 +17,8 @@ from hub.domain.infrastructure.server_verification import (
 )
 from hub.domain.infrastructure.terraform_run import TerraformRun, TerraformRunStatus
 from hub.domain.infrastructure.terraform_stack import TerraformStack
-from hub.infra.persistence.database_time import database_now
 from hub.infra.persistence.infrastructure.aws import (
     SQLAlchemyAwsCustomerConnectionRepository,
-)
-from hub.infra.persistence.infrastructure.models import (
-    ServerConfigurationOperationRow,
-    ServerVerificationOperationRow,
-    TerraformRunRow,
 )
 from hub.infra.persistence.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
@@ -35,6 +28,13 @@ from hub.infra.persistence.infrastructure.servers import (
 from hub.infra.persistence.infrastructure.terraform import (
     SQLAlchemyTerraformRunRepository,
     SQLAlchemyTerraformStackRepository,
+)
+from shared.contracts.hub import HubMessage
+from shared.db.database_time import database_now
+from shared.infra.persistence.hub.infrastructure.models import (
+    ServerConfigurationOperationRow,
+    ServerVerificationOperationRow,
+    TerraformRunRow,
 )
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.servers.contracts import (

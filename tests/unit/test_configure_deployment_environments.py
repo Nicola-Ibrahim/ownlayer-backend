@@ -23,10 +23,6 @@ from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
     SourceControlConnectionRepository,
 )
-from hub.application.messages.hosting import (
-    HostingDeliveryConfigurationRequested,
-    HostingDeliveryDisconnectionRequested,
-)
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -48,6 +44,10 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from shared.application.interfaces.unit_of_work import UnitOfWork
+from shared.contracts.hub.hosting import (
+    HostingDeliveryConfigurationRequested,
+    HostingDeliveryDisconnectionRequested,
+)
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.source_control.contracts import GitHubInstallation as WorkerGitHubInstallation
 from worker.providers.github.contracts import GitHubDeploymentProvider

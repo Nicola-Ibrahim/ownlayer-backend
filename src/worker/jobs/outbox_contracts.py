@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from hub.application.messages import HubMessage
+from shared.contracts.hub import HubMessage
 
 
 class OutboxRecovery(ABC):

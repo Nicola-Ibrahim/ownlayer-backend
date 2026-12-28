@@ -10,15 +10,15 @@ from hub.application.interfaces.source_control import (
     PrivateRepositoryCreationRepository,
     SourceControlConnectionRepository,
 )
-from hub.application.messages.source_control import (
-    PrivateRepositoryCreationRequested,
-)
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.repositories.repository_association import associate_repository
 from hub.domain.source_control.connection import SourceControlConnection
 from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
     RepositoryCreationStatus,
+)
+from shared.contracts.hub.source_control import (
+    PrivateRepositoryCreationRequested,
 )
 from shared.infra.action import execute_in_action
 from worker.jobs.source_control.common import rearm, safe_error_code, same_connection

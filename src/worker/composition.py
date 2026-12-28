@@ -9,10 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend_settings import BackendSettings
 from hub.infra.credentials_provider import ResourceCredentialProvider
-from identity.infra.persistence.models import user as _identity_user_models
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
+from shared.infra.persistence import metadata as _persistence_metadata
 from worker.dependencies import (
     ApplicationWorkerProvider,
     InfrastructureWorkerProvider,
@@ -45,9 +45,8 @@ def make_worker_container(
     overrides: Sequence[Provider] = (),
 ) -> AsyncContainer:
     """Compose dependencies for one independently configured worker role."""
-    # Hub ORM tables have foreign keys into Identity's users table; register it
-    # in this process before SQLAlchemy configures the shared mapper registry.
-    _ = _identity_user_models
+    # Register shared Hub and Identity schema definitions before mapper use.
+    _ = _persistence_metadata
     selected_role = role or WorkerRuntimeSettings().role
     database_config = database_settings or DatabaseSettings()  # type: ignore[call-arg]
     context: dict[type[object], object] = {

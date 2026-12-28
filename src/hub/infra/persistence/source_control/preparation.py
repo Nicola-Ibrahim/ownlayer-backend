@@ -11,12 +11,12 @@ from hub.application.interfaces.source_preparation import (
     SourcePreparationRepository,
 )
 from hub.domain.source_control.source_preparation import SourcePreparation, SourcePreparationStatus
-from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.source_control.preparation_mapping import (
+from shared.db.database_time import database_now
+from shared.infra.persistence.hub.source_control.preparation_mapping import (
     source_preparation_from_row,
     source_preparation_values,
 )
-from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
+from shared.infra.persistence.hub.source_control.preparation_models import SourcePreparationRow
 
 
 class SQLAlchemySourcePreparationRepository(SourcePreparationRepository):
