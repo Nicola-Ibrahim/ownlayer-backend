@@ -21,8 +21,6 @@ from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
-    GitHubDeploymentEnvironmentProvider,
-    GitHubInstallation,
     SourceControlConnectionRepository,
 )
 from hub.application.messages.hosting import (
@@ -51,6 +49,8 @@ from hub.domain.source_control.connection import SourceControlConnection, Source
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from shared.application.interfaces.unit_of_work import UnitOfWork
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
+from worker.jobs.source_control.contracts import GitHubInstallation as WorkerGitHubInstallation
+from worker.providers.github.contracts import GitHubDeploymentProvider
 
 NOW = datetime(2026, 12, 14, tzinfo=UTC)
 FINGERPRINT = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -362,7 +362,7 @@ def test_delivery_disconnection_worker_removes_managed_secrets_then_records_succ
     )
     fixture.onboardings.get.return_value = disconnecting
     fixture.onboardings.get_for_update.return_value = disconnecting
-    github = AsyncMock(spec=GitHubDeploymentEnvironmentProvider)
+    github = AsyncMock(spec=GitHubDeploymentProvider)
     connections = AsyncMock(spec=SourceControlConnectionRepository)
     connections.get_source_control_connection.return_value = SourceControlConnection(
         fixture.repository.connection_id,
@@ -400,7 +400,7 @@ def test_delivery_disconnection_worker_removes_managed_secrets_then_records_succ
         call.args[2] for call in github.delete_deployment_environment_secret.await_args_list
     } == {"development", "production"}
     assert all(
-        call.args[0] == GitHubInstallation(456) and call.args[1] == "customer/api"
+        call.args[0] == WorkerGitHubInstallation(456) and call.args[1] == "customer/api"
         for call in github.delete_deployment_environment_secret.await_args_list
     )
     assert (

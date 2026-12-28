@@ -30,6 +30,7 @@ from worker.jobs.deployments.maintenance import (
     PreviewCleanupCandidate,
     PreviewCleanupExecution,
 )
+from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.persistence.outbox import WorkerTransactionalOutbox
 
 
@@ -66,7 +67,11 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                         environment_id=instance.id,
                         project_id=instance.project_id,
                         pull_request_number=instance.pull_request_number,
-                        installation=None if access is None else access.installation,
+                        installation=(
+                            None
+                            if access is None
+                            else GitHubInstallation(access.installation.installation_id)
+                        ),
                         repository_slug=None if access is None else access.slug,
                     )
                 )

@@ -3,9 +3,10 @@
 import os
 from enum import StrEnum
 from pathlib import Path
+from typing import Any, cast
 
 from pydantic import Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from backend_settings import BackendSettings
 from worker.providers.docker.registry_auth import is_aws_ecr_registry
@@ -85,6 +86,60 @@ class WorkerBackendSettings(BackendSettings):
     """Worker configuration without the API-only token pepper secret."""
 
     token_pepper: SecretStr | None = None  # type: ignore[assignment]
+    github_app_slug: str | None = Field(
+        default=None, exclude=True, validation_alias="WORKER_UNUSED_GITHUB_APP_SLUG"
+    )
+    github_client_id: str | None = Field(
+        default=None, exclude=True, validation_alias="WORKER_UNUSED_GITHUB_CLIENT_ID"
+    )
+    github_client_secret: SecretStr | None = Field(
+        default=None, exclude=True, validation_alias="WORKER_UNUSED_GITHUB_CLIENT_SECRET"
+    )
+    github_callback_url: str | None = Field(
+        default=None, exclude=True, validation_alias="WORKER_UNUSED_GITHUB_CALLBACK_URL"
+    )
+    github_webhook_secret: SecretStr | None = Field(
+        default=None, exclude=True, validation_alias="WORKER_UNUSED_GITHUB_WEBHOOK_SECRET"
+    )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        class FilterInteractiveGitHubSettings:
+            def __init__(self, source: PydanticBaseSettingsSource) -> None:
+                self._source = source
+
+            def __call__(self) -> dict[str, Any]:
+                values = self._source()
+                for name in (
+                    "github_app_slug",
+                    "github_client_id",
+                    "github_client_secret",
+                    "github_callback_url",
+                    "github_webhook_secret",
+                    "WORKER_UNUSED_GITHUB_APP_SLUG",
+                    "WORKER_UNUSED_GITHUB_CLIENT_ID",
+                    "WORKER_UNUSED_GITHUB_CLIENT_SECRET",
+                    "WORKER_UNUSED_GITHUB_CALLBACK_URL",
+                    "WORKER_UNUSED_GITHUB_WEBHOOK_SECRET",
+                ):
+                    values.pop(name, None)
+                return values
+
+        filtered_env = FilterInteractiveGitHubSettings(env_settings)
+        filtered_dotenv = FilterInteractiveGitHubSettings(dotenv_settings)
+        return (
+            init_settings,
+            cast(PydanticBaseSettingsSource, filtered_env),
+            cast(PydanticBaseSettingsSource, filtered_dotenv),
+            file_secret_settings,
+        )
 
     @model_validator(mode="after")
     def require_worker_docker_credentials(self) -> "WorkerBackendSettings":

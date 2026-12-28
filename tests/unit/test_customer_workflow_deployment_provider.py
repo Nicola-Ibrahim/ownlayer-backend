@@ -12,7 +12,6 @@ from hub.application.interfaces.delivery import (
     GitHubWorkflow,
     GitHubWorkflowRun,
 )
-from hub.application.interfaces.source_control import GitHubInstallation
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.build import Build
 from hub.domain.delivery.deployment import Deployment
@@ -31,6 +30,7 @@ from hub.domain.projects.environment import (
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
+from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.actions_deployment import GitHubActionsDeploymentProvider
 
 NOW = datetime(2026, 12, 14, tzinfo=UTC)
@@ -212,7 +212,7 @@ def make_provider(monkeypatch, github: GitHubFake, project) -> GitHubActionsDepl
         def __call__(self):
             return session_context()
 
-    return GitHubActionsDeploymentProvider(Sessions(), github)
+    return GitHubActionsDeploymentProvider(Sessions(), github, github)
 
 
 async def _get(project):

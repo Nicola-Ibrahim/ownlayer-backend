@@ -4,7 +4,6 @@ from uuid import uuid4
 
 from sqlalchemy.dialects import postgresql
 
-from hub.application.interfaces.delivery import GitHubSourceArchive
 from hub.domain.delivery.build import (
     Build,
     BuildExecutionStrategy,
@@ -41,6 +40,7 @@ from worker.jobs.builds.contracts import (
     PublishedImage,
 )
 from worker.persistence.builds import SQLAlchemyBuildExecutionQueue
+from worker.providers.github.contracts import GitHubSourceArchive
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 

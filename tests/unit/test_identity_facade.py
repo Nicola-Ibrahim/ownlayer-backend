@@ -14,14 +14,13 @@ from api.composition import make_api_container
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
 from hub.application.interfaces.source_control import (
-    GitHubCustomerWorkflowProvider,
-    GitHubDeploymentEnvironmentProvider,
     GitHubDeploymentReader,
     GitHubRepositoryReader,
-    GitHubWorkflowExecutor,
     GitHubWorkflowReader,
 )
-from hub.infra.source_control.github.delivery import GitHubDelivery
+from hub.infra.github.deployments import GitHubDeployments
+from hub.infra.github.pull_requests import GitHubPullRequests
+from hub.infra.github.workflows import GitHubWorkflows
 from identity.application import __name__ as identity_application_package
 from identity.application.authentication.login import LoginCommand, LoginRejectedOutcome
 from identity.application.profile.get_profile import GetProfileHandler, GetProfileQuery
@@ -279,16 +278,12 @@ def test_authenticated_principal_is_action_context_and_does_not_leak_between_act
     container = make_api_container(backend, database, api_settings=api)
 
     async def verify() -> None:
-        delivery = await container.get(GitHubDelivery)
-        for contract in (
-            GitHubRepositoryReader,
-            GitHubWorkflowReader,
-            GitHubWorkflowExecutor,
-            GitHubCustomerWorkflowProvider,
-            GitHubDeploymentEnvironmentProvider,
-            GitHubDeploymentReader,
-        ):
-            assert await container.get(contract) is delivery
+        repositories = await container.get(GitHubRepositoryReader)
+        workflows = await container.get(GitHubWorkflowReader)
+        deployments = await container.get(GitHubDeploymentReader)
+        assert isinstance(repositories, GitHubPullRequests)
+        assert isinstance(workflows, GitHubWorkflows)
+        assert isinstance(deployments, GitHubDeployments)
 
         first = AuthenticatedPrincipal(uuid4(), uuid4())
         second = AuthenticatedPrincipal(uuid4(), uuid4())

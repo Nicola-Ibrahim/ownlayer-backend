@@ -16,6 +16,8 @@ from hub.application.interfaces.delivery import GitHubPullRequest
 from hub.application.interfaces.source_control import GitHubInstallation
 from hub.application.shared.errors import HubApplicationError
 
+_MAX_GITHUB_LIST_PAGES = 100
+
 
 class GitHubClient:
     def __init__(
@@ -33,6 +35,10 @@ class GitHubClient:
         if app_id is not None and not re.fullmatch(r"[0-9]{1,20}", app_id):
             raise ValueError("GitHub App ID is invalid.")
         self.api_url = api_url.rstrip("/")
+        self._http = httpx.AsyncClient(base_url=self.api_url, timeout=20.0)
+        self._redirecting_http = httpx.AsyncClient(
+            base_url=self.api_url, timeout=20.0, follow_redirects=True
+        )
         self._app_id = app_id
         self.oauth_client_id = oauth_client_id
         self.oauth_client_secret = oauth_client_secret
@@ -107,10 +113,9 @@ class GitHubClient:
         try:
             async with asyncio.timeout(25):
                 client, headers = await self.authenticated_client(credential)
-                async with client:
-                    response = await client.request(
-                        method, path, headers=headers, params=params, json=json
-                    )
+                response = await client.request(
+                    method, path, headers=headers, params=params, json=json
+                )
         except (httpx.HTTPError, TimeoutError) as error:
             raise HubApplicationError(
                 "provider_unavailable", "GitHub is unavailable", kind="unavailable"
@@ -118,6 +123,69 @@ class GitHubClient:
         self.check_response(response, expected)
         if response.status_code == 204:
             return {}
+        try:
+            data = response.json()
+        except ValueError as error:
+            raise self.invalid_response() from error
+        if not isinstance(data, dict | list):
+            raise self.invalid_response()
+        return data
+
+    async def list_items(
+        self,
+        credential: GitHubInstallation,
+        path: str,
+        *,
+        response_key: str | None = None,
+        params: dict[str, str] | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> tuple[dict[str, object], ...]:
+        if (offset is None) != (limit is None) or (offset is not None and offset < 0):
+            raise ValueError("offset and limit must be provided together")
+        if limit is not None and limit < 1:
+            raise ValueError("limit must be positive")
+        page = 1 if offset is None else offset // 100 + 1
+        skip = 0 if offset is None else offset % 100
+        if page > _MAX_GITHUB_LIST_PAGES:
+            raise self.list_too_large()
+        rows: list[dict[str, object]] = []
+        while page <= _MAX_GITHUB_LIST_PAGES:
+            request_params: dict[str, str | int | bool] = {"per_page": 100, "page": page}
+            if params:
+                request_params.update(params)
+            data = await self.request(credential, "GET", path, params=request_params)
+            items: tuple[dict[str, object], ...]
+            if response_key is None:
+                if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+                    raise self.invalid_response()
+                items = cast(tuple[dict[str, object], ...], tuple(data))
+            else:
+                items = self.response_items(data, response_key)
+            page_items = items[skip:]
+            skip = 0
+            if limit is None:
+                rows.extend(page_items)
+            else:
+                rows.extend(page_items[: max(0, limit - len(rows))])
+                if len(rows) >= limit:
+                    break
+            if len(items) < 100:
+                break
+            page += 1
+        else:
+            raise self.list_too_large()
+        return tuple(rows)
+
+    async def application_request(self, method: str, path: str) -> dict[str, object] | list[object]:
+        try:
+            async with asyncio.timeout(20):
+                response = await self._http.request(method, path, headers=self.app_headers())
+        except (httpx.HTTPError, TimeoutError) as error:
+            raise HubApplicationError(
+                "provider_unavailable", "GitHub is unavailable", kind="unavailable"
+            ) from error
+        self.check_response(response)
         try:
             data = response.json()
         except ValueError as error:
@@ -134,9 +202,7 @@ class GitHubClient:
                 "connector_unavailable", "GitHub connector is unavailable", kind="unavailable"
             )
         token = await self._installation_access_token(credential.installation_id)
-        return httpx.AsyncClient(
-            base_url=self.api_url, timeout=20.0, follow_redirects=follow_redirects
-        ), {
+        return (self._redirecting_http if follow_redirects else self._http), {
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -156,9 +222,8 @@ class GitHubClient:
             cached = self._installation_tokens.get(installation_id)
             if cached is not None and cached[1] > now + timedelta(minutes=1):
                 return cached[0]
-            client = httpx.AsyncClient(base_url=self.api_url, timeout=20.0)
             try:
-                response = await client.post(
+                response = await self._http.post(
                     f"/app/installations/{installation_id}/access_tokens",
                     headers=self.app_headers(),
                 )
@@ -166,8 +231,6 @@ class GitHubClient:
                 raise HubApplicationError(
                     "provider_unavailable", "GitHub is unavailable", kind="unavailable"
                 ) from error
-            finally:
-                await client.aclose()
             self.check_response(response, {201})
             try:
                 payload = self.response_object(response.json())
@@ -293,3 +356,7 @@ class GitHubClient:
             "ConnectedRepository source exceeds size limits",
             kind="response_too_large",
         )
+
+    async def aclose(self) -> None:
+        await self._redirecting_http.aclose()
+        await self._http.aclose()

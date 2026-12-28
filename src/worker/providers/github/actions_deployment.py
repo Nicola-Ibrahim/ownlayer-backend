@@ -5,10 +5,6 @@ from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.interfaces.source_control import (
-    GitHubCustomerWorkflowProvider,
-    GitHubInstallation,
-)
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
@@ -34,6 +30,8 @@ from worker.jobs.deployments.contracts import (
     ExternalDeploymentObservation,
     ExternalDeploymentProviderFailure,
 )
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.contracts import GitHubDeploymentProvider, GitHubWorkflowProvider
 
 _WORKFLOW_PATH = ".github/workflows/developers-hub-deploy.yml"
 _RUN_VISIBILITY_TIMEOUT = timedelta(minutes=10)
@@ -50,10 +48,12 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
-        github: GitHubCustomerWorkflowProvider,
+        github: GitHubWorkflowProvider,
+        deployments: GitHubDeploymentProvider,
     ) -> None:
         self._sessions = sessions
         self._github = github
+        self._deployments = deployments
 
     async def dispatch(self, deployment: Deployment) -> str | None:
         self._require_customer_deployment(deployment)
@@ -139,7 +139,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                     observed_at=datetime.now(UTC),
                 )
 
-            deployments = await self._github.list_deployments(credential, slug)
+            deployments = await self._deployments.list_deployments(credential, slug)
             outcome = next(
                 (
                     record
@@ -265,7 +265,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                 return (
                     access.slug,
                     repository.default_branch,
-                    access.installation,
+                    GitHubInstallation(access.installation.installation_id),
                     environment,
                     onboarding.configuration_head_commit_sha,
                 )

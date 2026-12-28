@@ -9,9 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
-    GitHubAuthorizationProvider,
     GitHubRepository,
-    GitHubRepositoryProvider,
     PrivateRepositoryCreationRepository,
     SourceArchiveContent,
     SourceArchiveFile,
@@ -31,6 +29,7 @@ from migrations.metadata import registered_metadata
 from shared.application.interfaces.unit_of_work import UnitOfWork
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
 from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
+from worker.providers.github.contracts import GitHubRepositoryPublisher, GitHubWriteAuthorization
 
 NOW = datetime(2026, 12, 28, tzinfo=UTC)
 
@@ -159,9 +158,9 @@ def test_private_repository_worker_persists_provider_result_and_ignores_duplicat
     monkeypatch,
 ):
     creation = _creation()
-    provider = AsyncMock(spec=GitHubRepositoryProvider)
+    provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.create_private_repository.return_value = _repository()
-    authorization = AsyncMock(spec=GitHubAuthorizationProvider)
+    authorization = AsyncMock(spec=GitHubWriteAuthorization)
     authorization.has_repository_write_access.return_value = True
 
     async def associate(_connections, _repositories, candidate, **_kwargs):
@@ -192,11 +191,11 @@ def test_private_repository_worker_rearms_provider_timeout_without_failing_opera
     monkeypatch,
 ):
     creation = _creation()
-    provider = AsyncMock(spec=GitHubRepositoryProvider)
+    provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.create_private_repository.side_effect = HubApplicationError(
         "provider_unavailable", "GitHub timed out", kind="upstream_failure"
     )
-    authorization = AsyncMock(spec=GitHubAuthorizationProvider)
+    authorization = AsyncMock(spec=GitHubWriteAuthorization)
     worker, creations, outbox, current = _creation_worker(creation, provider, authorization)
 
     class _Session:
@@ -219,9 +218,9 @@ def test_private_repository_worker_rearms_provider_timeout_without_failing_opera
 
 def test_interrupted_private_repository_worker_leaves_operation_pending_for_recovery():
     creation = _creation()
-    provider = AsyncMock(spec=GitHubRepositoryProvider)
+    provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.create_private_repository.side_effect = asyncio.CancelledError
-    authorization = AsyncMock(spec=GitHubAuthorizationProvider)
+    authorization = AsyncMock(spec=GitHubWriteAuthorization)
     worker, creations, _outbox, current = _creation_worker(creation, provider, authorization)
 
     try:
@@ -239,9 +238,9 @@ def test_private_repository_worker_reconciles_provider_success_after_local_save_
     monkeypatch,
 ):
     creation = _creation()
-    provider = AsyncMock(spec=GitHubRepositoryProvider)
+    provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.create_private_repository.return_value = _repository()
-    authorization = AsyncMock(spec=GitHubAuthorizationProvider)
+    authorization = AsyncMock(spec=GitHubWriteAuthorization)
     authorization.has_repository_write_access.return_value = True
 
     async def associate(_connections, _repositories, candidate, **_kwargs):
@@ -323,9 +322,9 @@ def test_source_import_worker_reads_durable_archive_and_persists_actual_result(m
     connections = AsyncMock(spec=SourceControlConnectionRepository)
     connections.get_source_control_connection.return_value = _connection(source_import)
     repositories = AsyncMock(spec=ConnectedRepositoryStore)
-    provider = AsyncMock(spec=GitHubRepositoryProvider)
+    provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.import_private_repository.return_value = _repository()
-    authorization = AsyncMock(spec=GitHubAuthorizationProvider)
+    authorization = AsyncMock(spec=GitHubWriteAuthorization)
     authorization.has_repository_write_access.return_value = True
 
     async def associate(_connections, _repositories, candidate, **_kwargs):

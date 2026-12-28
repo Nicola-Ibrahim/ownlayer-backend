@@ -1,341 +1,26 @@
-"""DeliveryOperations responsibilities for the GitHub REST provider."""
+"""GitHub deployment records and protected environment configuration."""
 
 import base64
 import re
-from datetime import datetime
-from io import BytesIO
 from urllib.parse import quote
 from uuid import UUID
-from zipfile import BadZipFile, ZipFile
 
 from nacl.public import PublicKey, SealedBox
 
-from hub.application.interfaces.delivery import (
-    GitHubBranch,
+from hub.application.shared.errors import HubApplicationError
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.client import GitHubClient
+from worker.providers.github.contracts import (
     GitHubDeployment,
+    GitHubDeploymentEnvironment,
     GitHubDeploymentReference,
     GitHubExternalDeploymentReference,
-    GitHubPullRequest,
-    GitHubPullRequestReviewStatus,
-    GitHubWorkflow,
-    GitHubWorkflowRun,
 )
-from hub.application.interfaces.source_control import (
-    GitHubDeploymentEnvironment,
-    GitHubInstallation,
-)
-from hub.application.shared.errors import HubApplicationError
-from hub.integrations.github.client import GitHubClient
-
-_DEVELOPERS_HUB_BUILD_TITLE = re.compile(
-    r"Developers-Hub build ([0-9a-fA-F-]{36}) ([0-9a-fA-F-]{36})\Z"
-)
-_DEVELOPERS_HUB_DEPLOYMENT_TITLE = re.compile(
-    r"Developers-Hub deploy ([0-9a-fA-F-]{36}) ([0-9a-fA-F-]{36})\Z"
-)
-_MAX_GITHUB_LIST_PAGES = 100
 
 
-class GitHubDelivery:
+class GitHubDeployments:
     def __init__(self, client: GitHubClient) -> None:
         self.client = client
-
-    async def _list_items(
-        self,
-        credential: GitHubInstallation,
-        path: str,
-        *,
-        response_key: str | None = None,
-        params: dict[str, str] | None = None,
-        offset: int | None = None,
-        limit: int | None = None,
-    ) -> tuple[dict[str, object], ...]:
-        if (offset is None) != (limit is None) or (offset is not None and offset < 0):
-            raise ValueError("offset and limit must be provided together")
-        if limit is not None and limit < 1:
-            raise ValueError("limit must be positive")
-
-        page = 1 if offset is None else offset // 100 + 1
-        skip = 0 if offset is None else offset % 100
-        if page > _MAX_GITHUB_LIST_PAGES:
-            raise self.client.list_too_large()
-        rows: list[dict[str, object]] = []
-        while page <= _MAX_GITHUB_LIST_PAGES:
-            request_params: dict[str, str | int | bool] = {"per_page": 100, "page": page}
-            if params:
-                request_params.update(params)
-            data = await self.client.request(credential, "GET", path, params=request_params)
-            if response_key is None:
-                if not isinstance(data, list):
-                    raise self.client.invalid_response()
-                raw_items: list[dict[str, object]] = []
-                for item in data:
-                    if not isinstance(item, dict):
-                        raise self.client.invalid_response()
-                    raw_items.append(item)
-                items = tuple(raw_items)
-            else:
-                items = self.client.response_items(data, response_key)
-            page_items = items[skip:]
-            skip = 0
-            if limit is None:
-                rows.extend(page_items)
-            else:
-                rows.extend(page_items[: max(0, limit - len(rows))])
-                if len(rows) >= limit:
-                    break
-            if len(items) < 100:
-                break
-            page += 1
-        else:
-            raise self.client.list_too_large()
-        return tuple(rows)
-
-    async def list_pull_requests(
-        self,
-        credential: GitHubInstallation,
-        repository: str,
-        state: str = "open",
-        *,
-        offset: int | None = None,
-        limit: int | None = None,
-    ) -> tuple[GitHubPullRequest, ...]:
-        if state not in {"open", "closed", "all"}:
-            raise HubApplicationError(
-                "pull_request_state_invalid", "Pull request state is invalid", kind="invalid"
-            )
-        rows = await self._list_items(
-            credential,
-            f"/repos/{repository}/pulls",
-            params={"state": state},
-            offset=offset,
-            limit=limit,
-        )
-        return tuple(self.client.pull_request(item) for item in rows)
-
-    async def list_branches(
-        self,
-        credential: GitHubInstallation,
-        repository: str,
-        *,
-        offset: int | None = None,
-        limit: int | None = None,
-    ) -> tuple[GitHubBranch, ...]:
-        rows = await self._list_items(
-            credential, f"/repos/{repository}/branches", offset=offset, limit=limit
-        )
-        branches: list[GitHubBranch] = []
-        for item in rows:
-            commit = item.get("commit")
-            if not isinstance(commit, dict):
-                raise self.client.invalid_response()
-            sha = self.client.required_string(commit.get("sha"))
-            if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha):
-                raise self.client.invalid_response()
-            branches.append(
-                GitHubBranch(name=self.client.required_string(item.get("name")), commit_sha=sha)
-            )
-        return tuple(branches)
-
-    async def get_pull_request(
-        self, credential: GitHubInstallation, repository: str, number: int
-    ) -> GitHubPullRequest:
-        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-            raise HubApplicationError(
-                "pull_request_invalid", "Pull request number is invalid", kind="invalid"
-            )
-        data = await self.client.request(credential, "GET", f"/repos/{repository}/pulls/{number}")
-        return GitHubClient.pull_request(self.client.response_object(data))
-
-    async def get_pull_request_review_status(
-        self, credential: GitHubInstallation, repository: str, number: int
-    ) -> GitHubPullRequestReviewStatus:
-        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-            raise HubApplicationError(
-                "pull_request_invalid", "Pull request number is invalid", kind="invalid"
-            )
-        row = self.client.response_object(
-            await self.client.request(credential, "GET", f"/repos/{repository}/pulls/{number}")
-        )
-        pull_request = self.client.pull_request(row)
-        base = row.get("base")
-        base_branch = base.get("ref") if isinstance(base, dict) else None
-        merged = row.get("merged")
-        if not isinstance(base_branch, str) or not base_branch or not isinstance(merged, bool):
-            raise self.client.invalid_response()
-        if merged and pull_request.state != "closed":
-            raise self.client.invalid_response()
-
-        latest_reviews: dict[str, tuple[datetime, int, str, str | None]] = {}
-        sequence = 0
-        for page in range(1, _MAX_GITHUB_LIST_PAGES + 1):
-            data = await self.client.request(
-                credential,
-                "GET",
-                f"/repos/{repository}/pulls/{number}/reviews",
-                params={"per_page": 100, "page": page},
-            )
-            if not isinstance(data, list):
-                raise self.client.invalid_response()
-            for review in data:
-                if not isinstance(review, dict):
-                    raise self.client.invalid_response()
-                reviewer = review.get("user")
-                login = reviewer.get("login") if isinstance(reviewer, dict) else None
-                state = review.get("state")
-                submitted_at = review.get("submitted_at")
-                commit_id = review.get("commit_id")
-                if not isinstance(state, str) or (
-                    commit_id is not None and not isinstance(commit_id, str)
-                ):
-                    raise self.client.invalid_response()
-                sequence += 1
-                if not isinstance(login, str) or not login or submitted_at is None:
-                    continue
-                submitted = self.client.datetime(submitted_at)
-                login = login.casefold()
-                previous = latest_reviews.get(login)
-                if previous is None or (submitted, sequence) > (previous[0], previous[1]):
-                    latest_reviews[login] = (submitted, sequence, state, commit_id)
-            if len(data) < 100:
-                break
-        else:
-            raise self.client.list_too_large()
-        approved_count = sum(
-            state == "APPROVED" and commit_id == pull_request.head_commit_sha
-            for _, _, state, commit_id in latest_reviews.values()
-        )
-        return GitHubPullRequestReviewStatus(
-            number=pull_request.number,
-            state=pull_request.state,
-            merged=merged,
-            base_branch=base_branch,
-            head_branch=pull_request.head_branch,
-            head_commit_sha=pull_request.head_commit_sha,
-            approved_review_count=approved_count,
-            web_url=pull_request.web_url,
-            updated_at=pull_request.updated_at,
-        )
-
-    async def list_workflows(
-        self,
-        credential: GitHubInstallation,
-        repository: str,
-        *,
-        offset: int | None = None,
-        limit: int | None = None,
-    ) -> tuple[GitHubWorkflow, ...]:
-        rows = await self._list_items(
-            credential,
-            f"/repos/{repository}/actions/workflows",
-            response_key="workflows",
-            offset=offset,
-            limit=limit,
-        )
-        return tuple(self._workflow(row) for row in rows)
-
-    async def list_workflow_runs(
-        self,
-        credential: GitHubInstallation,
-        repository: str,
-        workflow_id: str | None,
-        *,
-        offset: int | None = None,
-        limit: int | None = None,
-    ) -> tuple[GitHubWorkflowRun, ...]:
-        path = (
-            f"/repos/{repository}/actions/runs"
-            if workflow_id is None
-            else (f"/repos/{repository}/actions/workflows/{workflow_id}/runs")
-        )
-        rows = await self._list_items(
-            credential,
-            path,
-            response_key="workflow_runs",
-            offset=offset,
-            limit=limit,
-        )
-        return tuple(self._workflow_run(row) for row in rows)
-
-    async def get_workflow_run(
-        self, credential: GitHubInstallation, repository: str, run_id: str
-    ) -> GitHubWorkflowRun:
-        data = await self.client.request(
-            credential, "GET", f"/repos/{repository}/actions/runs/{run_id}"
-        )
-        return self._workflow_run(self.client.response_object(data))
-
-    async def get_workflow_logs(
-        self, credential: GitHubInstallation, repository: str, run_id: str
-    ) -> tuple[tuple[str, str], ...]:
-        client, headers = await self.client.authenticated_client(credential, follow_redirects=True)
-        chunks: list[bytes] = []
-        size = 0
-        async with client:
-            async with client.stream(
-                "GET", f"/repos/{repository}/actions/runs/{run_id}/logs", headers=headers
-            ) as response:
-                self.client.check_response(response)
-                async for chunk in response.aiter_bytes():
-                    size += len(chunk)
-                    if size > 25_000_000:
-                        raise HubApplicationError(
-                            "workflow_logs_too_large",
-                            "Workflow logs exceed the size limit",
-                            kind="response_too_large",
-                        )
-                    chunks.append(chunk)
-        try:
-            with ZipFile(BytesIO(b"".join(chunks))) as archive:
-                logs = []
-                expanded_size = 0
-                for name in archive.namelist():
-                    if name.endswith("/"):
-                        continue
-                    info = archive.getinfo(name)
-                    expanded_size += info.file_size
-                    if expanded_size > 25_000_000:
-                        raise HubApplicationError(
-                            "workflow_logs_too_large",
-                            "Workflow logs exceed the size limit",
-                            kind="response_too_large",
-                        )
-                    data = archive.read(name)
-                    logs.append((name, data.decode("utf-8", errors="replace")))
-                return tuple(logs)
-        except (BadZipFile, OSError) as error:
-            raise self.client.invalid_response() from error
-
-    async def trigger_workflow(
-        self,
-        credential: GitHubInstallation,
-        repository: str,
-        workflow_id: str,
-        branch: str,
-        inputs: dict[str, str],
-    ) -> str | None:
-        response = await self.client.request(
-            credential,
-            "POST",
-            f"/repos/{repository}/actions/workflows/{workflow_id}/dispatches",
-            json={"ref": branch, "inputs": inputs, "return_run_details": True},
-            expected={200, 204},
-        )
-        if response == {}:
-            return None
-        if not isinstance(response, dict):
-            raise self.client.invalid_response()
-        return self.client.identifier(response.get("workflow_run_id"))
-
-    async def cancel_workflow(
-        self, credential: GitHubInstallation, repository: str, run_id: str
-    ) -> None:
-        await self.client.request(
-            credential,
-            "POST",
-            f"/repos/{repository}/actions/runs/{run_id}/cancel",
-            expected={202},
-        )
 
     async def configure_deployment_environment(
         self,
@@ -591,7 +276,7 @@ class GitHubDelivery:
         limit: int | None = None,
     ) -> tuple[GitHubDeployment, ...]:
         rows: list[GitHubDeployment] = []
-        items = await self._list_items(
+        items = await self.client.list_items(
             credential,
             f"/repos/{repository}/deployments",
             offset=offset,
@@ -625,54 +310,6 @@ class GitHubDelivery:
         )
         latest = statuses[0] if isinstance(statuses, list) and statuses else {}
         return self._deployment(item, latest if isinstance(latest, dict) else {})
-
-    @classmethod
-    def _workflow(cls, row: dict[str, object]) -> GitHubWorkflow:
-        return GitHubWorkflow(
-            id=GitHubClient.identifier(row.get("id")),
-            name=GitHubClient.string(row.get("name")),
-            path=GitHubClient.string(row.get("path")),
-            state=GitHubClient.string(row.get("state")),
-            html_url=GitHubClient.https(row.get("html_url")),
-        )
-
-    @classmethod
-    def _workflow_run(cls, row: dict[str, object]) -> GitHubWorkflowRun:
-        display_title = GitHubClient.optional_string(row.get("display_title"))
-        operation_id = None
-        build_id = None
-        deployment_id = None
-        if display_title is not None:
-            match = _DEVELOPERS_HUB_BUILD_TITLE.fullmatch(display_title)
-            if match is not None:
-                try:
-                    operation_id, build_id = (UUID(value) for value in match.groups())
-                except ValueError:
-                    pass
-            else:
-                match = _DEVELOPERS_HUB_DEPLOYMENT_TITLE.fullmatch(display_title)
-                if match is not None:
-                    try:
-                        operation_id, deployment_id = (UUID(value) for value in match.groups())
-                    except ValueError:
-                        pass
-        return GitHubWorkflowRun(
-            id=GitHubClient.identifier(row.get("id")),
-            workflow_id=GitHubClient.identifier(row.get("workflow_id")),
-            workflow_name=GitHubClient.string(row.get("name")),
-            display_title=display_title,
-            operation_id=operation_id,
-            build_id=build_id,
-            deployment_id=deployment_id,
-            status=GitHubClient.string(row.get("status")),
-            conclusion=GitHubClient.optional_string(row.get("conclusion")),
-            event=GitHubClient.string(row.get("event")),
-            branch=GitHubClient.string(row.get("head_branch")),
-            commit_sha=GitHubClient.string(row.get("head_sha")),
-            web_url=GitHubClient.https(row.get("html_url")),
-            created_at=GitHubClient.datetime(row.get("created_at")),
-            updated_at=GitHubClient.datetime(row.get("updated_at")),
-        )
 
     @classmethod
     def _deployment(cls, row: dict[str, object], latest: dict[str, object]) -> GitHubDeployment:

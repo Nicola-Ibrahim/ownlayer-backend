@@ -1,5 +1,6 @@
 """Hub bounded-context Dishka module."""
 
+from collections.abc import AsyncIterator
 from uuid import UUID
 
 from dishka import AsyncContainer, Provider, Scope, alias, provide
@@ -23,10 +24,7 @@ from hub.application.interfaces.infrastructure import (
     TerraformStackRepository,
     VpsVerificationProvider,
 )
-from hub.application.interfaces.onboarding import (
-    HostingConfigurationRenderer,
-    ProjectOnboardingRepository,
-)
+from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectMembershipRepository, ProjectRepository
@@ -38,14 +36,10 @@ from hub.application.interfaces.source_control import (
     GitHubAuthorizationAttemptStore,
     GitHubAuthorizationProvider,
     GitHubAuthorizationSettings,
-    GitHubConfigurationProvider,
-    GitHubCustomerWorkflowProvider,
-    GitHubDeploymentEnvironmentProvider,
     GitHubDeploymentReader,
     GitHubRepositoryProvider,
     GitHubRepositoryReader,
     GitHubSourceProvider,
-    GitHubWorkflowExecutor,
     GitHubWorkflowReader,
     PrivateRepositoryCreationRepository,
     SourceArchiveInspector,
@@ -62,7 +56,13 @@ from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.build import BuildRetryPolicy
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
 from hub.infra.facade import HubFacade
-from hub.infra.hosting.renderer import FastApiVpsHostingConfigurationRenderer
+from hub.infra.github.authorization import GitHubAuthorization
+from hub.infra.github.client import GitHubClient
+from hub.infra.github.deployments import GitHubDeployments
+from hub.infra.github.pull_requests import GitHubPullRequests
+from hub.infra.github.repositories import GitHubRepositories
+from hub.infra.github.source import GitHubSource
+from hub.infra.github.workflows import GitHubWorkflows
 from hub.infra.infrastructure.aws_connection import AwsCustomerAccountVerifier
 from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
 from hub.infra.operation_progress import CurrentOperationProgressReader
@@ -116,12 +116,6 @@ from hub.infra.security.server_credentials import (
 )
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from hub.infra.source_control.authorization_access import ActionGitHubAuthorizationAccess
-from hub.infra.source_control.github.authorization import GitHubAuthorization
-from hub.infra.source_control.github.configuration import GitHubConfiguration
-from hub.infra.source_control.github.delivery import GitHubDelivery
-from hub.infra.source_control.github.repositories import GitHubRepositories
-from hub.infra.source_control.github.source import GitHubSource
-from hub.integrations.github.client import GitHubClient
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.credentials import RequestCredentials
 from shared.mediator import HandlerRegistry
@@ -178,12 +172,6 @@ class HubModule(Provider):
     def build_retry_policy(self) -> BuildRetryPolicy:
         return BuildRetryPolicy()
 
-    hosting_configuration_renderer = provide(
-        FastApiVpsHostingConfigurationRenderer,
-        provides=HostingConfigurationRenderer,
-        scope=Scope.APP,
-    )
-
     @provide(scope=Scope.APP)
     def project_quota_policy(self) -> ProjectQuotaConfiguration:
         return ProjectQuotaConfiguration()
@@ -232,8 +220,8 @@ class HubModule(Provider):
         return create_approved_resource_catalog(settings)
 
     @provide(scope=Scope.APP)
-    def github_client(self, settings: BackendSettings) -> GitHubClient:
-        return GitHubClient(
+    async def github_client(self, settings: BackendSettings) -> AsyncIterator[GitHubClient]:
+        client = GitHubClient(
             settings.github_api_url,
             app_id=settings.github_app_id,
             app_private_key=(
@@ -249,6 +237,10 @@ class HubModule(Provider):
             ),
             oauth_callback_url=settings.github_callback_url,
         )
+        try:
+            yield client
+        finally:
+            await client.aclose()
 
     github_authorization = provide(
         GitHubAuthorization, provides=GitHubAuthorizationProvider, scope=Scope.APP
@@ -261,18 +253,15 @@ class HubModule(Provider):
     )
 
     github_source = provide(GitHubSource, provides=GitHubSourceProvider, scope=Scope.APP)
-    github_configuration = provide(
-        GitHubConfiguration, provides=GitHubConfigurationProvider, scope=Scope.APP
+    github_repository_reader = provide(
+        GitHubPullRequests, provides=GitHubRepositoryReader, scope=Scope.APP
     )
-    github_delivery = provide(GitHubDelivery, scope=Scope.APP)
-    github_repository_reader = alias(GitHubDelivery, provides=GitHubRepositoryReader)
-    github_workflow_reader = alias(GitHubDelivery, provides=GitHubWorkflowReader)
-    github_workflow_executor = alias(GitHubDelivery, provides=GitHubWorkflowExecutor)
-    github_customer_workflow = alias(GitHubDelivery, provides=GitHubCustomerWorkflowProvider)
-    github_deployment_environment = alias(
-        GitHubDelivery, provides=GitHubDeploymentEnvironmentProvider
+    github_workflow_reader = provide(
+        GitHubWorkflows, provides=GitHubWorkflowReader, scope=Scope.APP
     )
-    github_deployment_reader = alias(GitHubDelivery, provides=GitHubDeploymentReader)
+    github_deployment_reader = provide(
+        GitHubDeployments, provides=GitHubDeploymentReader, scope=Scope.APP
+    )
 
     github_authorization_settings = alias(
         BackendSettings,

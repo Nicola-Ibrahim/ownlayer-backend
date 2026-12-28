@@ -13,9 +13,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.delivery import GitHubSourceArchive
 from hub.domain.delivery.build import Build
 from hub.domain.environments.instance import EnvironmentInstance
+from worker.providers.github.contracts import GitHubSourceArchive
 
 if TYPE_CHECKING:
     pass

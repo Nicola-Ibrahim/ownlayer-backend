@@ -5,11 +5,6 @@ from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.interfaces.delivery import GitHubWorkflowRun
-from hub.application.interfaces.source_control import (
-    GitHubCustomerWorkflowProvider,
-    GitHubInstallation,
-)
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
@@ -25,6 +20,12 @@ from worker.jobs.builds.contracts import (
     CustomerWorkflowBuildProvider,
     ExternalBuildObservation,
     ExternalBuildProviderFailure,
+)
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.contracts import (
+    GitHubDeploymentProvider,
+    GitHubWorkflowProvider,
+    GitHubWorkflowRun,
 )
 
 _WORKFLOW_PATH = ".github/workflows/developers-hub-build.yml"
@@ -42,10 +43,12 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
-        github: GitHubCustomerWorkflowProvider,
+        github: GitHubWorkflowProvider,
+        deployments: GitHubDeploymentProvider,
     ) -> None:
         self._sessions = sessions
         self._github = github
+        self._deployments = deployments
 
     async def dispatch(self, build: Build) -> str | None:
         self._require_customer_build(build)
@@ -117,7 +120,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                     observed_at=datetime.now(UTC),
                 )
 
-            deployments = await self._github.list_deployments(credential, slug)
+            deployments = await self._deployments.list_deployments(credential, slug)
             outcome = next(
                 (
                     deployment
@@ -227,7 +230,11 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                     project_id=build.project_id,
                     repository_id=build.repository_id,
                 )
-                return access.slug, repository.default_branch, access.installation
+                return (
+                    access.slug,
+                    repository.default_branch,
+                    GitHubInstallation(access.installation.installation_id),
+                )
         except HubApplicationError as error:
             raise ExternalBuildProviderFailure(
                 error.code,

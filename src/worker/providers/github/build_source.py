@@ -2,8 +2,6 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.interfaces.delivery import GitHubSourceArchive
-from hub.application.interfaces.source_control import GitHubSourceProvider
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
@@ -16,6 +14,8 @@ from worker.jobs.builds.contracts import (
     BuildSourceFailure,
     BuildSourceProvider,
 )
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.contracts import GitHubSourceArchive, GitHubSourceProvider
 
 _NON_RETRYABLE_SOURCE_ERRORS = {
     "repository_not_found",
@@ -52,7 +52,7 @@ class GitHubBuildSourceProvider(BuildSourceProvider):
 
         try:
             archive = await self._github.get_source_archive(
-                access.installation,
+                GitHubInstallation(access.installation.installation_id),
                 access.slug,
                 build.source_revision,
             )

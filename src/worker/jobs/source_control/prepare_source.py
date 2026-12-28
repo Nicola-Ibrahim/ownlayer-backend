@@ -4,7 +4,7 @@ import re
 from datetime import UTC, datetime
 from uuid import UUID
 
-from hub.application.interfaces.source_control import GitHubSourceProvider, SourceArchiveInspector
+from hub.application.interfaces.source_control import SourceArchiveInspector
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.source.inspection import inspect_source_archive
 from hub.domain.delivery.source_revision import SourceRevision
@@ -13,6 +13,7 @@ from worker.jobs.source_control.contracts import (
     SourcePreparationClaim,
     SourcePreparationExecutionQueue,
 )
+from worker.providers.github.contracts import GitHubSourceProvider
 
 _FAILURE_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
 

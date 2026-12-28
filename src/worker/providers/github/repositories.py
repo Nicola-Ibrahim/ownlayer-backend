@@ -1,112 +1,109 @@
 """RepositoryOperations responsibilities for the GitHub REST provider."""
 
-import asyncio
 import base64
 import json
 import re
+from typing import Literal, cast
 from urllib.parse import quote
 from uuid import UUID
 
-from hub.application.interfaces.source_control import (
+from hub.application.shared.errors import HubApplicationError
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.client import GitHubClient
+from worker.providers.github.contracts import (
     MAX_SOURCE_IMPORT_CONTENT_BYTES,
-    GitHubAuthorizationProvider,
-    GitHubAvailableRepositoryPage,
-    GitHubInstallation,
+    GitHubPullRequest,
     GitHubRepository,
     SourceArchiveContent,
 )
-from hub.application.shared.errors import HubApplicationError
-from hub.integrations.github.client import GitHubClient
 
 _MAX_GITHUB_LIST_PAGES = 100
 _REPOSITORY_PATH = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 
 
 class GitHubRepositories:
-    def __init__(
-        self,
-        client: GitHubClient,
-        authorization: GitHubAuthorizationProvider,
-    ) -> None:
+    def __init__(self, client: GitHubClient) -> None:
         self.client = client
-        self._authorization = authorization
-        self._repository_authorization = authorization
-
-    async def list_available_repositories(
-        self,
-        installation: GitHubInstallation,
-        *,
-        github_user_id: int,
-        github_user_login: str,
-        connected_provider_repository_ids: frozenset[str],
-        offset: int,
-        limit: int,
-    ) -> GitHubAvailableRepositoryPage:
-        if offset < 0 or limit < 1:
-            raise ValueError("offset must be non-negative and limit must be positive")
-        available: list[GitHubRepository] = []
-        provider_offset = offset
-        while len(available) <= limit:
-            provider_page = await self.list_repositories(
-                installation, offset=provider_offset, limit=100
-            )
-            if not provider_page:
-                break
-            indexed_candidates = tuple(
-                (provider_offset + index, repository)
-                for index, repository in enumerate(provider_page)
-                if repository.provider_repository_id not in connected_provider_repository_ids
-            )
-            provider_offset += len(provider_page)
-            for start in range(0, len(indexed_candidates), 8):
-                batch = indexed_candidates[start : start + 8]
-                permissions = await asyncio.gather(
-                    *(
-                        self._repository_authorization.has_repository_write_access(
-                            installation,
-                            repository.slug,
-                            github_user_id,
-                            github_user_login,
-                        )
-                        for _, repository in batch
-                    )
-                )
-                for (repository_offset, repository), has_write_access in zip(
-                    batch, permissions, strict=True
-                ):
-                    if has_write_access:
-                        available.append(repository)
-                        if len(available) > limit:
-                            return GitHubAvailableRepositoryPage(
-                                repositories=tuple(available[:limit]),
-                                has_more=True,
-                                next_offset=repository_offset,
-                            )
-            if len(provider_page) < 100:
-                break
-        return GitHubAvailableRepositoryPage(
-            repositories=tuple(available[:limit]), has_more=False, next_offset=None
-        )
 
     async def _repository_creation_path(self, credential: GitHubInstallation, account: str) -> str:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", account):
             raise HubApplicationError(
                 "connector_account_invalid", "GitHub account is invalid", kind="invalid"
             )
-        installation = await self._authorization.verify_installation(credential.installation_id)
-        if installation.suspended:
+        installation = await self._installation_account_details(credential.installation_id)
+        if installation[2]:
             raise HubApplicationError(
                 "installation_suspended", "GitHub App installation is suspended", kind="unavailable"
             )
-        if installation.login.casefold() != account.casefold():
+        if installation[0].casefold() != account.casefold():
             raise HubApplicationError(
                 "connector_account_mismatch",
                 "GitHub installation does not match the connected account",
                 kind="conflict",
             )
-        if installation.account_type == "Organization":
-            return f"/orgs/{quote(installation.login, safe='')}/repos"
+        if installation[1] == "Organization":
+            return f"/orgs/{quote(installation[0], safe='')}/repos"
         return "/user/repos"
+
+    async def has_repository_write_access(
+        self,
+        installation: GitHubInstallation,
+        repository: str,
+        user_id: int,
+        username: str,
+    ) -> bool:
+        if (
+            not isinstance(repository, str)
+            or not _REPOSITORY_PATH.fullmatch(repository)
+            or isinstance(user_id, bool)
+            or not isinstance(user_id, int)
+            or user_id < 1
+            or not isinstance(username, str)
+            or not username
+        ):
+            return False
+        try:
+            data = await self.client.request(
+                installation,
+                "GET",
+                f"/repos/{repository}/collaborators/{quote(username, safe='')}/permission",
+            )
+        except HubApplicationError as error:
+            if error.kind in {"not_found", "forbidden"}:
+                return False
+            raise
+        response = self.client.response_object(data)
+        user = response.get("user")
+        response_user_id = user.get("id") if isinstance(user, dict) else None
+        return (
+            not isinstance(response_user_id, bool)
+            and response_user_id == user_id
+            and response.get("permission") in {"write", "maintain", "admin"}
+        )
+
+    async def _installation_account_details(
+        self, installation_id: int
+    ) -> tuple[str, Literal["User", "Organization"], bool]:
+        if (
+            isinstance(installation_id, bool)
+            or not isinstance(installation_id, int)
+            or not 1 <= installation_id <= 9_223_372_036_854_775_807
+        ):
+            raise HubApplicationError(
+                "connector_credential_invalid", "GitHub installation is invalid", kind="invalid"
+            )
+        response = await self.client.application_request(
+            "GET", f"/app/installations/{installation_id}"
+        )
+        account = self.client.response_object(response).get("account")
+        if not isinstance(account, dict):
+            raise self.client.invalid_response()
+        login = account.get("login")
+        account_type = account.get("type")
+        suspended = self.client.response_object(response).get("suspended_at") is not None
+        if not isinstance(login, str) or not login or account_type not in {"User", "Organization"}:
+            raise self.client.invalid_response()
+        return login, cast(Literal["User", "Organization"], account_type), suspended
 
     async def list_repositories(
         self,
@@ -115,86 +112,54 @@ class GitHubRepositories:
         offset: int | None = None,
         limit: int | None = None,
     ) -> tuple[GitHubRepository, ...]:
-        if (offset is None) != (limit is None) or (offset is not None and offset < 0):
-            raise ValueError("offset and limit must be provided together")
-        if limit is not None and limit < 1:
-            raise ValueError("limit must be positive")
-        client, headers = await self.client.authenticated_client(credential)
-        path = "/installation/repositories"
-        found: list[GitHubRepository] = []
-        page = 1 if offset is None else offset // 100 + 1
-        skip = 0 if offset is None else offset % 100
-        if page > _MAX_GITHUB_LIST_PAGES:
-            raise self.client.list_too_large()
-        async with client:
-            while page <= _MAX_GITHUB_LIST_PAGES:
-                response = await client.get(
-                    path,
-                    headers=headers,
-                    params={"per_page": 100, "page": page, "sort": "created", "direction": "asc"},
-                )
-                self.client.check_response(response)
-                data = response.json()
-                repositories = data.get("repositories") if isinstance(data, dict) else None
-                if not isinstance(repositories, list):
-                    raise self.client.invalid_response()
-                page_repositories = repositories[skip:]
-                skip = 0
-                for item in page_repositories:
-                    if not isinstance(item, dict):
-                        raise self.client.invalid_response()
-                    owner = item.get("full_name")
-                    repo_id = item.get("id")
-                    url = item.get("html_url")
-                    branch = item.get("default_branch")
-                    private = item.get("private")
-                    description = item.get("description")
-                    if (
-                        isinstance(owner, str)
-                        and isinstance(repo_id, int)
-                        and not isinstance(repo_id, bool)
-                        and repo_id > 0
-                        and isinstance(url, str)
-                        and isinstance(branch, str)
-                        and isinstance(private, bool)
-                        and (description is None or isinstance(description, str))
-                    ):
-                        found.append(
-                            GitHubRepository(
-                                provider_repository_id=str(repo_id),
-                                slug=owner.casefold(),
-                                web_url=url,
-                                default_branch=branch or "main",
-                                private=private,
-                                description=description,
-                            )
-                        )
-                        if limit is not None and len(found) >= limit:
-                            break
-                    else:
-                        raise self.client.invalid_response()
-                if limit is not None and len(found) >= limit:
-                    break
-                if len(repositories) < 100:
-                    break
-                page += 1
-            else:
-                raise self.client.list_too_large()
-        return tuple(found)
-
-    async def get_repository(
-        self, installation: GitHubInstallation, provider_repository_id: str
-    ) -> GitHubRepository | None:
-        if not provider_repository_id or not provider_repository_id.isdecimal():
-            return None
-        return next(
-            (
-                repository
-                for repository in await self.list_repositories(installation)
-                if repository.provider_repository_id == provider_repository_id
-            ),
-            None,
+        rows = await self.client.list_items(
+            credential,
+            "/installation/repositories",
+            response_key="repositories",
+            params={"sort": "created", "direction": "asc"},
+            offset=offset,
+            limit=limit,
         )
+        repositories: list[GitHubRepository] = []
+        for item in rows:
+            owner = item.get("full_name")
+            repository_id = item.get("id")
+            url = item.get("html_url")
+            branch = item.get("default_branch")
+            private = item.get("private")
+            description = item.get("description")
+            if (
+                not isinstance(owner, str)
+                or isinstance(repository_id, bool)
+                or not isinstance(repository_id, int)
+                or repository_id < 1
+                or not isinstance(url, str)
+                or not isinstance(branch, str)
+                or not isinstance(private, bool)
+                or (description is not None and not isinstance(description, str))
+            ):
+                raise self.client.invalid_response()
+            repositories.append(
+                GitHubRepository(
+                    provider_repository_id=str(repository_id),
+                    slug=owner.casefold(),
+                    web_url=url,
+                    default_branch=branch or "main",
+                    private=private,
+                    description=description,
+                )
+            )
+        return tuple(repositories)
+
+    async def get_pull_request(
+        self, credential: GitHubInstallation, repository: str, number: int
+    ) -> GitHubPullRequest:
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            raise HubApplicationError(
+                "pull_request_invalid", "Pull request number is invalid", kind="invalid"
+            )
+        data = await self.client.request(credential, "GET", f"/repos/{repository}/pulls/{number}")
+        return self.client.pull_request(self.client.response_object(data))
 
     async def create_private_repository(
         self,

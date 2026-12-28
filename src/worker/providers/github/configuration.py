@@ -5,13 +5,10 @@ import re
 from base64 import b64decode, b64encode
 from urllib.parse import quote
 
-from hub.application.interfaces.delivery import GitHubPullRequest
-from hub.application.interfaces.source_control import (
-    GitHubInstallation,
-    SourceArchiveContent,
-)
 from hub.application.shared.errors import HubApplicationError
-from hub.integrations.github.client import GitHubClient
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.client import GitHubClient
+from worker.providers.github.contracts import GitHubPullRequest, SourceArchiveContent
 
 _REPOSITORY_PATH = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 

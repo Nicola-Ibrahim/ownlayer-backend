@@ -6,7 +6,6 @@ from uuid import UUID, uuid4
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.interfaces.source_control import GitHubInstallation
 from hub.application.messages.source_control import SourcePreparationRequested
 from hub.domain.source_control.repository import RepositorySlug
 from hub.domain.source_control.source_preparation import SourcePreparation, SourcePreparationStatus
@@ -19,6 +18,7 @@ from hub.infra.persistence.source_control.preparation_mapping import (
 from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.source_control.contracts import (
+    GitHubInstallation,
     SourcePreparationClaim,
     SourcePreparationExecutionQueue,
 )

@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from hub.application.interfaces.source_control import GitHubInstallation
-from hub.infra.source_control.github.authorization import GitHubAuthorization
-from hub.integrations.github.client import GitHubClient
+from hub.infra.github.authorization import GitHubAuthorization
+from hub.infra.github.client import GitHubClient
 
 
 @pytest.mark.parametrize("permission", ["write", "maintain", "admin"])

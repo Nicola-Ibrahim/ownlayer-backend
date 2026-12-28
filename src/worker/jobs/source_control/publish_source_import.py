@@ -8,9 +8,6 @@ from dishka import AsyncContainer
 
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
-    GitHubAuthorizationProvider,
-    GitHubInstallation,
-    GitHubRepositoryProvider,
     SourceArchiveInspector,
     SourceControlConnectionRepository,
     SourceImportRepository,
@@ -25,14 +22,20 @@ from hub.domain.source_control.connection import SourceControlConnection
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
 from shared.infra.action import execute_in_action
 from worker.jobs.source_control.common import rearm, safe_error_code, same_connection
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.contracts import (
+    GitHubRepositoryPublisher,
+    GitHubWriteAuthorization,
+    SourceArchiveContent,
+)
 
 
 class PublishSourceImportJob:
     def __init__(
         self,
         container: AsyncContainer,
-        github: GitHubRepositoryProvider,
-        authorization: GitHubAuthorizationProvider,
+        github: GitHubRepositoryPublisher,
+        authorization: GitHubWriteAuthorization,
         inspector: SourceArchiveInspector,
     ) -> None:
         self._container = container
@@ -76,7 +79,15 @@ class PublishSourceImportJob:
                 source_import.exclude_paths,
                 source_import.approved_warning_paths,
             )
-            files = await asyncio.to_thread(self._inspector.read_files, archive, paths)
+            inspected_files = await asyncio.to_thread(self._inspector.read_files, archive, paths)
+            files = tuple(
+                SourceArchiveContent(
+                    path=item.path,
+                    content=item.content,
+                    executable=item.executable,
+                )
+                for item in inspected_files
+            )
             repository = await self._github.import_private_repository(
                 GitHubInstallation(source_import.installation_id),
                 account=source_import.account_login,

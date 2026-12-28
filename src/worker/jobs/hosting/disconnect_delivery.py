@@ -12,8 +12,6 @@ from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
-    GitHubDeploymentEnvironmentProvider,
-    GitHubInstallation,
     SourceControlConnectionRepository,
 )
 from hub.application.messages.hosting import (
@@ -25,12 +23,12 @@ from hub.domain.source_control.connection import SourceControlConnection
 from hub.domain.source_control.repository import ConnectedRepository
 from shared.infra.action import execute_in_action
 from worker.jobs.hosting.common import _MANAGED_SECRET_NAMES, _error_code, _operation_error, _rearm
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.contracts import GitHubDeploymentProvider
 
 
 class DisconnectHostingDeliveryJob:
-    def __init__(
-        self, container: AsyncContainer, github: GitHubDeploymentEnvironmentProvider
-    ) -> None:
+    def __init__(self, container: AsyncContainer, github: GitHubDeploymentProvider) -> None:
         self._container = container
         self._github = github
 

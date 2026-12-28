@@ -9,11 +9,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.interfaces.source_control import (
-    GitHubInstallation,
-    GitHubRepositoryReader,
-)
 from hub.application.shared.errors import HubApplicationError
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.contracts import GitHubPullRequestReader
 
 
 class EnvironmentCleanupBatch(BaseModel):
@@ -128,7 +126,7 @@ class SweepClosedPullRequestPreviewsJob:
     def __init__(
         self,
         execution: PreviewCleanupExecution,
-        github: GitHubRepositoryReader,
+        github: GitHubPullRequestReader,
     ) -> None:
         self._execution = execution
         self._github = github

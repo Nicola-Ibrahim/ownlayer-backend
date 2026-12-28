@@ -12,23 +12,13 @@ from hub.application.interfaces.infrastructure import (
     ServerCredentialCipher,
     VpsVerificationProvider,
 )
-from hub.application.interfaces.onboarding import (
-    HostingConfigurationRenderer,
-    ProjectOnboardingRepository,
-)
+from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.provisioning import ResourceCredentialCipher
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
-    GitHubAuthorizationProvider,
-    GitHubConfigurationProvider,
-    GitHubCustomerWorkflowProvider,
-    GitHubDeploymentEnvironmentProvider,
-    GitHubRepositoryProvider,
-    GitHubRepositoryReader,
-    GitHubSourceProvider,
     PrivateRepositoryCreationRepository,
     SourceArchiveInspector,
     SourceControlConnectionRepository,
@@ -44,8 +34,6 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from hub.infra.hosting.renderer import FastApiVpsHostingConfigurationRenderer
-from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
 from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
 from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.environments.repository import SQLAlchemyEnvironmentInstanceRepository
@@ -69,14 +57,7 @@ from hub.infra.persistence.source_control.preparation import (
 from hub.infra.persistence.source_control.repositories import (
     SQLAlchemyConnectedRepositoryStore,
 )
-from hub.infra.security.server_credentials import FernetServerCredentialCipher
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
-from hub.infra.source_control.github.authorization import GitHubAuthorization
-from hub.infra.source_control.github.configuration import GitHubConfiguration
-from hub.infra.source_control.github.delivery import GitHubDelivery
-from hub.infra.source_control.github.repositories import GitHubRepositories
-from hub.infra.source_control.github.source import GitHubSource
-from hub.integrations.github.client import GitHubClient
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
     BuildExecutionQueue,
@@ -109,6 +90,7 @@ from worker.jobs.deployments.preview import (
 )
 from worker.jobs.deployments.recovery import RecoverDeploymentExecutionsJob
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
+from worker.jobs.hosting.contracts import HostingConfigurationRenderer
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.hosting.publish_configuration import PublishHostingConfigurationJob
 from worker.jobs.hosting.recovery import RecoverHostingMutationsJob
@@ -168,6 +150,7 @@ from worker.persistence.source_preparation import (
     SQLAlchemySourcePreparationExecutionQueue,
 )
 from worker.providers.ansible.configurator import AnsibleCustomerVpsConfigurator
+from worker.providers.ansible.openssh import OpenSshVpsVerifier
 from worker.providers.aws.ec2_vm import AwsEc2VirtualMachineProvider
 from worker.providers.aws.rds_postgres import AwsRdsPostgresProvider
 from worker.providers.docker.container_runtime import DockerContainerRuntime
@@ -182,7 +165,26 @@ from worker.providers.docker.registry_auth import (
 from worker.providers.github.actions_build import GitHubActionsBuildProvider
 from worker.providers.github.actions_deployment import GitHubActionsDeploymentProvider
 from worker.providers.github.build_source import GitHubBuildSourceProvider
-from worker.providers.security import SecureDatabaseCredentialGenerator
+from worker.providers.github.builds import GitHubBuilds
+from worker.providers.github.client import GitHubClient
+from worker.providers.github.configuration import GitHubConfiguration
+from worker.providers.github.contracts import (
+    GitHubConfigurationPublisher,
+    GitHubDeploymentProvider,
+    GitHubPullRequestReader,
+    GitHubRepositoryPublisher,
+    GitHubSourceProvider,
+    GitHubWorkflowProvider,
+    GitHubWriteAuthorization,
+)
+from worker.providers.github.deployments import GitHubDeployments
+from worker.providers.github.repositories import GitHubRepositories
+from worker.providers.github.source import GitHubSource
+from worker.providers.hosting.configuration_renderer import FastApiVpsHostingConfigurationRenderer
+from worker.providers.security import (
+    FernetServerCredentialCipher,
+    SecureDatabaseCredentialGenerator,
+)
 from worker.providers.terraform.executor import AwsTerraformExecutor
 from worker.settings import InfrastructureWorkerSettings
 
@@ -384,8 +386,8 @@ class ApplicationWorkerProvider(Provider):
             provider.close()
 
     @provide(scope=Scope.APP)
-    def github_client(self, settings: BackendSettings) -> GitHubClient:
-        return GitHubClient(
+    async def github_client(self, settings: BackendSettings) -> AsyncIterator[GitHubClient]:
+        client = GitHubClient(
             settings.github_api_url,
             app_id=settings.github_app_id,
             app_private_key=(
@@ -394,15 +396,17 @@ class ApplicationWorkerProvider(Provider):
                 else None
             ),
         )
+        try:
+            yield client
+        finally:
+            await client.aclose()
 
-    github_authorization = provide(
-        GitHubAuthorization, provides=GitHubAuthorizationProvider, scope=Scope.APP
-    )
-    github_repositories = provide(
-        GitHubRepositories, provides=GitHubRepositoryProvider, scope=Scope.APP
-    )
+    github_repositories = provide(GitHubRepositories, scope=Scope.APP)
+    github_repository_publisher = alias(GitHubRepositories, provides=GitHubRepositoryPublisher)
+    github_write_authorization = alias(GitHubRepositories, provides=GitHubWriteAuthorization)
+    github_pull_request_reader = alias(GitHubRepositories, provides=GitHubPullRequestReader)
     github_configuration = provide(
-        GitHubConfiguration, provides=GitHubConfigurationProvider, scope=Scope.APP
+        GitHubConfiguration, provides=GitHubConfigurationPublisher, scope=Scope.APP
     )
     github_source = provide(GitHubSource, provides=GitHubSourceProvider, scope=Scope.APP)
     source_archive_inspector = provide(
@@ -410,12 +414,10 @@ class ApplicationWorkerProvider(Provider):
         provides=SourceArchiveInspector,
         scope=Scope.APP,
     )
-    github_delivery = provide(GitHubDelivery, scope=Scope.APP)
-    github_deployment_environment = alias(
-        GitHubDelivery, provides=GitHubDeploymentEnvironmentProvider
+    github_builds = provide(GitHubBuilds, provides=GitHubWorkflowProvider, scope=Scope.APP)
+    github_deployments = provide(
+        GitHubDeployments, provides=GitHubDeploymentProvider, scope=Scope.APP
     )
-    github_customer_workflow = alias(GitHubDelivery, provides=GitHubCustomerWorkflowProvider)
-    github_repository_reader = alias(GitHubDelivery, provides=GitHubRepositoryReader)
 
     build_source_provider = provide(
         GitHubBuildSourceProvider, provides=BuildSourceProvider, scope=Scope.APP
@@ -747,8 +749,8 @@ class WorkerExecutionProvider(Provider):
     def private_repository_creation_worker(
         self,
         container: AsyncContainer,
-        github: GitHubRepositoryProvider,
-        authorization: GitHubAuthorizationProvider,
+        github: GitHubRepositoryPublisher,
+        authorization: GitHubWriteAuthorization,
     ) -> CreatePrivateRepositoryJob:
         return CreatePrivateRepositoryJob(container, github, authorization)
 
@@ -756,7 +758,7 @@ class WorkerExecutionProvider(Provider):
     def hosting_configuration_publication_worker(
         self,
         container: AsyncContainer,
-        github: GitHubConfigurationProvider,
+        github: GitHubConfigurationPublisher,
         renderer: HostingConfigurationRenderer,
     ) -> PublishHostingConfigurationJob:
         return PublishHostingConfigurationJob(container, github, renderer)
@@ -765,7 +767,7 @@ class WorkerExecutionProvider(Provider):
     def hosting_delivery_configuration_worker(
         self,
         container: AsyncContainer,
-        github: GitHubDeploymentEnvironmentProvider,
+        github: GitHubDeploymentProvider,
         server_cipher: ServerCredentialCipher | None,
     ) -> ConfigureHostingDeliveryJob:
         return ConfigureHostingDeliveryJob(container, github, server_cipher)
@@ -774,7 +776,7 @@ class WorkerExecutionProvider(Provider):
     def hosting_delivery_disconnection_worker(
         self,
         container: AsyncContainer,
-        github: GitHubDeploymentEnvironmentProvider,
+        github: GitHubDeploymentProvider,
     ) -> DisconnectHostingDeliveryJob:
         return DisconnectHostingDeliveryJob(container, github)
 
@@ -788,8 +790,8 @@ class WorkerExecutionProvider(Provider):
     def source_import_worker(
         self,
         container: AsyncContainer,
-        github: GitHubRepositoryProvider,
-        authorization: GitHubAuthorizationProvider,
+        github: GitHubRepositoryPublisher,
+        authorization: GitHubWriteAuthorization,
         inspector: SourceArchiveInspector,
     ) -> PublishSourceImportJob:
         return PublishSourceImportJob(container, github, authorization, inspector)

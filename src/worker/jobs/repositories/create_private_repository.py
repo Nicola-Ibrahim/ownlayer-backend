@@ -7,9 +7,6 @@ from dishka import AsyncContainer
 
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
-    GitHubAuthorizationProvider,
-    GitHubInstallation,
-    GitHubRepositoryProvider,
     PrivateRepositoryCreationRepository,
     SourceControlConnectionRepository,
 )
@@ -25,14 +22,16 @@ from hub.domain.source_control.repository_creation import (
 )
 from shared.infra.action import execute_in_action
 from worker.jobs.source_control.common import rearm, safe_error_code, same_connection
+from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.providers.github.contracts import GitHubRepositoryPublisher, GitHubWriteAuthorization
 
 
 class CreatePrivateRepositoryJob:
     def __init__(
         self,
         container: AsyncContainer,
-        github: GitHubRepositoryProvider,
-        authorization: GitHubAuthorizationProvider,
+        github: GitHubRepositoryPublisher,
+        authorization: GitHubWriteAuthorization,
     ) -> None:
         self._container = container
         self._github = github

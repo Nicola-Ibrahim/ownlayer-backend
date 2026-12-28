@@ -11,7 +11,7 @@ from hub.application.interfaces.source_control import (
     GitHubInstallationAccount,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.integrations.github.client import GitHubClient
+from hub.infra.github.client import GitHubClient
 
 _AUTHORIZATION_VERIFICATION_TIMEOUT_SECONDS = 30
 
@@ -157,20 +157,8 @@ class GitHubAuthorization:
             raise HubApplicationError(
                 "connector_credential_invalid", "GitHub installation is invalid", kind="invalid"
             )
-        transport = self.client
-        try:
-            async with asyncio.timeout(20):
-                async with httpx.AsyncClient(base_url=transport.api_url, timeout=15.0) as client:
-                    response = await client.get(
-                        f"/app/installations/{installation_id}",
-                        headers=transport.app_headers(),
-                    )
-        except (httpx.HTTPError, TimeoutError) as error:
-            raise HubApplicationError(
-                "provider_unavailable", "GitHub is unavailable", kind="unavailable"
-            ) from error
-        GitHubClient.check_response(response)
-        installation = GitHubClient.response_object(response.json())
+        data = await self.client.application_request("GET", f"/app/installations/{installation_id}")
+        installation = GitHubClient.response_object(data)
         account = installation.get("account")
         if not isinstance(account, dict):
             raise GitHubClient.invalid_response()

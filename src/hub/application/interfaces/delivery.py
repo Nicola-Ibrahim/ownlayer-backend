@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
@@ -15,23 +15,10 @@ from hub.domain.delivery.deployment import (
     Deployment,
     DeploymentCapacity,
 )
-from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.resources.capacity import Capacity
 
 if TYPE_CHECKING:
     from hub.application.delivery.deployments.get_deployment import ManagedDeploymentResult
-
-
-@dataclass(frozen=True, slots=True)
-class GitHubSourceArchive:
-    source_revision: SourceRevision
-    content: bytes = field(repr=False)
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.source_revision, SourceRevision) or not isinstance(
-            self.content, bytes
-        ):
-            raise ValueError("GitHub source archive must contain a revision and immutable bytes.")
 
 
 class GitHubPullRequest(BaseModel):

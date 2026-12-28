@@ -11,7 +11,6 @@ from hub.application.interfaces.delivery import (
     GitHubWorkflow,
     GitHubWorkflowRun,
 )
-from hub.application.interfaces.source_control import GitHubInstallation
 from hub.domain.delivery.build import Build
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
@@ -21,6 +20,7 @@ from hub.domain.delivery.specification import (
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
+from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.actions_build import GitHubActionsBuildProvider
 
 NOW = datetime(2026, 12, 12, tzinfo=UTC)
@@ -168,7 +168,7 @@ def make_provider(monkeypatch, github: GitHubFake):
         def __call__(self):
             return session_context()
 
-    return GitHubActionsBuildProvider(Sessions(), github), repository
+    return GitHubActionsBuildProvider(Sessions(), github, github), repository
 
 
 def test_dispatch_targets_generated_workflow_and_pins_accepted_inputs(monkeypatch):

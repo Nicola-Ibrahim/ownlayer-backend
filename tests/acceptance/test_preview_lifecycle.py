@@ -23,7 +23,6 @@ from hub.application.interfaces.delivery import (
     BuildCapacity,
     DeploymentCapacity,
     GitHubPullRequest,
-    GitHubSourceArchive,
 )
 from hub.application.interfaces.source_control import (
     GitHubInstallation,
@@ -71,6 +70,7 @@ from worker.jobs.deployments.deploy import DeployApplicationJob
 from worker.jobs.deployments.preview import (
     DeployPreviewJob,
 )
+from worker.providers.github.contracts import GitHubSourceArchive
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 COMMIT = "a" * 40

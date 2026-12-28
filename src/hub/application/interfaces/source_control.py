@@ -10,7 +10,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.source_control.connection import SourceControlConnection
 from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.repository_access import RepositoryAccess
@@ -126,51 +125,6 @@ class GitHubAvailableRepositoryPage:
     repositories: tuple[GitHubRepository, ...]
     has_more: bool
     next_offset: int | None
-
-
-@dataclass(frozen=True, slots=True)
-class GitHubEnvironmentSecret:
-    name: str
-    value: str = field(repr=False)
-
-    def __post_init__(self) -> None:
-        if (
-            not isinstance(self.name, str)
-            or not self.name.isascii()
-            or not self.name.replace("_", "A").isalnum()
-            or not self.name[0:1].isalpha()
-            or self.name.upper() != self.name
-            or len(self.name) > 100
-            or not isinstance(self.value, str)
-            or not self.value
-            or "\x00" in self.value
-        ):
-            raise ValueError("GitHub environment secret is invalid.")
-
-
-@dataclass(frozen=True, slots=True)
-class GitHubDeploymentEnvironment:
-    name: Literal["development", "production"]
-    secrets: tuple[GitHubEnvironmentSecret, ...] = field(repr=False)
-    required_reviewer_ids: tuple[int, ...] = ()
-
-    def __post_init__(self) -> None:
-        if (
-            self.name not in {"development", "production"}
-            or not isinstance(self.secrets, tuple)
-            or not self.secrets
-            or any(not isinstance(item, GitHubEnvironmentSecret) for item in self.secrets)
-            or len({item.name for item in self.secrets}) != len(self.secrets)
-            or not isinstance(self.required_reviewer_ids, tuple)
-            or len(self.required_reviewer_ids) > 6
-            or any(
-                isinstance(value, bool) or not isinstance(value, int) or value < 1
-                for value in self.required_reviewer_ids
-            )
-            or len(set(self.required_reviewer_ids)) != len(self.required_reviewer_ids)
-            or (self.name == "production" and not self.required_reviewer_ids)
-        ):
-            raise ValueError("GitHub deployment environment configuration is invalid.")
 
 
 class GitHubRepository(BaseModel):
@@ -447,59 +401,11 @@ class GitHubRepositoryProvider(Protocol):
         limit: int,
     ) -> GitHubAvailableRepositoryPage: ...
 
-    async def list_repositories(
-        self,
-        installation: GitHubInstallation,
-        *,
-        offset: int | None = None,
-        limit: int | None = None,
-    ) -> tuple[GitHubRepository, ...]: ...
-
-    async def create_private_repository(
-        self,
-        credential: GitHubInstallation,
-        account: str,
-        name: str,
-        description: str | None,
-        *,
-        operation_id: UUID,
-    ) -> GitHubRepository: ...
-
-    async def import_private_repository(
-        self,
-        credential: GitHubInstallation,
-        *,
-        account: str,
-        name: str,
-        description: str | None,
-        import_id: UUID,
-        archive_sha256: str,
-        files: tuple[SourceArchiveContent, ...],
-    ) -> GitHubRepository: ...
-
-
-class GitHubConfigurationProvider(Protocol):
-    async def create_configuration_pull_request(
-        self,
-        credential: GitHubInstallation,
-        *,
-        repository: str,
-        default_branch: str,
-        branch: str,
-        title: str,
-        body: str,
-        files: tuple[SourceArchiveContent, ...],
-    ) -> GitHubPullRequest: ...
-
 
 class GitHubSourceProvider(Protocol):
     async def resolve_commit(
         self, credential: GitHubInstallation, repository: str, ref: str
     ) -> GitHubCommit: ...
-
-    async def get_source_archive(
-        self, credential: GitHubInstallation, repository: str, revision: SourceRevision
-    ) -> GitHubSourceArchive: ...
 
 
 class GitHubRepositoryReader(Protocol):
@@ -560,38 +466,6 @@ class GitHubWorkflowReader(Protocol):
     ) -> tuple[tuple[str, str], ...]: ...
 
 
-class GitHubWorkflowExecutor(Protocol):
-    async def trigger_workflow(
-        self,
-        credential: GitHubInstallation,
-        repository: str,
-        workflow_id: str,
-        branch: str,
-        inputs: dict[str, str],
-    ) -> str | None: ...
-
-    async def cancel_workflow(
-        self, credential: GitHubInstallation, repository: str, run_id: str
-    ) -> None: ...
-
-
-class GitHubDeploymentEnvironmentProvider(Protocol):
-    async def configure_deployment_environment(
-        self,
-        credential: GitHubInstallation,
-        repository: str,
-        environment: GitHubDeploymentEnvironment,
-    ) -> None: ...
-
-    async def delete_deployment_environment_secret(
-        self,
-        credential: GitHubInstallation,
-        repository: str,
-        environment: str,
-        secret_name: str,
-    ) -> None: ...
-
-
 class GitHubDeploymentReader(Protocol):
     async def list_deployments(
         self,
@@ -607,12 +481,6 @@ class GitHubDeploymentReader(Protocol):
     ) -> GitHubDeployment: ...
 
 
-class GitHubCustomerWorkflowProvider(
-    GitHubWorkflowExecutor, GitHubWorkflowReader, GitHubDeploymentReader, Protocol
-):
-    """Provider surface used by the customer workflow worker adapters."""
-
-
 if TYPE_CHECKING:
     from hub.application.interfaces.delivery import (
         GitHubBranch,
@@ -620,7 +488,6 @@ if TYPE_CHECKING:
         GitHubDeployment,
         GitHubPullRequest,
         GitHubPullRequestReviewStatus,
-        GitHubSourceArchive,
         GitHubWorkflow,
         GitHubWorkflowRun,
     )

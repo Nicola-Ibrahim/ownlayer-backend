@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-import hub.infra.source_control.github.authorization as authorization_module
+import hub.infra.github.authorization as authorization_module
 from hub.application.interfaces.source_control import (
     GitHubAuthorizedUser,
     GitHubConnectionAttempt,
@@ -35,7 +35,7 @@ from hub.application.source_control.connections.verify_github_installation impor
     VerifyGitHubInstallationCommand,
     VerifyGitHubInstallationHandler,
 )
-from hub.infra.source_control.github.authorization import GitHubAuthorization
+from hub.infra.github.authorization import GitHubAuthorization
 from identity.contracts import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 15, tzinfo=UTC)

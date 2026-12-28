@@ -11,7 +11,11 @@ from pathlib import Path
 
 from hub.application.interfaces.infrastructure import SshPrivateKey, VpsVerificationError
 from hub.domain.infrastructure.server import CustomerVps
-from hub.infra.infrastructure.openssh import (
+from worker.jobs.servers.contracts import (
+    ServerConfigurationError,
+    ServerConfigurator,
+)
+from worker.providers.ansible.openssh import (
     AddressResolver,
     AnsibleProcessRunner,
     OpenSshVpsVerifier,
@@ -20,10 +24,6 @@ from hub.infra.infrastructure.openssh import (
     _process,
     _ProcessResult,
     _resolve_public_addresses,
-)
-from worker.jobs.servers.contracts import (
-    ServerConfigurationError,
-    ServerConfigurator,
 )
 
 

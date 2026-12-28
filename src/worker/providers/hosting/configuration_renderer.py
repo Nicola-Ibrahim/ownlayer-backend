@@ -4,10 +4,6 @@ import json
 from importlib.resources import files as package_files
 from uuid import UUID
 
-from hub.application.interfaces.onboarding import (
-    GeneratedConfigurationFile,
-    HostingConfigurationRenderer,
-)
 from hub.domain.errors import DomainError
 from hub.domain.hosting.blueprint import (
     FASTAPI_VPS_POSTGRESQL,
@@ -18,6 +14,7 @@ from hub.domain.hosting.blueprint import (
 )
 from hub.domain.services.service import Service
 from hub.domain.source_control.source_preparation import SourceInspection
+from worker.jobs.hosting.contracts import GeneratedConfigurationFile, HostingConfigurationRenderer
 
 
 class FastApiVpsHostingConfigurationRenderer(HostingConfigurationRenderer):

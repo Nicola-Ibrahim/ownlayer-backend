@@ -52,6 +52,22 @@ def test_resource_worker_adapters_remain_inactive_until_a_provider_is_enabled() 
     assert list(providers.resource_providers(settings)) == [{}]
 
 
+def test_worker_does_not_load_interactive_github_oauth_settings(monkeypatch) -> None:
+    monkeypatch.setenv("BACKEND_GITHUB_APP_SLUG", "test-app")
+    monkeypatch.setenv("BACKEND_GITHUB_CLIENT_ID", "test-client")
+    monkeypatch.setenv("BACKEND_GITHUB_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("BACKEND_GITHUB_CALLBACK_URL", "https://example.test/callback")
+    monkeypatch.setenv("BACKEND_GITHUB_WEBHOOK_SECRET", "test-webhook-secret")
+
+    settings = WorkerBackendSettings(**values())
+
+    assert settings.github_app_slug is None
+    assert settings.github_client_id is None
+    assert settings.github_client_secret is None
+    assert settings.github_callback_url is None
+    assert settings.github_webhook_secret is None
+
+
 def test_postgres_version_must_be_an_explicit_major_or_major_minor_version() -> None:
     assert (
         BackendSettings(
