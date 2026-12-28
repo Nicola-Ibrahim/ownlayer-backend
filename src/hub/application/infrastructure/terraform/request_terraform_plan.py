@@ -1,6 +1,6 @@
 """Persist and enqueue a customer-visible Terraform plan request."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID, uuid4
 
@@ -96,7 +96,7 @@ class RequestTerraformPlanHandler:
         if connection is None:
             raise HubApplicationError("not_found", "AWS connection was not found", kind="not_found")
         stack.require_connection(connection)
-        now = await self._runs.current_time()
+        now = datetime.now(UTC)
         try:
             run = TerraformRun.request_plan(run_id=uuid4(), stack=stack, now=now)
         except DomainError as error:

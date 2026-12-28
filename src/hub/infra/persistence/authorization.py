@@ -7,17 +7,17 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hub.infra.persistence.models.build import BuildRow
-from hub.infra.persistence.models.deployments import DeploymentRow
-from hub.infra.persistence.models.environments import EnvironmentInstanceRow
-from hub.infra.persistence.models.resources import Operation, Resource
-from hub.infra.persistence.models.services import ServiceRow
-from hub.infra.persistence.models.source_control import (
+from hub.infra.persistence.delivery.build_models import BuildRow
+from hub.infra.persistence.delivery.deployment_models import DeploymentRow
+from hub.infra.persistence.environments.models import EnvironmentInstanceRow
+from hub.infra.persistence.resources.models import ResourceOperationRow, ResourceRow
+from hub.infra.persistence.services.models import ServiceRow
+from hub.infra.persistence.source_control.models import (
     RepositoryAccessRow,
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from hub.infra.persistence.models.source_preparation import SourcePreparationRow
+from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
 from shared.authorization.models import AuthorizationRequest
 
 
@@ -28,16 +28,18 @@ async def target_project_id(session: AsyncSession, command_or_query: object) -> 
         return cast(
             UUID | None,
             await session.scalar(
-                select(Resource.project_id)
-                .join(Operation, Resource.id == Operation.resource_id)
-                .where(Operation.id == operation_id)
+                select(ResourceRow.project_id)
+                .join(ResourceOperationRow, ResourceRow.id == ResourceOperationRow.resource_id)
+                .where(ResourceOperationRow.id == operation_id)
             ),
         )
     resource_id = getattr(command_or_query, "resource_id", None)
     if isinstance(resource_id, UUID):
         return cast(
             UUID | None,
-            await session.scalar(select(Resource.project_id).where(Resource.id == resource_id)),
+            await session.scalar(
+                select(ResourceRow.project_id).where(ResourceRow.id == resource_id)
+            ),
         )
     repository_id = getattr(command_or_query, "repository_id", None)
     if not isinstance(repository_id, UUID):
@@ -118,13 +120,13 @@ async def trusted_ownership_facts(
     operation_id = getattr(command_or_query, "operation_id", None)
     if isinstance(operation_id, UUID):
         result = await session.execute(
-            select(Operation.id, Resource.owner_id)
-            .join(Resource, Resource.id == Operation.resource_id)
+            select(ResourceOperationRow.id, ResourceRow.owner_id)
+            .join(ResourceRow, ResourceRow.id == ResourceOperationRow.resource_id)
             .where(
-                Operation.id == operation_id,
-                Resource.project_id == project_id,
+                ResourceOperationRow.id == operation_id,
+                ResourceRow.project_id == project_id,
             )
-            .with_for_update(of=Resource)
+            .with_for_update(of=ResourceRow)
         )
         operation = result.first()
         return replace(
@@ -136,10 +138,10 @@ async def trusted_ownership_facts(
     resource_id = getattr(command_or_query, "resource_id", None)
     if isinstance(resource_id, UUID):
         row = await session.scalar(
-            select(Resource)
+            select(ResourceRow)
             .where(
-                Resource.id == resource_id,
-                Resource.project_id == project_id,
+                ResourceRow.id == resource_id,
+                ResourceRow.project_id == project_id,
             )
             .with_for_update()
         )

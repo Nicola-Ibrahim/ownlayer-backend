@@ -10,14 +10,14 @@ from hub.application.interfaces.provisioning import ResourceCredentialCipher
 from hub.domain.delivery.deployment import Deployment
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.domain.errors import ResourceNotReady
-from hub.infra.persistence.environment_mapping import environment_instance_from_rows
-from hub.infra.persistence.models.deployments import EnvironmentInstanceDeploymentRow
-from hub.infra.persistence.models.environments import (
+from hub.infra.persistence.delivery.deployment_models import EnvironmentInstanceDeploymentRow
+from hub.infra.persistence.environments.mapping import environment_instance_from_rows
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.models.resources import Resource, ResourceSecret
-from hub.infra.persistence.resource_mapping import resource_from_row
+from hub.infra.persistence.resources.mapping import resource_from_row
+from hub.infra.persistence.resources.models import ResourceRow, ResourceSecretRow
 from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,
@@ -141,13 +141,13 @@ class SQLAlchemyDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentR
                             "deployment_dependency_unavailable", retryable=False
                         )
                     resource_row = await session.scalar(
-                        select(Resource).where(
-                            Resource.id == reference.id,
-                            Resource.project_id == deployment.project_id,
-                            Resource.environment_id == current_environment.definition_id,
+                        select(ResourceRow).where(
+                            ResourceRow.id == reference.id,
+                            ResourceRow.project_id == deployment.project_id,
+                            ResourceRow.environment_id == current_environment.definition_id,
                         )
                     )
-                    secret_row = await session.get(ResourceSecret, reference.id)
+                    secret_row = await session.get(ResourceSecretRow, reference.id)
                     if resource_row is None or secret_row is None or self._cipher is None:
                         raise DeploymentProviderFailure(
                             "deployment_dependency_unavailable", retryable=False

@@ -21,12 +21,12 @@ from test_foundation_postgres import (
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
 from hub.domain.resources.operation import OperationRetryPolicy
-from hub.infra.persistence.models.resources import (
-    Operation,
-    QuotaBudget,
-    Reservation,
-    Resource,
-    ResourceSecret,
+from hub.infra.persistence.resources.models import (
+    QuotaBudgetRow,
+    ReservationRow,
+    ResourceOperationRow,
+    ResourceRow,
+    ResourceSecretRow,
 )
 from hub.infra.security.credentials import FernetResourceCredentialCipher
 from shared.db.settings import DatabaseSettings
@@ -69,7 +69,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
     _, foreign_project_id, foreign_name = seed_user(postgres_engine, role="developer")
     with Session(postgres_engine) as session, session.begin():
         session.add(
-            QuotaBudget(
+            QuotaBudgetRow(
                 scope="project",
                 scope_id=str(project_id),
                 max_resources=2,
@@ -79,7 +79,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             )
         )
         session.add(
-            QuotaBudget(
+            QuotaBudgetRow(
                 scope="target",
                 scope_id="local",
                 max_resources=2,
@@ -175,7 +175,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             assert job is not None and job.resource_id == resource_id
             endpoint = asyncio.run(provider.provision(job))
             with Session(postgres_engine) as session, session.begin():
-                session.get(Operation, operation_id).claim_expires_at = datetime.now(
+                session.get(ResourceOperationRow, operation_id).claim_expires_at = datetime.now(
                     UTC
                 ) - timedelta(seconds=1)
             restarted_queue = SQLAlchemyProvisioningQueue(
@@ -292,7 +292,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             )
             if cleanup_reason == "expiry":
                 with Session(postgres_engine) as session, session.begin():
-                    row = session.get(Resource, resource_id)
+                    row = session.get(ResourceRow, resource_id)
                     row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
                 assert asyncio.run(ExpireResourceLeasesJob(restarted_queue).execute()) == 1
                 assert asyncio.run(restarted.execute())
@@ -318,8 +318,8 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             with pytest.raises(psycopg.OperationalError):
                 psycopg.connect(secret, connect_timeout=1)
             with Session(postgres_engine) as session:
-                assert session.get(Reservation, resource_id).released_at is not None
-                assert session.get(ResourceSecret, resource_id) is None
+                assert session.get(ReservationRow, resource_id).released_at is not None
+                assert session.get(ResourceSecretRow, resource_id) is None
             replay = client.post(
                 f"/api/v1/projects/{project['project_id']}/resources",
                 json=body,

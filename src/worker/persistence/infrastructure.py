@@ -19,20 +19,20 @@ from hub.domain.infrastructure.server_verification import (
 from hub.domain.infrastructure.terraform_run import TerraformRun, TerraformRunStatus
 from hub.domain.infrastructure.terraform_stack import TerraformStack
 from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.models.infrastructure import (
+from hub.infra.persistence.infrastructure.aws import (
+    SQLAlchemyAwsCustomerConnectionRepository,
+)
+from hub.infra.persistence.infrastructure.models import (
     ServerConfigurationOperationRow,
     ServerVerificationOperationRow,
     TerraformRunRow,
 )
-from hub.infra.persistence.repositories.infrastructure.aws_connection import (
-    SQLAlchemyAwsCustomerConnectionRepository,
-)
-from hub.infra.persistence.repositories.infrastructure.servers import (
+from hub.infra.persistence.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
     SQLAlchemyServerVerificationRepository,
 )
-from hub.infra.persistence.repositories.infrastructure.terraform import (
+from hub.infra.persistence.infrastructure.terraform import (
     SQLAlchemyTerraformRunRepository,
     SQLAlchemyTerraformStackRepository,
 )

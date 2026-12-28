@@ -46,28 +46,28 @@ from hub.domain.resources.target import (
 )
 from hub.infra.hosting.renderer import FastApiVpsHostingConfigurationRenderer
 from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
-from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryStore,
-)
-from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
-from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
-from hub.infra.persistence.repositories.external_source_operations import (
-    SQLAlchemyPrivateRepositoryCreationRepository,
-    SQLAlchemySourceImportRepository,
-)
-from hub.infra.persistence.repositories.infrastructure.servers import (
+from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
+from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
+from hub.infra.persistence.environments.repository import SQLAlchemyEnvironmentInstanceRepository
+from hub.infra.persistence.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
 )
-from hub.infra.persistence.repositories.onboarding import SQLAlchemyProjectOnboardingRepository
-from hub.infra.persistence.repositories.projects import SQLAlchemyProjectRepository
-from hub.infra.persistence.repositories.services import SQLAlchemyServiceRepository
-from hub.infra.persistence.repositories.source_control_connection import (
+from hub.infra.persistence.onboarding.repository import SQLAlchemyProjectOnboardingRepository
+from hub.infra.persistence.projects.repository import SQLAlchemyProjectRepository
+from hub.infra.persistence.services.repository import SQLAlchemyServiceRepository
+from hub.infra.persistence.source_control.connections import (
     SQLAlchemySourceControlConnectionRepository,
 )
-from hub.infra.persistence.repositories.source_preparation import (
+from hub.infra.persistence.source_control.imports import (
+    SQLAlchemyPrivateRepositoryCreationRepository,
+    SQLAlchemySourceImportRepository,
+)
+from hub.infra.persistence.source_control.preparation import (
     SQLAlchemySourcePreparationRepository,
+)
+from hub.infra.persistence.source_control.repositories import (
+    SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.security.server_credentials import FernetServerCredentialCipher
 from hub.infra.source_control.archive import ZipSourceArchiveInspector

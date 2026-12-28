@@ -15,11 +15,11 @@ from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
 )
 from hub.domain.delivery.build import Build, BuildExecutionStrategy
-from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryStore,
-)
-from hub.infra.persistence.repositories.source_control_connection import (
+from hub.infra.persistence.source_control.connections import (
     SQLAlchemySourceControlQueries,
+)
+from hub.infra.persistence.source_control.repositories import (
+    SQLAlchemyConnectedRepositoryStore,
 )
 from worker.jobs.builds.contracts import (
     CustomerWorkflowBuildProvider,

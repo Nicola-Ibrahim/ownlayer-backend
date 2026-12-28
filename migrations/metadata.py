@@ -2,18 +2,18 @@
 
 from sqlalchemy import MetaData
 
-from hub.infra.persistence.models import build as _build_models
-from hub.infra.persistence.models import deployments as _deployment_models
-from hub.infra.persistence.models import environments as _environment_models
-from hub.infra.persistence.models import external_source_operations as _external_source_models
-from hub.infra.persistence.models import infrastructure as _infrastructure_models
-from hub.infra.persistence.models import onboarding as _onboarding_models
-from hub.infra.persistence.models import organizations as _organization_models
-from hub.infra.persistence.models import project as _project_models
-from hub.infra.persistence.models import resources as _platform_models
-from hub.infra.persistence.models import services as _service_models
-from hub.infra.persistence.models import source_control as _source_control_models
-from hub.infra.persistence.models import source_preparation as _source_preparation_models
+from hub.infra.persistence.delivery import build_models as _build_models
+from hub.infra.persistence.delivery import deployment_models as _deployment_models
+from hub.infra.persistence.environments import models as _environment_models
+from hub.infra.persistence.infrastructure import models as _infrastructure_models
+from hub.infra.persistence.onboarding import models as _onboarding_models
+from hub.infra.persistence.organizations import models as _organization_models
+from hub.infra.persistence.projects import models as _project_models
+from hub.infra.persistence.resources import models as _platform_models
+from hub.infra.persistence.services import models as _service_models
+from hub.infra.persistence.source_control import models as _source_control_models
+from hub.infra.persistence.source_control import operation_models as _external_source_models
+from hub.infra.persistence.source_control import preparation_models as _source_preparation_models
 from identity.infra.persistence.models import session as _identity_sessions
 from identity.infra.persistence.models import user as _identity_users
 from shared.infra.persistence.base import Base

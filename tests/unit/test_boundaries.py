@@ -51,7 +51,7 @@ IO_LIBRARIES = {
 
 # Cross-context dependencies of Platform persistence.
 PROJECT_MEMBERSHIP_IMPORTS = {
-    "hub.infra.persistence.repositories.memberships": {
+    "hub.infra.persistence.projects.memberships": {
         "identity.infra.persistence.models.user",
         "identity.infra.persistence.models.user.UserRow",
     },

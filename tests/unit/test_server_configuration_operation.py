@@ -92,9 +92,6 @@ def test_configure_server_handler_requires_verified_target_and_schedules_operati
         def __init__(self):
             self.saved_deployment_credential = None
 
-        async def current_time(self):
-            return NOW
-
         async def get_for_update(self, *, organization_id, server_id):
             assert organization_id == server.organization_id
             assert server_id == server.id
@@ -178,7 +175,7 @@ def test_configure_server_handler_requires_verified_target_and_schedules_operati
         ciphertext=ciphertext,
         key_id=key_id,
     ).value.startswith("-----BEGIN OPENSSH PRIVATE KEY-----")
-    assert scheduler.scheduled == [(result.operation_id, NOW)]
+    assert scheduler.scheduled == [(result.operation_id, configurations.operation.next_attempt_at)]
 
 
 def test_configure_server_rejects_disabled_capability_before_loading_server() -> None:
@@ -283,9 +280,6 @@ def test_configure_server_handler_rejects_unverified_vps_without_scheduling() ->
     class Servers:
         async def get_for_update(self, *, organization_id, server_id):
             return server, b"ciphertext", "key-1"
-
-        async def current_time(self):
-            return NOW
 
     class Configurations:
         async def get_active(self, *, organization_id, server_id):

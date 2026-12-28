@@ -1,7 +1,6 @@
 """Persistence adapters for servers aggregates."""
 
 from dataclasses import asdict
-from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
 
@@ -27,7 +26,7 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
-from hub.infra.persistence.models.infrastructure import (
+from hub.infra.persistence.infrastructure.models import (
     CustomerVpsRow,
     ServerConfigurationOperationRow,
     ServerVerificationOperationRow,
@@ -37,9 +36,6 @@ from hub.infra.persistence.models.infrastructure import (
 class SQLAlchemyCustomerVpsRepository(CustomerVpsRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-
-    async def current_time(self) -> datetime:
-        return datetime.now(UTC)
 
     async def add(
         self,

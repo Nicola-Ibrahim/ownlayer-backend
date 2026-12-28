@@ -20,16 +20,16 @@ from hub.application.messages.infrastructure import (
 from hub.domain.infrastructure.server import CustomerVps
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
-from hub.infra.persistence.models.infrastructure import (
+from hub.infra.persistence.infrastructure.models import (
     CustomerVpsRow,
     ServerVerificationOperationRow,
 )
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.repositories.infrastructure.servers import (
+from hub.infra.persistence.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
     SQLAlchemyServerVerificationRepository,
 )
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from identity.infra.persistence.models.user import UserRow
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.outbox.model import OutboxMessage

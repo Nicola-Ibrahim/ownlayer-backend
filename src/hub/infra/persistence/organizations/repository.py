@@ -23,7 +23,7 @@ from hub.domain.organizations.organization import (
     OrganizationMembership,
     OrganizationRole,
 )
-from hub.infra.persistence.models.organizations import (
+from hub.infra.persistence.organizations.models import (
     OrganizationInvitationRow,
     OrganizationMembershipRow,
     OrganizationRow,

@@ -13,21 +13,20 @@ from hub.domain.resources.operation import (
 from hub.domain.resources.resource import (
     DeletionReason,
     DesiredState,
+    Resource,
     ResourceEndpoint,
     ResourceName,
     ResourceStatus,
 )
-from hub.domain.resources.resource import Resource as DomainResource
 from hub.domain.resources.specification import (
     DatabaseSpecification,
     ResourceSpecification,
     VirtualMachineSpecification,
 )
-from hub.infra.persistence.models.resources import Operation
-from hub.infra.persistence.models.resources import Resource as ResourceRow
+from hub.infra.persistence.resources.models import ResourceOperationRow, ResourceRow
 
 
-def resource_operation_from_row(row: Operation) -> ResourceOperation:
+def resource_operation_from_row(row: ResourceOperationRow) -> ResourceOperation:
     return ResourceOperation(
         id=row.id,
         resource_id=row.resource_id,
@@ -46,8 +45,10 @@ def resource_operation_from_row(row: Operation) -> ResourceOperation:
     )
 
 
-def operation_row_from_state(operation: ResourceOperation, *, created_at: datetime) -> Operation:
-    return Operation(
+def operation_row_from_state(
+    operation: ResourceOperation, *, created_at: datetime
+) -> ResourceOperationRow:
+    return ResourceOperationRow(
         id=operation.id,
         resource_id=operation.resource_id,
         resource_generation=operation.resource_generation,
@@ -66,7 +67,7 @@ def operation_row_from_state(operation: ResourceOperation, *, created_at: dateti
     )
 
 
-def resource_row_from_state(resource: DomainResource) -> ResourceRow:
+def resource_row_from_state(resource: Resource) -> ResourceRow:
     specification = resource.specification
     configuration = {
         "specification_type": (
@@ -110,7 +111,7 @@ def resource_row_from_state(resource: DomainResource) -> ResourceRow:
     )
 
 
-def apply_resource_operation(row: Operation, operation: ResourceOperation) -> None:
+def apply_resource_operation(row: ResourceOperationRow, operation: ResourceOperation) -> None:
     row.status = operation.status
     row.attempts = operation.attempts
     row.next_attempt_at = operation.next_attempt_at
@@ -122,7 +123,7 @@ def apply_resource_operation(row: Operation, operation: ResourceOperation) -> No
     row.completed_at = operation.completed_at
 
 
-def resource_from_row(resource: ResourceRow) -> DomainResource:
+def resource_from_row(resource: ResourceRow) -> Resource:
     maximum = int(resource.configuration.get("max_lifetime_seconds", 86400))
     specification_values = (
         resource.template_id,
@@ -147,7 +148,7 @@ def resource_from_row(resource: ResourceRow) -> DomainResource:
         specification = DatabaseSpecification(*specification_values)
     else:
         raise DomainError("Persisted resource specification type is unsupported.")
-    return DomainResource(
+    return Resource(
         id=resource.id,
         project_id=resource.project_id,
         environment_id=resource.environment_id,
@@ -178,7 +179,7 @@ def resource_from_row(resource: ResourceRow) -> DomainResource:
     )
 
 
-def apply_resource_state(resource: ResourceRow, state: DomainResource) -> None:
+def apply_resource_state(resource: ResourceRow, state: Resource) -> None:
     resource.desired_state = state.desired_state.value
     resource.status = state.status.value
     resource.revision = state.revision

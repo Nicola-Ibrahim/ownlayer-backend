@@ -391,11 +391,11 @@ from uuid import uuid4
 from api.composition import make_api_container
 from hub.application.projects.bootstrap_project_admin import BootstrapProjectAdminCommand
 from hub.contracts import HubFacade
-from hub.infra.persistence.models.organizations import OrganizationMembershipRow, OrganizationRow
+from hub.infra.persistence.organizations.models import OrganizationMembershipRow, OrganizationRow
 from hub.domain.projects.project import Project, ProjectName
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
-from hub.infra.persistence.repositories.projects import SQLAlchemyProjectRepository
-from hub.infra.persistence.repositories.resource import SQLAlchemyResourceRepository
+from hub.infra.persistence.projects.repository import SQLAlchemyProjectRepository
+from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
 from identity.application.users.create_user import CreateUserCommand
 from identity.contracts import IdentityFacade
 from backend_settings import BackendSettings
@@ -494,7 +494,7 @@ from hub.application.interfaces.provisioning import (
 from worker.providers.docker.postgres import (
     DockerPostgresProvider,
 )
-from hub.infra.persistence.models.resources import QuotaBudget
+from hub.infra.persistence.resources.models import QuotaBudgetRow
 from hub.domain.resources.specification import DatabaseSpecification
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
@@ -544,7 +544,7 @@ async def probe():
                 raise RuntimeError("Owned target probe cleanup incomplete")
         async with AsyncSession(engine) as session, session.begin():
             session.add(
-                QuotaBudget(
+                QuotaBudgetRow(
                     scope="target",
                     scope_id="local",
                     max_resources=3,

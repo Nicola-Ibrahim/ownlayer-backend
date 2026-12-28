@@ -18,11 +18,11 @@ from hub.domain.projects.membership import (
     ProjectMembershipState,
     ProjectRole,
 )
-from hub.infra.persistence.models.organizations import (
+from hub.infra.persistence.organizations.models import (
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from hub.infra.persistence.models.project import (
+from hub.infra.persistence.projects.models import (
     ProjectMembershipRow,
     ProjectRow,
 )

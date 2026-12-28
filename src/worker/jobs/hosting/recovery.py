@@ -12,7 +12,7 @@ from hub.application.messages.hosting import (
 )
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.models.onboarding import ProjectOnboardingRow
+from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
 from worker.persistence.outbox import WorkerTransactionalOutbox
 
 

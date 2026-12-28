@@ -79,7 +79,7 @@ from hub.infra.hosting.renderer import (
     FastApiVpsHostingConfigurationRenderer,
     render_fastapi_vps_postgresql,
 )
-from hub.infra.persistence.onboarding_mapping import onboarding_from_row, onboarding_values
+from hub.infra.persistence.onboarding.mapping import onboarding_from_row, onboarding_values
 from identity.contracts import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 13, tzinfo=UTC)

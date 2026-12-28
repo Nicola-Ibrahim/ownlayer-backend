@@ -14,13 +14,14 @@ from hub.application.interfaces.delivery import (
 )
 from hub.domain.delivery.deployment import Deployment, DeploymentCapacity, DeploymentStatus
 from hub.domain.resources.capacity import Capacity
-from hub.infra.persistence.deployment_mapping import (
-    deployment_from_row,
-    deployment_row_from_state,
-)
-from hub.infra.persistence.models.deployments import (
+from hub.infra.persistence.database_time import database_now
+from hub.infra.persistence.delivery.deployment_models import (
     DeploymentExecutionLogRow,
     DeploymentRow,
+)
+from hub.infra.persistence.delivery.mapping import (
+    deployment_from_row,
+    deployment_row_from_state,
 )
 from shared.db.errors import DatabaseFailure
 
@@ -30,10 +31,7 @@ class SQLAlchemyDeploymentRepository(DeploymentRepository):
         self._session = session
 
     async def current_time(self) -> datetime:
-        value = await self._session.scalar(select(func.now()))
-        if value is None:
-            raise DatabaseFailure(details={"operation": "read_database_time"})
-        return value
+        return await database_now(self._session)
 
     async def lock_capacity(self, *, target_id: str, capacity: Capacity) -> DeploymentCapacity:
         await self._session.execute(

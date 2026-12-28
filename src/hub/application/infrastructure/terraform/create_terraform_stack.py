@@ -1,6 +1,6 @@
 """Register a fixed, versioned AWS hosting stack for an organization."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID, uuid4
 
@@ -68,7 +68,7 @@ class CreateTerraformStackHandler:
         )
         if connection is None:
             raise HubApplicationError("not_found", "AWS connection was not found", kind="not_found")
-        now = await self._stacks.current_time()
+        now = datetime.now(UTC)
         stack = TerraformStack.create(
             stack_id=uuid4(),
             organization_id=command.organization_id,

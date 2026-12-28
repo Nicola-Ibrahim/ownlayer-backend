@@ -16,22 +16,22 @@ from hub.infra.persistence.authorization import (
     target_project_id,
     trusted_ownership_facts,
 )
-from hub.infra.persistence.models.infrastructure import (
+from hub.infra.persistence.infrastructure.models import (
     AwsCustomerConnectionRow,
     CustomerVpsRow,
     TerraformRunRow,
     TerraformStackRow,
 )
-from hub.infra.persistence.models.organizations import (
+from hub.infra.persistence.organizations.models import (
     OrganizationInvitationRow,
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from hub.infra.persistence.models.project import ProjectRow
-from hub.infra.persistence.models.services import ServiceRow
-from hub.infra.persistence.models.source_control import SourceControlConnectionRow
-from hub.infra.persistence.models.source_preparation import SourcePreparationRow
+from hub.infra.persistence.projects.models import ProjectRow
 from hub.infra.persistence.resource_request_authority import project_roles_for_operation
+from hub.infra.persistence.services.models import ServiceRow
+from hub.infra.persistence.source_control.models import SourceControlConnectionRow
+from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
 from identity.contracts import IdentityUserDirectory
 from shared.authorization.models import AuthorizationRequest
 from shared.mediator.messages import Command, Query

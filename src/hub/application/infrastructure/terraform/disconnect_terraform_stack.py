@@ -1,6 +1,6 @@
 """Stop Hub management of a customer-owned Terraform stack."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID
 
@@ -47,7 +47,7 @@ class DisconnectTerraformStackHandler:
             raise HubApplicationError(
                 "not_found", "Terraform stack was not found", kind="not_found"
             )
-        now: datetime = await self._stacks.current_time()
+        now = datetime.now(UTC)
         active_run = await self._runs.get_active_for_stack(
             organization_id=stack.organization_id,
             stack_id=stack.id,

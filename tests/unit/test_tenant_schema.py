@@ -1,10 +1,14 @@
-from hub.infra.persistence.models.resources import IdempotencyRecord, Operation, Resource
+from hub.infra.persistence.resources.models import (
+    IdempotencyRecordRow,
+    ResourceOperationRow,
+    ResourceRow,
+)
 
 
 def test_resource_environment_foreign_key_is_scoped_to_its_project() -> None:
     constraint = next(
         constraint
-        for constraint in Resource.__table__.constraints
+        for constraint in ResourceRow.__table__.constraints
         if constraint.name == "fk_resource_project_environment"
     )
 
@@ -18,17 +22,17 @@ def test_resource_environment_foreign_key_is_scoped_to_its_project() -> None:
 def test_idempotency_references_are_tied_to_the_same_resource_and_project() -> None:
     operation_key = next(
         constraint
-        for constraint in Operation.__table__.constraints
+        for constraint in ResourceOperationRow.__table__.constraints
         if constraint.name == "uq_operation_resource_id"
     )
     project_resource = next(
         constraint
-        for constraint in IdempotencyRecord.__table__.constraints
+        for constraint in IdempotencyRecordRow.__table__.constraints
         if constraint.name == "fk_idempotency_project_resource"
     )
     resource_operation = next(
         constraint
-        for constraint in IdempotencyRecord.__table__.constraints
+        for constraint in IdempotencyRecordRow.__table__.constraints
         if constraint.name == "fk_idempotency_resource_operation"
     )
 

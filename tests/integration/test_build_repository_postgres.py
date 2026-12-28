@@ -26,20 +26,20 @@ from hub.domain.resources.target import (
     TargetCapability,
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from hub.infra.persistence.models.build import BuildExecutionLogRow
-from hub.infra.persistence.models.project import ProjectMembershipRow, ProjectRow
-from hub.infra.persistence.models.source_control import (
+from hub.infra.persistence.delivery.build_models import BuildExecutionLogRow
+from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
+from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
+from hub.infra.persistence.source_control.connections import (
+    SQLAlchemySourceControlConnectionRepository,
+    SQLAlchemySourceControlQueries,
+)
+from hub.infra.persistence.source_control.models import (
     RepositoryAccessRow,
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.repositories.connected_repository import (
+from hub.infra.persistence.source_control.repositories import (
     SQLAlchemyConnectedRepositoryStore,
-)
-from hub.infra.persistence.repositories.source_control_connection import (
-    SQLAlchemySourceControlConnectionRepository,
-    SQLAlchemySourceControlQueries,
 )
 from identity.infra.persistence.models.user import UserRow
 

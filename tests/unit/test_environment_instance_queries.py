@@ -19,10 +19,10 @@ from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.domain.projects.environment import Environment, EnvironmentName
-from hub.infra.persistence.environment_mapping import environment_instance_row_from_state
-from hub.infra.persistence.models.deployments import EnvironmentInstanceDeploymentRow
-from hub.infra.persistence.models.environments import EnvironmentInstanceResourceRow
-from hub.infra.persistence.repositories.environments import (
+from hub.infra.persistence.delivery.deployment_models import EnvironmentInstanceDeploymentRow
+from hub.infra.persistence.environments.mapping import environment_instance_row_from_state
+from hub.infra.persistence.environments.models import EnvironmentInstanceResourceRow
+from hub.infra.persistence.environments.repository import (
     SQLAlchemyEnvironmentInstanceRepository,
     reconstruct_environment_instances,
 )

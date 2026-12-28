@@ -141,3 +141,29 @@ class EnvironmentInstanceResourceRow(Base):
     resource_id: Mapped[UUID] = mapped_column(primary_key=True)
     ready: Mapped[bool] = mapped_column(Boolean, default=False)
     cleanup_pending: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class EnvironmentInstanceDeploymentRow(Base):
+    __tablename__ = "environment_instance_deployments"
+    __table_args__ = (
+        CheckConstraint("NOT (ready AND cleanup_pending)", name="lifecycle_facts"),
+        ForeignKeyConstraint(
+            ["project_id", "environment_id"],
+            ["environment_instances.project_id", "environment_instances.id"],
+            ondelete="CASCADE",
+            name="fk_environment_deployment_instance",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "environment_id", "deployment_id"],
+            ["deployments.project_id", "deployments.environment_id", "deployments.id"],
+            ondelete="RESTRICT",
+            name="fk_environment_deployment_deployment",
+        ),
+        Index("ix_environment_instance_deployments_project", "project_id", "environment_id"),
+    )
+
+    project_id: Mapped[UUID] = mapped_column(primary_key=True)
+    environment_id: Mapped[UUID] = mapped_column(primary_key=True)
+    deployment_id: Mapped[UUID] = mapped_column(primary_key=True)
+    ready: Mapped[bool] = mapped_column(default=False)
+    cleanup_pending: Mapped[bool] = mapped_column(default=False)

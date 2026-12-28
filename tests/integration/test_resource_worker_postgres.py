@@ -18,21 +18,21 @@ from hub.application.messages.resources import RESOURCE_OPERATION
 from hub.application.resources.delete_resource import DeleteResourceCommand, DeleteResourceHandler
 from hub.domain.resources.operation import OperationRetryPolicy
 from hub.domain.resources.resource import ResourceEndpoint
-from hub.infra.persistence.models.environments import (
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.models.project import ProjectEnvironmentRow, ProjectRow
-from hub.infra.persistence.models.resources import (
-    Operation,
-    ProviderOrphanRow,
-    QuotaBudget,
-    Reservation,
-    Resource,
-    ResourceSecret,
-)
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.repositories.resource import (
+from hub.infra.persistence.projects.models import ProjectEnvironmentRow, ProjectRow
+from hub.infra.persistence.resources.models import (
+    ProviderOrphanRow,
+    QuotaBudgetRow,
+    ReservationRow,
+    ResourceOperationRow,
+    ResourceRow,
+    ResourceSecretRow,
+)
+from hub.infra.persistence.resources.repository import (
     SQLAlchemyResourceRepository,
 )
 from hub.infra.security.credentials import FernetResourceCredentialCipher
@@ -69,7 +69,7 @@ def request_deletion(database, resource_id):
     async def execute():
         async with AsyncSession(database) as session, session.begin():
             project_id = await session.scalar(
-                select(Resource.project_id).where(Resource.id == resource_id)
+                select(ResourceRow.project_id).where(ResourceRow.id == resource_id)
             )
             assert project_id is not None
             handler = DeleteResourceHandler(
@@ -154,7 +154,7 @@ def seed_resource(
             )
         )
         session.flush()
-        resource = Resource(
+        resource = ResourceRow(
             id=resource_id,
             environment_id=environment_id,
             owner_id=user_id,
@@ -219,7 +219,7 @@ def seed_resource(
                 )
             )
         session.add(
-            Operation(
+            ResourceOperationRow(
                 id=operation_id,
                 resource_id=resource_id,
                 resource_generation=1,
@@ -240,7 +240,7 @@ def seed_resource(
             )
         )
         session.add(
-            Reservation(
+            ReservationRow(
                 resource_id=resource_id,
                 cpu_millis=500,
                 memory_bytes=536870912,
@@ -249,7 +249,7 @@ def seed_resource(
             )
         )
         session.add(
-            QuotaBudget(
+            QuotaBudgetRow(
                 scope="project",
                 scope_id=str(project_id),
                 max_resources=3,
@@ -279,7 +279,7 @@ def test_expired_worker_claim_is_recovered_with_same_encrypted_credentials(postg
         first = claim(queue)
         assert first is not None
         with Session(postgres_engine) as session, session.begin():
-            operation = session.get(Operation, operation_id)
+            operation = session.get(ResourceOperationRow, operation_id)
             now = datetime.now(UTC)
             operation.next_attempt_at = now - timedelta(seconds=3)
             operation.heartbeat_at = now - timedelta(seconds=2)
@@ -289,7 +289,7 @@ def test_expired_worker_claim_is_recovered_with_same_encrypted_credentials(postg
         assert second.claim_token != first.claim_token
         assert second.credentials == first.credentials
         with Session(postgres_engine) as session:
-            stored = session.get(ResourceSecret, first.resource_id)
+            stored = session.get(ResourceSecretRow, first.resource_id)
             assert stored is not None
             assert first.credentials.password.encode() not in stored.ciphertext
     finally:
@@ -315,7 +315,7 @@ def test_heartbeat_persists_domain_transition_and_rejects_replay(postgres_engine
             queue.persist_heartbeat(job=job, expected=candidate, operation=renewed)
         )
         with Session(postgres_engine) as session:
-            operation = session.get(Operation, operation_id)
+            operation = session.get(ResourceOperationRow, operation_id)
             assert operation.heartbeat_at == candidate.observed_at
             assert operation.claim_expires_at == candidate.observed_at + timedelta(seconds=30)
     finally:
@@ -331,12 +331,12 @@ def test_expired_pending_provision_is_failed_and_scheduled_for_cleanup(postgres_
         cleanup_job = claim(queue)
         assert cleanup_job is not None and cleanup_job.action == "delete"
         with Session(postgres_engine) as session:
-            resource = session.get(Resource, resource_id)
-            operation = session.get(Operation, operation_id)
+            resource = session.get(ResourceRow, resource_id)
+            operation = session.get(ResourceOperationRow, operation_id)
             cleanup = session.scalar(
-                select(Operation).where(
-                    Operation.resource_id == resource_id,
-                    Operation.action == "delete",
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource_id,
+                    ResourceOperationRow.action == "delete",
                 )
             )
             assert operation.status == "failed"
@@ -355,7 +355,7 @@ def test_stale_failure_cannot_overwrite_new_generation_or_clear_uncertainty(post
         job = claim(queue)
         assert job is not None
         with Session(postgres_engine) as session, session.begin():
-            resource = session.get(Resource, resource_id)
+            resource = session.get(ResourceRow, resource_id)
             resource.generation = 2
             resource.revision = 2
             resource.status = "deleting"
@@ -371,8 +371,8 @@ def test_stale_failure_cannot_overwrite_new_generation_or_clear_uncertainty(post
         )
         asyncio.run(worker._record_failure(job, ProviderFailure("late_failure", uncertain=False)))
         with Session(postgres_engine) as session:
-            resource = session.get(Resource, resource_id)
-            operation = session.get(Operation, job.operation_id)
+            resource = session.get(ResourceRow, resource_id)
+            operation = session.get(ResourceOperationRow, job.operation_id)
             assert (resource.status, resource.failure_code, resource.desired_state) == before
             assert operation.status == "cancelled"
             assert operation.provider_outcome_uncertain is True
@@ -397,7 +397,7 @@ def test_retry_schedule_and_outbox_wakeup_commit_together(postgres_engine):
             worker._record_failure(job, ProviderFailure("temporary_failure", uncertain=False))
         )
         with Session(postgres_engine) as session:
-            operation = session.get(Operation, operation_id)
+            operation = session.get(ResourceOperationRow, operation_id)
             message = session.scalar(select(OutboxMessage))
             assert operation is not None and operation.status == "pending"
             assert message is not None
@@ -423,7 +423,7 @@ def test_ready_transition_persists_the_domain_endpoint(postgres_engine):
         )
         asyncio.run(worker._record_ready(job, ResourceProviderEndpoint("db.internal", 54321)))
         with Session(postgres_engine) as session:
-            resource = session.get(Resource, resource_id)
+            resource = session.get(ResourceRow, resource_id)
             assert resource.status == "ready"
             assert resource.endpoint == {"host": "db.internal", "port": 54321}
             environment = session.scalar(select(EnvironmentInstanceRow))
@@ -478,9 +478,9 @@ def test_stale_environment_fact_does_not_commit_partial_resource_readiness(postg
 
         assert not asyncio.run(reject_stale_environment())
         with Session(postgres_engine) as session:
-            resource = session.get(Resource, resource_id)
+            resource = session.get(ResourceRow, resource_id)
             operation = session.scalar(
-                select(Operation).where(Operation.resource_id == resource_id)
+                select(ResourceOperationRow).where(ResourceOperationRow.resource_id == resource_id)
             )
             assert resource is not None and resource.status == "provisioning"
             assert operation is not None and operation.status == "running"
@@ -505,12 +505,12 @@ def test_late_provision_completion_cannot_override_delete_intent(postgres_engine
         )
         asyncio.run(worker._record_ready(job, ResourceProviderEndpoint("127.0.0.1", 54321)))
         with Session(postgres_engine) as session:
-            resource = session.get(Resource, resource_id)
-            provision = session.get(Operation, job.operation_id)
+            resource = session.get(ResourceRow, resource_id)
+            provision = session.get(ResourceOperationRow, job.operation_id)
             deletion = session.scalar(
-                select(Operation).where(
-                    Operation.resource_id == resource_id,
-                    Operation.action == "delete",
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource_id,
+                    ResourceOperationRow.action == "delete",
                 )
             )
             assert resource.status == "deleting"
@@ -530,7 +530,7 @@ def test_concurrent_deletion_requests_reuse_the_generation_fenced_operation(post
         async def delete_once():
             async with AsyncSession(database) as session, session.begin():
                 project_id = await session.scalar(
-                    select(Resource.project_id).where(Resource.id == resource_id)
+                    select(ResourceRow.project_id).where(ResourceRow.id == resource_id)
                 )
                 assert project_id is not None
                 return await DeleteResourceHandler(
@@ -546,8 +546,9 @@ def test_concurrent_deletion_requests_reuse_the_generation_fenced_operation(post
         assert sorted((first.replayed, second.replayed)) == [False, True]
         with Session(postgres_engine) as session:
             deletion_operations = session.scalars(
-                select(Operation).where(
-                    Operation.resource_id == resource_id, Operation.action == "delete"
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource_id,
+                    ResourceOperationRow.action == "delete",
                 )
             ).all()
             assert len(deletion_operations) == 1
@@ -572,15 +573,16 @@ def test_resource_discovery_prefers_the_terminal_reconciliation_for_current_gene
     reconcile_id = uuid4()
     with Session(postgres_engine) as session, session.begin():
         provision = session.scalar(
-            select(Operation).where(
-                Operation.resource_id == resource_id, Operation.action == "provision"
+            select(ResourceOperationRow).where(
+                ResourceOperationRow.resource_id == resource_id,
+                ResourceOperationRow.action == "provision",
             )
         )
         assert provision is not None
         provision.status = "succeeded"
         provision.completed_at = created_at
         session.add(
-            Operation(
+            ResourceOperationRow(
                 id=reconcile_id,
                 resource_id=resource_id,
                 resource_generation=1,
@@ -604,7 +606,7 @@ def test_resource_discovery_prefers_the_terminal_reconciliation_for_current_gene
         try:
             async with AsyncSession(database) as session:
                 project_id = await session.scalar(
-                    select(Resource.project_id).where(Resource.id == resource_id)
+                    select(ResourceRow.project_id).where(ResourceRow.id == resource_id)
                 )
                 assert project_id is not None
                 return await SQLAlchemyResourceRepository(session).find_resource(
@@ -628,7 +630,7 @@ def test_renewal_changes_lease_revision_but_does_not_fence_provision_generation(
         job = claim(queue)
         assert job is not None
         with Session(postgres_engine) as session, session.begin():
-            resource = session.get(Resource, resource_id)
+            resource = session.get(ResourceRow, resource_id)
             resource.expires_at = created_at + timedelta(hours=2)
             resource.revision += 1
         worker = ProvisionResourceJob(
@@ -652,7 +654,7 @@ def test_expiry_after_claim_is_cancelled_by_worker_application_before_provider_e
         job = claim(queue)
         assert job is not None
         with Session(postgres_engine) as session, session.begin():
-            resource = session.get(Resource, resource_id)
+            resource = session.get(ResourceRow, resource_id)
             resource.expires_at = created_at + timedelta(seconds=1)
             resource.revision += 1
         time.sleep(1.05)
@@ -666,12 +668,12 @@ def test_expiry_after_claim_is_cancelled_by_worker_application_before_provider_e
 
         assert not asyncio.run(worker._should_execute(job))
         with Session(postgres_engine) as session:
-            resource = session.get(Resource, resource_id)
-            provision = session.get(Operation, job.operation_id)
+            resource = session.get(ResourceRow, resource_id)
+            provision = session.get(ResourceOperationRow, job.operation_id)
             deletion = session.scalar(
-                select(Operation).where(
-                    Operation.resource_id == resource_id,
-                    Operation.action == "delete",
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource_id,
+                    ResourceOperationRow.action == "delete",
                 )
             )
             assert resource.desired_state == "deleted"
@@ -690,8 +692,9 @@ def test_delete_releases_reservation_only_after_confirmed_absence_and_unknown_re
     try:
         with Session(postgres_engine) as session, session.begin():
             provision = session.scalar(
-                select(Operation).where(
-                    Operation.resource_id == resource_id, Operation.action == "provision"
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource_id,
+                    ResourceOperationRow.action == "provision",
                 )
             )
             provision.status = "succeeded"
@@ -703,8 +706,9 @@ def test_delete_releases_reservation_only_after_confirmed_absence_and_unknown_re
         assert delete_job is not None and delete_job.action == "delete"
         with Session(postgres_engine) as session, session.begin():
             provision = session.scalar(
-                select(Operation).where(
-                    Operation.resource_id == resource_id, Operation.action == "provision"
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource_id,
+                    ResourceOperationRow.action == "provision",
                 )
             )
             provision.status = "pending"
@@ -715,7 +719,7 @@ def test_delete_releases_reservation_only_after_confirmed_absence_and_unknown_re
             provision.completed_at = None
             provision.provider_outcome_uncertain = True
             session.add(
-                ResourceSecret(
+                ResourceSecretRow(
                     resource_id=resource_id,
                     key_id="test-key",
                     ciphertext=FernetResourceCredentialCipher(KEY, "test-key").encrypt(
@@ -738,13 +742,13 @@ def test_delete_releases_reservation_only_after_confirmed_absence_and_unknown_re
             )
         )
         with Session(postgres_engine) as session:
-            assert session.get(Resource, resource_id).status == "cleanup_failed"
-            assert session.get(Reservation, resource_id).released_at is None
+            assert session.get(ResourceRow, resource_id).status == "cleanup_failed"
+            assert session.get(ReservationRow, resource_id).released_at is None
 
         # Owned-object observation resolves the uncertain provision attempt, but absence
         # must still be confirmed before quota and encrypted credentials are released.
         with Session(postgres_engine) as session, session.begin():
-            delete_op = session.get(Operation, delete_job.operation_id)
+            delete_op = session.get(ResourceOperationRow, delete_job.operation_id)
             delete_op.status = "pending"
             delete_op.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
         retry = claim(queue)
@@ -756,9 +760,9 @@ def test_delete_releases_reservation_only_after_confirmed_absence_and_unknown_re
             )
         )
         with Session(postgres_engine) as session:
-            assert session.get(Resource, resource_id).status == "deleted"
-            assert session.get(Reservation, resource_id).released_at is not None
-            assert session.get(ResourceSecret, resource_id) is None
+            assert session.get(ResourceRow, resource_id).status == "deleted"
+            assert session.get(ReservationRow, resource_id).released_at is not None
+            assert session.get(ResourceSecretRow, resource_id) is None
     finally:
         asyncio.run(database.dispose())
 
@@ -788,29 +792,29 @@ def test_delete_atomically_cancels_unstarted_provision_when_provider_confirms_ab
         )
 
         with Session(postgres_engine) as session:
-            resource = session.get(Resource, resource_id)
+            resource = session.get(ResourceRow, resource_id)
             provision = session.scalar(
-                select(Operation).where(
-                    Operation.resource_id == resource_id,
-                    Operation.action == "provision",
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource_id,
+                    ResourceOperationRow.action == "provision",
                 )
             )
             deletion = session.scalar(
-                select(Operation).where(
-                    Operation.resource_id == resource_id,
-                    Operation.action == "delete",
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource_id,
+                    ResourceOperationRow.action == "delete",
                 )
             )
-            reservation = session.get(Reservation, resource_id)
+            reservation = session.get(ReservationRow, resource_id)
             assert resource.status == "deleted"
             assert provision.status == "cancelled"
             assert not provision.provider_outcome_uncertain
             assert deletion.status == "succeeded"
             assert reservation.released_at is not None
             assert not session.scalars(
-                select(Operation).where(
-                    Operation.resource_id == resource_id,
-                    Operation.status.in_(("pending", "running")),
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource_id,
+                    ResourceOperationRow.status.in_(("pending", "running")),
                 )
             ).all()
     finally:
@@ -827,7 +831,7 @@ def test_expiry_sweep_tracks_expired_resources_and_orphans_without_false_orphan(
         asyncio.run(ExpireResourceLeasesJob(queue).execute())
         asyncio.run(queue.record_provider_orphans((resource_id, orphan_id)))
         with Session(postgres_engine) as session:
-            resource = session.get(Resource, resource_id)
+            resource = session.get(ResourceRow, resource_id)
             assert resource.desired_state == "deleted"
             assert resource.status == "deleting"
             orphan = session.get(ProviderOrphanRow, orphan_id)
@@ -843,7 +847,7 @@ def test_reconcile_does_not_call_a_skip_locked_ledger_resource_an_orphan(postgre
     try:
         with Session(postgres_engine) as locker, locker.begin():
             resource = locker.scalar(
-                select(Resource).where(Resource.id == resource_id).with_for_update()
+                select(ResourceRow).where(ResourceRow.id == resource_id).with_for_update()
             )
             assert resource is not None
             candidates = asyncio.run(
@@ -871,7 +875,7 @@ def test_reconciliation_candidates_are_scoped_to_the_requested_provider_target(p
     installation_id, local_resource_id, _, _ = seed_resource(postgres_engine)
     _, vm_resource_id, _, _ = seed_resource(postgres_engine)
     with Session(postgres_engine) as session, session.begin():
-        vm_resource = session.get(Resource, vm_resource_id)
+        vm_resource = session.get(ResourceRow, vm_resource_id)
         assert vm_resource is not None
         vm_resource.installation_id = installation_id
         vm_resource.target_id = "aws-vm"

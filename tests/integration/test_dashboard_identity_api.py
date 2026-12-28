@@ -18,7 +18,7 @@ from api.composition import make_api_container
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
 from hub.application.resources.list_catalog import ListCatalogQuery
-from hub.infra.persistence.models.project import ProjectMembershipRow, ProjectRow
+from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
 from identity.application.profile.update_profile import UpdateProfileCommand
 from identity.infra.persistence.models.user import UserRow
 from identity.infra.security.passwords import Argon2idPasswordHasher

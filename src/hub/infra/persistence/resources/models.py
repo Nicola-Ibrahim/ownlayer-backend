@@ -23,7 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from shared.infra.persistence.base import Base, utc_now
 
 
-class Resource(Base):
+class ResourceRow(Base):
     __tablename__ = "resources"
     __table_args__ = (
         CheckConstraint("desired_state IN ('running', 'deleted')", name="desired_state"),
@@ -90,7 +90,7 @@ class Resource(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class Operation(Base):
+class ResourceOperationRow(Base):
     __tablename__ = "operations"
     __table_args__ = (
         CheckConstraint("action IN ('provision','delete','reconcile')", name="action"),
@@ -122,7 +122,7 @@ class Operation(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class IdempotencyRecord(Base):
+class IdempotencyRecordRow(Base):
     __tablename__ = "idempotency_records"
     __table_args__ = (
         UniqueConstraint("user_id", "project_id", "route", "key", name="uq_idempotency_scope"),
@@ -149,7 +149,7 @@ class IdempotencyRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
-class QuotaBudget(Base):
+class QuotaBudgetRow(Base):
     """One row per project or target; later workflows lock rows in a fixed order."""
 
     __tablename__ = "quota_budgets"
@@ -170,7 +170,7 @@ class QuotaBudget(Base):
     max_storage_bytes: Mapped[int] = mapped_column(BigInteger)
 
 
-class Reservation(Base):
+class ReservationRow(Base):
     __tablename__ = "reservations"
     __table_args__ = (
         CheckConstraint(
@@ -185,7 +185,7 @@ class Reservation(Base):
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class ResourceSecret(Base):
+class ResourceSecretRow(Base):
     __tablename__ = "resource_secrets"
 
     resource_id: Mapped[UUID] = mapped_column(ForeignKey("resources.id"), primary_key=True)

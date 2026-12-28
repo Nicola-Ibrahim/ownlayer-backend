@@ -21,13 +21,13 @@ from hub.domain.delivery.deployment import (
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.projects.environment import Environment, EnvironmentLifetime
 from hub.domain.source_control.connection import SourceControlProvider
-from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryStore,
-)
-from hub.infra.persistence.repositories.onboarding import SQLAlchemyProjectOnboardingRepository
-from hub.infra.persistence.repositories.projects import SQLAlchemyProjectRepository
-from hub.infra.persistence.repositories.source_control_connection import (
+from hub.infra.persistence.onboarding.repository import SQLAlchemyProjectOnboardingRepository
+from hub.infra.persistence.projects.repository import SQLAlchemyProjectRepository
+from hub.infra.persistence.source_control.connections import (
     SQLAlchemySourceControlQueries,
+)
+from hub.infra.persistence.source_control.repositories import (
+    SQLAlchemyConnectedRepositoryStore,
 )
 from worker.jobs.deployments.contracts import (
     CustomerWorkflowDeploymentProvider,

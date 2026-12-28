@@ -3,23 +3,23 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.environments.queries import EnvironmentInstanceResult
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
-from hub.infra.persistence.environment_mapping import (
+from hub.infra.persistence.database_time import database_now
+from hub.infra.persistence.delivery.deployment_models import EnvironmentInstanceDeploymentRow
+from hub.infra.persistence.environments.mapping import (
     environment_instance_associations,
     environment_instance_from_rows,
     environment_instance_row_from_state,
 )
-from hub.infra.persistence.models.deployments import EnvironmentInstanceDeploymentRow
-from hub.infra.persistence.models.environments import (
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from shared.db.errors import DatabaseFailure
 
 
 class SQLAlchemyEnvironmentInstanceRepository(EnvironmentInstanceRepository):
@@ -27,10 +27,7 @@ class SQLAlchemyEnvironmentInstanceRepository(EnvironmentInstanceRepository):
         self._session = session
 
     async def current_time(self) -> datetime:
-        value = await self._session.scalar(select(func.now()))
-        if value is None:
-            raise DatabaseFailure(details={"operation": "read_database_time"})
-        return value
+        return await database_now(self._session)
 
     async def get(self, *, project_id: UUID, instance_id: UUID) -> EnvironmentInstance | None:
         row = await self._session.scalar(

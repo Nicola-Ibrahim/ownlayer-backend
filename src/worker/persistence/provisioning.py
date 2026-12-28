@@ -12,32 +12,32 @@ from hub.application.messages.environments import PreviewDeploymentRequested
 from hub.application.messages.resources import ResourceOperationRequested
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.resources.operation import OperationAction, ResourceOperation
-from hub.domain.resources.resource import Resource as DomainResource
+from hub.domain.resources.resource import Resource
 from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.environment_mapping import (
+from hub.infra.persistence.environments.mapping import (
     apply_environment_instance_state,
 )
-from hub.infra.persistence.models.environments import (
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.models.project import ProjectEnvironmentRow
-from hub.infra.persistence.models.resources import (
-    Operation,
-    ProviderOrphanRow,
-    Reservation,
-    Resource,
-    ResourceSecret,
-)
-from hub.infra.persistence.repositories.environments import (
+from hub.infra.persistence.environments.repository import (
     reconstruct_environment_instances,
 )
-from hub.infra.persistence.resource_mapping import (
+from hub.infra.persistence.projects.models import ProjectEnvironmentRow
+from hub.infra.persistence.resources.mapping import (
     apply_resource_operation,
     apply_resource_state,
     operation_row_from_state,
     resource_from_row,
     resource_operation_from_row,
+)
+from hub.infra.persistence.resources.models import (
+    ProviderOrphanRow,
+    ReservationRow,
+    ResourceOperationRow,
+    ResourceRow,
+    ResourceSecretRow,
 )
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.resources.contracts import (
@@ -53,11 +53,11 @@ from worker.jobs.resources.contracts import (
 
 def _save_operation(
     session: AsyncSession,
-    row: Operation | None,
+    row: ResourceOperationRow | None,
     operation: ResourceOperation,
     *,
     created_at: datetime,
-) -> Operation:
+) -> ResourceOperationRow:
     if row is None:
         row = operation_row_from_state(operation, created_at=created_at)
         session.add(row)
@@ -88,30 +88,37 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         async with self.sessions() as session, session.begin():
             now = await database_now(session, clock="wall")
             due = and_(
-                Operation.next_attempt_at <= now,
-                *(() if operation_id is None else (Operation.id == operation_id,)),
-                *(() if action is None else (Operation.action == action,)),
+                ResourceOperationRow.next_attempt_at <= now,
+                *(() if operation_id is None else (ResourceOperationRow.id == operation_id,)),
+                *(() if action is None else (ResourceOperationRow.action == action,)),
                 or_(
-                    Operation.status == "pending",
-                    and_(Operation.status == "running", Operation.claim_expires_at <= now),
+                    ResourceOperationRow.status == "pending",
+                    and_(
+                        ResourceOperationRow.status == "running",
+                        ResourceOperationRow.claim_expires_at <= now,
+                    ),
                 ),
             )
             resource = await session.scalar(
-                select(Resource)
+                select(ResourceRow)
                 .where(
-                    Resource.installation_id == self.installation_id,
-                    exists(select(Operation.id).where(Operation.resource_id == Resource.id, due)),
+                    ResourceRow.installation_id == self.installation_id,
+                    exists(
+                        select(ResourceOperationRow.id).where(
+                            ResourceOperationRow.resource_id == ResourceRow.id, due
+                        )
+                    ),
                 )
-                .order_by(Resource.created_at)
+                .order_by(ResourceRow.created_at)
                 .with_for_update(skip_locked=True)
                 .limit(1)
             )
             if resource is None:
                 return None
             operation = await session.scalar(
-                select(Operation)
-                .where(Operation.resource_id == resource.id, due)
-                .order_by(Operation.created_at, Operation.id)
+                select(ResourceOperationRow)
+                .where(ResourceOperationRow.resource_id == resource.id, due)
+                .order_by(ResourceOperationRow.created_at, ResourceOperationRow.id)
                 .with_for_update(skip_locked=True)
                 .limit(1)
             )
@@ -124,10 +131,10 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             operation_state = resource_operation_from_row(operation)
             state = resource_from_row(resource)
             deletion_row = await session.scalar(
-                select(Operation).where(
-                    Operation.resource_id == resource.id,
-                    Operation.resource_generation == state.deletion_generation,
-                    Operation.action == "delete",
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource.id,
+                    ResourceOperationRow.resource_generation == state.deletion_generation,
+                    ResourceOperationRow.action == "delete",
                 )
             )
             return ResourceClaimCandidate(
@@ -142,11 +149,11 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
     async def get_resource_credentials(self, resource_id: UUID) -> DatabaseCredentials | None:
         async with self.sessions() as session:
             stored = await session.scalar(
-                select(ResourceSecret)
-                .join(Resource, Resource.id == ResourceSecret.resource_id)
+                select(ResourceSecretRow)
+                .join(ResourceRow, ResourceRow.id == ResourceSecretRow.resource_id)
                 .where(
-                    ResourceSecret.resource_id == resource_id,
-                    Resource.installation_id == self.installation_id,
+                    ResourceSecretRow.resource_id == resource_id,
+                    ResourceRow.installation_id == self.installation_id,
                 )
             )
             if stored is None:
@@ -160,20 +167,22 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         *,
         expected: ResourceClaimCandidate,
         operation: ResourceOperation,
-        resource: DomainResource,
+        resource: Resource,
         credentials_to_store: DatabaseCredentials | None,
     ) -> bool:
         async with self.sessions() as session, session.begin():
             resource_row = await session.scalar(
-                select(Resource)
+                select(ResourceRow)
                 .where(
-                    Resource.id == expected.resource.id,
-                    Resource.installation_id == self.installation_id,
+                    ResourceRow.id == expected.resource.id,
+                    ResourceRow.installation_id == self.installation_id,
                 )
                 .with_for_update()
             )
             operation_row = await session.scalar(
-                select(Operation).where(Operation.id == expected.operation.id).with_for_update()
+                select(ResourceOperationRow)
+                .where(ResourceOperationRow.id == expected.operation.id)
+                .with_for_update()
             )
             if (
                 resource_row is None
@@ -198,11 +207,11 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 if (
                     operation.action != "provision"
                     or self.cipher is None
-                    or await session.get(ResourceSecret, resource_row.id) is not None
+                    or await session.get(ResourceSecretRow, resource_row.id) is not None
                 ):
                     return False
                 session.add(
-                    ResourceSecret(
+                    ResourceSecretRow(
                         resource_id=resource_row.id,
                         key_id=self.key_id,
                         ciphertext=self.cipher.encrypt(resource_row.id, credentials_to_store),
@@ -218,22 +227,24 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         *,
         expected: ResourceClaimCandidate,
         operation: ResourceOperation,
-        resource: DomainResource,
+        resource: Resource,
         deletion_operation_update: ResourceOperation | None,
         retry_at: datetime | None,
         deletion_enqueue_at: datetime | None,
     ) -> bool:
         async with self.sessions() as session, session.begin():
             resource_row = await session.scalar(
-                select(Resource)
+                select(ResourceRow)
                 .where(
-                    Resource.id == expected.resource.id,
-                    Resource.installation_id == self.installation_id,
+                    ResourceRow.id == expected.resource.id,
+                    ResourceRow.installation_id == self.installation_id,
                 )
                 .with_for_update()
             )
             operation_row = await session.scalar(
-                select(Operation).where(Operation.id == expected.operation.id).with_for_update()
+                select(ResourceOperationRow)
+                .where(ResourceOperationRow.id == expected.operation.id)
+                .with_for_update()
             )
             if (
                 resource_row is None
@@ -244,11 +255,11 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 return False
             state = resource_from_row(resource_row)
             deletion_row = await session.scalar(
-                select(Operation)
+                select(ResourceOperationRow)
                 .where(
-                    Operation.resource_id == resource_row.id,
-                    Operation.resource_generation == state.deletion_generation,
-                    Operation.action == "delete",
+                    ResourceOperationRow.resource_id == resource_row.id,
+                    ResourceOperationRow.resource_generation == state.deletion_generation,
+                    ResourceOperationRow.action == "delete",
                 )
                 .with_for_update()
             )
@@ -296,31 +307,39 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         async with self.sessions() as session:
             now = await database_now(session, clock="wall")
             due = and_(
-                Operation.next_attempt_at <= now,
+                ResourceOperationRow.next_attempt_at <= now,
                 or_(
-                    Operation.status == "pending",
-                    and_(Operation.status == "running", Operation.claim_expires_at <= now),
+                    ResourceOperationRow.status == "pending",
+                    and_(
+                        ResourceOperationRow.status == "running",
+                        ResourceOperationRow.claim_expires_at <= now,
+                    ),
                 ),
             )
             rows = await session.execute(
-                select(Operation.id, Operation.attempts)
-                .join(Resource, Operation.resource_id == Resource.id)
-                .where(Resource.installation_id == self.installation_id, due)
-                .order_by(Operation.next_attempt_at, Operation.id)
+                select(ResourceOperationRow.id, ResourceOperationRow.attempts)
+                .join(ResourceRow, ResourceOperationRow.resource_id == ResourceRow.id)
+                .where(ResourceRow.installation_id == self.installation_id, due)
+                .order_by(ResourceOperationRow.next_attempt_at, ResourceOperationRow.id)
                 .limit(batch_size)
             )
             return tuple((operation_id, int(attempts)) for operation_id, attempts in rows)
 
     async def _locked(
         self, session: AsyncSession, job: ProvisioningJob
-    ) -> tuple[Resource | None, Operation | None]:
+    ) -> tuple[ResourceRow | None, ResourceOperationRow | None]:
         resource = await session.scalar(
-            select(Resource)
-            .where(Resource.id == job.resource_id, Resource.installation_id == self.installation_id)
+            select(ResourceRow)
+            .where(
+                ResourceRow.id == job.resource_id,
+                ResourceRow.installation_id == self.installation_id,
+            )
             .with_for_update()
         )
         operation = await session.scalar(
-            select(Operation).where(Operation.id == job.operation_id).with_for_update()
+            select(ResourceOperationRow)
+            .where(ResourceOperationRow.id == job.operation_id)
+            .with_for_update()
         )
         if (
             resource is None
@@ -341,7 +360,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         job: ProvisioningJob,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
-        resource: DomainResource,
+        resource: Resource,
         expected_environments: tuple[EnvironmentInstance, ...],
         environments: tuple[EnvironmentInstance, ...],
         preview_handoffs: tuple[tuple[UUID, UUID], ...],
@@ -480,12 +499,12 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             now = await database_now(session, clock="wall")
             provisioning = tuple(
                 await session.scalars(
-                    select(Operation)
+                    select(ResourceOperationRow)
                     .where(
-                        Operation.resource_id == resource.id,
-                        Operation.action == "provision",
+                        ResourceOperationRow.resource_id == resource.id,
+                        ResourceOperationRow.action == "provision",
                     )
-                    .order_by(Operation.id)
+                    .order_by(ResourceOperationRow.id)
                 )
             )
             environment_rows = tuple(
@@ -527,7 +546,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         job: ProvisioningJob,
         expected: ResourceDeletionCandidate,
         operation: ResourceOperation,
-        resource: DomainResource,
+        resource: Resource,
         cancelled_operations: tuple[ResourceOperation, ...],
         retry_at: datetime | None,
         release_reservation: bool,
@@ -545,12 +564,12 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 return False
             provisioning_rows = tuple(
                 await session.scalars(
-                    select(Operation)
+                    select(ResourceOperationRow)
                     .where(
-                        Operation.resource_id == resource_row.id,
-                        Operation.action == "provision",
+                        ResourceOperationRow.resource_id == resource_row.id,
+                        ResourceOperationRow.action == "provision",
                     )
-                    .order_by(Operation.id)
+                    .order_by(ResourceOperationRow.id)
                     .with_for_update()
                 )
             )
@@ -644,12 +663,14 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                     available_at=retry_at,
                 )
             if release_reservation:
-                reservation = await session.get(Reservation, resource_row.id)
+                reservation = await session.get(ReservationRow, resource_row.id)
                 if reservation is not None and reservation.released_at is None:
                     reservation.released_at = expected.observed_at
             if delete_resource_credentials:
                 await session.execute(
-                    delete(ResourceSecret).where(ResourceSecret.resource_id == resource_row.id)
+                    delete(ResourceSecretRow).where(
+                        ResourceSecretRow.resource_id == resource_row.id
+                    )
                 )
             return True
 
@@ -662,10 +683,10 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             now = await database_now(session, clock="wall")
             state = resource_from_row(resource)
             deletion = await session.scalar(
-                select(Operation).where(
-                    Operation.resource_id == resource.id,
-                    Operation.resource_generation == state.deletion_generation,
-                    Operation.action == "delete",
+                select(ResourceOperationRow).where(
+                    ResourceOperationRow.resource_id == resource.id,
+                    ResourceOperationRow.resource_generation == state.deletion_generation,
+                    ResourceOperationRow.action == "delete",
                 )
             )
             return ResourceOperationCandidate(
@@ -706,7 +727,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             return True
 
     async def environment_readiness_candidates(
-        self, resource: DomainResource
+        self, resource: Resource
     ) -> tuple[EnvironmentInstance, ...]:
         async with self.sessions() as session:
             environment_rows = tuple(
@@ -738,7 +759,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         job: ProvisioningJob,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
-        resource: DomainResource,
+        resource: Resource,
         deletion_operation_update: ResourceOperation | None,
         retry_at: datetime | None,
         deletion_enqueue_at: datetime | None,
@@ -754,11 +775,12 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 return False
             current_resource = resource_from_row(resource_row)
             deletion_row = await session.scalar(
-                select(Operation)
+                select(ResourceOperationRow)
                 .where(
-                    Operation.resource_id == resource_row.id,
-                    Operation.resource_generation == current_resource.deletion_generation,
-                    Operation.action == "delete",
+                    ResourceOperationRow.resource_id == resource_row.id,
+                    ResourceOperationRow.resource_generation
+                    == current_resource.deletion_generation,
+                    ResourceOperationRow.action == "delete",
                 )
                 .with_for_update()
             )
@@ -807,7 +829,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         job: ProvisioningJob,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
-        resource: DomainResource,
+        resource: Resource,
         deletion_operation_update: ResourceOperation,
         enqueue_at: datetime | None,
     ) -> bool:
@@ -822,11 +844,12 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 return False
             current_resource = resource_from_row(resource_row)
             deletion_row = await session.scalar(
-                select(Operation)
+                select(ResourceOperationRow)
                 .where(
-                    Operation.resource_id == resource_row.id,
-                    Operation.resource_generation == current_resource.deletion_generation,
-                    Operation.action == "delete",
+                    ResourceOperationRow.resource_id == resource_row.id,
+                    ResourceOperationRow.resource_generation
+                    == current_resource.deletion_generation,
+                    ResourceOperationRow.action == "delete",
                 )
                 .with_for_update()
             )
@@ -863,19 +886,19 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             candidate_time = await database_now(session, clock="wall")
             resources = list(
                 await session.scalars(
-                    select(Resource)
+                    select(ResourceRow)
                     .where(
-                        Resource.installation_id == self.installation_id,
-                        Resource.desired_state == "running",
-                        Resource.expires_at <= candidate_time,
+                        ResourceRow.installation_id == self.installation_id,
+                        ResourceRow.desired_state == "running",
+                        ResourceRow.expires_at <= candidate_time,
                         or_(
-                            Resource.environment_id.is_(None),
+                            ResourceRow.environment_id.is_(None),
                             exists(
                                 select(1)
                                 .select_from(ProjectEnvironmentRow)
                                 .where(
-                                    ProjectEnvironmentRow.id == Resource.environment_id,
-                                    ProjectEnvironmentRow.project_id == Resource.project_id,
+                                    ProjectEnvironmentRow.id == ResourceRow.environment_id,
+                                    ProjectEnvironmentRow.project_id == ResourceRow.project_id,
                                     ProjectEnvironmentRow.lifetime == "ephemeral",
                                 )
                             ),
@@ -892,11 +915,12 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             )
             operation_rows = tuple(
                 await session.scalars(
-                    select(Operation).where(
-                        tuple_(Operation.resource_id, Operation.resource_generation).in_(
-                            operation_keys
-                        ),
-                        Operation.action == "delete",
+                    select(ResourceOperationRow).where(
+                        tuple_(
+                            ResourceOperationRow.resource_id,
+                            ResourceOperationRow.resource_generation,
+                        ).in_(operation_keys),
+                        ResourceOperationRow.action == "delete",
                     )
                 )
             )
@@ -923,27 +947,27 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         *,
         expected_revision: int,
         expected_operation: ResourceOperation | None,
-        resource: DomainResource,
+        resource: Resource,
         operation: ResourceOperation,
         enqueue: bool,
     ) -> bool:
         async with self.sessions() as session, session.begin():
             resource_row = await session.scalar(
-                select(Resource)
+                select(ResourceRow)
                 .where(
-                    Resource.id == resource.id,
-                    Resource.installation_id == self.installation_id,
+                    ResourceRow.id == resource.id,
+                    ResourceRow.installation_id == self.installation_id,
                 )
                 .with_for_update()
             )
             if resource_row is None or resource_row.revision != expected_revision:
                 return False
             current_operation = await session.scalar(
-                select(Operation)
+                select(ResourceOperationRow)
                 .where(
-                    Operation.resource_id == resource_row.id,
-                    Operation.resource_generation == operation.resource_generation,
-                    Operation.action == "delete",
+                    ResourceOperationRow.resource_id == resource_row.id,
+                    ResourceOperationRow.resource_generation == operation.resource_generation,
+                    ResourceOperationRow.action == "delete",
                 )
                 .with_for_update()
             )
@@ -977,12 +1001,12 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         async with self.sessions() as session:
             resources = tuple(
                 await session.scalars(
-                    select(Resource)
+                    select(ResourceRow)
                     .where(
-                        Resource.installation_id == self.installation_id,
-                        Resource.target_id == target_id,
+                        ResourceRow.installation_id == self.installation_id,
+                        ResourceRow.target_id == target_id,
                     )
-                    .order_by(Resource.id)
+                    .order_by(ResourceRow.id)
                 )
             )
             now = await database_now(session, clock="wall")
@@ -990,9 +1014,9 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             resource_states = {row.id: resource_from_row(row) for row in resources}
             operation_rows = tuple(
                 await session.scalars(
-                    select(Operation).where(
-                        Operation.resource_id.in_(tuple(resource_states)),
-                        Operation.action.in_(("delete", "reconcile")),
+                    select(ResourceOperationRow).where(
+                        ResourceOperationRow.resource_id.in_(tuple(resource_states)),
+                        ResourceOperationRow.action.in_(("delete", "reconcile")),
                     )
                 )
             )
@@ -1033,9 +1057,9 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             now = await database_now(session, clock="wall")
             known_ids = set(
                 await session.scalars(
-                    select(Resource.id).where(
-                        Resource.installation_id == self.installation_id,
-                        Resource.id.in_(provider_ids),
+                    select(ResourceRow.id).where(
+                        ResourceRow.installation_id == self.installation_id,
+                        ResourceRow.id.in_(provider_ids),
                     )
                 )
             )
@@ -1065,7 +1089,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         self,
         *,
         expected: ResourceReconciliationCandidate,
-        resource: DomainResource,
+        resource: Resource,
         deletion_operation_update: ResourceOperation | None,
         deletion_enqueue: bool,
         reconciliation_operation_update: ResourceOperation | None,
@@ -1073,30 +1097,31 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
     ) -> bool:
         async with self.sessions() as session, session.begin():
             resource_row = await session.scalar(
-                select(Resource)
+                select(ResourceRow)
                 .where(
-                    Resource.id == expected.resource.id,
-                    Resource.installation_id == self.installation_id,
+                    ResourceRow.id == expected.resource.id,
+                    ResourceRow.installation_id == self.installation_id,
                 )
                 .with_for_update(skip_locked=True)
             )
             if resource_row is None or resource_row.revision != expected.resource.revision:
                 return False
             deletion_row = await session.scalar(
-                select(Operation)
+                select(ResourceOperationRow)
                 .where(
-                    Operation.resource_id == resource_row.id,
-                    Operation.resource_generation == expected.resource.deletion_generation,
-                    Operation.action == "delete",
+                    ResourceOperationRow.resource_id == resource_row.id,
+                    ResourceOperationRow.resource_generation
+                    == expected.resource.deletion_generation,
+                    ResourceOperationRow.action == "delete",
                 )
                 .with_for_update()
             )
             reconciliation_row = await session.scalar(
-                select(Operation)
+                select(ResourceOperationRow)
                 .where(
-                    Operation.resource_id == resource_row.id,
-                    Operation.resource_generation == expected.resource.generation,
-                    Operation.action == "reconcile",
+                    ResourceOperationRow.resource_id == resource_row.id,
+                    ResourceOperationRow.resource_generation == expected.resource.generation,
+                    ResourceOperationRow.action == "reconcile",
                 )
                 .with_for_update()
             )

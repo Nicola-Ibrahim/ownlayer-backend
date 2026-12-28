@@ -27,10 +27,10 @@ from hub.domain.infrastructure.terraform_stack import (
     TerraformStackStatus,
 )
 from hub.infra.persistence.authorization_facts import SQLAlchemyAuthorizationFactsReader
-from hub.infra.persistence.repositories.infrastructure.aws_connection import (
+from hub.infra.persistence.infrastructure.aws import (
     SQLAlchemyAwsCustomerConnectionRepository,
 )
-from hub.infra.persistence.repositories.infrastructure.terraform import (
+from hub.infra.persistence.infrastructure.terraform import (
     SQLAlchemyTerraformRunRepository,
     SQLAlchemyTerraformStackRepository,
 )

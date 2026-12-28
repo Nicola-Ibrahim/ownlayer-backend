@@ -1,6 +1,6 @@
 """Scoped SQL persistence for Build aggregates."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
@@ -14,17 +14,18 @@ from hub.application.interfaces.delivery import (
 )
 from hub.domain.delivery.build import Build, BuildCapacity, BuildStatus
 from hub.domain.resources.capacity import Capacity
-from hub.infra.persistence.build_mapping import (
-    apply_build_lifecycle,
-    build_from_row,
-    build_row_from_state,
-)
-from hub.infra.persistence.models.build import (
+from hub.infra.persistence.database_time import database_now
+from hub.infra.persistence.delivery.build_models import (
     BuildExecutionLogRow,
     BuildRetryRequestRow,
     BuildRow,
 )
-from hub.infra.persistence.models.resources import QuotaBudget
+from hub.infra.persistence.delivery.mapping import (
+    apply_build_lifecycle,
+    build_from_row,
+    build_row_from_state,
+)
+from hub.infra.persistence.resources.models import QuotaBudgetRow
 from shared.db.errors import DatabaseFailure
 
 
@@ -33,14 +34,11 @@ class SQLAlchemyBuildRepository(BuildRepository):
         self._session = session
 
     async def current_time(self) -> datetime:
-        value = await self._session.scalar(select(func.now()))
-        if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-            raise RuntimeError("Database clock returned an invalid timestamp")
-        return value.astimezone(UTC)
+        return await database_now(self._session)
 
     async def lock_build_capacity(self, *, target_id: str, capacity: Capacity) -> BuildCapacity:
         await self._session.execute(
-            insert(QuotaBudget)
+            insert(QuotaBudgetRow)
             .values(
                 scope="target",
                 scope_id=target_id,
@@ -49,11 +47,11 @@ class SQLAlchemyBuildRepository(BuildRepository):
                 max_memory_bytes=capacity.memory_bytes,
                 max_storage_bytes=capacity.storage_bytes,
             )
-            .on_conflict_do_nothing(index_elements=[QuotaBudget.scope, QuotaBudget.scope_id])
+            .on_conflict_do_nothing(index_elements=[QuotaBudgetRow.scope, QuotaBudgetRow.scope_id])
         )
         await self._session.scalar(
-            select(QuotaBudget)
-            .where(QuotaBudget.scope == "target", QuotaBudget.scope_id == target_id)
+            select(QuotaBudgetRow)
+            .where(QuotaBudgetRow.scope == "target", QuotaBudgetRow.scope_id == target_id)
             .with_for_update()
         )
         active_builds = await self._session.scalar(

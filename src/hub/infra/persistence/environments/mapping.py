@@ -13,8 +13,8 @@ from hub.domain.delivery.specification import (
     SecretReference,
 )
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
-from hub.infra.persistence.models.deployments import EnvironmentInstanceDeploymentRow
-from hub.infra.persistence.models.environments import (
+from hub.infra.persistence.delivery.deployment_models import EnvironmentInstanceDeploymentRow
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )

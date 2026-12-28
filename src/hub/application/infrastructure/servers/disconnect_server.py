@@ -1,5 +1,6 @@
 """Revoke Hub's customer VPS management credential."""
 
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID
 
@@ -66,7 +67,7 @@ class DisconnectServerHandler:
         if record is None:
             raise HubApplicationError("not_found", "Server was not found", kind="not_found")
         server, _, _ = record
-        now = await self._servers.current_time()
+        now = datetime.now(UTC)
         if active_verification is not None:
             await self._verifications.save(active_verification.cancel(now=now))
         if active_configuration is not None:

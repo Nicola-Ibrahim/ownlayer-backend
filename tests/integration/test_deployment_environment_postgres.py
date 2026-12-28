@@ -41,27 +41,27 @@ from hub.domain.resources.target import (
     TargetCapability,
 )
 from hub.infra.persistence.authorization_facts import SQLAlchemyAuthorizationFactsReader
-from hub.infra.persistence.models.deployments import DeploymentExecutionLogRow
-from hub.infra.persistence.models.project import (
+from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
+from hub.infra.persistence.delivery.deployment_models import DeploymentExecutionLogRow
+from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
+from hub.infra.persistence.environments.repository import (
+    SQLAlchemyEnvironmentInstanceRepository,
+)
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
+from hub.infra.persistence.projects.models import (
     ProjectEnvironmentRow,
     ProjectMembershipRow,
     ProjectRow,
 )
-from hub.infra.persistence.models.source_control import (
+from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
+from hub.infra.persistence.source_control.models import (
     RepositoryAccessRow,
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.repositories.connected_repository import (
+from hub.infra.persistence.source_control.repositories import (
     SQLAlchemyConnectedRepositoryStore,
 )
-from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
-from hub.infra.persistence.repositories.environments import (
-    SQLAlchemyEnvironmentInstanceRepository,
-)
-from hub.infra.persistence.repositories.resource import SQLAlchemyResourceRepository
 from identity.infra.authority import SQLAlchemyIdentityUserDirectory
 from identity.infra.persistence.models.user import UserRow
 

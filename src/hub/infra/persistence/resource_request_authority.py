@@ -6,8 +6,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hub.infra.persistence.models.organizations import OrganizationMembershipRow, OrganizationRow
-from hub.infra.persistence.models.project import (
+from hub.infra.persistence.organizations.models import OrganizationMembershipRow, OrganizationRow
+from hub.infra.persistence.projects.models import (
     ProjectMembershipRow,
     ProjectRow,
 )

@@ -13,17 +13,17 @@ from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
 )
-from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryStore,
-)
-from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
-from hub.infra.persistence.repositories.environments import (
+from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
+from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
+from hub.infra.persistence.environments.repository import (
     SQLAlchemyEnvironmentInstanceRepository,
 )
-from hub.infra.persistence.repositories.resource import SQLAlchemyResourceRepository
-from hub.infra.persistence.repositories.source_control_connection import (
+from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
+from hub.infra.persistence.source_control.connections import (
     SQLAlchemySourceControlQueries,
+)
+from hub.infra.persistence.source_control.repositories import (
+    SQLAlchemyConnectedRepositoryStore,
 )
 from worker.jobs.deployments.maintenance import (
     EnvironmentCleanupCandidate,

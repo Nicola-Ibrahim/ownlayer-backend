@@ -1,6 +1,6 @@
 """Request installation of the approved Docker Compose runtime on a verified VPS."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID, uuid4
 
@@ -101,7 +101,7 @@ class ConfigureServerHandler:
         )
         if latest is not None and latest.status is ServerConfigurationStatus.SUCCEEDED:
             return server_configuration_result(latest)
-        now = await self._servers.current_time()
+        now = datetime.now(UTC)
         key_pair = self._deployment_key_generator.generate()
         try:
             deployment_ciphertext = self._server_cipher.encrypt(

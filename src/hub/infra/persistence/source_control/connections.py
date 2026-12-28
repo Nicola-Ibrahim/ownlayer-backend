@@ -28,7 +28,7 @@ from hub.application.source_control.repositories.list_repository_members import 
     RepositoryMemberResult,
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from hub.infra.persistence.models.source_control import (
+from hub.infra.persistence.source_control.models import (
     GitHubConnectionAttemptRow,
     RepositoryAccessRow,
     RepositoryRow,

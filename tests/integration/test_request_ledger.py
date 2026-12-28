@@ -45,21 +45,19 @@ from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import Resource, ResourceName
 from hub.domain.resources.specification import DatabaseSpecification
-from hub.infra.persistence.models.project import ProjectMembershipRow
-from hub.infra.persistence.models.resources import (
-    IdempotencyRecord,
-    Operation,
-    QuotaBudget,
-    Reservation,
-)
-from hub.infra.persistence.models.resources import (
-    Resource as ResourceRow,
-)
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.repositories.projects import (
+from hub.infra.persistence.projects.models import ProjectMembershipRow
+from hub.infra.persistence.projects.repository import (
     SQLAlchemyProjectRepository,
 )
-from hub.infra.persistence.repositories.resource import (
+from hub.infra.persistence.resources.models import (
+    IdempotencyRecordRow,
+    QuotaBudgetRow,
+    ReservationRow,
+    ResourceOperationRow,
+    ResourceRow,
+)
+from hub.infra.persistence.resources.repository import (
     SQLAlchemyResourceRepository,
 )
 from identity.infra.persistence.models.user import UserRow
@@ -443,7 +441,7 @@ def test_project_update_preserves_environment_ids_and_does_not_upsert(postgres_e
     async def update_project() -> None:
         try:
             async with AsyncSession(database) as session, session.begin():
-                from hub.infra.persistence.models.organizations import OrganizationRow
+                from hub.infra.persistence.organizations.models import OrganizationRow
 
                 organization_id = uuid4()
                 session.add(OrganizationRow(id=organization_id, name="update-test"))
@@ -608,7 +606,7 @@ def test_duplicate_requests_replay_and_concurrent_duplicates_allocate_once(postg
     user_id, project_id = seed_identity(postgres_engine)
     with Session(postgres_engine) as session, session.begin():
         session.add(
-            QuotaBudget(
+            QuotaBudgetRow(
                 scope="target",
                 scope_id="local",
                 max_resources=10,
@@ -642,9 +640,9 @@ def test_duplicate_requests_replay_and_concurrent_duplicates_allocate_once(postg
         assert first == second
         with Session(postgres_engine) as session:
             assert session.scalar(select(func.count()).select_from(ResourceRow)) == 1
-            assert session.scalar(select(func.count()).select_from(Operation)) == 1
-            assert session.scalar(select(func.count()).select_from(Reservation)) == 1
-            assert session.scalar(select(func.count()).select_from(IdempotencyRecord)) == 1
+            assert session.scalar(select(func.count()).select_from(ResourceOperationRow)) == 1
+            assert session.scalar(select(func.count()).select_from(ReservationRow)) == 1
+            assert session.scalar(select(func.count()).select_from(IdempotencyRecordRow)) == 1
             outbox_message = session.scalar(select(OutboxMessage))
             assert outbox_message is not None
             assert outbox_message.topic == "devops_platform.resources.process_operation"
@@ -679,7 +677,7 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
     _other_user, other_project_id = seed_identity(postgres_engine, project_name="other")
     with Session(postgres_engine) as session, session.begin():
         session.add(
-            QuotaBudget(
+            QuotaBudgetRow(
                 scope="target",
                 scope_id="local",
                 max_resources=1,
@@ -709,7 +707,7 @@ def test_quota_boundary_counts_unreleased_reservations_and_scopes_reads(postgres
         project_ids = [registration.project_id for registration in registrations]
         with Session(postgres_engine) as session, session.begin():
             for project_id in project_ids:
-                budget = session.get(QuotaBudget, ("project", str(project_id)))
+                budget = session.get(QuotaBudgetRow, ("project", str(project_id)))
                 assert budget is not None
                 budget.max_resources = 1
                 budget.max_cpu_millis = 500
@@ -765,7 +763,7 @@ def test_concurrent_distinct_keys_respect_project_quota(postgres_engine):
     user_id, project_id = seed_identity(postgres_engine)
     with Session(postgres_engine) as session, session.begin():
         session.add(
-            QuotaBudget(
+            QuotaBudgetRow(
                 scope="target",
                 scope_id="local",
                 max_resources=10,
@@ -788,7 +786,7 @@ def test_concurrent_distinct_keys_respect_project_quota(postgres_engine):
         )
         project_id = registration.project_id
         with Session(postgres_engine) as session, session.begin():
-            budget = session.get(QuotaBudget, ("project", str(project_id)))
+            budget = session.get(QuotaBudgetRow, ("project", str(project_id)))
             budget.max_resources = 1
 
         async def concurrent():
@@ -816,7 +814,7 @@ def test_concurrent_distinct_keys_respect_project_quota(postgres_engine):
         assert len(accepted) == len(rejected) == 1
         assert rejected[0].code == "quota_exceeded"
         with Session(postgres_engine) as session:
-            for model in (ResourceRow, Operation, Reservation):
+            for model in (ResourceRow, ResourceOperationRow, ReservationRow):
                 assert session.scalar(select(func.count()).select_from(model)) == 1
     finally:
         asyncio.run(database.dispose())
@@ -827,7 +825,7 @@ def test_concurrent_projects_respect_shared_target_quota(postgres_engine):
     second_user, second_project = seed_identity(postgres_engine, project_name="other")
     with Session(postgres_engine) as session, session.begin():
         session.add(
-            QuotaBudget(
+            QuotaBudgetRow(
                 scope="target",
                 scope_id="local",
                 max_resources=1,
@@ -881,7 +879,7 @@ def test_concurrent_projects_respect_shared_target_quota(postgres_engine):
         assert len(accepted) == len(rejected) == 1
         assert rejected[0].code == "quota_exceeded"
         with Session(postgres_engine) as session:
-            for model in (ResourceRow, Operation, Reservation):
+            for model in (ResourceRow, ResourceOperationRow, ReservationRow):
                 assert session.scalar(select(func.count()).select_from(model)) == 1
     finally:
         asyncio.run(database.dispose())
@@ -891,7 +889,7 @@ def test_lease_starts_after_quota_lock_wait(postgres_engine):
     user_id, project_id = seed_identity(postgres_engine)
     with Session(postgres_engine) as session, session.begin():
         session.add(
-            QuotaBudget(
+            QuotaBudgetRow(
                 scope="target",
                 scope_id="local",
                 max_resources=10,
@@ -927,10 +925,10 @@ def test_lease_starts_after_quota_lock_wait(postgres_engine):
                         (("project", str(project_id)), ("target", "local"))
                     ):
                         await lock_holder.scalar(
-                            select(QuotaBudget)
+                            select(QuotaBudgetRow)
                             .where(
-                                QuotaBudget.scope == scope,
-                                QuotaBudget.scope_id == scope_id,
+                                QuotaBudgetRow.scope == scope,
+                                QuotaBudgetRow.scope_id == scope_id,
                             )
                             .with_for_update()
                         )
@@ -994,7 +992,7 @@ def test_acceptance_rolls_back_all_ledger_rows_with_outer_transaction(postgres_e
     user_id, project_id = seed_identity(postgres_engine)
     with Session(postgres_engine) as session, session.begin():
         session.add(
-            QuotaBudget(
+            QuotaBudgetRow(
                 scope="target",
                 scope_id="local",
                 max_resources=10,
@@ -1040,9 +1038,9 @@ def test_acceptance_rolls_back_all_ledger_rows_with_outer_transaction(postgres_e
         with Session(postgres_engine) as session:
             for model in (
                 ResourceRow,
-                Operation,
-                Reservation,
-                IdempotencyRecord,
+                ResourceOperationRow,
+                ReservationRow,
+                IdempotencyRecordRow,
                 OutboxMessage,
             ):
                 assert session.scalar(select(func.count()).select_from(model)) == 0
@@ -1071,7 +1069,7 @@ def test_request_requires_registered_environment_and_target_quota(postgres_engin
         assert missing_target.value.code == "quota_unconfigured"
         with Session(postgres_engine) as session, session.begin():
             session.add(
-                QuotaBudget(
+                QuotaBudgetRow(
                     scope="target",
                     scope_id="local",
                     max_resources=10,
@@ -1111,7 +1109,7 @@ def test_target_quota_initialization_preserves_operator_capacity(postgres_engine
         asyncio.run(initialize(operator_capacity))
         asyncio.run(initialize(configured_capacity))
         with Session(postgres_engine) as session:
-            budget = session.get(QuotaBudget, ("target", "local"))
+            budget = session.get(QuotaBudgetRow, ("target", "local"))
             assert budget is not None
             assert (
                 budget.max_resources,

@@ -5,11 +5,11 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hub.infra.persistence.models.resources import (
-    Operation,
+from hub.infra.persistence.resources.models import (
     ProviderOrphanRow,
-    Reservation,
-    Resource,
+    ReservationRow,
+    ResourceOperationRow,
+    ResourceRow,
 )
 
 
@@ -19,12 +19,12 @@ async def render_metrics(session: AsyncSession) -> str:
     for action in ("provision", "delete", "reconcile"):
         queued = await session.scalar(
             select(func.count())
-            .select_from(Operation)
-            .where(Operation.action == action, Operation.status == "pending")
+            .select_from(ResourceOperationRow)
+            .where(ResourceOperationRow.action == action, ResourceOperationRow.status == "pending")
         )
         oldest = await session.scalar(
-            select(func.min(Operation.created_at)).where(
-                Operation.action == action, Operation.status == "pending"
+            select(func.min(ResourceOperationRow.created_at)).where(
+                ResourceOperationRow.action == action, ResourceOperationRow.status == "pending"
             )
         )
         age = max(0, (now - oldest).total_seconds()) if oldest else 0
@@ -41,14 +41,18 @@ async def render_metrics(session: AsyncSession) -> str:
                         func.count(),
                         func.coalesce(
                             func.sum(
-                                func.extract("epoch", Operation.completed_at - Operation.created_at)
+                                func.extract(
+                                    "epoch",
+                                    ResourceOperationRow.completed_at
+                                    - ResourceOperationRow.created_at,
+                                )
                             ),
                             0,
                         ),
                     ).where(
-                        Operation.action == action,
-                        Operation.status == outcome,
-                        Operation.completed_at.is_not(None),
+                        ResourceOperationRow.action == action,
+                        ResourceOperationRow.status == outcome,
+                        ResourceOperationRow.completed_at.is_not(None),
                     )
                 )
             ).one()
@@ -60,7 +64,7 @@ async def render_metrics(session: AsyncSession) -> str:
                 ]
             )
     for status, count in await session.execute(
-        select(Resource.status, func.count()).group_by(Resource.status)
+        select(ResourceRow.status, func.count()).group_by(ResourceRow.status)
     ):
         if status in {
             "pending",
@@ -74,15 +78,15 @@ async def render_metrics(session: AsyncSession) -> str:
             lines.append(f'platform_resources{{status="{status}"}} {count}')
     cleanup = await session.scalar(
         select(func.count())
-        .select_from(Resource)
+        .select_from(ResourceRow)
         .where(
-            Resource.desired_state == "deleted",
-            Resource.status != "deleted",
-            Resource.expires_at < now,
+            ResourceRow.desired_state == "deleted",
+            ResourceRow.status != "deleted",
+            ResourceRow.expires_at < now,
         )
     )
     retries = await session.scalar(
-        select(func.coalesce(func.sum(func.greatest(Operation.attempts - 1, 0)), 0))
+        select(func.coalesce(func.sum(func.greatest(ResourceOperationRow.attempts - 1, 0)), 0))
     )
     orphans = await session.scalar(select(func.count()).select_from(ProviderOrphanRow))
     lines.extend(
@@ -94,8 +98,8 @@ async def render_metrics(session: AsyncSession) -> str:
     )
     for field in ("cpu_millis", "memory_bytes", "storage_bytes"):
         reserved = await session.scalar(
-            select(func.coalesce(func.sum(getattr(Reservation, field)), 0)).where(
-                Reservation.released_at.is_(None)
+            select(func.coalesce(func.sum(getattr(ReservationRow, field)), 0)).where(
+                ReservationRow.released_at.is_(None)
             )
         )
         lines.append(f"platform_reserved_{field} {reserved or 0}")

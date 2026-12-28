@@ -79,9 +79,6 @@ class SshDeploymentKeyGenerator(ABC):
 
 class CustomerVpsRepository(ABC):
     @abstractmethod
-    async def current_time(self) -> datetime: ...
-
-    @abstractmethod
     async def add(
         self,
         server: CustomerVps,
@@ -198,9 +195,6 @@ class ServerConfigurationRepository(ABC):
 
 class AwsCustomerConnectionRepository(ABC):
     @abstractmethod
-    async def current_time(self) -> datetime: ...
-
-    @abstractmethod
     async def add(self, connection: AwsCustomerConnection) -> bool: ...
 
     @abstractmethod
@@ -218,9 +212,6 @@ class AwsCustomerConnectionRepository(ABC):
 
 
 class TerraformStackRepository(ABC):
-    @abstractmethod
-    async def current_time(self) -> datetime: ...
-
     @abstractmethod
     async def add(self, stack: TerraformStack) -> bool: ...
 
@@ -246,9 +237,6 @@ class TerraformStackRepository(ABC):
 
 
 class TerraformRunRepository(ABC):
-    @abstractmethod
-    async def current_time(self) -> datetime: ...
-
     @abstractmethod
     async def add(self, run: TerraformRun) -> bool: ...
 

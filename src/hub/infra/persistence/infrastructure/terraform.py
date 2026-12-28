@@ -1,7 +1,7 @@
 """Persistence adapters for terraform aggregates."""
 
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import cast
 from uuid import UUID
 
@@ -22,7 +22,7 @@ from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
     TerraformStackStatus,
 )
-from hub.infra.persistence.models.infrastructure import (
+from hub.infra.persistence.infrastructure.models import (
     TerraformRunRow,
     TerraformStackRow,
 )
@@ -31,9 +31,6 @@ from hub.infra.persistence.models.infrastructure import (
 class SQLAlchemyTerraformStackRepository(TerraformStackRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-
-    async def current_time(self) -> datetime:
-        return datetime.now(UTC)
 
     async def add(self, stack: TerraformStack) -> bool:
         result = await self._session.execute(
@@ -157,9 +154,6 @@ def _terraform_stack(row: TerraformStackRow) -> TerraformStack:
 class SQLAlchemyTerraformRunRepository(TerraformRunRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-
-    async def current_time(self) -> datetime:
-        return datetime.now(UTC)
 
     async def add(self, run: TerraformRun) -> bool:
         result = await self._session.execute(

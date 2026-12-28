@@ -1,5 +1,6 @@
 """Approve the exact Terraform plan shown to the customer and enqueue its apply."""
 
+from datetime import UTC, datetime
 from typing import ClassVar, Literal
 from uuid import UUID
 
@@ -79,7 +80,7 @@ class ApproveTerraformPlanHandler:
                 "Terraform plan no longer matches the stack",
                 kind="conflict",
             )
-        now = await self._runs.current_time()
+        now = datetime.now(UTC)
         try:
             approved = run.approve(
                 actor_id=self._principal.user_id,

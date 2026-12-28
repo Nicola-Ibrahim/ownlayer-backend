@@ -9,7 +9,7 @@ from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
 )
 from hub.domain.delivery.build import Build
-from hub.infra.persistence.repositories.source_control_connection import (
+from hub.infra.persistence.source_control.connections import (
     SQLAlchemySourceControlQueries,
 )
 from worker.jobs.builds.contracts import (

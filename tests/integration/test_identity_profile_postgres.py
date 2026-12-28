@@ -15,7 +15,7 @@ from test_foundation_postgres import async_engine_for, dispatch_browser
 from api.composition import make_api_container
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
-from hub.infra.persistence.repositories.memberships import SQLAlchemyProjectMembershipRepository
+from hub.infra.persistence.projects.memberships import SQLAlchemyProjectMembershipRepository
 from hub.infra.persistence.resource_request_authority import project_roles_for_operation
 from identity.application.authentication.login import LoginCommand
 from identity.application.profile.get_profile import GetProfileQuery

@@ -1,6 +1,6 @@
 """Aggregate persistence for resource requests and lifecycle transitions."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import and_, case, func, or_, select
@@ -20,20 +20,10 @@ from hub.application.shared.errors import resource_not_found
 from hub.domain.resources.capacity import Capacity, ResourceAdmission
 from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
-from hub.domain.resources.resource import Resource as DomainResource
-from hub.domain.resources.resource import ResourceStatus
-from hub.infra.persistence.models.project import ProjectEnvironmentRow, ProjectRow
-from hub.infra.persistence.models.resources import (
-    IdempotencyRecord,
-    Operation,
-    QuotaBudget,
-    Reservation,
-    ResourceSecret,
-)
-from hub.infra.persistence.models.resources import (
-    Resource as ResourceRow,
-)
-from hub.infra.persistence.resource_mapping import (
+from hub.domain.resources.resource import Resource, ResourceStatus
+from hub.infra.persistence.database_time import database_now
+from hub.infra.persistence.projects.models import ProjectEnvironmentRow, ProjectRow
+from hub.infra.persistence.resources.mapping import (
     apply_resource_operation,
     apply_resource_state,
     operation_row_from_state,
@@ -41,7 +31,14 @@ from hub.infra.persistence.resource_mapping import (
     resource_operation_from_row,
     resource_row_from_state,
 )
-from shared.db.errors import DatabaseFailure
+from hub.infra.persistence.resources.models import (
+    IdempotencyRecordRow,
+    QuotaBudgetRow,
+    ReservationRow,
+    ResourceOperationRow,
+    ResourceRow,
+    ResourceSecretRow,
+)
 
 
 class SQLAlchemyResourceRepository(ResourceRepository):
@@ -50,7 +47,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._locked_resources: dict[UUID, ResourceRow] = {}
-        self._locked_operations: dict[UUID, Operation] = {}
+        self._locked_operations: dict[UUID, ResourceOperationRow] = {}
 
     async def has_active_resources_for_environment(
         self, *, project_id: UUID, environment_id: UUID
@@ -116,9 +113,9 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         self, operation_id: UUID, *, project_id: UUID
     ) -> GetResourceOperationResult | None:
         row = await self._session.scalar(
-            select(Operation)
-            .join(ResourceRow, ResourceRow.id == Operation.resource_id)
-            .where(Operation.id == operation_id, ResourceRow.project_id == project_id)
+            select(ResourceOperationRow)
+            .join(ResourceRow, ResourceRow.id == ResourceOperationRow.resource_id)
+            .where(ResourceOperationRow.id == operation_id, ResourceRow.project_id == project_id)
         )
         if row is None:
             return None
@@ -142,7 +139,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         )
         if resource is None:
             raise resource_not_found()
-        secret = await self._session.get(ResourceSecret, resource.id)
+        secret = await self._session.get(ResourceSecretRow, resource.id)
         if secret is None:
             return None
         return ResourceConnectionSecret(
@@ -152,10 +149,10 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         )
 
     async def initialize_project_quota(self, project_id: UUID, capacity: Capacity) -> None:
-        budget = await self._session.get(QuotaBudget, ("project", str(project_id)))
+        budget = await self._session.get(QuotaBudgetRow, ("project", str(project_id)))
         if budget is None:
             self._session.add(
-                QuotaBudget(
+                QuotaBudgetRow(
                     scope="project",
                     scope_id=str(project_id),
                     max_resources=capacity.resources,
@@ -168,7 +165,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
 
     async def initialize_target_quota(self, target_id: str, capacity: Capacity) -> None:
         statement = (
-            insert(QuotaBudget)
+            insert(QuotaBudgetRow)
             .values(
                 scope="target",
                 scope_id=target_id,
@@ -177,7 +174,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
                 max_memory_bytes=capacity.memory_bytes,
                 max_storage_bytes=capacity.storage_bytes,
             )
-            .on_conflict_do_nothing(index_elements=[QuotaBudget.scope, QuotaBudget.scope_id])
+            .on_conflict_do_nothing(index_elements=[QuotaBudgetRow.scope, QuotaBudgetRow.scope_id])
         )
         await self._session.execute(statement)
         await self._session.flush()
@@ -186,11 +183,11 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         self, *, project_id: UUID, actor_id: UUID, route: str, key: IdempotencyKey
     ) -> ResourceRequestReplay | None:
         prior = await self._session.scalar(
-            select(IdempotencyRecord).where(
-                IdempotencyRecord.user_id == actor_id,
-                IdempotencyRecord.project_id == project_id,
-                IdempotencyRecord.route == route,
-                IdempotencyRecord.key == key.value,
+            select(IdempotencyRecordRow).where(
+                IdempotencyRecordRow.user_id == actor_id,
+                IdempotencyRecordRow.project_id == project_id,
+                IdempotencyRecordRow.route == route,
+                IdempotencyRecordRow.key == key.value,
             )
         )
         if prior is None:
@@ -201,7 +198,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
                 ResourceRow.project_id == project_id,
             )
         )
-        operation = await self._session.get(Operation, prior.operation_id)
+        operation = await self._session.get(ResourceOperationRow, prior.operation_id)
         return ResourceRequestReplay(
             resource=resource_from_row(resource_row) if resource_row is not None else None,
             operation=(resource_operation_from_row(operation) if operation is not None else None),
@@ -210,7 +207,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
 
     async def get_for_update(
         self, *, resource_id: UUID, project_id: UUID, shared_lock: bool = False
-    ) -> DomainResource:
+    ) -> Resource:
         statement = select(ResourceRow).where(
             ResourceRow.id == resource_id, ResourceRow.project_id == project_id
         )
@@ -224,12 +221,9 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         return resource_from_row(resource)
 
     async def current_time(self) -> datetime:
-        now = await self._session.scalar(select(func.clock_timestamp()))
-        assert isinstance(now, datetime)
+        return await database_now(self._session, clock="wall")
 
-        return now.astimezone(UTC)
-
-    async def save_renewal(self, updated: DomainResource) -> None:
+    async def save_renewal(self, updated: Resource) -> None:
         resource = self._locked_resources.get(updated.id)
         if resource is None or resource.project_id != updated.project_id:
             raise resource_not_found()
@@ -239,11 +233,11 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         self, *, resource_id: UUID, resource_generation: int
     ) -> ResourceOperation | None:
         row = await self._session.scalar(
-            select(Operation)
+            select(ResourceOperationRow)
             .where(
-                Operation.resource_id == resource_id,
-                Operation.resource_generation == resource_generation,
-                Operation.action == "delete",
+                ResourceOperationRow.resource_id == resource_id,
+                ResourceOperationRow.resource_generation == resource_generation,
+                ResourceOperationRow.action == "delete",
             )
             .with_for_update()
         )
@@ -254,7 +248,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
 
     async def save_deletion(
         self,
-        updated: DomainResource,
+        updated: Resource,
         operation_state: ResourceOperation,
     ) -> None:
         resource = self._locked_resources.get(updated.id)
@@ -271,7 +265,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
             apply_resource_operation(operation, operation_state)
         await self._session.flush()
 
-    async def add_resource(self, resource: DomainResource) -> None:
+    async def add_resource(self, resource: Resource) -> None:
         self._session.add(resource_row_from_state(resource))
         await self._session.flush()
 
@@ -279,9 +273,9 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         self._session.add(operation_row_from_state(operation, created_at=created_at))
         await self._session.flush()
 
-    async def reserve_capacity(self, resource: DomainResource) -> None:
+    async def reserve_capacity(self, resource: Resource) -> None:
         self._session.add(
-            Reservation(
+            ReservationRow(
                 resource_id=resource.id,
                 cpu_millis=resource.specification.cpu_millis,
                 memory_bytes=resource.specification.memory_bytes,
@@ -294,14 +288,14 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         self,
         *,
         actor_id: UUID,
-        resource: DomainResource,
+        resource: Resource,
         operation_id: UUID,
         route: str,
         key: IdempotencyKey,
         requested_ttl_seconds: int,
     ) -> None:
         self._session.add(
-            IdempotencyRecord(
+            IdempotencyRecordRow(
                 user_id=actor_id,
                 project_id=resource.project_id,
                 route=route,
@@ -318,7 +312,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         self,
         *,
         project_id: UUID,
-        resource: DomainResource,
+        resource: Resource,
     ) -> ResourceAdmission:
         """Lock and return project, environment, and capacity facts for domain admission."""
         registration = await self._session.scalar(
@@ -335,11 +329,11 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         quota_keys = sorted(
             (("project", str(project_id)), ("target", resource.specification.target_id))
         )
-        budgets: dict[tuple[str, str], QuotaBudget | None] = {}
+        budgets: dict[tuple[str, str], QuotaBudgetRow | None] = {}
         for scope, scope_id in quota_keys:
             budget = await self._session.scalar(
-                select(QuotaBudget)
-                .where(QuotaBudget.scope == scope, QuotaBudget.scope_id == scope_id)
+                select(QuotaBudgetRow)
+                .where(QuotaBudgetRow.scope == scope, QuotaBudgetRow.scope_id == scope_id)
                 .with_for_update()
             )
             budgets[(scope, scope_id)] = budget
@@ -354,13 +348,13 @@ class SQLAlchemyResourceRepository(ResourceRepository):
                 await self._session.execute(
                     select(
                         func.count(ResourceRow.id),
-                        func.coalesce(func.sum(Reservation.cpu_millis), 0),
-                        func.coalesce(func.sum(Reservation.memory_bytes), 0),
-                        func.coalesce(func.sum(Reservation.storage_bytes), 0),
+                        func.coalesce(func.sum(ReservationRow.cpu_millis), 0),
+                        func.coalesce(func.sum(ReservationRow.memory_bytes), 0),
+                        func.coalesce(func.sum(ReservationRow.storage_bytes), 0),
                     )
-                    .select_from(Reservation)
-                    .join(ResourceRow, ResourceRow.id == Reservation.resource_id)
-                    .where(Reservation.released_at.is_(None), *filters)
+                    .select_from(ReservationRow)
+                    .join(ResourceRow, ResourceRow.id == ReservationRow.resource_id)
+                    .where(ReservationRow.released_at.is_(None), *filters)
                 )
             ).one()
             # PostgreSQL widens SUM(bigint) to NUMERIC and psycopg returns a
@@ -372,10 +366,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         target_budget = budgets[("target", resource.specification.target_id)]
         project_usage = await usage_for("project", str(project_id))
         target_usage = await usage_for("target", resource.specification.target_id)
-        accepted_at = await self._session.scalar(select(func.clock_timestamp()))
-        if not isinstance(accepted_at, datetime) or accepted_at.tzinfo is None:
-            raise DatabaseFailure(details={"operation": "read_database_time"})
-        accepted_at = accepted_at.astimezone(UTC)
+        accepted_at = await database_now(self._session, clock="wall")
         return ResourceAdmission(
             project_id=project_id,
             environment_id=resource.environment_id,
@@ -407,7 +398,7 @@ class SQLAlchemyResourceRepository(ResourceRepository):
                 if target_budget is not None
                 else None
             ),
-            accepted_at=accepted_at.astimezone(UTC),
+            accepted_at=accepted_at,
         )
 
     @staticmethod
@@ -415,32 +406,32 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         is_ready = ResourceRow.status == ResourceStatus.READY.value
         is_deleted = ResourceRow.desired_state == "deleted"
         eligible = or_(
-            and_(is_deleted, Operation.action == "delete"),
+            and_(is_deleted, ResourceOperationRow.action == "delete"),
             and_(
                 ~is_deleted,
-                Operation.action == "provision",
+                ResourceOperationRow.action == "provision",
                 ResourceRow.status != ResourceStatus.READY.value,
             ),
-            and_(~is_deleted, is_ready, Operation.action == "provision"),
-            and_(~is_deleted, is_ready, Operation.action == "reconcile"),
+            and_(~is_deleted, is_ready, ResourceOperationRow.action == "provision"),
+            and_(~is_deleted, is_ready, ResourceOperationRow.action == "reconcile"),
         )
         return (
             select(
                 ResourceRow.id.label("resource_id"),
-                Operation.id.label("operation_id"),
-                Operation.status.label("operation_status"),
+                ResourceOperationRow.id.label("operation_id"),
+                ResourceOperationRow.status.label("operation_status"),
                 func.row_number()
                 .over(
                     partition_by=ResourceRow.id,
-                    order_by=case((Operation.action == "reconcile", 0), else_=1),
+                    order_by=case((ResourceOperationRow.action == "reconcile", 0), else_=1),
                 )
                 .label("rank"),
             )
             .join(
-                Operation,
+                ResourceOperationRow,
                 and_(
-                    Operation.resource_id == ResourceRow.id,
-                    Operation.resource_generation == ResourceRow.generation,
+                    ResourceOperationRow.resource_id == ResourceRow.id,
+                    ResourceOperationRow.resource_generation == ResourceRow.generation,
                     eligible,
                 ),
             )

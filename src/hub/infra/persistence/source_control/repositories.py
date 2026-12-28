@@ -8,8 +8,8 @@ from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.repository_access import RepositoryAccess
-from hub.infra.persistence.models.project import ProjectRow
-from hub.infra.persistence.models.source_control import RepositoryAccessRow, RepositoryRow
+from hub.infra.persistence.projects.models import ProjectRow
+from hub.infra.persistence.source_control.models import RepositoryAccessRow, RepositoryRow
 
 
 class SQLAlchemyConnectedRepositoryStore(ConnectedRepositoryStore):

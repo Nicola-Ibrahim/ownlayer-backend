@@ -17,24 +17,24 @@ from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.services.active_release import ActiveServiceRelease
 from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.deployment_mapping import (
-    deployment_from_row,
-    deployment_row_from_state,
-)
-from hub.infra.persistence.environment_mapping import (
-    apply_environment_instance_state,
-)
-from hub.infra.persistence.models.build import BuildRow
-from hub.infra.persistence.models.deployments import (
+from hub.infra.persistence.delivery.build_models import BuildRow
+from hub.infra.persistence.delivery.deployment_models import (
     DeploymentExecutionLogRow,
     DeploymentRow,
     EnvironmentInstanceDeploymentRow,
 )
-from hub.infra.persistence.models.environments import EnvironmentInstanceRow
-from hub.infra.persistence.models.onboarding import ProjectOnboardingRow
-from hub.infra.persistence.models.services import ActiveServiceReleaseRow
-from hub.infra.persistence.onboarding_mapping import onboarding_from_row
-from hub.infra.persistence.repositories.environments import reconstruct_environment_instance
+from hub.infra.persistence.delivery.mapping import (
+    deployment_from_row,
+    deployment_row_from_state,
+)
+from hub.infra.persistence.environments.mapping import (
+    apply_environment_instance_state,
+)
+from hub.infra.persistence.environments.models import EnvironmentInstanceRow
+from hub.infra.persistence.environments.repository import reconstruct_environment_instance
+from hub.infra.persistence.onboarding.mapping import onboarding_from_row
+from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
+from hub.infra.persistence.services.models import ActiveServiceReleaseRow
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.deployments.contracts import (
     DeploymentClaim,

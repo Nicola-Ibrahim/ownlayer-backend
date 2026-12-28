@@ -5,7 +5,7 @@ from hub.domain.hosting.blueprint import (
     HostingBlueprintParameters,
 )
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
-from hub.infra.persistence.models.onboarding import ProjectOnboardingRow
+from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
 from shared.db.errors import DatabaseFailure
 
 

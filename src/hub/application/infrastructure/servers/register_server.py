@@ -1,6 +1,6 @@
 """Register a customer-owned Linux VPS and encrypt its management key."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID, uuid4
 
@@ -79,7 +79,7 @@ class RegisterServerHandler:
                 "Customer server management is not configured",
                 kind="unavailable",
             )
-        now = await self._servers.current_time()
+        now = datetime.now(UTC)
         server = CustomerVps.register(
             server_id=uuid4(),
             organization_id=command.organization_id,

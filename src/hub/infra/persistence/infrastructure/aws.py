@@ -1,6 +1,5 @@
 """Persistence adapters for aws connection aggregates."""
 
-from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -14,7 +13,7 @@ from hub.domain.infrastructure.aws_connection import (
     AwsConnectionStatus,
     AwsCustomerConnection,
 )
-from hub.infra.persistence.models.infrastructure import (
+from hub.infra.persistence.infrastructure.models import (
     AwsCustomerConnectionRow,
 )
 
@@ -22,9 +21,6 @@ from hub.infra.persistence.models.infrastructure import (
 class SQLAlchemyAwsCustomerConnectionRepository(AwsCustomerConnectionRepository):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-
-    async def current_time(self) -> datetime:
-        return datetime.now(UTC)
 
     async def add(self, connection: AwsCustomerConnection) -> bool:
         result = await self._session.execute(

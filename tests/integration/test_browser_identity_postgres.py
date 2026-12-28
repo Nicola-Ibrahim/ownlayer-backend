@@ -13,7 +13,7 @@ from test_foundation_postgres import client_for
 
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
-from hub.infra.persistence.models.project import ProjectMembershipRow, ProjectRow
+from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
 from identity.infra.persistence.models.session import LoginThrottleRow, SessionRow
 from identity.infra.persistence.models.user import UserRow
 from identity.infra.security.passwords import Argon2idPasswordHasher

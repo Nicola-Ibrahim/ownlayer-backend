@@ -8,7 +8,7 @@ from hub.domain.resources.specification import (
     DatabaseSpecification,
     VirtualMachineSpecification,
 )
-from hub.infra.persistence.resource_mapping import resource_from_row, resource_row_from_state
+from hub.infra.persistence.resources.mapping import resource_from_row, resource_row_from_state
 
 
 def test_vm_persistence_round_trip_keeps_the_approved_image_and_network_profile() -> None:

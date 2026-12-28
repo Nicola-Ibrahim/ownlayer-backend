@@ -70,44 +70,44 @@ from hub.infra.persistence.authorization_facts import (
     AuthorizationFactsReader,
     SQLAlchemyAuthorizationFactsReader,
 )
-from hub.infra.persistence.outbox import (
-    SQLAlchemyTransactionalOutbox,
-)
-from hub.infra.persistence.repositories.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.repositories.connected_repository import (
-    SQLAlchemyConnectedRepositoryStore,
-)
-from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
-from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
-from hub.infra.persistence.repositories.external_source_operations import (
-    SQLAlchemyPrivateRepositoryCreationRepository,
-    SQLAlchemySourceImportRepository,
-)
-from hub.infra.persistence.repositories.infrastructure.aws_connection import (
+from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
+from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
+from hub.infra.persistence.environments.repository import SQLAlchemyEnvironmentInstanceRepository
+from hub.infra.persistence.infrastructure.aws import (
     SQLAlchemyAwsCustomerConnectionRepository,
 )
-from hub.infra.persistence.repositories.infrastructure.servers import (
+from hub.infra.persistence.infrastructure.servers import (
     SQLAlchemyCustomerVpsRepository,
     SQLAlchemyServerConfigurationRepository,
     SQLAlchemyServerVerificationRepository,
 )
-from hub.infra.persistence.repositories.infrastructure.terraform import (
+from hub.infra.persistence.infrastructure.terraform import (
     SQLAlchemyTerraformRunRepository,
     SQLAlchemyTerraformStackRepository,
 )
-from hub.infra.persistence.repositories.memberships import SQLAlchemyProjectMembershipRepository
-from hub.infra.persistence.repositories.onboarding import SQLAlchemyProjectOnboardingRepository
-from hub.infra.persistence.repositories.organizations import SQLAlchemyOrganizationRepository
-from hub.infra.persistence.repositories.projects import SQLAlchemyProjectRepository
-from hub.infra.persistence.repositories.resource import SQLAlchemyResourceRepository
-from hub.infra.persistence.repositories.services import SQLAlchemyServiceRepository
-from hub.infra.persistence.repositories.source_control_connection import (
+from hub.infra.persistence.onboarding.repository import SQLAlchemyProjectOnboardingRepository
+from hub.infra.persistence.organizations.repository import SQLAlchemyOrganizationRepository
+from hub.infra.persistence.outbox import (
+    SQLAlchemyTransactionalOutbox,
+)
+from hub.infra.persistence.projects.memberships import SQLAlchemyProjectMembershipRepository
+from hub.infra.persistence.projects.repository import SQLAlchemyProjectRepository
+from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
+from hub.infra.persistence.services.repository import SQLAlchemyServiceRepository
+from hub.infra.persistence.source_control.connections import (
     SQLAlchemyGitHubAuthorizationAttemptStore,
     SQLAlchemySourceControlConnectionRepository,
     SQLAlchemySourceControlQueries,
 )
-from hub.infra.persistence.repositories.source_preparation import (
+from hub.infra.persistence.source_control.imports import (
+    SQLAlchemyPrivateRepositoryCreationRepository,
+    SQLAlchemySourceImportRepository,
+)
+from hub.infra.persistence.source_control.preparation import (
     SQLAlchemySourcePreparationRepository,
+)
+from hub.infra.persistence.source_control.repositories import (
+    SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.resource_catalog import create_approved_resource_catalog
 from hub.infra.security.server_credentials import (

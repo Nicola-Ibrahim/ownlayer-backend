@@ -30,20 +30,20 @@ from hub.application.source_control.source.publish_source_import import (
     PublishSourceImportHandler,
 )
 from hub.domain.source_control.repository_creation import RepositoryCreationStatus
-from hub.infra.persistence.models.external_source_operations import (
-    PrivateRepositoryCreationRow,
-    SourceImportArchiveRow,
-    SourceImportRow,
-)
-from hub.infra.persistence.models.project import ProjectRow
-from hub.infra.persistence.models.source_control import SourceControlConnectionRow
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.repositories.external_source_operations import (
+from hub.infra.persistence.projects.models import ProjectRow
+from hub.infra.persistence.source_control.connections import (
+    SQLAlchemySourceControlConnectionRepository,
+)
+from hub.infra.persistence.source_control.imports import (
     SQLAlchemyPrivateRepositoryCreationRepository,
     SQLAlchemySourceImportRepository,
 )
-from hub.infra.persistence.repositories.source_control_connection import (
-    SQLAlchemySourceControlConnectionRepository,
+from hub.infra.persistence.source_control.models import SourceControlConnectionRow
+from hub.infra.persistence.source_control.operation_models import (
+    PrivateRepositoryCreationRow,
+    SourceImportArchiveRow,
+    SourceImportRow,
 )
 from identity.contracts import AuthenticatedPrincipal
 from identity.infra.persistence.models.user import UserRow

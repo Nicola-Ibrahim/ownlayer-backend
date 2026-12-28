@@ -1,6 +1,6 @@
 """Request durable verification of an organization-owned VPS."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID, uuid4
 
@@ -90,7 +90,7 @@ class VerifyServerHandler:
         )
         if current is not None:
             return server_verification_result(current)
-        now = await self._servers.current_time()
+        now = datetime.now(UTC)
         operation = ServerVerificationOperation.request(
             operation_id=uuid4(),
             organization_id=server.organization_id,

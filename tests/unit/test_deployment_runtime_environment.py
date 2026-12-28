@@ -18,11 +18,11 @@ from hub.domain.environments.instance import (
     EnvironmentInstance,
     EnvironmentInstanceStatus,
 )
-from hub.infra.persistence.environment_mapping import (
+from hub.infra.persistence.environments.mapping import (
     environment_instance_associations,
     environment_instance_row_from_state,
 )
-from hub.infra.persistence.models.resources import Resource, ResourceSecret
+from hub.infra.persistence.resources.models import ResourceRow, ResourceSecretRow
 from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,
@@ -79,8 +79,8 @@ class Session:
         return (self.resource_link,) if self.scalars_calls == 1 else (self.deployment_link,)
 
     async def get(self, model, _resource_id):
-        assert model is ResourceSecret
-        return ResourceSecret(resource_id=RESOURCE_ID, key_id="key-1", ciphertext=b"encrypted")
+        assert model is ResourceSecretRow
+        return ResourceSecretRow(resource_id=RESOURCE_ID, key_id="key-1", ciphertext=b"encrypted")
 
 
 DEFINITION_ID, OWNER_ID, RESOURCE_ID, INSTALLATION_ID = (uuid4() for _ in range(4))
@@ -113,7 +113,7 @@ def _environment(deployment):
 
 
 def _resource_row(environment):
-    return Resource(
+    return ResourceRow(
         id=RESOURCE_ID,
         project_id=environment.project_id,
         environment_id=environment.definition_id,

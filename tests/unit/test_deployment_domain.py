@@ -35,7 +35,7 @@ from hub.domain.resources.target import (
     InfrastructureTargetUnavailable,
     TargetCapability,
 )
-from hub.infra.persistence.deployment_mapping import (
+from hub.infra.persistence.delivery.mapping import (
     deployment_from_row,
     deployment_row_from_state,
 )

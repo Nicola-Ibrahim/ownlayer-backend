@@ -21,7 +21,7 @@ from hub.domain.resources.target import (
     InfrastructureTargetUnavailable,
     TargetCapability,
 )
-from hub.infra.persistence.build_mapping import build_from_row, build_row_from_state
+from hub.infra.persistence.delivery.mapping import build_from_row, build_row_from_state
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 REVISION = SourceRevision("a" * 40)
