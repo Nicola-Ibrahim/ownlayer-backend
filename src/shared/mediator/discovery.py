@@ -4,9 +4,7 @@ import inspect
 from importlib import import_module
 from pkgutil import walk_packages
 from types import ModuleType
-from typing import Any, get_args, get_type_hints
-
-from pydantic import BaseModel
+from typing import Any, get_type_hints
 
 from shared.mediator.decorators import HANDLER_METADATA, HandlerMetadata
 from shared.mediator.errors import RegistrationError
@@ -67,14 +65,17 @@ class HandlerDiscovery:
 
     @staticmethod
     def _validate_declaration(handler: type[Any], metadata: HandlerMetadata) -> None:
-        message_type = metadata.message_type
-        expected_base = Command if metadata.kind == "command" else Query
         if (
-            not isinstance(message_type, type)
-            or not issubclass(message_type, expected_base)
-            or message_type in (Command, Query)
+            not isinstance(metadata.message_type, type)
+            or not issubclass(metadata.message_type, Command | Query)
+            or not (
+                issubclass(metadata.message_type, Command)
+                ^ issubclass(metadata.message_type, Query)
+            )
+            or metadata.message_type in (Command, Query)
         ):
             raise RegistrationError(f"{handler.__qualname__} declares an invalid message type")
+        message_type = metadata.message_type
 
         execute = getattr(handler, "execute", None)
         if not callable(execute) or not inspect.iscoroutinefunction(execute):
@@ -96,10 +97,5 @@ class HandlerDiscovery:
             raise RegistrationError(
                 f"{handler.__qualname__}.execute must accept {message_type.__qualname__}"
             )
-        response_type = hints.get("return")
-        response_types = get_args(response_type) or (response_type,)
-        if not all(
-            isinstance(response, type) and issubclass(response, BaseModel)
-            for response in response_types
-        ):
-            raise RegistrationError(f"{handler.__qualname__}.execute must return a Pydantic model")
+        if "return" not in hints:
+            raise RegistrationError(f"{handler.__qualname__}.execute must declare a result type")

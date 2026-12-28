@@ -12,6 +12,7 @@ from hub.application.interfaces.source_control import (
     GitHubCustomerWorkflowProvider,
     GitHubRepositoryReader,
     GitHubSourceProvider,
+    SourceArchiveInspector,
 )
 from hub.domain.delivery.build import BuildRetryPolicy
 from hub.domain.delivery.deployment import DeploymentRetryPolicy
@@ -153,29 +154,10 @@ class ApplicationWorkerProvider(Provider):
         scope=Scope.APP,
     )
 
-    @provide(scope=Scope.REQUEST)
-    def recover_resource_operations(
-        self, queue: ProvisioningQueue | None, recovery: OutboxRecovery
-    ) -> RecoverResourceOperationsHandler:
-        return RecoverResourceOperationsHandler(queue, recovery)
-
-    @provide(scope=Scope.REQUEST)
-    def recover_build_executions(
-        self, queue: BuildExecutionQueue, recovery: OutboxRecovery
-    ) -> RecoverBuildExecutionsHandler:
-        return RecoverBuildExecutionsHandler(queue, recovery)
-
-    @provide(scope=Scope.REQUEST)
-    def recover_deployment_executions(
-        self, queue: DeploymentExecutionQueue, recovery: OutboxRecovery
-    ) -> RecoverDeploymentExecutionsHandler:
-        return RecoverDeploymentExecutionsHandler(queue, recovery)
-
-    @provide(scope=Scope.REQUEST)
-    def recover_source_preparations(
-        self, queue: SourcePreparationExecutionQueue, recovery: OutboxRecovery
-    ) -> RecoverSourcePreparationsHandler:
-        return RecoverSourcePreparationsHandler(queue, recovery)
+    recover_resource_operations = provide(RecoverResourceOperationsHandler, scope=Scope.REQUEST)
+    recover_build_executions = provide(RecoverBuildExecutionsHandler, scope=Scope.REQUEST)
+    recover_deployment_executions = provide(RecoverDeploymentExecutionsHandler, scope=Scope.REQUEST)
+    recover_source_preparations = provide(RecoverSourcePreparationsHandler, scope=Scope.REQUEST)
 
     @provide(scope=Scope.APP)
     def deployment_target(self, settings: BackendSettings) -> InfrastructureTarget:
@@ -357,33 +339,28 @@ class ApplicationWorkerProvider(Provider):
         )
 
     github_source = provide(GitHubSource, provides=GitHubSourceProvider, scope=Scope.APP)
+    source_archive_inspector = provide(
+        ZipSourceArchiveInspector,
+        provides=SourceArchiveInspector,
+        scope=Scope.APP,
+    )
     github_delivery = provide(GitHubDelivery, scope=Scope.APP)
     github_customer_workflow = alias(GitHubDelivery, provides=GitHubCustomerWorkflowProvider)
     github_repository_reader = alias(GitHubDelivery, provides=GitHubRepositoryReader)
 
-    @provide(scope=Scope.APP, provides=BuildSourceProvider)
-    def build_source_provider(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        github: GitHubSourceProvider,
-    ) -> BuildSourceProvider:
-        return GitHubBuildSourceProvider(sessions, github)
-
-    @provide(scope=Scope.APP, provides=CustomerWorkflowBuildProvider)
-    def customer_workflow_build_provider(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        github: GitHubCustomerWorkflowProvider,
-    ) -> GitHubActionsBuildProvider:
-        return GitHubActionsBuildProvider(sessions, github)
-
-    @provide(scope=Scope.APP, provides=CustomerWorkflowDeploymentProvider)
-    def customer_workflow_deployment_provider(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        github: GitHubCustomerWorkflowProvider,
-    ) -> GitHubActionsDeploymentProvider:
-        return GitHubActionsDeploymentProvider(sessions, github)
+    build_source_provider = provide(
+        GitHubBuildSourceProvider, provides=BuildSourceProvider, scope=Scope.APP
+    )
+    customer_workflow_build_provider = provide(
+        GitHubActionsBuildProvider,
+        provides=CustomerWorkflowBuildProvider,
+        scope=Scope.APP,
+    )
+    customer_workflow_deployment_provider = provide(
+        GitHubActionsDeploymentProvider,
+        provides=CustomerWorkflowDeploymentProvider,
+        scope=Scope.APP,
+    )
 
     @provide(scope=Scope.REQUEST)
     def build_worker_handler(
@@ -402,13 +379,7 @@ class ApplicationWorkerProvider(Provider):
             execution_timeout_seconds=settings.build_execution_timeout_seconds,
         )
 
-    @provide(scope=Scope.REQUEST)
-    def customer_workflow_build_worker(
-        self,
-        queue: BuildExecutionQueue,
-        provider: CustomerWorkflowBuildProvider,
-    ) -> CustomerWorkflowBuildWorker:
-        return CustomerWorkflowBuildWorker(queue, provider)
+    customer_workflow_build_worker = provide(CustomerWorkflowBuildWorker, scope=Scope.REQUEST)
 
     @provide(scope=Scope.REQUEST)
     def deployment_worker_handler(
@@ -423,21 +394,11 @@ class ApplicationWorkerProvider(Provider):
             queue, provider, retry_policy, effect_guard, runtime_environment
         )
 
-    @provide(scope=Scope.REQUEST)
-    def customer_workflow_deployment_worker(
-        self,
-        queue: DeploymentExecutionQueue,
-        provider: CustomerWorkflowDeploymentProvider,
-    ) -> CustomerWorkflowDeploymentWorker:
-        return CustomerWorkflowDeploymentWorker(queue, provider)
+    customer_workflow_deployment_worker = provide(
+        CustomerWorkflowDeploymentWorker, scope=Scope.REQUEST
+    )
 
-    @provide(scope=Scope.REQUEST)
-    def source_preparation_worker(
-        self,
-        queue: SourcePreparationExecutionQueue,
-        github: GitHubSourceProvider,
-    ) -> ProcessSourcePreparationHandler:
-        return ProcessSourcePreparationHandler(queue, github, ZipSourceArchiveInspector())
+    source_preparation_worker = provide(ProcessSourcePreparationHandler, scope=Scope.REQUEST)
 
     @provide(scope=Scope.APP)
     def image_builder(self, settings: BackendSettings) -> Iterator[ImageBuilder | None]:
@@ -648,31 +609,20 @@ class ApplicationWorkerProvider(Provider):
 class WorkerExecutionProvider(Provider):
     """Compose application use cases and short worker transaction boundaries."""
 
-    @provide(scope=Scope.APP, provides=PreviewCleanupExecution)
-    def preview_cleanup_execution(
-        self, sessions: async_sessionmaker[AsyncSession]
-    ) -> PreviewCleanupExecution:
-        return SQLAlchemyPreviewCleanupExecution(sessions)
-
-    @provide(scope=Scope.REQUEST)
-    def expire_environment_instances_handler(
-        self, execution: PreviewCleanupExecution
-    ) -> ExpireEnvironmentInstancesHandler:
-        return ExpireEnvironmentInstancesHandler(execution)
-
-    @provide(scope=Scope.REQUEST)
-    def cleanup_pull_request_previews_handler(
-        self, execution: PreviewCleanupExecution
-    ) -> CleanupPullRequestPreviewsHandler:
-        return CleanupPullRequestPreviewsHandler(execution)
-
-    @provide(scope=Scope.REQUEST)
-    def sweep_closed_pull_request_previews_handler(
-        self,
-        execution: PreviewCleanupExecution,
-        github: GitHubRepositoryReader,
-    ) -> SweepClosedPullRequestPreviewsHandler:
-        return SweepClosedPullRequestPreviewsHandler(execution, github)
+    preview_cleanup_execution = provide(
+        SQLAlchemyPreviewCleanupExecution,
+        provides=PreviewCleanupExecution,
+        scope=Scope.APP,
+    )
+    expire_environment_instances_handler = provide(
+        ExpireEnvironmentInstancesHandler, scope=Scope.REQUEST
+    )
+    cleanup_pull_request_previews_handler = provide(
+        CleanupPullRequestPreviewsHandler, scope=Scope.REQUEST
+    )
+    sweep_closed_pull_request_previews_handler = provide(
+        SweepClosedPullRequestPreviewsHandler, scope=Scope.REQUEST
+    )
 
     @provide(scope=Scope.REQUEST)
     async def preview_deployment_handler(

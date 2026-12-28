@@ -5,14 +5,13 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from worker.application.interfaces.source_preparation import SourcePreparationClaim
-
 from hub.application.interfaces.delivery import GitHubCommit, GitHubSourceArchive
 from hub.application.interfaces.source_control import GitHubInstallation
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.source_control.repository import RepositorySlug
 from hub.domain.source_control.source_preparation import SourcePreparation
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
+from worker.application.interfaces.source_preparation import SourcePreparationClaim
 from worker.application.source_control.process import ProcessSourcePreparationHandler
 
 NOW = datetime.now(UTC)

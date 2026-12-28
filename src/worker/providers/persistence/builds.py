@@ -1,4 +1,4 @@
-"""Short-transaction build claims, completion and recovery for Taskiq workers."""
+"""Short-transaction build claims, completion, and recovery persistence."""
 
 from datetime import datetime
 from typing import cast

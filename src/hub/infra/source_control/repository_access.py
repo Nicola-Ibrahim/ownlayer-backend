@@ -21,8 +21,9 @@ from hub.application.source_control.connections.connection_access import (
 )
 from hub.application.source_control.repositories.repository_association import associate_repository
 from hub.domain.source_control.repository import ConnectedRepository
-from hub.infra.facade import HubFacade
+from hub.infra.authorization import authorize_protected_operation
 from identity.contracts import AuthenticatedPrincipal
+from shared.authorization.credentials import RequestCredentials
 from shared.infra.action import execute_in_action
 from shared.mediator import Command, Query
 
@@ -30,9 +31,9 @@ from shared.mediator import Command, Query
 class ActionGitHubRepositoryAccess(GitHubRepositoryAccess):
     """Read authorized GitHub access snapshots without retaining ACTION repositories."""
 
-    def __init__(self, container: AsyncContainer, facade: HubFacade) -> None:
+    def __init__(self, container: AsyncContainer, credentials: RequestCredentials) -> None:
         self._container = container
-        self._facade = facade
+        self._credentials = credentials
 
     async def get_repository_provider_access(
         self, *, project_id: UUID, repository_id: UUID
@@ -95,7 +96,9 @@ class ActionGitHubRepositoryAccess(GitHubRepositoryAccess):
         conflict_message: str,
     ) -> ConnectedRepository:
         async def persist(action: AsyncContainer) -> ConnectedRepository:
-            await self._facade._reauthorize_persistence(action, operation, principal)
+            await authorize_protected_operation(
+                action, operation, principal=principal, credentials=self._credentials
+            )
             connections = await action.get(SourceControlConnectionRepository)
             repositories = await action.get(ConnectedRepositoryRepository)
             return await associate_repository(

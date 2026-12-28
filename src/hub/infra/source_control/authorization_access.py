@@ -17,8 +17,9 @@ from hub.application.source_control.connections.authorization_attempts import (
     load_github_attempt,
 )
 from hub.domain.source_control.connection import SourceControlConnection
-from hub.infra.facade import HubFacade
+from hub.infra.authorization import authorize_protected_operation
 from identity.contracts import AuthenticatedPrincipal
+from shared.authorization.credentials import RequestCredentials
 from shared.infra.action import execute_in_action
 from shared.mediator import Command, Query
 
@@ -26,9 +27,9 @@ from shared.mediator import Command, Query
 class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
     """Use action-scoped authorization repositories one operation at a time."""
 
-    def __init__(self, container: AsyncContainer, facade: HubFacade) -> None:
+    def __init__(self, container: AsyncContainer, credentials: RequestCredentials) -> None:
         self._container = container
-        self._facade = facade
+        self._credentials = credentials
 
     async def load_attempt(
         self,
@@ -62,7 +63,9 @@ class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
         attempt: GitHubConnectionAttempt,
     ) -> GitHubConnectionAttempt:
         async def transition(action: AsyncContainer) -> GitHubConnectionAttempt:
-            await self._facade._reauthorize_persistence(action, operation, principal)
+            await authorize_protected_operation(
+                action, operation, principal=principal, credentials=self._credentials
+            )
             attempts = await action.get(GitHubAuthorizationAttemptStore)
             current = await load_github_attempt(
                 attempts,
@@ -85,7 +88,9 @@ class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
         state_digest: str,
     ) -> None:
         async def complete(action: AsyncContainer) -> None:
-            await self._facade._reauthorize_persistence(action, operation, principal)
+            await authorize_protected_operation(
+                action, operation, principal=principal, credentials=self._credentials
+            )
             attempts = await action.get(GitHubAuthorizationAttemptStore)
             await attempts.complete_connection_attempt(state_digest)
 
@@ -124,7 +129,9 @@ class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
         integration: SourceControlConnection,
     ) -> bool:
         async def persist(action: AsyncContainer) -> bool:
-            await self._facade._reauthorize_persistence(action, operation, principal)
+            await authorize_protected_operation(
+                action, operation, principal=principal, credentials=self._credentials
+            )
             attempts = await action.get(GitHubAuthorizationAttemptStore)
             connections = cast(
                 SourceControlConnectionRepository,

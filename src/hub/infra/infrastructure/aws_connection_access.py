@@ -9,16 +9,17 @@ from hub.application.interfaces.infrastructure import (
     AwsCustomerConnectionRepository,
 )
 from hub.domain.infrastructure.aws_connection import AwsCustomerConnection
-from hub.infra.facade import HubFacade
+from hub.infra.authorization import authorize_protected_operation
 from identity.contracts import AuthenticatedPrincipal
+from shared.authorization.credentials import RequestCredentials
 from shared.infra.action import execute_in_action
 from shared.mediator import Command, Query
 
 
 class ActionAwsCustomerConnectionAccess(AwsCustomerConnectionAccess):
-    def __init__(self, container: AsyncContainer, facade: HubFacade) -> None:
+    def __init__(self, container: AsyncContainer, credentials: RequestCredentials) -> None:
         self._container = container
-        self._facade = facade
+        self._credentials = credentials
 
     async def add(
         self,
@@ -28,7 +29,9 @@ class ActionAwsCustomerConnectionAccess(AwsCustomerConnectionAccess):
         operation: Command[Any] | Query[Any],
     ) -> bool:
         async def persist(action: AsyncContainer) -> bool:
-            await self._facade._reauthorize_persistence(action, operation, principal)
+            await authorize_protected_operation(
+                action, operation, principal=principal, credentials=self._credentials
+            )
             repository = cast(
                 AwsCustomerConnectionRepository,
                 await action.get(AwsCustomerConnectionRepository),

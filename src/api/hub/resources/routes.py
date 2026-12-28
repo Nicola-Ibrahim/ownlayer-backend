@@ -413,7 +413,7 @@ async def stream_resource_operation_events(
         except StopAsyncIteration:
             return None
         value = result.on_match(lambda item: item, raise_application_error)
-        return ResourceOperationView.model_validate(value)
+        return ResourceOperationView.model_validate(value.model_dump(mode="json"))
 
     async def close_updates() -> None:
         await updates.aclose()

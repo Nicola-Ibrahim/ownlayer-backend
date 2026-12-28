@@ -5,7 +5,6 @@ from typing import Any, TypeVar
 from uuid import UUID
 
 from dishka import AsyncContainer, Scope
-from pydantic import JsonValue
 
 from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
@@ -68,13 +67,13 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
 
     async def stream_operation_progress(
         self, project_id: UUID, operation_id: UUID
-    ) -> AsyncGenerator[Result[dict[str, JsonValue]], None]:
+    ) -> AsyncGenerator[Result[Any], None]:
         reader = await self._container.get(OperationProgressReader)
         async for result in reader.updates(project_id, operation_id):
             if result.is_fail:
                 yield Result.fail(result.failure.error, details=result.failure.details)
                 return
-            yield Result.ok(result.value.model_dump(mode="json"))
+            yield Result.ok(result.value)
 
     async def process_closed_pull_request(
         self,
@@ -101,59 +100,40 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
         trusted_internal: bool = False,
     ) -> Result[ResultT]:
         try:
-            mode = getattr(getattr(operation, "authorization", None), "mode", None)
-            principal: AuthenticatedPrincipal | None = None
-            credentials: SessionCredentials | None = None
-            context: Mapping[type[object], object] | None = None
+            registration = self._registry.registration_for(operation)
+            mode = operation.authorization.mode
+            context: Mapping[type[object], object] | None
             if trusted_internal:
                 if mode != "internal" or not isinstance(operation, Command):
                     raise AuthorizationDenied()
+                principal = None
+                context = None
             else:
                 if mode != "protected":
                     raise AuthorizationDenied()
-                credentials = self._session_credentials()
-                principal = await self._authenticate(credentials)
-
+                principal = await self._resolve_principal(self._session_credentials())
                 context = {AuthenticatedPrincipal: principal}
 
-            async def authorize_message(
-                action: AsyncContainer,
-                message: Command[ResultT] | Query[ResultT],
-            ) -> Command[ResultT] | Query[ResultT]:
-                if trusted_internal:
-                    authorizer = await action.get(AuthorizationDecisionPort)
-                    await require_internal_authorized(
-                        authorizer,
-                        message,
-                        AuthorizationDenied(message="The token does not permit this action"),
-                    )
-                    return message
-                if principal is None or credentials is None:
-                    raise AuthorizationDenied()
-                return await authorize_protected_operation(
-                    action,
-                    message,
-                    principal=principal,
-                    credentials=self._credentials,
-                )
-
-            registration = self._registry.handlers.get(type(operation))
-            if registration is not None and registration.external_io:
+            if registration.external_io:
                 authorized = await execute_in_action(
                     self._container,
-                    lambda action: authorize_message(action, operation),
+                    lambda action: self._authorize(
+                        action, operation, principal=principal, trusted_internal=trusted_internal
+                    ),
                     context,
                 )
                 async with self._container(
                     scope=Scope.ACTION,
                     context=None if context is None else dict(context),
                 ) as action:
-                    value = await Mediator(self._registry, action.get).execute(authorized)
+                    value = await self._mediate(action, authorized)
             else:
 
                 async def execute_action(action: AsyncContainer) -> ResultT:
-                    authorized = await authorize_message(action, operation)
-                    return await Mediator(self._registry, action.get).execute(authorized)
+                    authorized = await self._authorize(
+                        action, operation, principal=principal, trusted_internal=trusted_internal
+                    )
+                    return await self._mediate(action, authorized)
 
                 value = await execute_in_action(self._container, execute_action, context)
             return Result.ok(value)
@@ -164,14 +144,43 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
         except _EXPECTED_ERRORS as error:
             return Result.fail(error)
 
-    async def _authenticate(self, credentials: SessionCredentials) -> AuthenticatedPrincipal:
+    async def _authorize(
+        self,
+        action: AsyncContainer,
+        operation: Command[ResultT] | Query[ResultT],
+        *,
+        principal: AuthenticatedPrincipal | None,
+        trusted_internal: bool,
+    ) -> Command[ResultT] | Query[ResultT]:
+        if trusted_internal:
+            authorizer = await action.get(AuthorizationDecisionPort)
+            await require_internal_authorized(
+                authorizer,
+                operation,
+                AuthorizationDenied(message="The token does not permit this action"),
+            )
+        elif principal is None:
+            raise AuthorizationDenied()
+        else:
+            return await authorize_protected_operation(
+                action,
+                operation,
+                principal=principal,
+                credentials=self._credentials,
+            )
+        return operation
+
+    async def _mediate(
+        self,
+        action: AsyncContainer,
+        operation: Command[ResultT] | Query[ResultT],
+    ) -> ResultT:
+        return await Mediator(self._registry, action.get).execute(operation)
+
+    async def _resolve_principal(self, credentials: SessionCredentials) -> AuthenticatedPrincipal:
         if credentials.session_token is None:
             raise AuthenticationRequired()
-        result = await self._identity.authenticate(
-            credentials.session_token,
-            csrf_required=False,
-            lock_session=False,
-        )
+        result = await self._identity.resolve_principal(credentials.session_token)
         if result.is_ok:
             return result.value
         error = result.failure.error
@@ -182,20 +191,6 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
         if isinstance(error, DatabaseFailure):
             raise error
         raise AuthenticationRequired() from error
-
-    async def _reauthorize_persistence(
-        self,
-        action: AsyncContainer,
-        operation: Command[Any] | Query[Any],
-        principal: AuthenticatedPrincipal,
-    ) -> Command[Any] | Query[Any]:
-        """Revalidate a provider-spanning write at the Facade authorization boundary."""
-        return await authorize_protected_operation(
-            action,
-            operation,
-            principal=principal,
-            credentials=self._credentials,
-        )
 
     def _session_credentials(self) -> SessionCredentials:
         if not isinstance(self._credentials.identity, SessionCredentials):

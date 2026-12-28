@@ -50,7 +50,7 @@ class ReviewSourceImportQuery(BaseModel, Query[SourceImportReviewResult]):
     archive: SecretBytes = Field(repr=False)
 
 
-@query_handler(ReviewSourceImportQuery, external_io=True)
+@query_handler(ReviewSourceImportQuery)
 class ReviewSourceImportHandler:
     def __init__(
         self,

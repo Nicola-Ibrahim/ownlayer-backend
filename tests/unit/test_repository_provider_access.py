@@ -24,6 +24,7 @@ from hub.domain.source_control.connection import SourceControlConnection, Source
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.infra.source_control.repository_access import ActionGitHubRepositoryAccess
 from shared.application.interfaces.unit_of_work import UnitOfWork
+from shared.authorization.credentials import RequestCredentials
 
 
 def _repository(project_id, connector_id, *, connected=True):
@@ -128,7 +129,9 @@ def test_provider_query_runs_after_repository_access_transaction_closes():
             assert repository == "owner/repository"
             return (GitHubBranch(name="main", commit_sha="a" * 40),)
 
-    handler = ListBranchesHandler(ActionGitHubRepositoryAccess(container, object()), GitHub())
+    handler = ListBranchesHandler(
+        ActionGitHubRepositoryAccess(container, RequestCredentials()), GitHub()
+    )
     result = asyncio.run(
         handler.execute(ListBranchesQuery(project_id=project_id, repository_id=repository_id))
     )

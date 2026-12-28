@@ -54,9 +54,11 @@ sequenceDiagram
 ```mermaid
 flowchart TB
     APP["APP: settings, engine, OPA client"] --> REQUEST["REQUEST: HTTP credentials and Facades"]
-    REQUEST --> IDACTION["ACTION: Identity authentication"]
-    REQUEST --> HUBACTION["ACTION: Hub operation"]
-    IDACTION --> DB1[("Session A")]
+    REQUEST --> RESOLVE["IdentityFacade: verify signed principal"]
+    RESOLVE --> HUBACTION["ACTION: Hub session validation, OPA and operation"]
+    RESOLVE -. "legacy token lookup only" .-> IDACTION
+    REQUEST --> IDACTION["ACTION: Identity API operation or legacy lookup"]
+    IDACTION --> DB1
     HUBACTION --> DB2[("Session B")]
     classDef lifetime fill:#172b42,stroke:#60a5fa,color:#f1f5f9
     classDef transaction fill:#17342e,stroke:#4ade80,color:#f1f5f9
@@ -65,9 +67,11 @@ flowchart TB
 ```
 
 Each action scope gets one SQLAlchemy session shared by its repositories, trusted-facts reader, and
-Unit of Work. Hub calls Identity's public authentication contract before opening Hub's action; the
-two actions have independent transactions. Worker and relay operations use separate short database
-transactions.
+Unit of Work. Hub resolves signed token identity through Identity, then validates and refreshes the
+session, checks CSRF and OPA, and executes the protected operation in one Hub ACTION. Legacy tokens
+without a session claim use a short Identity lookup before that ACTION. Identity API operations
+validate and refresh their session in their own ACTION. Worker and relay operations use separate
+short database transactions.
 
 ## Multi-phase credential workflows
 
@@ -103,11 +107,77 @@ membership demotions, session revocation, and password-setup invalidation commit
 
 Authorize and load scoped credentials in a short action; close it before GitHub, SSH, Docker, or
 AWS calls. When provider results change local state, open another action, revalidate permission,
-and persist the result. The existing Hub Facade authorization path revalidates the session and OPA
-decision inside the persistence action, before its protected writes. Access methods group related
-reads and commit related writes through one Unit of Work. Provider effects already started cannot be
-rolled back by a later revocation; existing retry and reconciliation behavior handles operations
-whose local persistence fails. Durable asynchronous operations use the
+and persist the result. The shared Hub protection check validates and refreshes the session and
+evaluates OPA inside that persistence action. Access adapters invoke the check directly and do not
+depend on HubFacade. Related reads share an action, as do related writes. Provider effects already
+started cannot be rolled back by a later revocation; existing retry and reconciliation behavior
+handles operations whose local persistence fails. Durable asynchronous operations use the
 [transactional outbox](asynchronous-processing.md).
+
+```mermaid
+sequenceDiagram
+    participant F as HubFacade
+    participant A as ACTION / UnitOfWork
+    participant M as Mediator
+    participant H as Handler
+    participant X as Access adapter
+    participant P as Provider
+    F->>A: Validate session, refresh, evaluate OPA
+    A-->>F: Commit authorization action
+    F->>M: Execute authorized message without UnitOfWork
+    M->>H: Resolve handler in ACTION scope
+    H->>X: Load trusted provider context
+    X->>A: Read repositories and commit short action
+    H->>P: Make provider request outside transaction
+    opt Provider result changes protected state
+        H->>X: Persist result
+        X->>A: Revalidate session and OPA, then persist
+    end
+    H-->>F: Typed result
+```
+
+Ordinary operations use one authorized ACTION and UnitOfWork. Only registrations marked
+`external_io` use the provider-spanning path above; their handler scope has no UnitOfWork, and
+access adapters open short actions for trusted reads and protected persistence.
+
+## GitHub and hosting execution classification
+
+GitHub reads that the caller needs immediately stay synchronous. Their Hub handlers first load a
+trusted installation/repository snapshot through an access port, which commits its short ACTION,
+then call GitHub and return the typed result. This includes `ListAvailableRepositoriesHandler`,
+`ListBranchesHandler`, `ListPullRequestsHandler`, `GetPullRequestHandler`,
+`ListWorkflowsHandler`, `ListWorkflowRunsHandler`, `GetWorkflowRunHandler`,
+`GetWorkflowLogsHandler`, `ListProviderDeploymentsHandler`, `GetProviderDeploymentHandler`,
+`GetConfigurationPullRequestStatusHandler`, and `ResolveSourceRevisionHandler`. These reads do not
+create operation records or outbox messages.
+
+`CompleteGitHubConnectionHandler`, `VerifyGitHubInstallationHandler`, `ConnectRepositoryHandler`,
+and `ConnectAwsAccountHandler` remain interactive authorization/verification. `RequestPreviewEnvironmentHandler`
+and `AcceptMergedConfigurationHandler` also remain synchronous because each needs a provider result
+before its next domain transition; persistence uses a fresh authorized ACTION.
+Preview acceptance already writes the preview, immutable build request, optional resource request,
+and their outbox messages atomically after the immediate pull-request check.
+
+Source import review is local archive inspection. It verifies the connector, then inspects and
+reads the archive with `asyncio.to_thread()`; it does not call GitHub or schedule a message.
+
+These durable mutation candidates remain synchronous until their lifecycle and HTTP contracts can
+represent an accepted operation and its terminal outcome: `ProposeHostingConfigurationHandler`,
+`ConfigureDeploymentEnvironmentsHandler`, `DisconnectDeliveryHandler`, `PublishSourceImportHandler`,
+and `CreatePrivateRepositoryHandler`.
+
+| Mutation | Missing durable state or API contract |
+| --- | --- |
+| `ProposeHostingConfigurationHandler` | Onboarding records the pull request only after GitHub creates it. There is no publishing state or operation identity, while the current response requires the pull-request number, URL, branch, and head commit. |
+| `ConfigureDeploymentEnvironmentsHandler` | `DELIVERY_CONFIGURING` exists, but reviewer IDs are not persisted and there is no failed outcome. The current result has no pending/failed status. |
+| `DisconnectDeliveryHandler` | `DELIVERY_DISCONNECTING` exists, but no failed outcome is recorded. The current response reports `delivery_connected=false` only after secret deletion succeeds. |
+| `PublishSourceImportHandler` | No source-import operation is persisted, and the uploaded archive exists only in the request. The current `201` response contains the created repository identity. |
+| `CreatePrivateRepositoryHandler` | No pending repository lifecycle exists. The current `201` response contains the provider repository identity. |
+
+Moving these mutations requires a domain-specific pending/failure record and an HTTP `202` result
+with an existing status path or a coordinated status endpoint. The repository has no frontend
+client to update, so those response changes are not enabled here. Preserve the current synchronous
+contracts until that cutover is coordinated; do not enqueue these mutations without durable input
+and user-visible outcome state.
 
 Sources: [API composition](../../src/api/composition.py) · [Hub Facade](../../src/hub/infra/facade.py) · [Identity Facade](../../src/identity/infra/facade.py) · [Unit of Work](../../src/shared/db/unit_of_work.py)

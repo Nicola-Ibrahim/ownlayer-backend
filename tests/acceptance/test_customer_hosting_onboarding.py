@@ -7,8 +7,6 @@ from types import SimpleNamespace
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from worker.application.interfaces.source_preparation import SourcePreparationClaim
-
 from hub.application.delivery.builds.request_build import RequestBuildCommand, RequestBuildHandler
 from hub.application.delivery.deployments.promote_deployment import (
     PromoteDeploymentCommand,
@@ -89,6 +87,7 @@ from worker.application.interfaces.delivery import (
     ExternalBuildObservation,
     ExternalDeploymentObservation,
 )
+from worker.application.interfaces.source_preparation import SourcePreparationClaim
 from worker.application.source_control.process import ProcessSourcePreparationHandler
 
 NOW = datetime.now(UTC)
@@ -378,7 +377,17 @@ class HostingAccessFake:
                 return False
         return await self.onboardings.save(onboarding, expected_revision=expected_revision)
 
-    async def get_delivery_server_contexts(self, *, organization_id, server_ids):
+    async def get_delivery_configuration_context(self, project_id):
+        context = await self.get_configuration_context(project_id)
+        if (
+            context.project is None
+            or context.onboarding is None
+            or context.onboarding.parameters is None
+        ):
+            return context, ()
+        organization_id = context.project.organization_id
+        parameters = context.onboarding.parameters
+        server_ids = (parameters.development_server_id, parameters.production_server_id)
         contexts = {}
         for server_id in sorted(set(server_ids)):
             record = await self.servers.get_for_update(
@@ -400,7 +409,7 @@ class HostingAccessFake:
                 deployment_key_id=key_id,
                 configuration=configuration,
             )
-        return tuple(contexts[server_id] for server_id in server_ids)
+        return context, tuple(contexts[server_id] for server_id in server_ids)
 
 
 class ProjectStore:

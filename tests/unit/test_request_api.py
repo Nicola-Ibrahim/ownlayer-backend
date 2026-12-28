@@ -304,7 +304,7 @@ class FakePlatformQueries:
             if result.is_fail:
                 yield result
                 return
-            yield Result.ok(result.value.model_dump(mode="json"))
+            yield Result.ok(result.value)
 
 
 class ApiOnlyPlatformProvider(Provider):

@@ -126,7 +126,9 @@ class ConfigureDeploymentEnvironmentsHandler:
                 "Customer server credential resolution is not configured",
                 kind="unavailable",
             )
-        context = await self._hosting.get_configuration_context(command.project_id)
+        context, server_contexts = await self._hosting.get_delivery_configuration_context(
+            command.project_id
+        )
         project = context.project
         onboarding = context.onboarding
         if project is None:
@@ -182,10 +184,6 @@ class ConfigureDeploymentEnvironmentsHandler:
         access = await self._repository_access.get_repository_provider_access(
             project_id=project.id,
             repository_id=repository.id,
-        )
-        server_contexts = await self._hosting.get_delivery_server_contexts(
-            organization_id=project.organization_id,
-            server_ids=(parameters.development_server_id, parameters.production_server_id),
         )
         development_context, production_context = server_contexts
         development, development_key = self._verified_server(development_context)

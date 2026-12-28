@@ -111,6 +111,31 @@ def test_identity_authentication_maps_database_outage_to_public_service_error(mo
     assert result.failure.error.__cause__ is failure
 
 
+def test_resolve_principal_verifies_signed_identity_without_session_validation() -> None:
+    user_id, session_id = uuid4(), uuid4()
+
+    class TokenVerifier:
+        def principal(self, token):
+            assert token == "signed-session-token"
+            return user_id, session_id
+
+    class Container:
+        async def get(self, dependency):
+            from identity.application.interfaces.session_tokens import SessionTokenVerifier
+
+            assert dependency is SessionTokenVerifier
+            return TokenVerifier()
+
+        def __call__(self, **_kwargs):
+            raise AssertionError("signed tokens with a session id need no lookup transaction")
+
+    facade = IdentityFacade(Container(), RequestCredentials(), IDENTITY_HANDLERS)
+    result = asyncio.run(facade.resolve_principal("signed-session-token"))
+
+    assert result.is_ok
+    assert result.value == AuthenticatedPrincipal(user_id, session_id)
+
+
 def test_identity_authentication_keeps_invalid_session_as_authentication_failure(
     monkeypatch,
 ) -> None:

@@ -2,10 +2,8 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
-from typing import TypeVar
+from typing import Any, TypeVar
 from uuid import UUID
-
-from pydantic import JsonValue
 
 from shared.mediator import Command, Query
 from shared.result import Result
@@ -23,7 +21,7 @@ class HubFacade(ABC):
     @abstractmethod
     def stream_operation_progress(
         self, project_id: UUID, operation_id: UUID
-    ) -> AsyncGenerator[Result[dict[str, JsonValue]], None]: ...
+    ) -> AsyncGenerator[Result[Any], None]: ...
 
 
 class GitHubWebhookProcessor(ABC):

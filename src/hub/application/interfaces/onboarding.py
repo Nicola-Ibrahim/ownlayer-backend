@@ -60,6 +60,10 @@ class HostingAccess(Protocol):
 
     async def get_configuration_context(self, project_id: UUID) -> HostingConfigurationContext: ...
 
+    async def get_delivery_configuration_context(
+        self, project_id: UUID
+    ) -> tuple[HostingConfigurationContext, tuple[DeliveryServerContext | None, ...]]: ...
+
     async def save_onboarding(
         self,
         onboarding: ProjectOnboarding,
@@ -70,10 +74,6 @@ class HostingAccess(Protocol):
         expected_project: Project | None = None,
         expected_service_configuration_revision: tuple[UUID, int] | None = None,
     ) -> bool: ...
-
-    async def get_delivery_server_contexts(
-        self, *, organization_id: UUID, server_ids: tuple[UUID, ...]
-    ) -> tuple[DeliveryServerContext | None, ...]: ...
 
 
 @dataclass(frozen=True, slots=True)

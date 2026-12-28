@@ -1,11 +1,16 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from dishka import Scope
 
+from hub.application.interfaces.infrastructure import (
+    CustomerVpsRepository,
+    ServerConfigurationRepository,
+)
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
@@ -58,10 +63,11 @@ class _SessionAuthority:
         self.revoked = False
         self.calls = 0
 
-    async def validate(self, *_args, **_kwargs):
+    async def authenticate(self, principal, *_args, **_kwargs):
         self.calls += 1
         if self.revoked:
             raise IdentityAuthenticationRejected()
+        return principal
 
 
 class _Authorizer:
@@ -72,19 +78,6 @@ class _Authorizer:
     async def evaluate(self, _request: AuthorizationRequest) -> AuthorizationDecision:
         self.calls += 1
         return AuthorizationDecision(self.allowed, reason=None if self.allowed else "denied")
-
-
-class _Facade:
-    def __init__(self, credentials: RequestCredentials) -> None:
-        self.credentials = credentials
-
-    async def _reauthorize_persistence(self, action, operation, principal):
-        return await authorize_protected_operation(
-            action,
-            operation,
-            principal=principal,
-            credentials=self.credentials,
-        )
 
 
 class _Container:
@@ -158,7 +151,7 @@ def _credentials() -> RequestCredentials:
 
 def test_opa_revocation_during_provider_call_blocks_the_final_repository_write():
     container = _Container()
-    access = ActionGitHubRepositoryAccess(container, _Facade(_credentials()))
+    access = ActionGitHubRepositoryAccess(container, _credentials())
     principal = AuthenticatedPrincipal(uuid4(), uuid4())
     command = ConnectRepositoryCommand(
         project_id=uuid4(), connector_id=uuid4(), provider_repository_id="123"
@@ -201,7 +194,7 @@ def test_opa_revocation_during_provider_call_blocks_the_final_repository_write()
 def test_revoked_session_blocks_persistence_before_repository_access():
     container = _Container()
     container.authority.revoked = True
-    access = ActionGitHubRepositoryAccess(container, _Facade(_credentials()))
+    access = ActionGitHubRepositoryAccess(container, _credentials())
     principal = AuthenticatedPrincipal(uuid4(), uuid4())
     command = ConnectRepositoryCommand(
         project_id=uuid4(), connector_id=uuid4(), provider_repository_id="123"
@@ -270,7 +263,7 @@ def test_authorization_attempt_connection_and_completion_share_one_transaction()
     container = _Container()
     container.attempts = AttemptStore(attempt)
     container.connections = ConnectionStore(container)
-    access = ActionGitHubAuthorizationAccess(container, _Facade(_credentials()))
+    access = ActionGitHubAuthorizationAccess(container, _credentials())
 
     async def persist_then_fail() -> None:
         await access.persist_authorized_connection(
@@ -350,9 +343,7 @@ def test_hosting_configuration_reads_share_one_action_transaction():
     )
 
     context = asyncio.run(
-        ActionHostingAccess(container, _Facade(RequestCredentials())).get_configuration_context(
-            project_id
-        )
+        ActionHostingAccess(container, RequestCredentials()).get_configuration_context(project_id)
     )
 
     assert context.project is project
@@ -360,4 +351,53 @@ def test_hosting_configuration_reads_share_one_action_transaction():
     assert context.service is service
     assert context.repository is repository
     assert context.source_preparation is preparation
+    assert container.commits == 1
+
+
+def test_delivery_configuration_context_groups_related_reads_in_one_action():
+    project_id, organization_id = uuid4(), uuid4()
+    server_ids = (uuid4(), uuid4())
+    project = SimpleNamespace(organization_id=organization_id)
+    onboarding = SimpleNamespace(
+        parameters=SimpleNamespace(
+            development_server_id=server_ids[0],
+            production_server_id=server_ids[1],
+            service_id=uuid4(),
+        ),
+        source_preparation_id=None,
+    )
+    projects, onboardings, services = AsyncMock(), AsyncMock(), AsyncMock()
+    projects.get.return_value = project
+    onboardings.get.return_value = onboarding
+    services.get.return_value = None
+    servers, configurations = AsyncMock(), AsyncMock()
+    servers.get_for_update.side_effect = lambda *, organization_id, server_id: (
+        SimpleNamespace(id=server_id),
+        None,
+        None,
+    )
+    servers.get_deployment_credential.return_value = (b"ciphertext", "key-id")
+    configurations.get_latest.return_value = object()
+    container = _Container()
+    container.dependencies.update(
+        {
+            ProjectRepository: projects,
+            ProjectOnboardingRepository: onboardings,
+            ServiceRepository: services,
+            CustomerVpsRepository: servers,
+            ServerConfigurationRepository: configurations,
+        }
+    )
+
+    context, delivery_servers = asyncio.run(
+        ActionHostingAccess(container, RequestCredentials()).get_delivery_configuration_context(
+            project_id
+        )
+    )
+
+    assert context.project is project
+    assert context.onboarding is onboarding
+    assert tuple(item.server.id for item in delivery_servers if item is not None) == server_ids
+    assert servers.get_for_update.await_count == 2
+    assert configurations.get_latest.await_count == 2
     assert container.commits == 1

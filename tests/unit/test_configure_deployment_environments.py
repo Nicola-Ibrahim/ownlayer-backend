@@ -214,7 +214,21 @@ def _fixture():
             for server_id in server_ids
         )
 
-    hosting.get_delivery_server_contexts.side_effect = get_server_contexts
+    async def get_delivery_context(project_id: UUID):
+        context = await get_context(project_id)
+        if (
+            context.project is None
+            or context.onboarding is None
+            or context.onboarding.parameters is None
+        ):
+            return context, ()
+        parameters = context.onboarding.parameters
+        return context, await get_server_contexts(
+            organization_id=context.project.organization_id,
+            server_ids=(parameters.development_server_id, parameters.production_server_id),
+        )
+
+    hosting.get_delivery_configuration_context.side_effect = get_delivery_context
     cipher = Mock()
     cipher.decrypt.return_value = SshPrivateKey(PRIVATE_KEY)
     github = AsyncMock()
@@ -301,7 +315,7 @@ def test_production_protection_is_configured_before_development_credentials():
 
 
 def test_delivery_configuration_persistence_is_idempotent_after_provider_retry():
-    handler, command, github, _, _ = _fixture()
+    handler, command, github, _, servers = _fixture()
     accepted = asyncio.run(
         handler._hosting.get_configuration_context(command.project_id)
     ).onboarding
@@ -326,6 +340,23 @@ def test_delivery_configuration_persistence_is_idempotent_after_provider_retry()
 
     handler._hosting.get_configuration_context.side_effect = get_current
     handler._hosting.save_onboarding.side_effect = save
+
+    async def get_delivery_context(project_id):
+        context = await get_current(project_id)
+        return context, tuple(
+            SimpleNamespace(
+                server=server,
+                deployment_credential=b"deployment-ciphertext",
+                deployment_key_id="deploy-key",
+                configuration=SimpleNamespace(
+                    status=ServerConfigurationStatus.SUCCEEDED,
+                    deployment_public_key="ssh-ed25519 YWJj deployment",
+                ),
+            )
+            for server in servers
+        )
+
+    handler._hosting.get_delivery_configuration_context.side_effect = get_delivery_context
 
     result = asyncio.run(handler.execute(command))
 
@@ -408,6 +439,11 @@ def test_deployment_environment_configuration_requires_accepted_customer_configu
         repository=previous_context.repository,
         source_preparation=None,
     )
+    handler._hosting.get_delivery_configuration_context.return_value = (
+        handler._hosting.get_configuration_context.return_value,
+        (),
+    )
+    handler._hosting.get_delivery_configuration_context.side_effect = None
 
     with pytest.raises(HubApplicationError, match="Merge and approve"):
         asyncio.run(handler.execute(command))

@@ -17,9 +17,16 @@ from hub.application.source_control.source.publish_source_import import (
     PublishSourceImportCommand,
     PublishSourceImportHandler,
 )
+from hub.application.source_control.source.review_source_import import ReviewSourceImportHandler
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from identity.contracts import AuthenticatedPrincipal
+from shared.mediator.decorators import HANDLER_METADATA
+
+
+def test_source_import_review_is_not_classified_as_external_io() -> None:
+    metadata = getattr(ReviewSourceImportHandler, HANDLER_METADATA)
+    assert not metadata.external_io
 
 
 def archive_bytes(files: dict[str, bytes]) -> bytes:

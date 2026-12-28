@@ -33,7 +33,7 @@ async def authorize_protected_operation(
 
     authority = await action.get(IdentitySessionAuthority)
     try:
-        await authority.validate(
+        await authority.authenticate(
             principal,
             session.session_token,
             csrf_required=session.csrf_required,

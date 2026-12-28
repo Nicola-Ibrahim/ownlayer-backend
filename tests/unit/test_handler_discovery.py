@@ -9,7 +9,7 @@ import pytest
 from hub import application as hub_application
 from identity import application as identity_application
 from identity.application.authentication.login import LoginCommand, LoginHandler
-from shared.mediator import HandlerDiscovery, RegistrationError
+from shared.mediator import Command, HandlerDiscovery, RegistrationError, query_handler
 
 
 def test_context_discovery_builds_independent_read_only_registries() -> None:
@@ -69,33 +69,12 @@ class Invalid:
         (
             "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
             """
-from shared.mediator import query_handler
-@query_handler(SaveCommand)
-class Invalid:
-    async def execute(self, command: SaveCommand) -> SaveResult:
-        return SaveResult(value="bad")
-""",
-            "invalid message type",
-        ),
-        (
-            "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
-            """
 from shared.mediator import command_handler
 @command_handler(SaveCommand)
 class Invalid:
     async def execute(self, query: object) -> SaveResult: return SaveResult(value="bad")
 """,
             "must accept SaveCommand",
-        ),
-        (
-            "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
-            """
-from shared.mediator import command_handler
-@command_handler(SaveCommand)
-class Invalid:
-    async def execute(self, command: SaveCommand) -> str: return "plain value"
-""",
-            "must return a Pydantic model",
         ),
     ],
 )
@@ -124,3 +103,41 @@ def test_discovery_rejects_missing_duplicate_and_invalid_handlers(
         for module_name in tuple(sys.modules):
             if module_name == package_name or module_name.startswith(package_name + "."):
                 del sys.modules[module_name]
+
+
+def test_query_decorator_rejects_command_types_without_storing_kind_metadata() -> None:
+    class SaveCommand(Command[str]):
+        pass
+
+    with pytest.raises(RegistrationError, match="requires a query message type"):
+        query_handler(SaveCommand)
+
+
+def test_discovery_accepts_typed_non_pydantic_handler_result(tmp_path) -> None:
+    package_name = f"handler_discovery_{uuid4().hex}"
+    package = tmp_path / package_name
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "messages.py").write_text(
+        "from shared.mediator import AuthorizationMetadata, Command\n"
+        "class SaveCommand(Command[str]):\n"
+        "    authorization = AuthorizationMetadata(action='save')\n"
+    )
+    (package / "handlers.py").write_text(
+        "from .messages import SaveCommand\n"
+        "from shared.mediator import command_handler\n"
+        "@command_handler(SaveCommand)\n"
+        "class SaveHandler:\n"
+        "    async def execute(self, command: SaveCommand) -> str: return 'saved'\n"
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        application = importlib.import_module(package_name)
+        registry = HandlerDiscovery.discover(application)
+    finally:
+        sys.path.remove(str(tmp_path))
+        for module_name in tuple(sys.modules):
+            if module_name == package_name or module_name.startswith(package_name + "."):
+                del sys.modules[module_name]
+
+    assert len(registry.handlers) == 1

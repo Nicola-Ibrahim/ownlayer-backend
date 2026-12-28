@@ -82,20 +82,14 @@ class IdentitySessionAuthority(ABC):
         operation: Command[Any] | Query[Any],
     ) -> AuthorizationRequest: ...
 
-    @abstractmethod
-    async def validate(
-        self,
-        principal: AuthenticatedPrincipal,
-        session_token: str,
-        *,
-        csrf_token: str | None,
-        csrf_required: bool,
-        lock_for_mutation: bool,
-    ) -> None: ...
-
 
 class IdentityFacade(ABC):
     """Public cross-context contract for browser authentication and Identity use cases."""
+
+    @abstractmethod
+    async def resolve_principal(self, session_token: str) -> Result[AuthenticatedPrincipal]:
+        """Resolve signed identity; callers validate active session in their protected action."""
+        ...
 
     @abstractmethod
     async def authenticate(

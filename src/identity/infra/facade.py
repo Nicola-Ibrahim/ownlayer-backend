@@ -66,6 +66,17 @@ class IdentityFacade(IdentityFacadeContract):
         self._credentials = credentials
         self._registry = registry
 
+    async def resolve_principal(self, session_token: str) -> Result[AuthenticatedPrincipal]:
+        """Resolve token claims without opening a session-validation transaction."""
+        try:
+            return Result.ok(await self._resolve_principal(session_token))
+        except DatabaseUnavailable as error:
+            unavailable = IdentityServiceUnavailable()
+            unavailable.__cause__ = error
+            return Result.fail(unavailable)
+        except _EXPECTED_ERRORS as error:
+            return Result.fail(error)
+
     async def authenticate(
         self,
         session_token: str,

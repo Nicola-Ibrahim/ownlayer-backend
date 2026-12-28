@@ -132,6 +132,7 @@ sequenceDiagram
 SSE reports current status; it is not the task broker and does not persist event history. Refresh
 the status URL after reconnecting because intermediate snapshots can be missed. Resource operations
 use PostgreSQL notifications with polling fallback; other streams poll their scoped read models.
-GitHub workflow status and logs use their provider-specific queries.
+GitHub workflow status and logs use their provider-specific queries. Facades yield typed progress
+results; the FastAPI route performs JSON serialization at the HTTP presentation boundary.
 
 Sources: [outbox model](../../src/shared/outbox/model.py) · [outbox relay](../../src/shared/outbox/relay.py) · [worker task modules](../../src/worker/tasks/)

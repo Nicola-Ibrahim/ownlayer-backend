@@ -43,8 +43,8 @@ class _Identity:
         self.result = result
         self.credentials = []
 
-    async def authenticate(self, session_token, **kwargs):
-        self.credentials.append((session_token, kwargs))
+    async def resolve_principal(self, session_token):
+        self.credentials.append(session_token)
         return self.result
 
 
@@ -83,9 +83,10 @@ class _Container:
             container = self
 
             class SessionAuthority:
-                async def validate(self, *_args, **_kwargs):
+                async def authenticate(self, principal, *_args, **_kwargs):
                     assert container.action_open and container.in_transaction
                     container.session_validations += 1
+                    return principal
 
             return SessionAuthority()
         if dependency is UnitOfWork:
@@ -195,7 +196,7 @@ def test_hub_stops_when_identity_rejects_browser_session():
     result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
     assert result.is_fail
     assert isinstance(result.failure.error, AuthenticationRequired)
-    assert identity.credentials[0][0] == "browser-jwt"
+    assert identity.credentials[0] == "browser-jwt"
     assert calls == []
     assert not container.entered
 
