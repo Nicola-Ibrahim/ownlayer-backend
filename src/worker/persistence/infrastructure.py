@@ -1,9 +1,9 @@
 """Short transaction adapters for customer infrastructure execution."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.application.messages import HubMessage
@@ -246,9 +246,7 @@ class SQLAlchemyTerraformExecution(TerraformExecution):
 
     async def current_time(self) -> datetime:
         async with self._sessions() as session:
-            value = await session.scalar(select(func.clock_timestamp()))
-            assert isinstance(value, datetime)
-            return value.astimezone(UTC)
+            return await database_now(session, clock="wall")
 
     async def load(self, run_id: UUID) -> TerraformExecutionCandidate | None:
         async with self._sessions() as session, session.begin():

@@ -119,20 +119,21 @@ class SQLAlchemyServiceRepository(ServiceRepository):
         if service.configuration_revision != expected_revision + 1:
             return False
         try:
-            result = await self._session.execute(
-                update(ServiceRow)
-                .where(
-                    ServiceRow.id == service.id,
-                    ServiceRow.project_id == service.project_id,
-                    ServiceRow.configuration_revision == expected_revision,
+            async with self._session.begin_nested():
+                result = await self._session.execute(
+                    update(ServiceRow)
+                    .where(
+                        ServiceRow.id == service.id,
+                        ServiceRow.project_id == service.project_id,
+                        ServiceRow.configuration_revision == expected_revision,
+                    )
+                    .values(
+                        repository_id=service.source_repository_id,
+                        service_name=service.specification.service_name,
+                        configuration_revision=service.configuration_revision,
+                        specification=specification_to_data(service.specification),
+                    )
                 )
-                .values(
-                    repository_id=service.source_repository_id,
-                    service_name=service.specification.service_name,
-                    configuration_revision=service.configuration_revision,
-                    specification=specification_to_data(service.specification),
-                )
-            )
         except IntegrityError as error:
             diagnostic = getattr(error.orig, "diag", None)
             if getattr(diagnostic, "constraint_name", None) == "uq_service_project_name":

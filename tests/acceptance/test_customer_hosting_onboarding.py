@@ -892,9 +892,11 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
                 scenario.servers[server_id], deployment_public_key=operation.deployment_public_key
             )
             claim = uuid4()
-            running = operation.claim(token=claim, now=NOW, duration=timedelta(minutes=30))
+            running = operation.claim(
+                token=claim, now=operation.created_at, duration=timedelta(minutes=30)
+            )
             scenario.server_configurations[server_id] = running.succeed(
-                token=claim, now=NOW + timedelta(seconds=1)
+                token=claim, now=operation.created_at + timedelta(seconds=1)
             )
         assert scenario.configured_servers == [
             scenario.development_server_id,

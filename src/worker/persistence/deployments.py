@@ -21,7 +21,6 @@ from hub.infra.persistence.delivery.build_models import BuildRow
 from hub.infra.persistence.delivery.deployment_models import (
     DeploymentExecutionLogRow,
     DeploymentRow,
-    EnvironmentInstanceDeploymentRow,
 )
 from hub.infra.persistence.delivery.mapping import (
     deployment_from_row,
@@ -30,7 +29,10 @@ from hub.infra.persistence.delivery.mapping import (
 from hub.infra.persistence.environments.mapping import (
     apply_environment_instance_state,
 )
-from hub.infra.persistence.environments.models import EnvironmentInstanceRow
+from hub.infra.persistence.environments.models import (
+    EnvironmentInstanceDeploymentRow,
+    EnvironmentInstanceRow,
+)
 from hub.infra.persistence.environments.repository import reconstruct_environment_instance
 from hub.infra.persistence.onboarding.mapping import onboarding_from_row
 from hub.infra.persistence.onboarding.models import ProjectOnboardingRow

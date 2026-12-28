@@ -2,7 +2,7 @@
 
 from urllib.parse import quote
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -10,9 +10,10 @@ from hub.application.interfaces.provisioning import ResourceCredentialCipher
 from hub.domain.delivery.deployment import Deployment
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.domain.errors import ResourceNotReady
-from hub.infra.persistence.delivery.deployment_models import EnvironmentInstanceDeploymentRow
+from hub.infra.persistence.database_time import database_now
 from hub.infra.persistence.environments.mapping import environment_instance_from_rows
 from hub.infra.persistence.environments.models import (
+    EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
@@ -79,11 +80,7 @@ class SQLAlchemyDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentR
         database_networks: list[DeploymentDatabaseNetwork] = []
         try:
             async with self._sessions() as session, session.begin():
-                now = await session.scalar(select(func.clock_timestamp()))
-                if now is None:
-                    raise DeploymentProviderFailure(
-                        "deployment_dependency_unavailable", retryable=True
-                    )
+                now = await database_now(session, clock="wall")
                 environment_row = await session.scalar(
                     select(EnvironmentInstanceRow).where(
                         EnvironmentInstanceRow.project_id == deployment.project_id,

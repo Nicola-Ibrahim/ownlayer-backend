@@ -10,13 +10,13 @@ from hub.application.environments.queries import EnvironmentInstanceResult
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.infra.persistence.database_time import database_now
-from hub.infra.persistence.delivery.deployment_models import EnvironmentInstanceDeploymentRow
 from hub.infra.persistence.environments.mapping import (
     environment_instance_associations,
     environment_instance_from_rows,
     environment_instance_row_from_state,
 )
 from hub.infra.persistence.environments.models import (
+    EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )

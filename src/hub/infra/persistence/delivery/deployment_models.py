@@ -210,5 +210,3 @@ class DeploymentExecutionLogRow(Base):
     )
     generation: Mapped[int] = mapped_column(Integer)
     content: Mapped[str] = mapped_column(Text)
-
-
