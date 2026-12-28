@@ -1,5 +1,6 @@
 """Hub's authenticated, authorized command and query boundary."""
 
+import asyncio
 from collections.abc import AsyncGenerator, Mapping
 from typing import Any, TypeVar
 from uuid import UUID
@@ -34,6 +35,7 @@ from shared.mediator import Command, HandlerRegistry, Mediator, Query, Unsupport
 from shared.result import Result
 
 ResultT = TypeVar("ResultT")
+_HUB_OPERATION_TIMEOUT_SECONDS = 60
 _EXPECTED_ERRORS = (
     HubApplicationError,
     DomainError,
@@ -98,6 +100,27 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
         operation: Command[ResultT] | Query[ResultT],
         *,
         trusted_internal: bool = False,
+    ) -> Result[ResultT]:
+        try:
+            async with asyncio.timeout(_HUB_OPERATION_TIMEOUT_SECONDS):
+                return await self._execute_operation(
+                    operation,
+                    trusted_internal=trusted_internal,
+                )
+        except TimeoutError as error:
+            timeout_error = HubApplicationError(
+                "operation_timed_out",
+                "The operation exceeded its total execution time limit",
+                kind="unavailable",
+            )
+            timeout_error.__cause__ = error
+            return Result.fail(timeout_error)
+
+    async def _execute_operation(
+        self,
+        operation: Command[ResultT] | Query[ResultT],
+        *,
+        trusted_internal: bool,
     ) -> Result[ResultT]:
         try:
             registration = self._registry.registration_for(operation)

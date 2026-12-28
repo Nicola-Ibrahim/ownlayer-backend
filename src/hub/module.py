@@ -16,11 +16,9 @@ from hub.application.interfaces.delivery import (
 from hub.application.interfaces.environments import (
     EnvironmentInstanceReader,
     EnvironmentInstanceRepository,
-    PreviewEnvironmentAcceptanceAccess,
 )
 from hub.application.interfaces.infrastructure import (
     AwsConnectionVerifier,
-    AwsCustomerConnectionAccess,
     AwsCustomerConnectionRepository,
     CustomerVpsRepository,
     ServerConfigurationRepository,
@@ -32,7 +30,6 @@ from hub.application.interfaces.infrastructure import (
     VpsVerificationProvider,
 )
 from hub.application.interfaces.onboarding import (
-    HostingAccess,
     HostingConfigurationRenderer,
     ProjectOnboardingRepository,
 )
@@ -51,15 +48,16 @@ from hub.application.interfaces.source_control import (
     GitHubCustomerWorkflowProvider,
     GitHubDeploymentEnvironmentProvider,
     GitHubDeploymentReader,
-    GitHubRepositoryAccess,
     GitHubRepositoryProvider,
     GitHubRepositoryReader,
     GitHubSourceProvider,
     GitHubWorkflowExecutor,
     GitHubWorkflowReader,
+    PrivateRepositoryCreationRepository,
     SourceArchiveInspector,
     SourceControlConnectionRepository,
     SourceControlQueries,
+    SourceImportRepository,
 )
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.organizations.list_my_organization_invitations import (
@@ -79,18 +77,13 @@ from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.build import BuildRetryPolicy
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
 from hub.infra.facade import HubFacade
-from hub.infra.hosting.access import ActionHostingAccess
 from hub.infra.hosting.renderer import FastApiVpsHostingConfigurationRenderer
 from hub.infra.infrastructure.aws_connection import AwsCustomerAccountVerifier
-from hub.infra.infrastructure.aws_connection_access import ActionAwsCustomerConnectionAccess
 from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
 from hub.infra.operation_progress import CurrentOperationProgressReader
 from hub.infra.persistence.authorization_facts import (
     AuthorizationFactsReader,
     SQLAlchemyAuthorizationFactsReader,
-)
-from hub.infra.persistence.execution.preview_environment_acceptance import (
-    ActionPreviewEnvironmentAcceptance,
 )
 from hub.infra.persistence.outbox import (
     SQLAlchemyTransactionalOutbox,
@@ -101,6 +94,10 @@ from hub.infra.persistence.repositories.connected_repository import (
 )
 from hub.infra.persistence.repositories.deployments import SQLAlchemyDeploymentRepository
 from hub.infra.persistence.repositories.environments import SQLAlchemyEnvironmentInstanceRepository
+from hub.infra.persistence.repositories.external_source_operations import (
+    SQLAlchemyPrivateRepositoryCreationRepository,
+    SQLAlchemySourceImportRepository,
+)
 from hub.infra.persistence.repositories.infrastructure.aws_connection import (
     SQLAlchemyAwsCustomerConnectionRepository,
 )
@@ -140,7 +137,6 @@ from hub.infra.source_control.github.configuration import GitHubConfiguration
 from hub.infra.source_control.github.delivery import GitHubDelivery
 from hub.infra.source_control.github.repositories import GitHubRepositories
 from hub.infra.source_control.github.source import GitHubSource
-from hub.infra.source_control.repository_access import ActionGitHubRepositoryAccess
 from hub.integrations.github.client import GitHubClient
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.credentials import RequestCredentials
@@ -174,29 +170,9 @@ class HubModule(Provider):
         scope=Scope.REQUEST,
     )
 
-    github_repository_access = provide(
-        ActionGitHubRepositoryAccess,
-        provides=GitHubRepositoryAccess,
-        scope=Scope.REQUEST,
-    )
     github_authorization_access = provide(
         ActionGitHubAuthorizationAccess,
         provides=GitHubAuthorizationAccess,
-        scope=Scope.REQUEST,
-    )
-    aws_customer_connection_access = provide(
-        ActionAwsCustomerConnectionAccess,
-        provides=AwsCustomerConnectionAccess,
-        scope=Scope.REQUEST,
-    )
-    preview_environment_acceptance_access = provide(
-        ActionPreviewEnvironmentAcceptance,
-        provides=PreviewEnvironmentAcceptanceAccess,
-        scope=Scope.REQUEST,
-    )
-    hosting_access = provide(
-        ActionHostingAccess,
-        provides=HostingAccess,
         scope=Scope.REQUEST,
     )
 
@@ -333,6 +309,16 @@ class HubModule(Provider):
     connected_repository_repository = provide(
         SQLAlchemyConnectedRepositoryRepository,
         provides=ConnectedRepositoryRepository,
+        scope=Scope.ACTION,
+    )
+    private_repository_creation_repository = provide(
+        SQLAlchemyPrivateRepositoryCreationRepository,
+        provides=PrivateRepositoryCreationRepository,
+        scope=Scope.ACTION,
+    )
+    source_import_repository = provide(
+        SQLAlchemySourceImportRepository,
+        provides=SourceImportRepository,
         scope=Scope.ACTION,
     )
     github_authorization_attempt_repository = provide(

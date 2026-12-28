@@ -11,8 +11,8 @@ from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.source_control.repository import RepositorySlug
 from hub.domain.source_control.source_preparation import SourcePreparation
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
-from worker.application.interfaces.source_preparation import SourcePreparationClaim
-from worker.application.source_control.process import ProcessSourcePreparationHandler
+from worker.jobs.source_control.contracts import SourcePreparationClaim
+from worker.jobs.source_control.prepare_source import PrepareSourceJob
 
 NOW = datetime.now(UTC)
 
@@ -46,14 +46,14 @@ def _scenario(archive_revision: str):
     github.get_source_archive.return_value = GitHubSourceArchive(
         SourceRevision(archive_revision), _archive()
     )
-    worker = ProcessSourcePreparationHandler(queue, github, ZipSourceArchiveInspector())
+    worker = PrepareSourceJob(queue, github, ZipSourceArchiveInspector())
     return worker, queue, github, claim
 
 
 def test_source_preparation_worker_persists_inspection_for_resolved_commit():
     worker, queue, github, claim = _scenario("a" * 40)
 
-    result = asyncio.run(worker.process(preparation_id=claim.preparation.id, generation=1))
+    result = asyncio.run(worker.execute(preparation_id=claim.preparation.id, generation=1))
 
     assert result is True
     queue.persist_transition.assert_awaited_once()
@@ -66,7 +66,7 @@ def test_source_preparation_worker_persists_inspection_for_resolved_commit():
 def test_source_preparation_worker_rejects_archive_for_a_different_commit():
     worker, queue, _github, claim = _scenario("b" * 40)
 
-    result = asyncio.run(worker.process(preparation_id=claim.preparation.id, generation=1))
+    result = asyncio.run(worker.execute(preparation_id=claim.preparation.id, generation=1))
 
     assert result is True
     queue.persist_transition.assert_awaited_once()

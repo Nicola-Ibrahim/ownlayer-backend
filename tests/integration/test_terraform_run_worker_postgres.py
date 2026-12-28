@@ -35,9 +35,9 @@ from hub.infra.persistence.repositories.infrastructure.terraform import (
     SQLAlchemyTerraformStackRepository,
 )
 from identity.infra.persistence.models.user import UserRow
-from worker.application.interfaces.infrastructure import TerraformPlanArtifact
-from worker.application.provisioning.process_terraform import ProcessTerraformRunHandler
-from worker.providers.persistence.infrastructure import SQLAlchemyTerraformExecution
+from worker.jobs.terraform.contracts import TerraformPlanArtifact
+from worker.jobs.terraform.execute import ExecuteTerraformJob
+from worker.persistence.infrastructure import SQLAlchemyTerraformExecution
 
 pytestmark = pytest.mark.postgres
 
@@ -98,7 +98,7 @@ def test_terraform_plan_and_approved_apply_are_persisted_around_external_executi
             assert checked_out() == 0
             return {"vpc_id": "vpc-12345678", "database_secret_arn": "arn:aws:secretsmanager"}
 
-    processor = ProcessTerraformRunHandler(
+    processor = ExecuteTerraformJob(
         SQLAlchemyTerraformExecution(sessions),
         FakeTerraformExecutor(),
     )

@@ -6,9 +6,14 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.source_control import (
+    ConnectedRepositoryRepository,
     GitHubRepository,
-    GitHubRepositoryAccess,
     GitHubRepositoryProvider,
+    SourceControlConnectionRepository,
+)
+from hub.application.source_control.connections.connection_access import (
+    get_github_authorizing_user,
+    get_github_connection_access,
 )
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
@@ -43,27 +48,33 @@ class ListAvailableRepositoriesQuery(BaseModel, Query[ListAvailableRepositoriesR
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@query_handler(ListAvailableRepositoriesQuery, external_io=True)
+@query_handler(ListAvailableRepositoriesQuery)
 class ListAvailableRepositoriesHandler:
     def __init__(
         self,
-        access: GitHubRepositoryAccess,
+        connections: SourceControlConnectionRepository,
+        repositories: ConnectedRepositoryRepository,
         github_repositories: GitHubRepositoryProvider,
     ) -> None:
-        self.access = access
+        self.connections = connections
+        self.repositories = repositories
         self.github_repositories = github_repositories
 
     async def execute(
         self, query: ListAvailableRepositoriesQuery
     ) -> ListAvailableRepositoriesResult:
-        access = await self.access.get_available_repositories_access(
+        connection, installation = await get_github_connection_access(
+            self.connections, project_id=query.project_id, connector_id=query.connector_id
+        )
+        github_user_id, github_user_login = get_github_authorizing_user(connection)
+        connected_ids = await self.repositories.connected_provider_repository_ids(
             project_id=query.project_id, connector_id=query.connector_id
         )
         page = await self.github_repositories.list_available_repositories(
-            access.installation,
-            github_user_id=access.github_user_id,
-            github_user_login=access.github_user_login,
-            connected_provider_repository_ids=access.connected_provider_repository_ids,
+            installation,
+            github_user_id=github_user_id,
+            github_user_login=github_user_login,
+            connected_provider_repository_ids=connected_ids,
             offset=query.offset,
             limit=query.limit,
         )

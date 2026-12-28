@@ -179,7 +179,7 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         )
         onboarding_status_path = "/api/v1/projects/{project_id}/onboarding/configuration"
         assert spec["paths"][onboarding_status_path]["get"]["responses"]["200"]
-        assert spec["paths"][onboarding_status_path]["post"]["responses"]["200"]
+        assert spec["paths"][onboarding_status_path]["post"]["responses"]["202"]
         assert spec["paths"]["/api/v1/projects/{project_id}/onboarding/configuration/accept"][
             "post"
         ]["responses"]["200"]
@@ -196,13 +196,12 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
             "/api/v1/projects/{project_id}/connectors/{connector_id}/source-import/publish"
         )
         publish_operation = spec["paths"][publish_path]["post"]
-        assert publish_operation["responses"]["201"]
+        assert publish_operation["responses"]["202"]
         assert publish_operation["requestBody"]["content"]["application/zip"]["schema"] == {
             "type": "string",
             "format": "binary",
         }
         assert {parameter["name"] for parameter in publish_operation["parameters"]} >= {
-            "import_id",
             "archive_sha256",
             "repository_name",
             "exclude_path",
@@ -210,7 +209,7 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         }
         assert spec["paths"]["/api/v1/projects/{project_id}/repositories/create-private"]["post"][
             "responses"
-        ]["201"]
+        ]["202"]
         assert spec["paths"]["/api/v1/projects/{project_id}/hosting-blueprints"]["get"][
             "responses"
         ]["200"]
@@ -219,7 +218,7 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
             "responses"
         ]["200"]
         disconnect_delivery_path = "/api/v1/projects/{project_id}/onboarding/delivery"
-        assert spec["paths"][disconnect_delivery_path]["delete"]["responses"]["200"]
+        assert spec["paths"][disconnect_delivery_path]["delete"]["responses"]["202"]
         service_schema = spec["components"]["schemas"]["ServiceResult"]["properties"]
         assert "active_releases" in service_schema
         assert spec["paths"]["/api/v1/projects/{project_id}/builds/{build_id}/events"]["get"][

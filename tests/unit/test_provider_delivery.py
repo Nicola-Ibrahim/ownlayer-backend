@@ -102,6 +102,31 @@ class IntegrationStoreFake:
         )
 
 
+def test_github_request_has_a_total_timeout_for_token_and_provider_request(monkeypatch):
+    client = GitHubClient()
+    requested_timeouts = []
+    real_timeout = asyncio.timeout
+
+    def short_timeout(seconds):
+        requested_timeouts.append(seconds)
+        return real_timeout(0.01)
+
+    async def stalled_authentication(_credential):
+        await asyncio.sleep(0.02)
+        raise AssertionError("authentication should be cancelled by the total timeout")
+
+    monkeypatch.setattr("hub.integrations.github.client.asyncio.timeout", short_timeout)
+    monkeypatch.setattr(client, "authenticated_client", stalled_authentication)
+
+    with pytest.raises(HubApplicationError) as error:
+        asyncio.run(
+            client.request(GitHubInstallation(installation_id=456), "GET", "/repos/example")
+        )
+
+    assert error.value.code == "provider_unavailable"
+    assert requested_timeouts == [25]
+
+
 def test_github_app_installation_exchange_signs_jwt_and_caches_short_lived_token(monkeypatch):
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = private_key.private_bytes(
@@ -309,12 +334,14 @@ def test_github_private_repository_creation_requests_private_authenticated_user_
     client = GitHubClient("https://api.github.test", app_id="123", app_private_key=pem)
     authorization = GitHubAuthorization(client)
     repository_provider = GitHubRepositories(client, authorization)
+    operation_id = uuid4()
     repository = asyncio.run(
         repository_provider.create_private_repository(
             GitHubInstallation(installation_id=456),
             "customer",
             "api",
             "API service",
+            operation_id=operation_id,
         )
     )
 
@@ -326,7 +353,7 @@ def test_github_private_repository_creation_requests_private_authenticated_user_
     assert json.loads(creation.read()) == {
         "name": "api",
         "private": True,
-        "description": "API service",
+        "description": f"API service [developers-hub-create:{operation_id.hex}]",
     }
     assert creation.headers["Authorization"] == "Bearer installation-token"
 
@@ -384,6 +411,7 @@ def test_github_app_installation_creates_repository_in_its_organization(monkeypa
     client = GitHubClient("https://api.github.test", app_id="123", app_private_key=pem)
     authorization = GitHubAuthorization(client)
     adapter = GitHubRepositories(client, authorization)
+    operation_id = uuid4()
 
     repository = asyncio.run(
         adapter.create_private_repository(
@@ -391,6 +419,7 @@ def test_github_app_installation_creates_repository_in_its_organization(monkeypa
             "example-org",
             "api",
             "API service",
+            operation_id=operation_id,
         )
     )
 
@@ -408,6 +437,10 @@ def test_github_repository_creation_recovers_ambiguous_write_only_when_exact_pri
         default_branch="main",
         private=True,
     )
+    operation_id = uuid4()
+    expected = expected.model_copy(
+        update={"description": f"[developers-hub-create:{operation_id.hex}]"}
+    )
     client = AsyncMock()
     client.request.side_effect = HubApplicationError(
         "provider_unavailable", "GitHub response was lost", kind="upstream_failure"
@@ -416,7 +449,11 @@ def test_github_repository_creation_recovers_ambiguous_write_only_when_exact_pri
     adapter._repository_creation_path = AsyncMock(return_value="/user/repos")
     adapter.list_repositories = AsyncMock(side_effect=((), (expected,)))
 
-    repository = asyncio.run(adapter.create_private_repository(credential, "customer", "api", None))
+    repository = asyncio.run(
+        adapter.create_private_repository(
+            credential, "customer", "api", None, operation_id=operation_id
+        )
+    )
 
     assert repository is expected
     assert adapter.list_repositories.await_count == 2

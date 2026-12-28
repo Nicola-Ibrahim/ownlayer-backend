@@ -9,7 +9,7 @@ from hub.domain.resources.specification import (
     DatabaseSpecification,
     VirtualMachineSpecification,
 )
-from worker.application.interfaces.provisioning import ComputeProvisioningJob
+from worker.jobs.resources.contracts import ComputeProvisioningJob
 from worker.providers.aws.ec2_vm import AwsEc2VirtualMachineProvider
 
 GIB = 1024**3

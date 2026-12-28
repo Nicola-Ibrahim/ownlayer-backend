@@ -23,11 +23,11 @@ from hub.infra.persistence.environment_mapping import (
     environment_instance_row_from_state,
 )
 from hub.infra.persistence.models.resources import Resource, ResourceSecret
-from worker.application.interfaces.delivery import (
+from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,
 )
-from worker.providers.persistence.runtime_environment import (
+from worker.persistence.runtime_environment import (
     SQLAlchemyDeploymentRuntimeEnvironmentReader,
 )
 

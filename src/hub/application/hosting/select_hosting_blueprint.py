@@ -232,6 +232,7 @@ class SelectHostingBlueprintHandler:
                 production_domain=command.production_domain,
                 development_host_key_fingerprint=development_server.host_key_fingerprint,
                 production_host_key_fingerprint=production_server.host_key_fingerprint,
+                service_configuration_revision=service.configuration_revision,
             )
         except DomainError as error:
             raise HubApplicationError(

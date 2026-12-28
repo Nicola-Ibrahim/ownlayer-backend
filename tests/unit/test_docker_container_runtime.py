@@ -15,7 +15,7 @@ from hub.domain.delivery.specification import (
     SecretReference,
 )
 from tests.unit.test_deployment_worker import requested_deployment
-from worker.application.interfaces.delivery import (
+from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,
     DeploymentRuntimeEnvironment,

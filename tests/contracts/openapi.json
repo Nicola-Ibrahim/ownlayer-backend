@@ -994,20 +994,6 @@
       "ConfigureDeploymentEnvironmentsResult": {
         "additionalProperties": false,
         "properties": {
-          "environments": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Environments",
-            "type": "array"
-          },
           "onboarding_revision": {
             "minimum": 4.0,
             "title": "Onboarding Revision",
@@ -1018,24 +1004,13 @@
             "title": "Project Id",
             "type": "string"
           },
-          "repository_id": {
-            "format": "uuid",
-            "title": "Repository Id",
-            "type": "string"
-          },
-          "secret_names": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Secret Names",
-            "type": "array"
+          "stage": {
+            "$ref": "#/components/schemas/ProjectOnboardingStage"
           }
         },
         "required": [
           "project_id",
-          "repository_id",
-          "environments",
-          "secret_names",
+          "stage",
           "onboarding_revision"
         ],
         "title": "ConfigureDeploymentEnvironmentsResult",
@@ -1154,7 +1129,7 @@
           "description": {
             "anyOf": [
               {
-                "maxLength": 350,
+                "maxLength": 290,
                 "type": "string"
               },
               {
@@ -1176,6 +1151,97 @@
           "name"
         ],
         "title": "CreatePrivateRepositoryRequest",
+        "type": "object"
+      },
+      "CreatePrivateRepositoryResult": {
+        "additionalProperties": false,
+        "properties": {
+          "connector_id": {
+            "format": "uuid",
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "creation_id": {
+            "format": "uuid",
+            "title": "Creation Id",
+            "type": "string"
+          },
+          "default_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Branch"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "provider_repository_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Repository Id"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RepositoryCreationStatus"
+          },
+          "web_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Url"
+          }
+        },
+        "required": [
+          "creation_id",
+          "project_id",
+          "connector_id",
+          "name",
+          "status"
+        ],
+        "title": "CreatePrivateRepositoryResult",
         "type": "object"
       },
       "CreateProjectResult": {
@@ -1720,12 +1786,7 @@
       "DisconnectDeliveryResult": {
         "additionalProperties": false,
         "properties": {
-          "delivery_connected": {
-            "title": "Delivery Connected",
-            "type": "boolean"
-          },
           "onboarding_revision": {
-            "minimum": 0.0,
             "title": "Onboarding Revision",
             "type": "integer"
           },
@@ -1733,11 +1794,14 @@
             "format": "uuid",
             "title": "Project Id",
             "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/ProjectOnboardingStage"
           }
         },
         "required": [
           "project_id",
-          "delivery_connected",
+          "stage",
           "onboarding_revision"
         ],
         "title": "DisconnectDeliveryResult",
@@ -3504,6 +3568,17 @@
             ],
             "title": "Development Server Id"
           },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
           "production_domain": {
             "anyOf": [
               {
@@ -3526,6 +3601,13 @@
               }
             ],
             "title": "Production Environment Id"
+          },
+          "production_reviewer_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Production Reviewer Ids",
+            "type": "array"
           },
           "production_server_configuration_operation_id": {
             "anyOf": [
@@ -3628,6 +3710,8 @@
           "configuration_branch",
           "configuration_pull_request_url",
           "configuration_head_commit_sha",
+          "production_reviewer_ids",
+          "failure_code",
           "completed_at",
           "completion_deployment_id",
           "development_server_configuration_operation_id",
@@ -3642,11 +3726,15 @@
         "enum": [
           "draft",
           "blueprint_selected",
+          "configuration_publishing",
+          "configuration_publication_failed",
           "configuration_proposed",
           "configuration_accepted",
           "delivery_configuring",
+          "delivery_configuration_failed",
           "delivery_configured",
-          "delivery_disconnecting"
+          "delivery_disconnecting",
+          "delivery_disconnection_failed"
         ],
         "title": "ProjectOnboardingStage",
         "type": "string"
@@ -3749,12 +3837,26 @@
         "additionalProperties": false,
         "properties": {
           "branch": {
-            "title": "Branch",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
           },
           "head_commit_sha": {
-            "title": "Head Commit Sha",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Commit Sha"
           },
           "project_id": {
             "format": "uuid",
@@ -3762,12 +3864,26 @@
             "type": "string"
           },
           "pull_request_number": {
-            "title": "Pull Request Number",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pull Request Number"
           },
           "pull_request_url": {
-            "title": "Pull Request Url",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pull Request Url"
           },
           "revision": {
             "title": "Revision",
@@ -3780,11 +3896,7 @@
         "required": [
           "project_id",
           "stage",
-          "revision",
-          "pull_request_number",
-          "branch",
-          "pull_request_url",
-          "head_commit_sha"
+          "revision"
         ],
         "title": "ProposeHostingConfigurationResult",
         "type": "object"
@@ -3792,24 +3904,32 @@
       "PublishSourceImportResult": {
         "additionalProperties": false,
         "properties": {
-          "connected": {
-            "default": true,
-            "title": "Connected",
-            "type": "boolean"
-          },
           "connector_id": {
             "format": "uuid",
             "title": "Connector Id",
             "type": "string"
           },
           "default_branch": {
-            "title": "Default Branch",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Branch"
           },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
           },
           "import_id": {
             "format": "uuid",
@@ -3821,33 +3941,65 @@
             "title": "Project Id",
             "type": "string"
           },
-          "provider": {
-            "title": "Provider",
-            "type": "string"
-          },
           "provider_repository_id": {
-            "title": "Provider Repository Id",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Repository Id"
+          },
+          "repository_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Id"
+          },
+          "repository_name": {
+            "title": "Repository Name",
             "type": "string"
           },
           "slug": {
-            "title": "Slug",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SourceImportStatus"
           },
           "web_url": {
-            "title": "Web Url",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Url"
           }
         },
         "required": [
           "import_id",
-          "id",
           "project_id",
           "connector_id",
-          "provider",
-          "provider_repository_id",
-          "slug",
-          "web_url",
-          "default_branch"
+          "repository_name",
+          "status"
         ],
         "title": "PublishSourceImportResult",
         "type": "object"
@@ -4040,6 +4192,15 @@
         ],
         "title": "RepositoryAccessRequest",
         "type": "object"
+      },
+      "RepositoryCreationStatus": {
+        "enum": [
+          "pending",
+          "succeeded",
+          "failed"
+        ],
+        "title": "RepositoryCreationStatus",
+        "type": "string"
       },
       "RepositoryMemberPage": {
         "additionalProperties": false,
@@ -5405,6 +5566,15 @@
         ],
         "title": "SourceImportReviewResult",
         "type": "object"
+      },
+      "SourceImportStatus": {
+        "enum": [
+          "pending",
+          "succeeded",
+          "failed"
+        ],
+        "title": "SourceImportStatus",
+        "type": "string"
       },
       "SourceInspectionView": {
         "additionalProperties": false,
@@ -12221,16 +12391,6 @@
           },
           {
             "in": "query",
-            "name": "import_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Import Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "archive_sha256",
             "required": true,
             "schema": {
@@ -12326,7 +12486,7 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -12334,7 +12494,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -15286,7 +15453,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -15294,7 +15461,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -15560,7 +15734,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -15568,7 +15742,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -15695,7 +15876,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -15703,7 +15884,14 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -16218,7 +16406,7 @@
     },
     "/api/v1/projects/{project_id}/repositories/create-private": {
       "post": {
-        "operationId": "create_private_repository_api_v1_projects__project_id__repositories_create_private_post",
+        "operationId": "create_private_repository",
         "parameters": [
           {
             "in": "path",
@@ -16261,15 +16449,22 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RepositoryView"
+                  "$ref": "#/components/schemas/CreatePrivateRepositoryResult"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -18351,6 +18546,114 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/repository-creations/{creation_id}": {
+      "get": {
+        "operationId": "get_private_repository_creation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "creation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Creation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatePrivateRepositoryResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is missing or invalid."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated user is not permitted to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found or is not visible in this scope."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An unexpected internal error occurred."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A required application or provider dependency is unavailable."
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Private Repository Creation",
+        "tags": [
+          "source control"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/resource-operations/{operation_id}": {
       "get": {
         "operationId": "get_resource_operation",
@@ -20223,6 +20526,114 @@
         "summary": "Update Service",
         "tags": [
           "services"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/source-imports/{import_id}": {
+      "get": {
+        "operationId": "get_source_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishSourceImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is missing or invalid."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The authenticated user is not permitted to perform this operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found or is not visible in this scope."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An unexpected internal error occurred."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A required application or provider dependency is unavailable."
+          }
+        },
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ],
+        "summary": "Get Source Import",
+        "tags": [
+          "source control"
         ]
       }
     },

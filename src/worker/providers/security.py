@@ -4,7 +4,7 @@ from secrets import token_urlsafe
 from uuid import uuid4
 
 from hub.application.interfaces.provisioning import DatabaseCredentials
-from worker.application.interfaces.provisioning import DatabaseCredentialGenerator
+from worker.jobs.resources.contracts import DatabaseCredentialGenerator
 
 
 class SecureDatabaseCredentialGenerator(DatabaseCredentialGenerator):

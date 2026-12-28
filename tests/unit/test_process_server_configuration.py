@@ -8,13 +8,13 @@ from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationOperation,
     ServerConfigurationStatus,
 )
-from worker.application.interfaces.infrastructure import (
+from worker.jobs.servers.configure import (
+    ConfigureServerJob,
+)
+from worker.jobs.servers.contracts import (
     ServerConfigurationCandidate,
     ServerConfigurationError,
     ServerConfigurationExecution,
-)
-from worker.application.provisioning.process_configuration import (
-    ProcessServerConfigurationHandler,
 )
 
 NOW = datetime(2026, 12, 20, tzinfo=UTC)
@@ -136,7 +136,7 @@ class Configurator:
 def test_process_configuration_persists_success_after_external_provider_call() -> None:
     async def run() -> None:
         execution = Execution(_candidate())
-        handler = ProcessServerConfigurationHandler(execution, Cipher(), Configurator())
+        handler = ConfigureServerJob(execution, Cipher(), Configurator())
 
         await handler.execute(execution.candidate.operation.id)
 
@@ -149,7 +149,7 @@ def test_process_configuration_persists_success_after_external_provider_call() -
 def test_process_configuration_does_not_accept_success_after_server_version_changes() -> None:
     async def run() -> None:
         execution = Execution(_candidate(), change_server_on_success=True)
-        handler = ProcessServerConfigurationHandler(execution, Cipher(), Configurator())
+        handler = ConfigureServerJob(execution, Cipher(), Configurator())
 
         await handler.execute(execution.candidate.operation.id)
 
@@ -167,7 +167,7 @@ def test_process_configuration_does_not_accept_success_after_server_version_chan
 def test_process_configuration_persists_retry_and_message_together() -> None:
     async def run() -> None:
         execution = Execution(_candidate())
-        handler = ProcessServerConfigurationHandler(
+        handler = ConfigureServerJob(
             execution,
             Cipher(),
             Configurator(failure=True),

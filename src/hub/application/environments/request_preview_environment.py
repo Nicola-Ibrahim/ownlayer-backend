@@ -11,13 +11,12 @@ from hub.application.interfaces.delivery import (
 )
 from hub.application.interfaces.environments import (
     EnvironmentInstanceRepository,
-    PreviewEnvironmentAcceptanceAccess,
 )
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.source_control import (
-    GitHubRepositoryAccess,
     GitHubRepositoryReader,
+    SourceControlQueries,
 )
 from hub.application.messages.delivery import BuildExecutionRequested
 from hub.application.resources.catalog import ApprovedResourceCatalog
@@ -27,6 +26,9 @@ from hub.application.resources.request_resource import (
     ResourceRequestOperation,
 )
 from hub.application.shared.errors import HubApplicationError
+from hub.application.source_control.connections.connection_access import (
+    get_repository_provider_access,
+)
 from hub.domain.delivery.build import Build, BuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
@@ -119,16 +121,16 @@ class RequestPreviewEnvironmentCommand(BaseModel, Command[PreviewEnvironmentAcce
     deployment: PreviewDeploymentInput | None = None
 
 
-@command_handler(RequestPreviewEnvironmentCommand, external_io=True)
+@command_handler(RequestPreviewEnvironmentCommand)
 class RequestPreviewEnvironmentHandler:
     def __init__(
         self,
-        access: GitHubRepositoryAccess,
+        queries: SourceControlQueries,
         github: GitHubRepositoryReader,
-        acceptance: PreviewEnvironmentAcceptanceAccess,
+        acceptance: "PreviewEnvironmentAcceptance",
         principal: AuthenticatedPrincipal,
     ) -> None:
-        self._access = access
+        self._queries = queries
         self._github = github
         self._acceptance = acceptance
         self._principal = principal
@@ -136,9 +138,8 @@ class RequestPreviewEnvironmentHandler:
     async def execute(
         self, command: RequestPreviewEnvironmentCommand
     ) -> PreviewEnvironmentAccepted:
-        access = await self._access.get_repository_provider_access(
-            project_id=command.project_id,
-            repository_id=command.repository_id,
+        access = await get_repository_provider_access(
+            self._queries, project_id=command.project_id, repository_id=command.repository_id
         )
         pull_request = await self._github.get_pull_request(
             access.installation, access.slug, command.pull_request_number
@@ -148,7 +149,7 @@ class RequestPreviewEnvironmentHandler:
             state=pull_request.state,
             head_commit_sha=pull_request.head_commit_sha,
         )
-        return await self._acceptance.accept(command, source, principal=self._principal)
+        return await self._acceptance.accept(command, source, actor_id=self._principal.user_id)
 
 
 class PreviewEnvironmentAcceptance:

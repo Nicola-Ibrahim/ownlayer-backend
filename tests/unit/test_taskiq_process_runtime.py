@@ -46,26 +46,6 @@ from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
 from hub.infra.persistence.outbox import enqueue_hub_message
 from shared.db.settings import DatabaseSettings
-from worker.application.builds.process import BuildWorkerHandler
-from worker.application.builds.process_customer import CustomerWorkflowBuildWorker
-from worker.application.deployments.maintenance import (
-    CleanupPullRequestPreviewsHandler,
-    ExpireEnvironmentInstancesHandler,
-    PreviewCleanupExecution,
-    SweepClosedPullRequestPreviewsHandler,
-)
-from worker.application.deployments.process import DeploymentWorkerHandler
-from worker.application.deployments.process_preview import RecoverPreviewDeploymentsHandler
-from worker.application.interfaces.delivery import (
-    BuildExecutionQueue,
-    BuildSourceProvider,
-    DeploymentExecutionQueue,
-)
-from worker.application.interfaces.provisioning import ProvisioningQueue
-from worker.application.provisioning.expiration import ExpireResourceLeasesHandler
-from worker.application.provisioning.process import ResourceWorkerHandler
-from worker.application.provisioning.reconciliation import ReconcileResourceProvidersHandler
-from worker.application.provisioning.recovery import RecoverResourceOperationsHandler
 from worker.brokers import application_broker as broker
 from worker.brokers import infrastructure_broker
 from worker.composition import (
@@ -74,7 +54,27 @@ from worker.composition import (
     make_worker_container,
     start_worker,
 )
-from worker.outbox_publisher import TaskiqOutboxPublisher
+from worker.jobs.builds.build_image import BuildImageJob
+from worker.jobs.builds.contracts import (
+    BuildExecutionQueue,
+    BuildSourceProvider,
+)
+from worker.jobs.builds.customer_workflow import CustomerWorkflowBuildJob
+from worker.jobs.deployments.contracts import DeploymentExecutionQueue
+from worker.jobs.deployments.deploy import DeployApplicationJob
+from worker.jobs.deployments.maintenance import (
+    CleanupPullRequestPreviewsJob,
+    ExpireEnvironmentInstancesJob,
+    PreviewCleanupExecution,
+    SweepClosedPullRequestPreviewsJob,
+)
+from worker.jobs.deployments.preview import RecoverPreviewDeploymentsJob
+from worker.jobs.resources.contracts import ProvisioningQueue
+from worker.jobs.resources.expiration import ExpireResourceLeasesJob
+from worker.jobs.resources.provision import ProvisionResourceJob
+from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
+from worker.jobs.resources.recovery import RecoverResourceOperationsJob
+from worker.relay import TaskiqOutboxPublisher
 from worker.scheduler import scheduler
 from worker.settings import TaskiqSettings, WorkerRole
 from worker.tasks import builds as _build_tasks
@@ -214,8 +214,8 @@ forbidden = [
     name for name in sys.modules
     if name == 'taskiq' or name.startswith('taskiq.')
     or name == 'taskiq_redis' or name.startswith('taskiq_redis.')
-    or name == 'worker.outbox_publisher'
-    or name.startswith('worker.outbox_publisher.')
+    or name == 'worker.relay'
+    or name.startswith('worker.relay.')
     or name == 'dishka.integrations.taskiq'
 ]
 assert not forbidden, f'Taskiq modules loaded in API process: {forbidden}'
@@ -253,39 +253,39 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
         async with container(scope=Scope.REQUEST) as request_container:
             assert isinstance(await request_container.get(TaskiqSettings), TaskiqSettings)
             assert isinstance(
-                await request_container.get(RecoverResourceOperationsHandler),
-                RecoverResourceOperationsHandler,
+                await request_container.get(RecoverResourceOperationsJob),
+                RecoverResourceOperationsJob,
             )
-            assert isinstance(await request_container.get(BuildWorkerHandler), BuildWorkerHandler)
+            assert isinstance(await request_container.get(BuildImageJob), BuildImageJob)
             assert isinstance(
-                await request_container.get(CustomerWorkflowBuildWorker),
-                CustomerWorkflowBuildWorker,
+                await request_container.get(CustomerWorkflowBuildJob),
+                CustomerWorkflowBuildJob,
             )
             assert isinstance(
-                await request_container.get(DeploymentWorkerHandler), DeploymentWorkerHandler
+                await request_container.get(DeployApplicationJob), DeployApplicationJob
             )
             assert isinstance(
                 await request_container.get(PreviewCleanupExecution), PreviewCleanupExecution
             )
             assert isinstance(
-                await request_container.get(ExpireEnvironmentInstancesHandler),
-                ExpireEnvironmentInstancesHandler,
+                await request_container.get(ExpireEnvironmentInstancesJob),
+                ExpireEnvironmentInstancesJob,
             )
             assert isinstance(
-                await request_container.get(CleanupPullRequestPreviewsHandler),
-                CleanupPullRequestPreviewsHandler,
+                await request_container.get(CleanupPullRequestPreviewsJob),
+                CleanupPullRequestPreviewsJob,
             )
             assert isinstance(
-                await request_container.get(SweepClosedPullRequestPreviewsHandler),
-                SweepClosedPullRequestPreviewsHandler,
+                await request_container.get(SweepClosedPullRequestPreviewsJob),
+                SweepClosedPullRequestPreviewsJob,
             )
             assert isinstance(
-                await request_container.get(RecoverPreviewDeploymentsHandler),
-                RecoverPreviewDeploymentsHandler,
+                await request_container.get(RecoverPreviewDeploymentsJob),
+                RecoverPreviewDeploymentsJob,
             )
-            assert await request_container.get(ResourceWorkerHandler | None) is None
-            assert await request_container.get(ReconcileResourceProvidersHandler | None) is None
-            assert await request_container.get(ExpireResourceLeasesHandler | None) is None
+            assert await request_container.get(ProvisionResourceJob | None) is None
+            assert await request_container.get(ReconcileResourceProvidersJob | None) is None
+            assert await request_container.get(ExpireResourceLeasesJob | None) is None
         assert await container.get(ProvisioningQueue | None) is None
         await close_worker(container)
 
@@ -295,20 +295,20 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
 
 
 def test_infrastructure_worker_starts_without_general_worker_or_customer_credentials() -> None:
-    from worker.application.provisioning.process_configuration import (
-        ProcessServerConfigurationHandler,
-    )
-    from worker.application.provisioning.process_verification import (
-        ProcessServerVerificationHandler,
-    )
     from worker.composition import close_worker, start_worker
+    from worker.jobs.servers.configure import (
+        ConfigureServerJob,
+    )
+    from worker.jobs.servers.verify import (
+        VerifyServerJob,
+    )
 
     async def cycle() -> None:
         container = make_worker_container(role=WorkerRole.PROVISIONING)
         await start_worker(container)
         async with container() as request_container:
-            assert await request_container.get(ProcessServerVerificationHandler | None) is None
-            assert await request_container.get(ProcessServerConfigurationHandler | None) is None
+            assert await request_container.get(VerifyServerJob | None) is None
+            assert await request_container.get(ConfigureServerJob | None) is None
         await close_worker(container)
 
     asyncio.run(cycle())
@@ -317,13 +317,13 @@ def test_infrastructure_worker_starts_without_general_worker_or_customer_credent
 def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> None:
     from cryptography.fernet import Fernet
 
-    from worker.application.provisioning.process_configuration import (
-        ProcessServerConfigurationHandler,
-    )
-    from worker.application.provisioning.process_verification import (
-        ProcessServerVerificationHandler,
-    )
     from worker.composition import close_worker, start_worker, validate_worker_startup
+    from worker.jobs.servers.configure import (
+        ConfigureServerJob,
+    )
+    from worker.jobs.servers.verify import (
+        VerifyServerJob,
+    )
 
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED", "true")
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", Fernet.generate_key().decode())
@@ -334,12 +334,12 @@ def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> N
         await start_worker(container)
         async with container() as request_container:
             assert isinstance(
-                await request_container.get(ProcessServerVerificationHandler | None),
-                ProcessServerVerificationHandler,
+                await request_container.get(VerifyServerJob | None),
+                VerifyServerJob,
             )
             assert isinstance(
-                await request_container.get(ProcessServerConfigurationHandler | None),
-                ProcessServerConfigurationHandler,
+                await request_container.get(ConfigureServerJob | None),
+                ConfigureServerJob,
             )
         await validate_worker_startup(container)
         await close_worker(container)
@@ -527,7 +527,7 @@ def test_resource_operation_task_retries_when_required_worker_is_unavailable() -
             return None
 
         async def get(self, dependency, component=None):
-            assert dependency == ResourceWorkerHandler | None
+            assert dependency == ProvisionResourceJob | None
             return None
 
     async def run() -> None:

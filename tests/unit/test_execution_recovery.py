@@ -14,12 +14,12 @@ from hub.application.messages.environments import PREVIEW_DEPLOYMENT
 from hub.application.messages.source_control import SOURCE_PREPARATION_EXECUTION
 from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
-from worker.application.builds.recovery import RecoverBuildExecutionsHandler
-from worker.application.deployments.process_preview import (
-    RecoverPreviewDeploymentsHandler,
+from worker.jobs.builds.recovery import RecoverBuildExecutionsJob
+from worker.jobs.deployments.preview import (
+    RecoverPreviewDeploymentsJob,
 )
-from worker.application.deployments.recovery import RecoverDeploymentExecutionsHandler
-from worker.application.source_control.recovery import RecoverSourcePreparationsHandler
+from worker.jobs.deployments.recovery import RecoverDeploymentExecutionsJob
+from worker.jobs.source_control.recover_preparations import RecoverSourcePreparationsJob
 
 
 class _Outbox:
@@ -46,7 +46,7 @@ def test_build_recovery_rearms_internal_external_and_cancellation_messages() -> 
 
     outbox = _Outbox()
     result = asyncio.run(
-        RecoverBuildExecutionsHandler(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
+        RecoverBuildExecutionsJob(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
     )
 
     assert result == 3
@@ -72,7 +72,7 @@ def test_deployment_recovery_uses_execution_strategy_topics() -> None:
 
     outbox = _Outbox()
     result = asyncio.run(
-        RecoverDeploymentExecutionsHandler(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
+        RecoverDeploymentExecutionsJob(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
     )
 
     assert result == 2
@@ -93,7 +93,7 @@ def test_source_preparation_recovery_preserves_generation() -> None:
 
     outbox = _Outbox()
     result = asyncio.run(
-        RecoverSourcePreparationsHandler(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
+        RecoverSourcePreparationsJob(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
     )
 
     assert result == 1
@@ -141,7 +141,7 @@ def test_preview_recovery_only_rearms_ready_unexpired_instances() -> None:
 
     outbox = _Outbox()
     result = asyncio.run(
-        RecoverPreviewDeploymentsHandler(Environments(), outbox).execute(
+        RecoverPreviewDeploymentsJob(Environments(), outbox).execute(
             now=now,
             cooldown=timedelta(seconds=30),
             limit=10,

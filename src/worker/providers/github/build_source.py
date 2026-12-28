@@ -12,7 +12,10 @@ from hub.domain.delivery.build import Build
 from hub.infra.persistence.repositories.source_control_connection import (
     SQLAlchemySourceControlQueries,
 )
-from worker.application.interfaces.delivery import BuildSourceFailure, BuildSourceProvider
+from worker.jobs.builds.contracts import (
+    BuildSourceFailure,
+    BuildSourceProvider,
+)
 
 _NON_RETRYABLE_SOURCE_ERRORS = {
     "repository_not_found",

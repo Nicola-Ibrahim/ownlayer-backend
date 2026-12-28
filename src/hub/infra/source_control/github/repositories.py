@@ -202,6 +202,8 @@ class GitHubRepositories:
         account: str,
         name: str,
         description: str | None,
+        *,
+        operation_id: UUID,
     ) -> GitHubRepository:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", account) or not re.fullmatch(
             r"[A-Za-z0-9_.-]{1,100}", name
@@ -210,6 +212,18 @@ class GitHubRepositories:
                 "repository_name_invalid", "ConnectedRepository name is invalid", kind="invalid"
             )
         expected_slug = f"{account}/{name}".casefold()
+        marker = f"[developers-hub-create:{operation_id.hex}]"
+        marked_description = " ".join(value for value in (description or "", marker) if value)
+
+        def verify_existing(repository: GitHubRepository) -> GitHubRepository:
+            if not repository.private or not (repository.description or "").endswith(marker):
+                raise HubApplicationError(
+                    "repository_name_conflict",
+                    "A repository already uses this name and is not this creation request",
+                    kind="conflict",
+                )
+            return repository
+
         path = await self._repository_creation_path(credential, account)
         existing = next(
             (
@@ -220,21 +234,14 @@ class GitHubRepositories:
             None,
         )
         if existing is not None:
-            if not existing.private:
-                raise HubApplicationError(
-                    "repository_name_conflict",
-                    "A public repository already uses this name. "
-                    "Hub will not change its visibility.",
-                    kind="conflict",
-                )
-            return existing
+            return verify_existing(existing)
 
         try:
             data = await self.client.request(
                 credential,
                 "POST",
                 path,
-                json={"name": name, "private": True, "description": description or ""},
+                json={"name": name, "private": True, "description": marked_description},
                 expected={201},
             )
         except HubApplicationError as error:
@@ -250,14 +257,10 @@ class GitHubRepositories:
             )
             if existing is None:
                 raise
-            if not existing.private:
-                raise HubApplicationError(
-                    "repository_name_conflict",
-                    "A public repository already uses this name. "
-                    "Hub will not change its visibility.",
-                    kind="conflict",
-                ) from error
-            return existing
+            try:
+                return verify_existing(existing)
+            except HubApplicationError as conflict:
+                raise conflict from error
         if not isinstance(data, dict):
             raise self.client.invalid_response()
         repository_id = data.get("id")

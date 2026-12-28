@@ -20,7 +20,7 @@ from botocore.exceptions import (  # type: ignore[import-untyped]
 
 from hub.application.interfaces.provisioning import ProviderFailure
 from hub.domain.resources.specification import VirtualMachineSpecification
-from worker.application.interfaces.provisioning import (
+from worker.jobs.resources.contracts import (
     ComputeProvider,
     ComputeProvisioningJob,
     DeletionObservation,

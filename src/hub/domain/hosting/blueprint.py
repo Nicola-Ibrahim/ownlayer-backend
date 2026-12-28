@@ -167,6 +167,7 @@ class HostingBlueprintParameters:
     production_domain: str
     development_host_key_fingerprint: str
     production_host_key_fingerprint: str
+    service_configuration_revision: int | None = None
 
     def __post_init__(self) -> None:
         identities = (
@@ -178,6 +179,12 @@ class HostingBlueprintParameters:
         )
         if any(not isinstance(value, UUID) for value in identities):
             raise DomainError("Hosting blueprint resource identities are invalid.")
+        if self.service_configuration_revision is not None and (
+            isinstance(self.service_configuration_revision, bool)
+            or not isinstance(self.service_configuration_revision, int)
+            or self.service_configuration_revision < 1
+        ):
+            raise DomainError("Hosting service configuration revision is invalid.")
         if self.development_environment_id == self.production_environment_id:
             raise DomainError("Development and production environments must be distinct.")
         if self.development_server_id == self.production_server_id:

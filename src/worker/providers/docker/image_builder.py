@@ -22,7 +22,7 @@ from docker import auth as docker_auth
 from docker.tls import TLSConfig  # type: ignore[import-untyped]
 
 from hub.domain.delivery.build import Build
-from worker.application.interfaces.delivery import (
+from worker.jobs.builds.contracts import (
     BuildCancellation,
     BuildExecutionCancelled,
     BuildExecutionOutput,

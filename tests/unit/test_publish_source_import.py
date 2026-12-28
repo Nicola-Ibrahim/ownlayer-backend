@@ -6,19 +6,24 @@ from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
+from pydantic import SecretBytes
 
+from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import (
-    GitHubConnectionAccess,
-    GitHubInstallation,
-    GitHubRepository,
+    SourceControlConnectionRepository,
+    SourceImportRepository,
 )
+from hub.application.messages.source_control import SourceImportRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.source.publish_source_import import (
+    GetSourceImportHandler,
+    GetSourceImportQuery,
     PublishSourceImportCommand,
     PublishSourceImportHandler,
 )
 from hub.application.source_control.source.review_source_import import ReviewSourceImportHandler
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
+from hub.domain.source_control.source_import import SourceImportStatus
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from identity.contracts import AuthenticatedPrincipal
 from shared.mediator.decorators import HANDLER_METADATA
@@ -51,87 +56,66 @@ def connection(project_id, connector_id):
     )
 
 
-def access_for(integration):
-    access = AsyncMock()
-    access.get_github_connection_access.return_value = GitHubConnectionAccess(
-        connection=integration,
-        installation=GitHubInstallation(installation_id=456),
-        authorizing_user_id=987654,
-        authorizing_user_login="octocat",
+def _handler(integration):
+    connections = AsyncMock(spec=SourceControlConnectionRepository)
+    connections.get_source_control_connection.return_value = integration
+    imports = AsyncMock(spec=SourceImportRepository)
+    imports.add.return_value = True
+    outbox = AsyncMock(spec=TransactionalOutbox)
+    handler = PublishSourceImportHandler(
+        connections,
+        imports,
+        outbox,
+        ZipSourceArchiveInspector(),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
-    access.associate_repository.side_effect = lambda candidate, **_kwargs: candidate
-    return access
+    return handler, connections, imports, outbox
 
 
-def test_publish_import_requires_exact_review_and_persists_connected_repository():
-    project_id, connector_id = uuid4(), uuid4()
-    import_id = uuid4()
-    archive = archive_bytes({"src/main.py": b"app = 'safe'\n", ".env": b"SECRET=hidden"})
-    access = access_for(connection(project_id, connector_id))
-
-    github = AsyncMock()
-    github.import_private_repository.return_value = GitHubRepository(
-        provider_repository_id="123",
-        slug="customer/sample",
-        web_url="https://github.com/customer/sample",
-        default_branch="main",
-        private=True,
-    )
-    authorization = AsyncMock()
-    authorization.has_repository_write_access.return_value = True
-    command = PublishSourceImportCommand(
+def _command(project_id, connector_id, archive, **decisions):
+    return PublishSourceImportCommand(
         project_id=project_id,
         connector_id=connector_id,
-        import_id=import_id,
         archive_sha256=hashlib.sha256(archive).hexdigest(),
         repository_name="sample",
-        exclude_paths=(".env",),
-        archive=archive,
+        archive=SecretBytes(archive),
+        **decisions,
     )
-    principal = AuthenticatedPrincipal(uuid4(), uuid4())
-    handler = PublishSourceImportHandler(
-        access, github, authorization, ZipSourceArchiveInspector(), principal
-    )
+
+
+def test_publish_import_stages_reviewed_archive_and_schedules_worker():
+    project_id, connector_id = uuid4(), uuid4()
+    archive = archive_bytes({"src/main.py": b"app = 'safe'\n", ".env": b"SECRET=hidden"})
+    handler, connections, imports, outbox = _handler(connection(project_id, connector_id))
+    command = _command(project_id, connector_id, archive, exclude_paths=(".env",))
 
     result = asyncio.run(handler.execute(command))
 
-    github.import_private_repository.assert_awaited_once()
-    provider_call = github.import_private_repository.await_args
-    assert provider_call.kwargs["import_id"] == import_id
-    assert [(item.path, item.content) for item in provider_call.kwargs["files"]] == [
-        ("src/main.py", b"app = 'safe'\n")
-    ]
-    assert result.slug == "customer/sample"
-    assert result.import_id == import_id
-    access.associate_repository.assert_awaited_once()
+    assert result.project_id == project_id
+    assert result.status is SourceImportStatus.PENDING
+    assert result.slug is None
+    (source_import,) = imports.add.await_args.args
+    assert source_import.archive_sha256 == hashlib.sha256(archive).hexdigest()
+    assert source_import.requested_by == handler._principal.user_id
+    assert source_import.installation_id == 456
+    assert imports.add.await_args.kwargs["archive"] == archive
+    outbox.schedule.assert_awaited_once_with(SourceImportRequested(source_import.id))
+    connections.get_source_control_connection.assert_awaited_once_with(
+        project_id=project_id, connector_id=connector_id, for_update=True
+    )
 
 
 def test_publish_import_requires_review_decision_for_sensitive_files():
     project_id, connector_id = uuid4(), uuid4()
     archive = archive_bytes({"main.py": b"ok", ".env": b"SECRET=hidden"})
-    access = access_for(connection(project_id, connector_id))
-    github = AsyncMock()
-    command = PublishSourceImportCommand(
-        project_id=project_id,
-        connector_id=connector_id,
-        import_id=uuid4(),
-        archive_sha256=hashlib.sha256(archive).hexdigest(),
-        repository_name="sample",
-        archive=archive,
-    )
-    handler = PublishSourceImportHandler(
-        access,
-        github,
-        AsyncMock(),
-        ZipSourceArchiveInspector(),
-        AuthenticatedPrincipal(uuid4(), uuid4()),
-    )
+    handler, _, imports, outbox = _handler(connection(project_id, connector_id))
 
     with pytest.raises(HubApplicationError) as failure:
-        asyncio.run(handler.execute(command))
+        asyncio.run(handler.execute(_command(project_id, connector_id, archive)))
 
     assert failure.value.code == "source_import_review_required"
-    github.import_private_repository.assert_not_awaited()
+    imports.add.assert_not_awaited()
+    outbox.schedule.assert_not_awaited()
 
 
 def test_publish_import_requires_explicit_acknowledgement_for_provider_workflows():
@@ -139,68 +123,70 @@ def test_publish_import_requires_explicit_acknowledgement_for_provider_workflows
     archive = archive_bytes(
         {".github/workflows/deploy.yml": b"name: deploy", "main.py": b"app = True"}
     )
-    access = access_for(connection(project_id, connector_id))
-    github = AsyncMock()
-    github.import_private_repository.return_value = GitHubRepository(
-        provider_repository_id="123",
-        slug="customer/sample",
-        web_url="https://github.com/customer/sample",
-        default_branch="main",
-        private=True,
-    )
-    command = PublishSourceImportCommand(
-        project_id=project_id,
-        connector_id=connector_id,
-        import_id=uuid4(),
-        archive_sha256=hashlib.sha256(archive).hexdigest(),
-        repository_name="sample",
-        archive=archive,
-    )
-    authorization = AsyncMock()
-    authorization.has_repository_write_access.return_value = True
-    handler = PublishSourceImportHandler(
-        access,
-        github,
-        authorization,
-        ZipSourceArchiveInspector(),
-        AuthenticatedPrincipal(uuid4(), uuid4()),
-    )
+    handler, _, imports, outbox = _handler(connection(project_id, connector_id))
+    command = _command(project_id, connector_id, archive)
 
     with pytest.raises(HubApplicationError) as failure:
         asyncio.run(handler.execute(command))
     assert failure.value.code == "source_import_review_required"
-    github.import_private_repository.assert_not_awaited()
+    imports.add.assert_not_awaited()
 
-    acknowledged_command = command.model_copy(
+    acknowledged = command.model_copy(
         update={"approved_warning_paths": (".github/workflows/deploy.yml",)}
     )
-    asyncio.run(handler.execute(acknowledged_command))
-    github.import_private_repository.assert_awaited_once()
+    result = asyncio.run(handler.execute(acknowledged))
+    assert result.status is SourceImportStatus.PENDING
+    imports.add.assert_awaited_once()
+    outbox.schedule.assert_awaited_once()
 
 
-def test_publish_import_rejects_archive_different_from_review_before_provider_write():
+def test_publish_import_rejects_archive_different_from_review_before_staging():
     project_id, connector_id = uuid4(), uuid4()
     archive = archive_bytes({"main.py": b"changed"})
-    access = access_for(connection(project_id, connector_id))
-    github = AsyncMock()
-    command = PublishSourceImportCommand(
-        project_id=project_id,
-        connector_id=connector_id,
-        import_id=uuid4(),
-        archive_sha256="0" * 64,
-        repository_name="sample",
-        archive=archive,
-    )
-    handler = PublishSourceImportHandler(
-        access,
-        github,
-        AsyncMock(),
-        ZipSourceArchiveInspector(),
-        AuthenticatedPrincipal(uuid4(), uuid4()),
+    handler, _, imports, outbox = _handler(connection(project_id, connector_id))
+    command = _command(project_id, connector_id, archive).model_copy(
+        update={"archive_sha256": "0" * 64}
     )
 
     with pytest.raises(HubApplicationError) as failure:
         asyncio.run(handler.execute(command))
 
     assert failure.value.code == "source_archive_changed"
-    github.import_private_repository.assert_not_awaited()
+    imports.add.assert_not_awaited()
+    outbox.schedule.assert_not_awaited()
+
+
+def test_source_import_status_query_is_project_scoped():
+    project_id, connector_id = uuid4(), uuid4()
+    archive = archive_bytes({"main.py": b"safe"})
+    handler, _, imports, _ = _handler(connection(project_id, connector_id))
+    accepted = asyncio.run(handler.execute(_command(project_id, connector_id, archive)))
+    imports.get.return_value = imports.add.await_args.args[0]
+    query_handler = GetSourceImportHandler(imports)
+
+    result = asyncio.run(
+        query_handler.execute(
+            GetSourceImportQuery(project_id=project_id, import_id=accepted.import_id)
+        )
+    )
+
+    assert result.import_id == accepted.import_id
+    assert result.status is SourceImportStatus.PENDING
+
+
+def test_source_import_status_query_exposes_persisted_failure():
+    project_id, connector_id = uuid4(), uuid4()
+    archive = archive_bytes({"main.py": b"safe"})
+    handler, _, imports, _ = _handler(connection(project_id, connector_id))
+    accepted = asyncio.run(handler.execute(_command(project_id, connector_id, archive)))
+    failed = imports.add.await_args.args[0].fail(error_code="provider_failure")
+    imports.get.return_value = failed
+
+    result = asyncio.run(
+        GetSourceImportHandler(imports).execute(
+            GetSourceImportQuery(project_id=project_id, import_id=accepted.import_id)
+        )
+    )
+
+    assert result.status is SourceImportStatus.FAILED
+    assert result.error_code == "provider_failure"

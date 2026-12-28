@@ -1,35 +1,22 @@
-"""Publish the selected blueprint as a customer-reviewed GitHub pull request."""
+"""Accept durable publication of the selected hosting configuration."""
 
-import hashlib
-from dataclasses import dataclass
 from typing import ClassVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.interfaces.delivery import GitHubPullRequest
-from hub.application.interfaces.onboarding import (
-    HostingAccess,
-    HostingConfigurationRenderer,
-)
-from hub.application.interfaces.source_control import (
-    GitHubConfigurationProvider,
-    GitHubRepositoryAccess,
-    SourceArchiveContent,
-)
+from hub.application.interfaces.onboarding import ProjectOnboardingRepository
+from hub.application.interfaces.outbox import TransactionalOutbox
+from hub.application.interfaces.projects import ProjectRepository
+from hub.application.interfaces.services import ServiceRepository
+from hub.application.interfaces.source_control import ConnectedRepositoryRepository
+from hub.application.interfaces.source_preparation import SourcePreparationRepository
+from hub.application.messages.hosting import HostingConfigurationPublicationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
-from hub.domain.hosting.blueprint import HostingBlueprint
-from hub.domain.hosting.onboarding import (
-    ProjectOnboarding,
-    ProjectOnboardingStage,
-)
-from hub.domain.projects.project import Project
-from hub.domain.services.service import Service
+from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
-from hub.domain.source_control.repository import ConnectedRepository
-from hub.domain.source_control.source_preparation import SourceInspection, SourcePreparationStatus
-from identity.contracts import AuthenticatedPrincipal
+from hub.domain.source_control.source_preparation import SourcePreparationStatus
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -39,10 +26,10 @@ class ProposeHostingConfigurationResult(BaseModel):
     project_id: UUID
     stage: ProjectOnboardingStage
     revision: int
-    pull_request_number: int
-    branch: str
-    pull_request_url: str
-    head_commit_sha: str
+    pull_request_number: int | None = None
+    branch: str | None = None
+    pull_request_url: str | None = None
+    head_commit_sha: str | None = None
 
 
 class ProposeHostingConfigurationCommand(BaseModel, Command[ProposeHostingConfigurationResult]):
@@ -54,203 +41,95 @@ class ProposeHostingConfigurationCommand(BaseModel, Command[ProposeHostingConfig
     project_id: UUID
 
 
-@dataclass(frozen=True, slots=True)
-class _ConfigurationPublication:
-    onboarding_revision: int
-    service_configuration_revision: int
-    branch: str
-    pull_request: GitHubPullRequest
-
-
-@command_handler(ProposeHostingConfigurationCommand, external_io=True)
+@command_handler(ProposeHostingConfigurationCommand)
 class ProposeHostingConfigurationHandler:
     def __init__(
         self,
-        hosting: HostingAccess,
-        repository_access: GitHubRepositoryAccess,
-        github: GitHubConfigurationProvider,
-        renderer: HostingConfigurationRenderer,
-        principal: AuthenticatedPrincipal,
+        onboardings: ProjectOnboardingRepository,
+        projects: ProjectRepository,
+        services: ServiceRepository,
+        repositories: ConnectedRepositoryRepository,
+        preparations: SourcePreparationRepository,
+        outbox: TransactionalOutbox,
     ) -> None:
-        self._hosting = hosting
-        self._repository_access = repository_access
-        self._github = github
-        self._renderer = renderer
-        self._principal = principal
+        self._onboardings = onboardings
+        self._projects = projects
+        self._services = services
+        self._repositories = repositories
+        self._preparations = preparations
+        self._outbox = outbox
 
     async def execute(
         self, command: ProposeHostingConfigurationCommand
     ) -> ProposeHostingConfigurationResult:
-        onboarding, project, service, repository, source_inspection = await self._load_selection(
-            command.project_id
-        )
-        if onboarding.blueprint is None or onboarding.parameters is None:
-            raise self._blueprint_required()
-        if repository.provider is not SourceControlProvider.GITHUB:
-            raise HubApplicationError(
-                "github_repository_required",
-                "The selected hosting blueprint currently requires a GitHub repository",
-                kind="invalid",
-            )
-        files = self._render_files(service, onboarding, source_inspection)
-        branch = _configuration_branch(files, onboarding.blueprint)
-        if (
-            onboarding.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
-            and onboarding.configuration_branch != branch
-        ):
-            raise HubApplicationError(
-                "configuration_proposal_pending",
-                "The service configuration changed while a pull request is pending",
-                kind="conflict",
-            )
-        access = await self._repository_access.get_repository_provider_access(
-            project_id=project.id,
-            repository_id=repository.id,
-        )
-        title = f"Ownlayer: Add {service.specification.service_name} hosting configuration"
-        body = (
-            f"Ownlayer proposes the reviewed {onboarding.blueprint.id} "
-            f"blueprint version {onboarding.blueprint.version}.\n\n"
-            "Review every proposed addition and modification before merging to continue "
-            "onboarding. No credentials are included."
-        )
-
-        pull_request = await self._github.create_configuration_pull_request(
-            access.installation,
-            repository=access.slug,
-            default_branch=repository.default_branch,
-            branch=branch,
-            title=title,
-            body=body,
-            files=files,
-        )
-        if pull_request.head_branch != branch:
-            raise HubApplicationError(
-                "provider_repository_mismatch",
-                "GitHub returned a pull request for a different configuration branch",
-                kind="conflict",
-            )
-        return await self._persist(
-            command,
-            _ConfigurationPublication(
-                onboarding_revision=onboarding.revision,
-                service_configuration_revision=service.configuration_revision,
-                branch=branch,
-                pull_request=pull_request,
-            ),
-        )
-
-    async def _persist(
-        self,
-        command: ProposeHostingConfigurationCommand,
-        publication: _ConfigurationPublication,
-    ) -> ProposeHostingConfigurationResult:
-        context = await self._hosting.get_configuration_context(command.project_id)
-        onboarding = context.onboarding
+        onboarding = await self._onboardings.get_for_update(project_id=command.project_id)
         if onboarding is None:
             raise HubApplicationError(
                 "project_onboarding_not_found", "Project onboarding was not found", kind="not_found"
             )
-        if onboarding.revision != publication.onboarding_revision:
+        if onboarding.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED:
+            return _result(onboarding)
+        if onboarding.stage is ProjectOnboardingStage.CONFIGURATION_PUBLISHING:
+            await self._outbox.schedule(
+                HostingConfigurationPublicationRequested(command.project_id, onboarding.revision)
+            )
+            return _result(onboarding)
+        if onboarding.parameters is None or onboarding.blueprint is None:
             raise HubApplicationError(
-                "project_onboarding_conflict",
-                "Project onboarding changed while configuration was published",
+                "hosting_blueprint_required",
+                "Select and validate a hosting blueprint before publishing configuration",
                 kind="conflict",
             )
-        service = context.service
-        source_preparation = context.source_preparation
-        source_inspection = None if source_preparation is None else source_preparation.result
-        if (
-            service is None
-            or service.configuration_revision != publication.service_configuration_revision
-            or onboarding.blueprint is None
-            or onboarding.parameters is None
-            or source_preparation is None
-            or source_preparation.status is not SourcePreparationStatus.SUCCEEDED
-            or source_inspection is None
-            or source_inspection.source_revision.commit_sha != onboarding.source_commit_sha
-            or _configuration_branch(
-                self._render_files(service, onboarding, source_inspection), onboarding.blueprint
-            )
-            != publication.branch
-            or publication.pull_request.head_branch != publication.branch
-        ):
-            raise HubApplicationError(
-                "project_configuration_conflict",
-                "Service configuration changed while the pull request was published",
-                kind="conflict",
-            )
-        pull_request = publication.pull_request
-        try:
-            updated = onboarding.propose_configuration(
-                pull_request_number=pull_request.number,
-                branch=publication.branch,
-                pull_request_url=pull_request.web_url,
-                head_commit_sha=pull_request.head_commit_sha,
-            )
-        except DomainError as error:
-            raise HubApplicationError(
-                "configuration_proposal_conflict",
-                "A different configuration proposal is already recorded",
-                kind="conflict",
-            ) from error
-        if updated != onboarding and not await self._hosting.save_onboarding(
-            updated,
-            expected_revision=onboarding.revision,
-            principal=self._principal,
-            operation=command,
-            expected_service_configuration_revision=(
-                onboarding.parameters.service_id,
-                publication.service_configuration_revision,
-            ),
-        ):
-            raise HubApplicationError(
-                "project_onboarding_conflict",
-                "Project onboarding changed concurrently",
-                kind="conflict",
-            )
-        return ProposeHostingConfigurationResult(
-            project_id=updated.project_id,
-            stage=updated.stage,
-            revision=updated.revision,
-            pull_request_number=pull_request.number,
-            branch=publication.branch,
-            pull_request_url=pull_request.web_url,
-            head_commit_sha=pull_request.head_commit_sha,
-        )
-
-    async def _load_selection(
-        self, project_id: UUID
-    ) -> tuple[ProjectOnboarding, Project, Service, ConnectedRepository, SourceInspection]:
-        context = await self._hosting.get_configuration_context(project_id)
-        onboarding = context.onboarding
-        if onboarding is None:
-            raise HubApplicationError(
-                "project_onboarding_not_found", "Project onboarding was not found", kind="not_found"
-            )
-        if onboarding.parameters is None:
-            raise self._blueprint_required()
-        project = context.project
+        project = await self._projects.get(command.project_id)
         if project is None:
-            raise HubApplicationError("project_not_found", "Project not found", kind="not_found")
-        service = context.service
+            raise HubApplicationError(
+                "project_not_found", "Project was not found", kind="not_found"
+            )
+        service = await self._services.get(
+            project_id=project.id, service_id=onboarding.parameters.service_id
+        )
         if service is None:
-            raise HubApplicationError("service_not_found", "Service not found", kind="not_found")
-        repository = context.repository
+            raise HubApplicationError(
+                "service_not_found", "Service was not found", kind="not_found"
+            )
+        if (
+            onboarding.parameters.service_configuration_revision is None
+            or service.configuration_revision
+            != onboarding.parameters.service_configuration_revision
+        ):
+            raise HubApplicationError(
+                "service_configuration_changed",
+                "Service configuration changed after the hosting blueprint was selected",
+                kind="conflict",
+            )
+        repository = await self._repositories.get_repository_state(
+            project_id=project.id, repository_id=service.source_repository_id
+        )
         if repository is None or not repository.connected:
             raise HubApplicationError(
                 "repository_not_found",
                 "Connected service repository was not found",
                 kind="not_found",
             )
-        source_preparation = context.source_preparation
-        source_inspection = None if source_preparation is None else source_preparation.result
+        if repository.provider is not SourceControlProvider.GITHUB:
+            raise HubApplicationError(
+                "github_repository_required",
+                "The selected hosting blueprint currently requires a GitHub repository",
+                kind="invalid",
+            )
+        preparation = (
+            None
+            if onboarding.source_preparation_id is None
+            else await self._preparations.get(
+                project_id=project.id, preparation_id=onboarding.source_preparation_id
+            )
+        )
         if (
-            source_preparation is None
-            or source_preparation.status is not SourcePreparationStatus.SUCCEEDED
-            or source_preparation.repository_id != service.source_repository_id
-            or source_inspection is None
-            or source_inspection.source_revision.commit_sha != onboarding.source_commit_sha
+            preparation is None
+            or preparation.repository_id != repository.id
+            or preparation.status is not SourcePreparationStatus.SUCCEEDED
+            or preparation.result is None
+            or preparation.result.source_revision.commit_sha != onboarding.source_commit_sha
         ):
             raise HubApplicationError(
                 "source_preparation_required",
@@ -258,43 +137,35 @@ class ProposeHostingConfigurationHandler:
                 "before publishing configuration.",
                 kind="conflict",
             )
-        return onboarding, project, service, repository, source_inspection
-
-    def _render_files(
-        self,
-        service: Service,
-        onboarding: ProjectOnboarding,
-        source_inspection: SourceInspection,
-    ) -> tuple[SourceArchiveContent, ...]:
-        if onboarding.blueprint is None or onboarding.parameters is None:
-            raise self._blueprint_required()
-        return tuple(
-            SourceArchiveContent(path=item.path, content=item.content.encode("utf-8"))
-            for item in self._renderer.render(
-                blueprint=onboarding.blueprint,
-                service=service,
-                parameters=onboarding.parameters,
-                source_inspection=source_inspection,
+        try:
+            publishing = onboarding.begin_configuration_publication()
+        except DomainError as error:
+            raise HubApplicationError(
+                "configuration_publication_conflict",
+                "Configuration cannot be published at this onboarding stage",
+                kind="conflict",
+            ) from error
+        if publishing is not onboarding and not await self._onboardings.save(
+            publishing, expected_revision=onboarding.revision
+        ):
+            raise HubApplicationError(
+                "project_onboarding_conflict",
+                "Project onboarding changed concurrently",
+                kind="conflict",
             )
+        await self._outbox.schedule(
+            HostingConfigurationPublicationRequested(command.project_id, publishing.revision)
         )
-
-    @staticmethod
-    def _blueprint_required() -> HubApplicationError:
-        return HubApplicationError(
-            "hosting_blueprint_required",
-            "Select a hosting blueprint before publishing configuration",
-            kind="invalid",
-        )
+        return _result(publishing)
 
 
-def _configuration_branch(
-    files: tuple[SourceArchiveContent, ...], blueprint: HostingBlueprint
-) -> str:
-    digest = hashlib.sha256()
-    for item in sorted(files, key=lambda source_file: source_file.path):
-        digest.update(item.path.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(item.content)
-        digest.update(b"\0")
-    brand = "ownlayer" if blueprint.version == "1.2.0" else "developers-hub"
-    return f"{brand}/config-{digest.hexdigest()[:24]}"
+def _result(onboarding: ProjectOnboarding) -> ProposeHostingConfigurationResult:
+    return ProposeHostingConfigurationResult(
+        project_id=onboarding.project_id,
+        stage=onboarding.stage,
+        revision=onboarding.revision,
+        pull_request_number=onboarding.configuration_pull_request_number,
+        branch=onboarding.configuration_branch,
+        pull_request_url=onboarding.configuration_pull_request_url,
+        head_commit_sha=onboarding.configuration_head_commit_sha,
+    )

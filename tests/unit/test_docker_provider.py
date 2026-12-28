@@ -15,7 +15,7 @@ import pytest
 import worker.providers.docker.postgres as docker_provider
 from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.resources.specification import DatabaseSpecification
-from worker.application.interfaces.provisioning import (
+from worker.jobs.resources.contracts import (
     DatabaseProvisioningJob,
     ResourceProviderEndpoint,
 )

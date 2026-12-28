@@ -1,14 +1,5 @@
-"""Transactional outbox persistence and delivery primitives."""
+"""Shared transactional outbox persistence models."""
 
 from shared.outbox.model import OutboxMessage, OutboxStatus
-from shared.outbox.relay import OutboxPublisher, OutboxRelay, RelayResult
-from shared.outbox.repository import OutboxRepository
 
-__all__ = [
-    "OutboxMessage",
-    "OutboxPublisher",
-    "OutboxRelay",
-    "OutboxRepository",
-    "OutboxStatus",
-    "RelayResult",
-]
+__all__ = ["OutboxMessage", "OutboxStatus"]

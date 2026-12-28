@@ -17,8 +17,10 @@ from hub.application.messages.environments import (
 from hub.application.messages.resources import ResourceOperationRequested
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox, enqueue_hub_message
 from shared.outbox.model import OutboxMessage, OutboxStatus
-from shared.outbox.relay import OutboxRelay
-from shared.outbox.repository import OutboxRepository
+from shared.outbox.repository import enqueue_or_rearm_outbox_message, enqueue_outbox_message
+from worker.persistence import outbox as worker_outbox
+from worker.persistence.outbox import WorkerTransactionalOutbox
+from worker.relay import OutboxRelay
 
 
 class _Transaction:
@@ -130,7 +132,7 @@ def test_enqueue_uses_conflict_safe_deterministic_message_id() -> None:
     async def run() -> None:
         session = _EnqueueSession()
         message_id = uuid4()
-        result = await OutboxRepository().enqueue(
+        result = await enqueue_outbox_message(
             cast(AsyncSession, session),
             "devops_platform.resources.process_operation",
             {"operation_id": str(uuid4())},
@@ -203,6 +205,38 @@ def test_transactional_outbox_writes_through_the_callers_session() -> None:
     asyncio.run(run())
 
 
+def test_worker_outbox_adapts_hub_messages_to_shared_persistence(monkeypatch) -> None:
+    calls: list[tuple[object, ...]] = []
+
+    async def enqueue(session, topic, payload, **kwargs):
+        calls.append(("enqueue", session, topic, payload, kwargs))
+        return kwargs["message_id"]
+
+    async def rearm(session, topic, payload, message_id, **kwargs):
+        calls.append(("rearm", session, topic, payload, message_id, kwargs))
+        return True
+
+    monkeypatch.setattr(worker_outbox, "enqueue_outbox_message", enqueue)
+    monkeypatch.setattr(worker_outbox, "enqueue_or_rearm_outbox_message", rearm)
+    session = cast(AsyncSession, object())
+    message = ResourceOperationRequested(uuid4())
+    available_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    cooldown = timedelta(minutes=1)
+    adapter = WorkerTransactionalOutbox(session)
+
+    async def run() -> None:
+        await adapter.schedule(message, available_at=available_at)
+        assert await adapter.rearm(message, now=now, cooldown=cooldown)
+
+    asyncio.run(run())
+
+    assert calls[0][:4] == ("enqueue", session, message.topic, message.payload())
+    assert calls[0][4] == {"message_id": message.message_id, "available_at": available_at}
+    assert calls[1][:5] == ("rearm", session, message.topic, message.payload(), message.message_id)
+    assert calls[1][5] == {"now": now, "cooldown": cooldown}
+
+
 @pytest.mark.parametrize(
     ("database_result", "expected"),
     [
@@ -221,7 +255,7 @@ def test_enqueue_or_rearm_uses_published_age_guard(
         message_id = uuid4()
         session = _RearmSession(message_id if database_result is not None else None)
 
-        result = await OutboxRepository().enqueue_or_rearm(
+        result = await enqueue_or_rearm_outbox_message(
             cast(AsyncSession, session),
             "devops_platform.resources.process_operation",
             {"operation_id": str(uuid4())},

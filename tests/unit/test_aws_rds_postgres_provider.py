@@ -7,7 +7,7 @@ from botocore.exceptions import ClientError
 
 from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.resources.specification import DatabaseSpecification
-from worker.application.interfaces.provisioning import DatabaseProvisioningJob
+from worker.jobs.resources.contracts import DatabaseProvisioningJob
 from worker.providers.aws import rds_postgres as aws_rds_postgres
 from worker.providers.aws.rds_postgres import AwsRdsPostgresProvider
 

@@ -8,12 +8,12 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
-from worker.application.interfaces.infrastructure import (
+from worker.jobs.servers.contracts import (
     ServerVerificationCandidate,
     ServerVerificationExecution,
 )
-from worker.application.provisioning.process_verification import (
-    ProcessServerVerificationHandler,
+from worker.jobs.servers.verify import (
+    VerifyServerJob,
 )
 
 NOW = datetime(2026, 12, 20, tzinfo=UTC)
@@ -120,7 +120,7 @@ class Verifier:
 def test_process_verification_persists_domain_success_after_provider_call() -> None:
     async def run() -> None:
         execution = Execution(_candidate())
-        handler = ProcessServerVerificationHandler(execution, Cipher(), Verifier())
+        handler = VerifyServerJob(execution, Cipher(), Verifier())
 
         await handler.execute(execution.candidate.operation.id)
 
@@ -136,7 +136,7 @@ def test_process_verification_persists_domain_success_after_provider_call() -> N
 def test_process_verification_persists_retry_and_outbox_message_atomically() -> None:
     async def run() -> None:
         execution = Execution(_candidate())
-        handler = ProcessServerVerificationHandler(execution, Cipher(), Verifier(failure=True))
+        handler = VerifyServerJob(execution, Cipher(), Verifier(failure=True))
 
         await handler.execute(execution.candidate.operation.id)
 

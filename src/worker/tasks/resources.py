@@ -11,11 +11,11 @@ from hub.application.messages.resources import (
     RESOURCE_OPERATION_RECOVERY,
     RESOURCE_PROVIDER_RECONCILIATION,
 )
-from worker.application.provisioning.expiration import ExpireResourceLeasesHandler
-from worker.application.provisioning.process import ResourceWorkerHandler
-from worker.application.provisioning.reconciliation import ReconcileResourceProvidersHandler
-from worker.application.provisioning.recovery import RecoverResourceOperationsHandler
 from worker.brokers import application_broker as broker
+from worker.jobs.resources.expiration import ExpireResourceLeasesJob
+from worker.jobs.resources.provision import ProvisionResourceJob
+from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
+from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 from worker.settings import TaskiqSettings
 
 
@@ -23,11 +23,11 @@ from worker.settings import TaskiqSettings
 @inject(patch_module=True)
 async def process_resource_operation(
     operation_id: UUID,
-    worker: FromDishka[ResourceWorkerHandler | None],
+    worker: FromDishka[ProvisionResourceJob | None],
 ) -> None:
     if worker is None:
         raise RuntimeError("Resource operation processing is not configured")
-    await worker.process(operation_id)
+    await worker.execute(operation_id)
 
 
 @broker.task(
@@ -39,7 +39,7 @@ async def process_resource_operation(
 )
 @inject(patch_module=True)
 async def recover_resource_operations(
-    handler: FromDishka[RecoverResourceOperationsHandler],
+    handler: FromDishka[RecoverResourceOperationsJob],
     settings: FromDishka[TaskiqSettings],
 ) -> int:
     return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))
@@ -54,7 +54,7 @@ async def recover_resource_operations(
 )
 @inject(patch_module=True)
 async def reconcile_provider_state(
-    handler: FromDishka[ReconcileResourceProvidersHandler | None],
+    handler: FromDishka[ReconcileResourceProvidersJob | None],
 ) -> None:
     if handler is not None:
         await handler.execute()
@@ -69,7 +69,7 @@ async def reconcile_provider_state(
 )
 @inject(patch_module=True)
 async def sweep_expired_resources(
-    handler: FromDishka[ExpireResourceLeasesHandler | None],
+    handler: FromDishka[ExpireResourceLeasesJob | None],
 ) -> int:
     if handler is None:
         return 0

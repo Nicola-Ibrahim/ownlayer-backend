@@ -39,11 +39,11 @@ from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
 from hub.infra.security.credentials import FernetResourceCredentialCipher
 from identity.infra.persistence.models.user import UserRow
 from shared.outbox.model import OutboxMessage
-from worker.application.interfaces.provisioning import DeletionObservation, ResourceProviderEndpoint
-from worker.application.provisioning.expiration import ExpireResourceLeasesHandler
-from worker.application.provisioning.process import ResourceWorkerHandler
-from worker.providers.persistence.effect_guards import PostgresResourceEffectGuard
-from worker.providers.persistence.provisioning import SQLAlchemyProvisioningQueue
+from worker.jobs.resources.contracts import DeletionObservation, ResourceProviderEndpoint
+from worker.jobs.resources.expiration import ExpireResourceLeasesJob
+from worker.jobs.resources.provision import ProvisionResourceJob
+from worker.persistence.effect_guards import PostgresResourceEffectGuard
+from worker.persistence.provisioning import SQLAlchemyProvisioningQueue
 from worker.providers.security import SecureDatabaseCredentialGenerator
 
 pytestmark = pytest.mark.postgres
@@ -56,14 +56,14 @@ def claim(queue, operation_id=None):
     async def unused_guard(_resource_id):
         yield True
 
-    worker = ResourceWorkerHandler(
+    worker = ProvisionResourceJob(
         queue,
         {},
         unused_guard,
         OperationRetryPolicy(),
         SecureDatabaseCredentialGenerator(),
     )
-    return asyncio.run(worker.claim_operation(operation_id))
+    return asyncio.run(worker._claim_operation(operation_id))
 
 
 def request_deletion(database, resource_id):
@@ -363,14 +363,14 @@ def test_stale_failure_cannot_overwrite_new_generation_or_clear_uncertainty(post
             resource.desired_state = "deleted"
             resource.deletion_reason = "requested"
             before = (resource.status, resource.failure_code, resource.desired_state)
-        worker = ResourceWorkerHandler(
+        worker = ProvisionResourceJob(
             queue,
             {},
             PostgresResourceEffectGuard(database),
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
-        asyncio.run(worker.record_failure(job, ProviderFailure("late_failure", uncertain=False)))
+        asyncio.run(worker._record_failure(job, ProviderFailure("late_failure", uncertain=False)))
         with Session(postgres_engine) as session:
             resource = session.get(Resource, resource_id)
             operation = session.get(Operation, job.operation_id)
@@ -387,7 +387,7 @@ def test_retry_schedule_and_outbox_wakeup_commit_together(postgres_engine):
     try:
         job = claim(queue, operation_id)
         assert job is not None
-        worker = ResourceWorkerHandler(
+        worker = ProvisionResourceJob(
             queue,
             {},
             PostgresResourceEffectGuard(database),
@@ -395,7 +395,7 @@ def test_retry_schedule_and_outbox_wakeup_commit_together(postgres_engine):
             SecureDatabaseCredentialGenerator(),
         )
         asyncio.run(
-            worker.record_failure(job, ProviderFailure("temporary_failure", uncertain=False))
+            worker._record_failure(job, ProviderFailure("temporary_failure", uncertain=False))
         )
         with Session(postgres_engine) as session:
             operation = session.get(Operation, operation_id)
@@ -415,14 +415,14 @@ def test_ready_transition_persists_the_domain_endpoint(postgres_engine):
     try:
         job = claim(queue)
         assert job is not None
-        worker = ResourceWorkerHandler(
+        worker = ProvisionResourceJob(
             queue,
             {},
             PostgresResourceEffectGuard(database),
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
-        asyncio.run(worker.record_ready(job, ResourceProviderEndpoint("db.internal", 54321)))
+        asyncio.run(worker._record_ready(job, ResourceProviderEndpoint("db.internal", 54321)))
         with Session(postgres_engine) as session:
             resource = session.get(Resource, resource_id)
             assert resource.status == "ready"
@@ -497,14 +497,14 @@ def test_late_provision_completion_cannot_override_delete_intent(postgres_engine
         assert job is not None
 
         request_deletion(database, resource_id)
-        worker = ResourceWorkerHandler(
+        worker = ProvisionResourceJob(
             queue,
             {},
             PostgresResourceEffectGuard(database),
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
-        asyncio.run(worker.record_ready(job, ResourceProviderEndpoint("127.0.0.1", 54321)))
+        asyncio.run(worker._record_ready(job, ResourceProviderEndpoint("127.0.0.1", 54321)))
         with Session(postgres_engine) as session:
             resource = session.get(Resource, resource_id)
             provision = session.get(Operation, job.operation_id)
@@ -632,14 +632,14 @@ def test_renewal_changes_lease_revision_but_does_not_fence_provision_generation(
             resource = session.get(Resource, resource_id)
             resource.expires_at = created_at + timedelta(hours=2)
             resource.revision += 1
-        worker = ResourceWorkerHandler(
+        worker = ProvisionResourceJob(
             queue,
             {},
             PostgresResourceEffectGuard(database),
             OperationRetryPolicy(),
             SecureDatabaseCredentialGenerator(),
         )
-        assert asyncio.run(worker.should_execute(job)) is True
+        assert asyncio.run(worker._should_execute(job)) is True
     finally:
         asyncio.run(database.dispose())
 
@@ -657,7 +657,7 @@ def test_expiry_after_claim_is_cancelled_by_worker_application_before_provider_e
             resource.expires_at = created_at + timedelta(seconds=1)
             resource.revision += 1
         time.sleep(1.05)
-        worker = ResourceWorkerHandler(
+        worker = ProvisionResourceJob(
             queue,
             {},
             PostgresResourceEffectGuard(database),
@@ -665,7 +665,7 @@ def test_expiry_after_claim_is_cancelled_by_worker_application_before_provider_e
             SecureDatabaseCredentialGenerator(),
         )
 
-        assert not asyncio.run(worker.should_execute(job))
+        assert not asyncio.run(worker._should_execute(job))
         with Session(postgres_engine) as session:
             resource = session.get(Resource, resource_id)
             provision = session.get(Operation, job.operation_id)
@@ -725,7 +725,7 @@ def test_delete_releases_reservation_only_after_confirmed_absence_and_unknown_re
                     ),
                 )
             )
-        worker = ResourceWorkerHandler(
+        worker = ProvisionResourceJob(
             queue,
             {},
             PostgresResourceEffectGuard(database),
@@ -733,7 +733,7 @@ def test_delete_releases_reservation_only_after_confirmed_absence_and_unknown_re
             SecureDatabaseCredentialGenerator(),
         )
         asyncio.run(
-            worker.record_deleted(
+            worker._record_deleted(
                 delete_job,
                 DeletionObservation(absent=True, observed_owned_object=False),
             )
@@ -751,7 +751,7 @@ def test_delete_releases_reservation_only_after_confirmed_absence_and_unknown_re
         retry = claim(queue)
         assert retry is not None and retry.action == "delete"
         asyncio.run(
-            worker.record_deleted(
+            worker._record_deleted(
                 retry,
                 DeletionObservation(absent=True, observed_owned_object=True),
             )
@@ -773,7 +773,7 @@ def test_delete_atomically_cancels_unstarted_provision_when_provider_confirms_ab
         request_deletion(database, resource_id)
         delete_job = claim(queue)
         assert delete_job is not None and delete_job.action == "delete"
-        worker = ResourceWorkerHandler(
+        worker = ProvisionResourceJob(
             queue,
             {},
             PostgresResourceEffectGuard(database),
@@ -782,7 +782,7 @@ def test_delete_atomically_cancels_unstarted_provision_when_provider_confirms_ab
         )
 
         asyncio.run(
-            worker.record_deleted(
+            worker._record_deleted(
                 delete_job,
                 DeletionObservation(absent=True, observed_owned_object=False),
             )
@@ -825,7 +825,7 @@ def test_expiry_sweep_tracks_expired_resources_and_orphans_without_false_orphan(
     database, queue = queue_for(postgres_engine, installation_id)
     orphan_id = uuid4()
     try:
-        asyncio.run(ExpireResourceLeasesHandler(queue).execute())
+        asyncio.run(ExpireResourceLeasesJob(queue).execute())
         asyncio.run(queue.record_provider_orphans((resource_id, orphan_id)))
         with Session(postgres_engine) as session:
             resource = session.get(Resource, resource_id)

@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import Mapping
 from uuid import uuid4
 
@@ -11,7 +12,6 @@ from hub.application.infrastructure.connect_aws_account import (
 )
 from hub.application.interfaces.infrastructure import (
     AwsConnectionVerificationError,
-    AwsCustomerConnectionAccess,
 )
 from hub.application.interfaces.infrastructure import (
     AwsConnectionVerifier as AwsConnectionVerifierPort,
@@ -20,8 +20,8 @@ from hub.application.shared.errors import HubApplicationError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
+from hub.infra.infrastructure import aws_connection as aws_connection_module
 from hub.infra.infrastructure.aws_connection import AwsCustomerAccountVerifier
-from identity.contracts import AuthenticatedPrincipal
 
 
 class StubClient:
@@ -187,14 +187,30 @@ def test_verifier_does_not_accept_a_role_in_another_account() -> None:
         asyncio.run(AwsCustomerAccountVerifier(factory).verify(connection()))
 
 
-class ConnectionAccessFake(AwsCustomerConnectionAccess):
+def test_aws_verification_is_bounded_and_disables_sdk_retries(monkeypatch) -> None:
+    assert aws_connection_module._AWS_CALL_CONFIG.retries["total_max_attempts"] == 1
+    assert aws_connection_module._AWS_CALL_CONFIG.connect_timeout == 3
+    assert aws_connection_module._AWS_CALL_CONFIG.read_timeout == 5
+
+    verifier = AwsCustomerAccountVerifier()
+
+    def slow_verification(_customer_connection: AwsCustomerConnection) -> str:
+        time.sleep(0.02)
+        return "123456789012"
+
+    monkeypatch.setattr(verifier, "_verify", slow_verification)
+    monkeypatch.setattr(aws_connection_module, "_AWS_VERIFICATION_TIMEOUT_SECONDS", 0.001)
+
+    with pytest.raises(AwsConnectionVerificationError, match="timed out"):
+        asyncio.run(verifier.verify(connection()))
+
+
+class ConnectionRepositoryFake:
     def __init__(self) -> None:
         self.calls: list[str] = []
         self.connections: list[AwsCustomerConnection] = []
 
-    async def add(
-        self, customer_connection: AwsCustomerConnection, *, principal, operation
-    ) -> bool:
+    async def add(self, customer_connection: AwsCustomerConnection) -> bool:
         self.calls.append("add")
         self.connections.append(customer_connection)
         return True
@@ -222,9 +238,9 @@ def command() -> ConnectAwsAccountCommand:
 
 
 def test_connect_aws_handler_verifies_outside_persistence_and_returns_typed_result() -> None:
-    access = ConnectionAccessFake()
+    access = ConnectionRepositoryFake()
     verifier = ConnectionVerifierFake()
-    handler = ConnectAwsAccountHandler(access, verifier, AuthenticatedPrincipal(uuid4(), uuid4()))
+    handler = ConnectAwsAccountHandler(access, verifier)
     request = command()
 
     result = asyncio.run(handler.execute(request))
@@ -239,9 +255,9 @@ def test_connect_aws_handler_verifies_outside_persistence_and_returns_typed_resu
 
 
 def test_connect_aws_handler_does_not_persist_when_role_identity_verification_fails() -> None:
-    access = ConnectionAccessFake()
+    access = ConnectionRepositoryFake()
     verifier = ConnectionVerifierFake(account_id="999999999999")
-    handler = ConnectAwsAccountHandler(access, verifier, AuthenticatedPrincipal(uuid4(), uuid4()))
+    handler = ConnectAwsAccountHandler(access, verifier)
 
     with pytest.raises(HubApplicationError, match="did not match"):
         asyncio.run(handler.execute(command()))

@@ -360,6 +360,7 @@ class DeveloperCommandTests(unittest.TestCase):
         services = compose["services"]
         api = services["api"]["environment"]
         worker = services["worker"]["environment"]
+        local_docker_worker = services["local-docker-worker"]["environment"]
         provisioning = services["provisioning-worker"]["environment"]
         relay = services["outbox-relay"]["environment"]
         scheduler = services["scheduler"]["environment"]
@@ -370,6 +371,10 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("BACKEND_GITHUB_CLIENT_SECRET", api)
         self.assertIn("BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY", api)
         self.assertIn("BACKEND_GITHUB_APP_PRIVATE_KEY", worker)
+        for application_worker in (worker, local_docker_worker):
+            self.assertIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", application_worker)
+            self.assertIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", application_worker)
+            self.assertIn("BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED", application_worker)
         for api_only in (
             "BACKEND_TOKEN_PEPPER",
             "BACKEND_GITHUB_WEBHOOK_SECRET",

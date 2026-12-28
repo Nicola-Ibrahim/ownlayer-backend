@@ -13,18 +13,18 @@ from identity.infra.persistence.models import user as _identity_user_models
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
-from worker.application.provisioning.process_configuration import (
-    ProcessServerConfigurationHandler,
-)
-from worker.application.provisioning.process_terraform import ProcessTerraformRunHandler
-from worker.application.provisioning.process_verification import (
-    ProcessServerVerificationHandler,
-)
-from worker.providers.registration import (
+from worker.dependencies import (
     ApplicationWorkerProvider,
     InfrastructureWorkerProvider,
     WorkerExecutionProvider,
 )
+from worker.jobs.servers.configure import (
+    ConfigureServerJob,
+)
+from worker.jobs.servers.verify import (
+    VerifyServerJob,
+)
+from worker.jobs.terraform.execute import ExecuteTerraformJob
 from worker.settings import (
     InfrastructureWorkerSettings,
     TaskiqSettings,
@@ -78,11 +78,9 @@ async def validate_worker_startup(container: AsyncContainer) -> None:
     """Fail startup when enabled infrastructure work has no executable handler."""
     settings = await container.get(InfrastructureWorkerSettings)
     async with container() as request_container:
-        verification_handler = await request_container.get(ProcessServerVerificationHandler | None)
-        configuration_handler = await request_container.get(
-            ProcessServerConfigurationHandler | None
-        )
-        terraform_handler = await request_container.get(ProcessTerraformRunHandler | None)
+        verification_handler = await request_container.get(VerifyServerJob | None)
+        configuration_handler = await request_container.get(ConfigureServerJob | None)
+        terraform_handler = await request_container.get(ExecuteTerraformJob | None)
     if settings.customer_server_execution_enabled and (
         verification_handler is None or configuration_handler is None
     ):

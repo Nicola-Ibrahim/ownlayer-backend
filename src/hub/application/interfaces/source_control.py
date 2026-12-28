@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -14,6 +14,11 @@ from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.source_control.connection import SourceControlConnection
 from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.repository_access import RepositoryAccess
+from hub.domain.source_control.repository_creation import (
+    PrivateRepositoryCreation,
+    RepositoryCreationStatus,
+)
+from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
 
 if TYPE_CHECKING:
     from hub.application.source_control.connections.list_source_control_connections import (
@@ -27,7 +32,6 @@ if TYPE_CHECKING:
         ListRepositoryMembersResult,
     )
     from identity.contracts import AuthenticatedPrincipal
-    from shared.mediator import Command, Query
 
 MAX_SOURCE_ARCHIVE_BYTES = 50_000_000
 MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000
@@ -115,48 +119,6 @@ class RepositoryProviderContext:
 class RepositoryProviderAccess:
     slug: str
     installation: GitHubInstallation
-
-
-@dataclass(frozen=True, slots=True)
-class GitHubConnectionAccess:
-    connection: SourceControlConnection
-    installation: GitHubInstallation
-    authorizing_user_id: int
-    authorizing_user_login: str
-
-
-@dataclass(frozen=True, slots=True)
-class AvailableGitHubRepositoriesAccess:
-    installation: GitHubInstallation
-    github_user_id: int
-    github_user_login: str
-    connected_provider_repository_ids: frozenset[str]
-
-
-class GitHubRepositoryAccess(Protocol):
-    """Resolve repository authorization snapshots in short ACTION transactions."""
-
-    async def get_repository_provider_access(
-        self, *, project_id: UUID, repository_id: UUID
-    ) -> RepositoryProviderAccess: ...
-
-    async def get_available_repositories_access(
-        self, *, project_id: UUID, connector_id: UUID
-    ) -> AvailableGitHubRepositoriesAccess: ...
-
-    async def get_github_connection_access(
-        self, *, project_id: UUID, connector_id: UUID
-    ) -> GitHubConnectionAccess: ...
-
-    async def associate_repository(
-        self,
-        candidate: ConnectedRepository,
-        *,
-        principal: AuthenticatedPrincipal,
-        operation: Command[Any] | Query[Any],
-        allow_existing: bool,
-        conflict_message: str,
-    ) -> ConnectedRepository: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,7 +244,6 @@ class GitHubAuthorizationAccess(Protocol):
     async def transition_attempt(
         self,
         principal: AuthenticatedPrincipal,
-        operation: Command[Any] | Query[Any],
         *,
         project_id: UUID,
         state: str,
@@ -294,7 +255,10 @@ class GitHubAuthorizationAccess(Protocol):
     async def complete_attempt(
         self,
         principal: AuthenticatedPrincipal,
-        operation: Command[Any] | Query[Any],
+        *,
+        project_id: UUID,
+        state: str,
+        now: datetime,
         state_digest: str,
     ) -> None: ...
 
@@ -310,7 +274,6 @@ class GitHubAuthorizationAccess(Protocol):
     async def persist_authorized_connection(
         self,
         principal: AuthenticatedPrincipal,
-        operation: Command[Any] | Query[Any],
         *,
         project_id: UUID,
         state: str,
@@ -371,6 +334,43 @@ class ConnectedRepositoryRepository(ABC):
     async def revoke_repository_access(
         self, *, project_id: UUID, repository_id: UUID, user_id: UUID
     ) -> None: ...
+
+
+class PrivateRepositoryCreationRepository(ABC):
+    @abstractmethod
+    async def get(self, creation_id: UUID) -> PrivateRepositoryCreation | None: ...
+
+    @abstractmethod
+    async def get_active(
+        self, *, project_id: UUID, connector_id: UUID, name: str
+    ) -> PrivateRepositoryCreation | None: ...
+
+    @abstractmethod
+    async def get_latest(
+        self, *, project_id: UUID, connector_id: UUID, name: str
+    ) -> PrivateRepositoryCreation | None: ...
+
+    @abstractmethod
+    async def add(self, creation: PrivateRepositoryCreation) -> bool: ...
+
+    @abstractmethod
+    async def save(
+        self, creation: PrivateRepositoryCreation, *, expected: RepositoryCreationStatus
+    ) -> bool: ...
+
+
+class SourceImportRepository(ABC):
+    @abstractmethod
+    async def get(self, import_id: UUID) -> SourceImport | None: ...
+
+    @abstractmethod
+    async def get_with_archive(self, import_id: UUID) -> tuple[SourceImport, bytes] | None: ...
+
+    @abstractmethod
+    async def add(self, source_import: SourceImport, *, archive: bytes) -> bool: ...
+
+    @abstractmethod
+    async def save(self, source_import: SourceImport, *, expected: SourceImportStatus) -> bool: ...
 
 
 class SourceControlQueries(ABC):
@@ -461,6 +461,8 @@ class GitHubRepositoryProvider(Protocol):
         account: str,
         name: str,
         description: str | None,
+        *,
+        operation_id: UUID,
     ) -> GitHubRepository: ...
 
     async def import_private_repository(

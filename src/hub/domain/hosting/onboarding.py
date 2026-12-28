@@ -14,11 +14,15 @@ from hub.domain.hosting.blueprint import HostingBlueprint, HostingBlueprintParam
 class ProjectOnboardingStage(StrEnum):
     DRAFT = "draft"
     BLUEPRINT_SELECTED = "blueprint_selected"
+    CONFIGURATION_PUBLISHING = "configuration_publishing"
+    CONFIGURATION_PUBLICATION_FAILED = "configuration_publication_failed"
     CONFIGURATION_PROPOSED = "configuration_proposed"
     CONFIGURATION_ACCEPTED = "configuration_accepted"
     DELIVERY_CONFIGURING = "delivery_configuring"
+    DELIVERY_CONFIGURATION_FAILED = "delivery_configuration_failed"
     DELIVERY_CONFIGURED = "delivery_configured"
     DELIVERY_DISCONNECTING = "delivery_disconnecting"
+    DELIVERY_DISCONNECTION_FAILED = "delivery_disconnection_failed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +40,8 @@ class ProjectOnboarding:
     configuration_branch: str | None = None
     configuration_pull_request_url: str | None = None
     configuration_head_commit_sha: str | None = None
+    production_reviewer_ids: tuple[int, ...] = ()
+    failure_code: str | None = None
     completed_at: datetime | None = None
     completion_deployment_id: UUID | None = None
 
@@ -73,8 +79,10 @@ class ProjectOnboarding:
             not in {
                 ProjectOnboardingStage.CONFIGURATION_ACCEPTED,
                 ProjectOnboardingStage.DELIVERY_CONFIGURING,
+                ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED,
                 ProjectOnboardingStage.DELIVERY_CONFIGURED,
                 ProjectOnboardingStage.DELIVERY_DISCONNECTING,
+                ProjectOnboardingStage.DELIVERY_DISCONNECTION_FAILED,
             }
             or self.revision < 5
         ):
@@ -93,20 +101,36 @@ class ProjectOnboarding:
                 or self.source_commit_sha is not None
                 or self.revision != 0
                 or any(value is not None for value in proposal)
+                or self.production_reviewer_ids
+                or self.failure_code is not None
             ):
                 raise DomainError("Draft onboarding cannot contain an accepted blueprint.")
         elif self.blueprint is None or self.parameters is None or self.revision < 1:
             raise DomainError("Selected onboarding blueprint data is incomplete.")
-        elif self.stage is ProjectOnboardingStage.BLUEPRINT_SELECTED and any(
-            value is not None for value in proposal
+        elif self.stage is ProjectOnboardingStage.BLUEPRINT_SELECTED and (
+            any(value is not None for value in proposal)
+            or self.production_reviewer_ids
+            or self.failure_code is not None
         ):
             raise DomainError("Selected onboarding cannot contain a configuration proposal.")
+        elif self.stage in {
+            ProjectOnboardingStage.CONFIGURATION_PUBLISHING,
+            ProjectOnboardingStage.CONFIGURATION_PUBLICATION_FAILED,
+        } and (
+            any(value is not None for value in proposal)
+            or self.production_reviewer_ids
+            or (self.stage is ProjectOnboardingStage.CONFIGURATION_PUBLICATION_FAILED)
+            != (self.failure_code is not None)
+        ):
+            raise DomainError("Configuration publication state is incomplete.")
         elif self.stage in {
             ProjectOnboardingStage.CONFIGURATION_PROPOSED,
             ProjectOnboardingStage.CONFIGURATION_ACCEPTED,
             ProjectOnboardingStage.DELIVERY_CONFIGURING,
+            ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED,
             ProjectOnboardingStage.DELIVERY_CONFIGURED,
             ProjectOnboardingStage.DELIVERY_DISCONNECTING,
+            ProjectOnboardingStage.DELIVERY_DISCONNECTION_FAILED,
         } and (
             isinstance(self.configuration_pull_request_number, bool)
             or not isinstance(self.configuration_pull_request_number, int)
@@ -119,9 +143,17 @@ class ProjectOnboarding:
             or self.revision
             < (
                 5
-                if self.stage is ProjectOnboardingStage.DELIVERY_DISCONNECTING
+                if self.stage
+                in {
+                    ProjectOnboardingStage.DELIVERY_DISCONNECTING,
+                    ProjectOnboardingStage.DELIVERY_DISCONNECTION_FAILED,
+                }
                 else 4
-                if self.stage is ProjectOnboardingStage.DELIVERY_CONFIGURING
+                if self.stage
+                in {
+                    ProjectOnboardingStage.DELIVERY_CONFIGURING,
+                    ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED,
+                }
                 else 4
                 if self.stage is ProjectOnboardingStage.DELIVERY_CONFIGURED
                 else 3
@@ -130,6 +162,59 @@ class ProjectOnboarding:
             )
         ):
             raise DomainError("Configuration proposal data is incomplete.")
+        if self.stage in {
+            ProjectOnboardingStage.DELIVERY_CONFIGURING,
+            ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED,
+            ProjectOnboardingStage.DELIVERY_CONFIGURED,
+        }:
+            requires_reviewers = self.stage in {
+                ProjectOnboardingStage.DELIVERY_CONFIGURING,
+                ProjectOnboardingStage.DELIVERY_CONFIGURED,
+            } or (
+                self.stage is ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED
+                and self.failure_code != "legacy_reviewer_input_unavailable"
+            )
+            if (
+                (requires_reviewers and not self.production_reviewer_ids)
+                or len(self.production_reviewer_ids) > 6
+                or any(
+                    type(value) is not int or value < 1 for value in self.production_reviewer_ids
+                )
+                or len(set(self.production_reviewer_ids)) != len(self.production_reviewer_ids)
+                or (
+                    self.stage is ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED
+                    and not self.production_reviewer_ids
+                    and self.failure_code != "legacy_reviewer_input_unavailable"
+                )
+            ):
+                raise DomainError("Production reviewer identities are invalid.")
+            if (self.stage is ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED) != (
+                self.failure_code is not None
+            ):
+                raise DomainError("Delivery configuration failure state is incomplete.")
+        elif self.stage in {
+            ProjectOnboardingStage.DELIVERY_DISCONNECTING,
+            ProjectOnboardingStage.DELIVERY_DISCONNECTION_FAILED,
+        }:
+            if (
+                not self.production_reviewer_ids
+                or len(self.production_reviewer_ids) > 6
+                or any(
+                    type(value) is not int or value < 1 for value in self.production_reviewer_ids
+                )
+                or len(set(self.production_reviewer_ids)) != len(self.production_reviewer_ids)
+            ):
+                raise DomainError("Production reviewer identities are invalid.")
+        elif self.production_reviewer_ids:
+            raise DomainError("Production reviewers are only valid for delivery configuration.")
+        if self.stage is ProjectOnboardingStage.DELIVERY_DISCONNECTION_FAILED:
+            if self.failure_code is None:
+                raise DomainError("Delivery disconnection failure state is incomplete.")
+        elif (
+            self.stage is not ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED
+            and self.failure_code is not None
+        ):
+            raise DomainError("Onboarding failure details do not match its lifecycle stage.")
 
     @classmethod
     def start(
@@ -169,10 +254,14 @@ class ProjectOnboarding:
         if self.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED:
             raise DomainError("Resolve the pending configuration pull request before changing it.")
         if self.stage in {
+            ProjectOnboardingStage.CONFIGURATION_PUBLISHING,
+            ProjectOnboardingStage.CONFIGURATION_PUBLICATION_FAILED,
             ProjectOnboardingStage.CONFIGURATION_ACCEPTED,
             ProjectOnboardingStage.DELIVERY_CONFIGURING,
+            ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED,
             ProjectOnboardingStage.DELIVERY_CONFIGURED,
             ProjectOnboardingStage.DELIVERY_DISCONNECTING,
+            ProjectOnboardingStage.DELIVERY_DISCONNECTION_FAILED,
         }:
             raise DomainError("Accepted configuration cannot be changed in place.")
         return replace(
@@ -234,7 +323,10 @@ class ProjectOnboarding:
                 revision=self.revision + 1,
                 configuration_head_commit_sha=head_commit_sha,
             )
-        if self.stage is not ProjectOnboardingStage.BLUEPRINT_SELECTED:
+        if self.stage not in {
+            ProjectOnboardingStage.BLUEPRINT_SELECTED,
+            ProjectOnboardingStage.CONFIGURATION_PUBLISHING,
+        }:
             raise DomainError("Configuration cannot be proposed at this onboarding stage.")
         return replace(
             self,
@@ -244,6 +336,33 @@ class ProjectOnboarding:
             configuration_branch=branch,
             configuration_pull_request_url=pull_request_url,
             configuration_head_commit_sha=head_commit_sha,
+            failure_code=None,
+        )
+
+    def begin_configuration_publication(self) -> "ProjectOnboarding":
+        if self.stage is ProjectOnboardingStage.CONFIGURATION_PUBLISHING:
+            return self
+        if self.stage not in {
+            ProjectOnboardingStage.BLUEPRINT_SELECTED,
+            ProjectOnboardingStage.CONFIGURATION_PUBLICATION_FAILED,
+        }:
+            raise DomainError("Configuration cannot be published at this onboarding stage.")
+        return replace(
+            self,
+            stage=ProjectOnboardingStage.CONFIGURATION_PUBLISHING,
+            revision=self.revision + 1,
+            failure_code=None,
+        )
+
+    def fail_configuration_publication(self, *, error_code: str) -> "ProjectOnboarding":
+        _require_error_code(error_code)
+        if self.stage is not ProjectOnboardingStage.CONFIGURATION_PUBLISHING:
+            raise DomainError("Configuration publication is not in progress.")
+        return replace(
+            self,
+            stage=ProjectOnboardingStage.CONFIGURATION_PUBLICATION_FAILED,
+            revision=self.revision + 1,
+            failure_code=error_code,
         )
 
     def accept_merged_configuration(
@@ -287,18 +406,32 @@ class ProjectOnboarding:
             configuration_head_commit_sha=head_commit_sha,
         )
 
-    def begin_delivery_configuration(self) -> "ProjectOnboarding":
+    def begin_delivery_configuration(
+        self, *, production_reviewer_ids: tuple[int, ...]
+    ) -> "ProjectOnboarding":
+        if (
+            not isinstance(production_reviewer_ids, tuple)
+            or not production_reviewer_ids
+            or len(production_reviewer_ids) > 6
+            or any(type(value) is not int or value < 1 for value in production_reviewer_ids)
+            or len(set(production_reviewer_ids)) != len(production_reviewer_ids)
+        ):
+            raise DomainError("Production reviewer identities are invalid.")
         if self.stage is ProjectOnboardingStage.DELIVERY_CONFIGURING:
+            if self.production_reviewer_ids != production_reviewer_ids:
+                raise DomainError("A different delivery configuration is already pending.")
             return self
         if self.stage not in {
             ProjectOnboardingStage.CONFIGURATION_ACCEPTED,
-            ProjectOnboardingStage.DELIVERY_CONFIGURED,
+            ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED,
         }:
             raise DomainError("Delivery cannot be configured before configuration is accepted.")
         return replace(
             self,
             stage=ProjectOnboardingStage.DELIVERY_CONFIGURING,
             revision=self.revision + 1,
+            production_reviewer_ids=production_reviewer_ids,
+            failure_code=None,
         )
 
     def complete_delivery_configuration(self) -> "ProjectOnboarding":
@@ -308,6 +441,18 @@ class ProjectOnboarding:
             self,
             stage=ProjectOnboardingStage.DELIVERY_CONFIGURED,
             revision=self.revision + 1,
+            failure_code=None,
+        )
+
+    def fail_delivery_configuration(self, *, error_code: str) -> "ProjectOnboarding":
+        _require_error_code(error_code)
+        if self.stage is not ProjectOnboardingStage.DELIVERY_CONFIGURING:
+            raise DomainError("Delivery configuration is not in progress.")
+        return replace(
+            self,
+            stage=ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED,
+            revision=self.revision + 1,
+            failure_code=error_code,
         )
 
     def record_production_deployment(
@@ -332,8 +477,10 @@ class ProjectOnboarding:
             not in {
                 ProjectOnboardingStage.CONFIGURATION_ACCEPTED,
                 ProjectOnboardingStage.DELIVERY_CONFIGURING,
+                ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED,
                 ProjectOnboardingStage.DELIVERY_CONFIGURED,
                 ProjectOnboardingStage.DELIVERY_DISCONNECTING,
+                ProjectOnboardingStage.DELIVERY_DISCONNECTION_FAILED,
             }
             or self.parameters is None
             or environment_id != self.parameters.production_environment_id
@@ -349,12 +496,16 @@ class ProjectOnboarding:
     def begin_delivery_disconnect(self) -> "ProjectOnboarding":
         if self.stage is ProjectOnboardingStage.DELIVERY_DISCONNECTING:
             return self
-        if self.stage is not ProjectOnboardingStage.DELIVERY_CONFIGURED:
+        if self.stage not in {
+            ProjectOnboardingStage.DELIVERY_CONFIGURED,
+            ProjectOnboardingStage.DELIVERY_DISCONNECTION_FAILED,
+        }:
             raise DomainError("Configured delivery is required before management disconnection.")
         return replace(
             self,
             stage=ProjectOnboardingStage.DELIVERY_DISCONNECTING,
             revision=self.revision + 1,
+            failure_code=None,
         )
 
     def complete_delivery_disconnect(self) -> "ProjectOnboarding":
@@ -364,6 +515,19 @@ class ProjectOnboarding:
             self,
             stage=ProjectOnboardingStage.CONFIGURATION_ACCEPTED,
             revision=self.revision + 1,
+            production_reviewer_ids=(),
+            failure_code=None,
+        )
+
+    def fail_delivery_disconnect(self, *, error_code: str) -> "ProjectOnboarding":
+        _require_error_code(error_code)
+        if self.stage is not ProjectOnboardingStage.DELIVERY_DISCONNECTING:
+            raise DomainError("Delivery disconnection is not in progress.")
+        return replace(
+            self,
+            stage=ProjectOnboardingStage.DELIVERY_DISCONNECTION_FAILED,
+            revision=self.revision + 1,
+            failure_code=error_code,
         )
 
 
@@ -391,3 +555,8 @@ def _is_github_pull_request_url(value: object) -> bool:
         and path[4].isdigit()
         and int(path[4]) > 0
     )
+
+
+def _require_error_code(value: str) -> None:
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,79}", value):
+        raise DomainError("Onboarding failure code is invalid.")

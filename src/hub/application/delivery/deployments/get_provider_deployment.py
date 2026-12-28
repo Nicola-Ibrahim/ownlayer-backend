@@ -7,7 +7,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.delivery import GitHubDeploymentReference
-from hub.application.interfaces.source_control import GitHubDeploymentReader, GitHubRepositoryAccess
+from hub.application.interfaces.source_control import GitHubDeploymentReader, SourceControlQueries
+from hub.application.source_control.connections.connection_access import (
+    get_repository_provider_access,
+)
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
@@ -36,15 +39,15 @@ class GetProviderDeploymentQuery(BaseModel, Query[GetProviderDeploymentResult]):
     deployment_id: str = Field(pattern=r"^[0-9]{1,20}$")
 
 
-@query_handler(GetProviderDeploymentQuery, external_io=True)
+@query_handler(GetProviderDeploymentQuery)
 class GetProviderDeploymentHandler:
-    def __init__(self, access: GitHubRepositoryAccess, github: GitHubDeploymentReader) -> None:
-        self._access = access
+    def __init__(self, queries: SourceControlQueries, github: GitHubDeploymentReader) -> None:
+        self._queries = queries
         self._github = github
 
     async def execute(self, query: GetProviderDeploymentQuery) -> GetProviderDeploymentResult:
-        access = await self._access.get_repository_provider_access(
-            project_id=query.project_id, repository_id=query.repository_id
+        access = await get_repository_provider_access(
+            self._queries, project_id=query.project_id, repository_id=query.repository_id
         )
         row = await self._github.get_deployment(
             access.installation, access.slug, query.deployment_id

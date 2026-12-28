@@ -353,9 +353,10 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     )
     for service_name in ("worker", "local-docker-worker"):
         application_environment = services[service_name]["environment"]
-        assert "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED" not in application_environment
+        assert "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED" in application_environment
         assert "BACKEND_TERRAFORM_EXECUTION_ENABLED" not in application_environment
-        assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY" not in application_environment
+        assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY" in application_environment
+        assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID" in application_environment
     assert "BACKEND_GITHUB_APP_PRIVATE_KEY" in services["api"]["environment"]
     assert "BACKEND_GITHUB_APP_PRIVATE_KEY" in services["worker"]["environment"]
     assert "BACKEND_GITHUB_WEBHOOK_SECRET" in services["api"]["environment"]

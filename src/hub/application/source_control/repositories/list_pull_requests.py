@@ -6,7 +6,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.source_control import GitHubRepositoryAccess, GitHubRepositoryReader
+from hub.application.interfaces.source_control import GitHubRepositoryReader, SourceControlQueries
+from hub.application.source_control.connections.connection_access import (
+    get_repository_provider_access,
+)
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
@@ -43,14 +46,14 @@ class ListPullRequestsQuery(BaseModel, Query[ListPullRequestsResult]):
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@query_handler(ListPullRequestsQuery, external_io=True)
+@query_handler(ListPullRequestsQuery)
 class ListPullRequestsHandler:
-    def __init__(self, access: GitHubRepositoryAccess, github: GitHubRepositoryReader) -> None:
-        self.access, self.github = access, github
+    def __init__(self, queries: SourceControlQueries, github: GitHubRepositoryReader) -> None:
+        self.queries, self.github = queries, github
 
     async def execute(self, query: ListPullRequestsQuery) -> ListPullRequestsResult:
-        access = await self.access.get_repository_provider_access(
-            project_id=query.project_id, repository_id=query.repository_id
+        access = await get_repository_provider_access(
+            self.queries, project_id=query.project_id, repository_id=query.repository_id
         )
         rows = await self.github.list_pull_requests(
             access.installation,

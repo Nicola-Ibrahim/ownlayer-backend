@@ -1,7 +1,7 @@
 """Coordinate GitHub authorization persistence through short ACTION scopes."""
 
 from datetime import datetime
-from typing import Any, cast
+from typing import cast
 from uuid import UUID
 
 from dishka import AsyncContainer
@@ -17,19 +17,15 @@ from hub.application.source_control.connections.authorization_attempts import (
     load_github_attempt,
 )
 from hub.domain.source_control.connection import SourceControlConnection
-from hub.infra.authorization import authorize_protected_operation
 from identity.contracts import AuthenticatedPrincipal
-from shared.authorization.credentials import RequestCredentials
 from shared.infra.action import execute_in_action
-from shared.mediator import Command, Query
 
 
 class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
     """Use action-scoped authorization repositories one operation at a time."""
 
-    def __init__(self, container: AsyncContainer, credentials: RequestCredentials) -> None:
+    def __init__(self, container: AsyncContainer) -> None:
         self._container = container
-        self._credentials = credentials
 
     async def load_attempt(
         self,
@@ -54,7 +50,6 @@ class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
     async def transition_attempt(
         self,
         principal: AuthenticatedPrincipal,
-        operation: Command[Any] | Query[Any],
         *,
         project_id: UUID,
         state: str,
@@ -63,9 +58,6 @@ class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
         attempt: GitHubConnectionAttempt,
     ) -> GitHubConnectionAttempt:
         async def transition(action: AsyncContainer) -> GitHubConnectionAttempt:
-            await authorize_protected_operation(
-                action, operation, principal=principal, credentials=self._credentials
-            )
             attempts = await action.get(GitHubAuthorizationAttemptStore)
             current = await load_github_attempt(
                 attempts,
@@ -84,14 +76,19 @@ class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
     async def complete_attempt(
         self,
         principal: AuthenticatedPrincipal,
-        operation: Command[Any] | Query[Any],
+        *,
+        project_id: UUID,
+        state: str,
+        now: datetime,
         state_digest: str,
     ) -> None:
         async def complete(action: AsyncContainer) -> None:
-            await authorize_protected_operation(
-                action, operation, principal=principal, credentials=self._credentials
-            )
             attempts = await action.get(GitHubAuthorizationAttemptStore)
+            current = await load_github_attempt(
+                attempts, principal, project_id=project_id, state=state, now=now
+            )
+            if current.state_digest != state_digest:
+                raise invalid_github_state()
             await attempts.complete_connection_attempt(state_digest)
 
         await execute_in_action(self._container, complete)
@@ -121,7 +118,6 @@ class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
     async def persist_authorized_connection(
         self,
         principal: AuthenticatedPrincipal,
-        operation: Command[Any] | Query[Any],
         *,
         project_id: UUID,
         state: str,
@@ -129,9 +125,6 @@ class ActionGitHubAuthorizationAccess(GitHubAuthorizationAccess):
         integration: SourceControlConnection,
     ) -> bool:
         async def persist(action: AsyncContainer) -> bool:
-            await authorize_protected_operation(
-                action, operation, principal=principal, credentials=self._credentials
-            )
             attempts = await action.get(GitHubAuthorizationAttemptStore)
             connections = cast(
                 SourceControlConnectionRepository,

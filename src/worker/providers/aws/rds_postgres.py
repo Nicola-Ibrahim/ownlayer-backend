@@ -23,7 +23,7 @@ from psycopg import sql
 
 from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.resources.specification import DatabaseSpecification
-from worker.application.interfaces.provisioning import (
+from worker.jobs.resources.contracts import (
     DatabaseProvider,
     DatabaseProvisioningJob,
     DeletionObservation,

@@ -21,7 +21,7 @@ from hub.infra.infrastructure.openssh import (
     _ProcessResult,
     _resolve_public_addresses,
 )
-from worker.application.interfaces.infrastructure import (
+from worker.jobs.servers.contracts import (
     ServerConfigurationError,
     ServerConfigurator,
 )

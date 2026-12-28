@@ -7,7 +7,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.delivery import GitHubDeploymentReference
-from hub.application.interfaces.source_control import GitHubDeploymentReader, GitHubRepositoryAccess
+from hub.application.interfaces.source_control import GitHubDeploymentReader, SourceControlQueries
+from hub.application.source_control.connections.connection_access import (
+    get_repository_provider_access,
+)
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
@@ -44,15 +47,15 @@ class ListProviderDeploymentsQuery(BaseModel, Query[ListProviderDeploymentsResul
     limit: int = Field(default=50, ge=1, le=100)
 
 
-@query_handler(ListProviderDeploymentsQuery, external_io=True)
+@query_handler(ListProviderDeploymentsQuery)
 class ListProviderDeploymentsHandler:
-    def __init__(self, access: GitHubRepositoryAccess, github: GitHubDeploymentReader) -> None:
-        self._access = access
+    def __init__(self, queries: SourceControlQueries, github: GitHubDeploymentReader) -> None:
+        self._queries = queries
         self._github = github
 
     async def execute(self, query: ListProviderDeploymentsQuery) -> ListProviderDeploymentsResult:
-        access = await self._access.get_repository_provider_access(
-            project_id=query.project_id, repository_id=query.repository_id
+        access = await get_repository_provider_access(
+            self._queries, project_id=query.project_id, repository_id=query.repository_id
         )
         rows = await self._github.list_deployments(
             access.installation,

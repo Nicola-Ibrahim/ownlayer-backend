@@ -30,8 +30,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from worker.application.deployments.process import DeploymentWorkerHandler
-from worker.application.interfaces.delivery import (
+from worker.jobs.deployments.contracts import (
     ContainerDeploymentProvider,
     DeploymentClaim,
     DeploymentClaimCandidate,
@@ -40,6 +39,7 @@ from worker.application.interfaces.delivery import (
     DeploymentRuntimeEnvironment,
     DeploymentTransitionCandidate,
 )
+from worker.jobs.deployments.deploy import DeployApplicationJob
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 
@@ -191,14 +191,14 @@ def test_worker_deploys_then_persists_health_verified_state():
     provider.healthy.return_value = True
     provider.retire_superseded.return_value = True
 
-    handler = DeploymentWorkerHandler(
+    handler = DeployApplicationJob(
         queue,
         provider,
         DeploymentRetryPolicy(),
         AllowDeploymentEffect(),
         RuntimeEnvironmentResolver(),
     )
-    processed = asyncio.run(handler.process(deployment_id=deployment.id, generation=1))
+    processed = asyncio.run(handler.execute(deployment_id=deployment.id, generation=1))
 
     assert processed
     provider.deploy.assert_awaited_once_with(started, DeploymentRuntimeEnvironment(()))
@@ -250,14 +250,14 @@ def test_worker_releases_health_claim_and_schedules_retry_until_deadline():
     provider = AsyncMock(spec=ContainerDeploymentProvider)
     provider.healthy.return_value = False
 
-    handler = DeploymentWorkerHandler(
+    handler = DeployApplicationJob(
         queue,
         provider,
         DeploymentRetryPolicy(),
         AllowDeploymentEffect(),
         RuntimeEnvironmentResolver(),
     )
-    processed = asyncio.run(handler.process(deployment_id=deployment.id, generation=1))
+    processed = asyncio.run(handler.execute(deployment_id=deployment.id, generation=1))
 
     assert processed
     persisted = queue.persist_transition.await_args.kwargs
@@ -274,7 +274,7 @@ def test_deployment_logs_are_bounded_and_redact_runtime_credentials():
         "api_token=private-token\n"
         '{"DB_PASSWORD":"json-secret","session_cookie":"cookie-secret"}\n' + "x" * 70_000
     )
-    handler = DeploymentWorkerHandler(
+    handler = DeployApplicationJob(
         AsyncMock(spec=DeploymentExecutionQueue),
         provider,
         DeploymentRetryPolicy(),
@@ -321,14 +321,14 @@ def test_confirmed_deployment_deletion_completes_its_environment_cleanup():
     provider = AsyncMock(spec=ContainerDeploymentProvider)
     provider.delete.return_value = True
 
-    handler = DeploymentWorkerHandler(
+    handler = DeployApplicationJob(
         queue,
         provider,
         DeploymentRetryPolicy(),
         AllowDeploymentEffect(),
         RuntimeEnvironmentResolver(),
     )
-    processed = asyncio.run(handler.process(deployment_id=deployment.id, generation=2))
+    processed = asyncio.run(handler.execute(deployment_id=deployment.id, generation=2))
 
     assert processed
     persisted = queue.persist_transition.await_args.kwargs
@@ -362,14 +362,14 @@ def test_worker_persists_retry_generation_and_outbox_time_after_provider_failure
     provider = AsyncMock(spec=ContainerDeploymentProvider)
     provider.deploy.side_effect = DeploymentProviderFailure("runtime_unavailable", retryable=True)
 
-    handler = DeploymentWorkerHandler(
+    handler = DeployApplicationJob(
         queue,
         provider,
         DeploymentRetryPolicy(),
         AllowDeploymentEffect(),
         RuntimeEnvironmentResolver(),
     )
-    processed = asyncio.run(handler.process(deployment_id=deployment.id, generation=1))
+    processed = asyncio.run(handler.execute(deployment_id=deployment.id, generation=1))
 
     assert processed
     persisted = queue.persist_transition.await_args.kwargs

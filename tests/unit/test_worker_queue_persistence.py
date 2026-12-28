@@ -7,7 +7,7 @@ from uuid import uuid4
 from sqlalchemy.dialects import postgresql
 
 from hub.application.messages.environments import PreviewDeploymentRequested
-from worker.providers.persistence import provisioning as worker_queue
+from worker.persistence import provisioning as worker_queue
 
 
 class _Transaction:
@@ -133,7 +133,7 @@ def test_stale_environment_candidate_is_rejected_before_any_persistence_mutation
     monkeypatch.setattr(worker_queue, "apply_resource_state", apply_resource_state)
     monkeypatch.setattr(worker_queue, "apply_resource_operation", apply_resource_operation)
     monkeypatch.setattr(worker_queue, "apply_environment_instance_state", apply_environment_state)
-    monkeypatch.setattr(worker_queue, "enqueue_hub_message", enqueue_preview)
+    monkeypatch.setattr(worker_queue, "enqueue_outbox_message", enqueue_preview)
 
     accepted = asyncio.run(
         queue.persist_ready(
@@ -212,7 +212,7 @@ def test_ready_preview_environment_is_enqueued_from_domain_state(monkeypatch):
     monkeypatch.setattr(worker_queue, "apply_resource_operation", Mock())
     monkeypatch.setattr(worker_queue, "apply_environment_instance_state", Mock())
     enqueue_preview = AsyncMock()
-    monkeypatch.setattr(worker_queue, "enqueue_hub_message", enqueue_preview)
+    monkeypatch.setattr(worker_queue, "enqueue_outbox_message", enqueue_preview)
 
     accepted = asyncio.run(
         queue.persist_ready(
@@ -231,9 +231,12 @@ def test_ready_preview_environment_is_enqueued_from_domain_state(monkeypatch):
     )
 
     assert accepted is True
+    message = PreviewDeploymentRequested(project_id, environment_id, build_id)
     enqueue_preview.assert_awaited_once_with(
         session,
-        PreviewDeploymentRequested(project_id, environment_id, build_id),
+        message.topic,
+        message.payload(),
+        message_id=message.message_id,
         available_at=now,
     )
 
@@ -289,7 +292,7 @@ def test_invalid_environment_version_is_rejected_before_persistence_mutation(mon
     monkeypatch.setattr(worker_queue, "apply_resource_state", apply_resource_state)
     monkeypatch.setattr(worker_queue, "apply_resource_operation", apply_resource_operation)
     monkeypatch.setattr(worker_queue, "apply_environment_instance_state", apply_environment_state)
-    monkeypatch.setattr(worker_queue, "enqueue_hub_message", enqueue_preview)
+    monkeypatch.setattr(worker_queue, "enqueue_outbox_message", enqueue_preview)
 
     accepted = asyncio.run(
         queue.persist_ready(
@@ -377,7 +380,7 @@ def test_resource_readiness_rejects_environment_from_another_definition(monkeypa
     monkeypatch.setattr(worker_queue, "apply_resource_state", apply_resource_state)
     monkeypatch.setattr(worker_queue, "apply_resource_operation", apply_resource_operation)
     monkeypatch.setattr(worker_queue, "apply_environment_instance_state", apply_environment_state)
-    monkeypatch.setattr(worker_queue, "enqueue_hub_message", enqueue_preview)
+    monkeypatch.setattr(worker_queue, "enqueue_outbox_message", enqueue_preview)
 
     accepted = asyncio.run(
         queue.persist_ready(

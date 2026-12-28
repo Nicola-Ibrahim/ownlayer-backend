@@ -30,16 +30,16 @@ from hub.infra.persistence.models.resources import (
 )
 from hub.infra.security.credentials import FernetResourceCredentialCipher
 from shared.db.settings import DatabaseSettings
-from worker.application.provisioning.expiration import ExpireResourceLeasesHandler
-from worker.application.provisioning.process import (
-    ResourceWorkerHandler,
+from worker.jobs.resources.expiration import ExpireResourceLeasesJob
+from worker.jobs.resources.provision import (
+    ProvisionResourceJob,
 )
-from worker.application.provisioning.reconciliation import ReconcileResourceProvidersHandler
+from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
+from worker.persistence.effect_guards import PostgresResourceEffectGuard
+from worker.persistence.provisioning import SQLAlchemyProvisioningQueue
 from worker.providers.docker.postgres import (
     DockerPostgresProvider,
 )
-from worker.providers.persistence.effect_guards import PostgresResourceEffectGuard
-from worker.providers.persistence.provisioning import SQLAlchemyProvisioningQueue
 from worker.providers.security import SecureDatabaseCredentialGenerator
 
 pytestmark = pytest.mark.postgres
@@ -164,7 +164,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 UUID(accepted["operation_id"]),
             )
             # Simulate a worker process stopping after the effect but before its completion write.
-            initial_worker = ResourceWorkerHandler(
+            initial_worker = ProvisionResourceJob(
                 queue,
                 {"local": provider},
                 PostgresResourceEffectGuard(database),
@@ -184,14 +184,14 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 cipher,
                 "acceptance",
             )
-            restarted = ResourceWorkerHandler(
+            restarted = ProvisionResourceJob(
                 restarted_queue,
                 {"local": provider},
                 PostgresResourceEffectGuard(database),
                 OperationRetryPolicy(),
                 SecureDatabaseCredentialGenerator(),
             )
-            assert asyncio.run(restarted.process())
+            assert asyncio.run(restarted.execute())
             resource_response = client.get(
                 f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
             )
@@ -214,11 +214,11 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             # Docker may reassign an ephemeral host port on restart. Reconciliation
             # must persist its new observed endpoint before returning connection info.
             asyncio.run(
-                ReconcileResourceProvidersHandler(
+                ReconcileResourceProvidersJob(
                     restarted_queue, {"local": provider}, installation
                 ).execute()
             )
-            assert asyncio.run(restarted.process())
+            assert asyncio.run(restarted.execute())
             connection = client.post(
                 f"/api/v1/projects/{project['project_id']}/resources/{resource_id}/connection",
                 headers=headers,
@@ -294,8 +294,8 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 with Session(postgres_engine) as session, session.begin():
                     row = session.get(Resource, resource_id)
                     row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
-                assert asyncio.run(ExpireResourceLeasesHandler(restarted_queue).execute()) == 1
-                assert asyncio.run(restarted.process())
+                assert asyncio.run(ExpireResourceLeasesJob(restarted_queue).execute()) == 1
+                assert asyncio.run(restarted.execute())
             deletion = client.delete(
                 f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
             )
@@ -308,7 +308,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 == deletion.json()
             )
             if cleanup_reason == "explicit":
-                assert asyncio.run(restarted.process())
+                assert asyncio.run(restarted.execute())
             resource_response = client.get(
                 f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
             )

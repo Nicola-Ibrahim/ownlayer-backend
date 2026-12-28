@@ -4,12 +4,17 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.source_control import (
+    ConnectedRepositoryRepository,
     GitHubAuthorizationProvider,
-    GitHubRepositoryAccess,
     GitHubRepositoryProvider,
+    SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from identity.contracts import AuthenticatedPrincipal
+from hub.application.source_control.connections.connection_access import (
+    get_github_authorizing_user,
+    get_github_connection_access,
+)
+from hub.application.source_control.repositories.repository_association import associate_repository
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -38,25 +43,25 @@ class ConnectRepositoryCommand(BaseModel, Command[ConnectRepositoryResult]):
     provider_repository_id: str
 
 
-@command_handler(ConnectRepositoryCommand, external_io=True)
+@command_handler(ConnectRepositoryCommand)
 class ConnectRepositoryHandler:
     def __init__(
         self,
-        access: GitHubRepositoryAccess,
+        connections: SourceControlConnectionRepository,
+        repositories: ConnectedRepositoryRepository,
         github_repositories: GitHubRepositoryProvider,
         github_authorization: GitHubAuthorizationProvider,
-        principal: AuthenticatedPrincipal,
     ) -> None:
-        self.access = access
+        self.connections = connections
+        self.repositories = repositories
         self.github_repositories = github_repositories
         self.github_authorization = github_authorization
-        self.principal = principal
 
     async def execute(self, command: ConnectRepositoryCommand) -> ConnectRepositoryResult:
-        access = await self.access.get_github_connection_access(
-            project_id=command.project_id, connector_id=command.connector_id
+        connection, installation = await get_github_connection_access(
+            self.connections, project_id=command.project_id, connector_id=command.connector_id
         )
-        connection = access.connection
+        github_user_id, github_user_login = get_github_authorizing_user(connection)
         if connection.project_id != command.project_id or connection.id != command.connector_id:
             raise HubApplicationError(
                 "provider_repository_mismatch",
@@ -64,7 +69,7 @@ class ConnectRepositoryHandler:
                 kind="conflict",
             )
         selected = await self.github_repositories.get_repository(
-            access.installation, command.provider_repository_id
+            installation, command.provider_repository_id
         )
         if selected is None:
             raise HubApplicationError(
@@ -73,10 +78,10 @@ class ConnectRepositoryHandler:
                 kind="not_found",
             )
         if not await self.github_authorization.has_repository_write_access(
-            access.installation,
+            installation,
             selected.slug,
-            access.authorizing_user_id,
-            access.authorizing_user_login,
+            github_user_id,
+            github_user_login,
         ):
             raise HubApplicationError(
                 "github_repository_access_denied",
@@ -90,10 +95,10 @@ class ConnectRepositoryHandler:
             web_url=selected.web_url,
             default_branch=selected.default_branch,
         )
-        associated = await self.access.associate_repository(
+        associated = await associate_repository(
+            self.connections,
+            self.repositories,
             candidate,
-            principal=self.principal,
-            operation=command,
             allow_existing=False,
             conflict_message="ConnectedRepository is already connected to this project",
         )

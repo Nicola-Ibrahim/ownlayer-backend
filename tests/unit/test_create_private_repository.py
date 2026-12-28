@@ -4,56 +4,61 @@ from uuid import uuid4
 
 import pytest
 
+from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import (
-    GitHubConnectionAccess,
-    GitHubInstallation,
-    GitHubRepository,
+    PrivateRepositoryCreationRepository,
+    SourceControlConnectionRepository,
 )
+from hub.application.messages.source_control import PrivateRepositoryCreationRequested
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.repositories.create_private_repository import (
     CreatePrivateRepositoryCommand,
     CreatePrivateRepositoryHandler,
+    GetPrivateRepositoryCreationHandler,
+    GetPrivateRepositoryCreationQuery,
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
+from hub.domain.source_control.repository_creation import (
+    PrivateRepositoryCreation,
+    RepositoryCreationStatus,
+)
 from identity.contracts import AuthenticatedPrincipal
 
 
-def _connection() -> SourceControlConnection:
+def _connection(*, connected: bool = True) -> SourceControlConnection:
     return SourceControlConnection(
         uuid4(),
         uuid4(),
         SourceControlProvider.GITHUB,
         "customer",
         uuid4(),
-        installation_id=456,
+        connected=connected,
+        installation_id=456 if connected else None,
         account_id=789,
         github_user_id=987654,
         github_user_login="octocat",
     )
 
 
-def test_create_private_repository_calls_provider_then_associates_local_repository():
+def _handler(connection: SourceControlConnection, latest=None):
+    connections = AsyncMock(spec=SourceControlConnectionRepository)
+    connections.get_source_control_connection.return_value = connection
+    creations = AsyncMock(spec=PrivateRepositoryCreationRepository)
+    creations.get_latest.return_value = latest
+    creations.add.return_value = True
+    outbox = AsyncMock(spec=TransactionalOutbox)
+    handler = CreatePrivateRepositoryHandler(
+        connections,
+        creations,
+        outbox,
+        AuthenticatedPrincipal(uuid4(), uuid4()),
+    )
+    return handler, connections, creations, outbox
+
+
+def test_private_repository_acceptance_persists_request_and_schedules_worker():
     connection = _connection()
-    access = AsyncMock()
-    access.get_github_connection_access.return_value = GitHubConnectionAccess(
-        connection=connection,
-        installation=GitHubInstallation(installation_id=456),
-        authorizing_user_id=987654,
-        authorizing_user_login="octocat",
-    )
-    access.associate_repository.side_effect = lambda candidate, **_kwargs: candidate
-    provider = AsyncMock()
-    provider.create_private_repository.return_value = GitHubRepository(
-        provider_repository_id="1234",
-        slug="customer/api",
-        web_url="https://github.com/customer/api",
-        default_branch="main",
-        private=True,
-    )
-    authorization = AsyncMock()
-    authorization.has_repository_write_access.return_value = True
-    principal = AuthenticatedPrincipal(uuid4(), uuid4())
-    handler = CreatePrivateRepositoryHandler(access, provider, authorization, principal)
+    handler, connections, creations, outbox = _handler(connection)
     command = CreatePrivateRepositoryCommand(
         project_id=connection.project_id,
         connector_id=connection.id,
@@ -63,58 +68,127 @@ def test_create_private_repository_calls_provider_then_associates_local_reposito
 
     result = asyncio.run(handler.execute(command))
 
-    provider.create_private_repository.assert_awaited_once_with(
-        GitHubInstallation(installation_id=456), "customer", "api", "API service"
-    )
-    access.associate_repository.assert_awaited_once()
     assert result.project_id == connection.project_id
     assert result.connector_id == connection.id
-    assert result.slug == "customer/api"
+    assert result.name == "api"
+    assert result.status is RepositoryCreationStatus.PENDING
+    assert result.slug is None
+    creation = creations.add.await_args.args[0]
+    assert isinstance(creation, PrivateRepositoryCreation)
+    assert creation.installation_id == connection.installation_id
+    assert creation.account_login == connection.account_login
+    assert creation.github_user_id == connection.github_user_id
+    assert creation.requested_by == handler._principal.user_id
+    outbox.schedule.assert_awaited_once_with(PrivateRepositoryCreationRequested(creation.id))
+    connections.get_source_control_connection.assert_awaited_once_with(
+        project_id=connection.project_id, connector_id=connection.id, for_update=True
+    )
 
 
-def test_create_private_repository_rejects_another_accounts_repository():
+def test_repeated_pending_creation_rearms_same_operation():
     connection = _connection()
-    access = AsyncMock()
-    access.get_github_connection_access.return_value = GitHubConnectionAccess(
-        connection=connection,
-        installation=GitHubInstallation(installation_id=456),
-        authorizing_user_id=987654,
-        authorizing_user_login="octocat",
+    pending = PrivateRepositoryCreation(
+        id=uuid4(),
+        project_id=connection.project_id,
+        connector_id=connection.id,
+        requested_by=uuid4(),
+        installation_id=connection.installation_id,
+        account_login=connection.account_login,
+        github_user_id=connection.github_user_id,
+        github_user_login=connection.github_user_login,
+        name="api",
+        description=None,
     )
-    provider = AsyncMock()
-    provider.create_private_repository.return_value = GitHubRepository(
-        provider_repository_id="1234",
-        slug="someone-else/api",
-        web_url="https://github.com/someone-else/api",
-        default_branch="main",
-        private=True,
+    handler, _, creations, outbox = _handler(connection, pending)
+
+    result = asyncio.run(
+        handler.execute(
+            CreatePrivateRepositoryCommand(
+                project_id=connection.project_id, connector_id=connection.id, name="api"
+            )
+        )
     )
-    handler = CreatePrivateRepositoryHandler(
-        access, provider, AsyncMock(), AuthenticatedPrincipal(uuid4(), uuid4())
-    )
-    command = CreatePrivateRepositoryCommand(
-        project_id=connection.project_id, connector_id=connection.id, name="api"
-    )
+
+    assert result.creation_id == pending.id
+    assert result.status is RepositoryCreationStatus.PENDING
+    creations.add.assert_not_awaited()
+    outbox.schedule.assert_awaited_once_with(PrivateRepositoryCreationRequested(pending.id))
+
+
+def test_private_repository_acceptance_rejects_disconnected_connector():
+    connection = _connection(connected=False)
+    handler, _, creations, outbox = _handler(connection)
 
     with pytest.raises(HubApplicationError) as failure:
-        asyncio.run(handler.execute(command))
+        asyncio.run(
+            handler.execute(
+                CreatePrivateRepositoryCommand(
+                    project_id=connection.project_id,
+                    connector_id=connection.id,
+                    name="api",
+                )
+            )
+        )
 
-    assert failure.value.code == "provider_repository_mismatch"
-    access.associate_repository.assert_not_awaited()
+    assert failure.value.code == "connector_disconnected"
+    creations.add.assert_not_awaited()
+    outbox.schedule.assert_not_awaited()
 
 
-def test_create_private_repository_requires_a_connected_project_connector():
-    access = AsyncMock()
-    error = HubApplicationError("connector_not_found", "Not found", kind="not_found")
-    access.get_github_connection_access.side_effect = error
-    provider = AsyncMock()
-    handler = CreatePrivateRepositoryHandler(
-        access, provider, AsyncMock(), AuthenticatedPrincipal(uuid4(), uuid4())
+def test_creation_status_query_is_project_scoped():
+    connection = _connection()
+    pending = PrivateRepositoryCreation(
+        id=uuid4(),
+        project_id=connection.project_id,
+        connector_id=connection.id,
+        requested_by=uuid4(),
+        installation_id=connection.installation_id,
+        account_login=connection.account_login,
+        github_user_id=connection.github_user_id,
+        github_user_login=connection.github_user_login,
+        name="api",
+        description=None,
     )
-    command = CreatePrivateRepositoryCommand(project_id=uuid4(), connector_id=uuid4(), name="api")
+    creations = AsyncMock(spec=PrivateRepositoryCreationRepository)
+    creations.get.return_value = pending
+    handler = GetPrivateRepositoryCreationHandler(creations)
 
-    with pytest.raises(HubApplicationError) as failure:
-        asyncio.run(handler.execute(command))
+    result = asyncio.run(
+        handler.execute(
+            GetPrivateRepositoryCreationQuery(
+                project_id=connection.project_id, creation_id=pending.id
+            )
+        )
+    )
 
-    assert failure.value is error
-    provider.create_private_repository.assert_not_awaited()
+    assert result.creation_id == pending.id
+    assert result.status is RepositoryCreationStatus.PENDING
+
+
+def test_creation_status_query_exposes_persisted_failure():
+    connection = _connection()
+    pending = PrivateRepositoryCreation(
+        id=uuid4(),
+        project_id=connection.project_id,
+        connector_id=connection.id,
+        requested_by=uuid4(),
+        installation_id=connection.installation_id,
+        account_login=connection.account_login,
+        github_user_id=connection.github_user_id,
+        github_user_login=connection.github_user_login,
+        name="api",
+        description=None,
+    ).fail(error_code="provider_failure")
+    creations = AsyncMock(spec=PrivateRepositoryCreationRepository)
+    creations.get.return_value = pending
+
+    result = asyncio.run(
+        GetPrivateRepositoryCreationHandler(creations).execute(
+            GetPrivateRepositoryCreationQuery(
+                project_id=connection.project_id, creation_id=pending.id
+            )
+        )
+    )
+
+    assert result.status is RepositoryCreationStatus.FAILED
+    assert result.error_code == "provider_failure"

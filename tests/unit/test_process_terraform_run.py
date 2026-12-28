@@ -10,12 +10,12 @@ from hub.domain.infrastructure.terraform_run import (
     TerraformRunStatus,
 )
 from hub.domain.infrastructure.terraform_stack import AwsVpsStackConfiguration, TerraformStack
-from worker.application.interfaces.infrastructure import (
+from worker.jobs.terraform.contracts import (
     TerraformExecution,
     TerraformExecutionCandidate,
     TerraformPlanArtifact,
 )
-from worker.application.provisioning.process_terraform import ProcessTerraformRunHandler
+from worker.jobs.terraform.execute import ExecuteTerraformJob
 
 NOW = datetime(2026, 12, 20, tzinfo=UTC)
 
@@ -134,7 +134,7 @@ class ConnectionChangingExecutor(Executor):
 def test_terraform_plan_and_approved_apply_are_application_orchestrated() -> None:
     async def run() -> None:
         execution = Execution(_candidate())
-        handler = ProcessTerraformRunHandler(execution, Executor())
+        handler = ExecuteTerraformJob(execution, Executor())
         run_id = execution.candidate.run.id
 
         await handler.execute(run_id, TerraformRunStage.PLAN)
@@ -165,7 +165,7 @@ def test_terraform_plan_and_approved_apply_are_application_orchestrated() -> Non
 def test_terraform_result_is_rejected_if_connection_changes_during_provider_call() -> None:
     async def run() -> None:
         execution = Execution(_candidate())
-        handler = ProcessTerraformRunHandler(execution, ConnectionChangingExecutor(execution))
+        handler = ExecuteTerraformJob(execution, ConnectionChangingExecutor(execution))
 
         await handler.execute(execution.candidate.run.id, TerraformRunStage.PLAN)
 
@@ -180,9 +180,7 @@ def test_terraform_apply_connection_change_fails_run_and_releases_stack() -> Non
     async def run() -> None:
         execution = Execution(_candidate())
         run_id = execution.candidate.run.id
-        await ProcessTerraformRunHandler(execution, Executor()).execute(
-            run_id, TerraformRunStage.PLAN
-        )
+        await ExecuteTerraformJob(execution, Executor()).execute(run_id, TerraformRunStage.PLAN)
         current = execution.candidate
         approved = current.run.approve(
             actor_id=uuid4(),
@@ -196,7 +194,7 @@ def test_terraform_apply_connection_change_fails_run_and_releases_stack() -> Non
             NOW,
         )
 
-        handler = ProcessTerraformRunHandler(execution, ConnectionChangingExecutor(execution))
+        handler = ExecuteTerraformJob(execution, ConnectionChangingExecutor(execution))
         await handler.execute(run_id, TerraformRunStage.APPLY)
 
         assert execution.candidate.run.status is TerraformRunStatus.FAILED

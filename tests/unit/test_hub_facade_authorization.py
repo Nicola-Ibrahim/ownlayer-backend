@@ -406,6 +406,28 @@ def test_external_io_handler_executes_after_authorization_transaction_closes():
     assert container.commits == 1
 
 
+def test_hub_facade_enforces_total_operation_deadline(monkeypatch):
+    import hub.infra.facade as facade_module
+
+    monkeypatch.setattr(facade_module, "_HUB_OPERATION_TIMEOUT_SECONDS", 0.001)
+    facade, _, _, _, _, container, _, project_id = _facade(
+        Result.ok(AuthenticatedPrincipal(uuid4(), uuid4()))
+    )
+
+    class SlowHandler:
+        async def execute(self, query):
+            await asyncio.sleep(0.02)
+            return "too-late"
+
+    container.handler = SlowHandler()
+
+    result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
+
+    assert result.is_fail
+    assert result.failure.error.code == "operation_timed_out"
+    assert container.commits == 0
+
+
 def test_execute_only_provider_handler_runs_after_authorization_and_csrf_validation():
     user_id, project_id = uuid4(), uuid4()
     identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))

@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from worker.providers.persistence.effect_guards import PostgresResourceEffectGuard
+from worker.persistence.effect_guards import PostgresResourceEffectGuard
 
 
 class Connection:

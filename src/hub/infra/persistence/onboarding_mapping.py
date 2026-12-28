@@ -39,12 +39,15 @@ def onboarding_values(onboarding: ProjectOnboarding) -> dict[str, object]:
                 "production_domain": parameters.production_domain,
                 "development_host_key_fingerprint": parameters.development_host_key_fingerprint,
                 "production_host_key_fingerprint": parameters.production_host_key_fingerprint,
+                "service_configuration_revision": parameters.service_configuration_revision,
             }
         ),
         "configuration_pull_request_number": onboarding.configuration_pull_request_number,
         "configuration_branch": onboarding.configuration_branch,
         "configuration_pull_request_url": onboarding.configuration_pull_request_url,
         "configuration_head_commit_sha": onboarding.configuration_head_commit_sha,
+        "production_reviewer_ids": list(onboarding.production_reviewer_ids),
+        "failure_code": onboarding.failure_code,
         "completed_at": onboarding.completed_at,
         "completion_deployment_id": onboarding.completion_deployment_id,
     }
@@ -76,16 +79,26 @@ def onboarding_from_row(row: ProjectOnboardingRow) -> ProjectOnboarding:
     ):
         raise DatabaseFailure(details={"operation": "reconstruct_project_onboarding"})
     data = row.parameters
+    service_configuration_revision = data.get("service_configuration_revision")
+    if (
+        isinstance(service_configuration_revision, bool)
+        or not isinstance(service_configuration_revision, int)
+        or service_configuration_revision < 1
+    ):
+        raise DatabaseFailure(details={"operation": "reconstruct_project_onboarding"})
     parameters = HostingBlueprintParameters(
         service_id=row.service_id,
         development_environment_id=row.development_environment_id,
         production_environment_id=row.production_environment_id,
         development_server_id=row.development_server_id,
         production_server_id=row.production_server_id,
-        development_domain=data["development_domain"],
-        production_domain=data["production_domain"],
-        development_host_key_fingerprint=data["development_host_key_fingerprint"],
-        production_host_key_fingerprint=data["production_host_key_fingerprint"],
+        development_domain=_parameter_string(data, "development_domain"),
+        production_domain=_parameter_string(data, "production_domain"),
+        development_host_key_fingerprint=_parameter_string(
+            data, "development_host_key_fingerprint"
+        ),
+        production_host_key_fingerprint=_parameter_string(data, "production_host_key_fingerprint"),
+        service_configuration_revision=service_configuration_revision,
     )
     return ProjectOnboarding(
         id=row.id,
@@ -101,6 +114,15 @@ def onboarding_from_row(row: ProjectOnboardingRow) -> ProjectOnboarding:
         configuration_branch=row.configuration_branch,
         configuration_pull_request_url=row.configuration_pull_request_url,
         configuration_head_commit_sha=row.configuration_head_commit_sha,
+        production_reviewer_ids=tuple(getattr(row, "production_reviewer_ids", None) or ()),
+        failure_code=getattr(row, "failure_code", None),
         completed_at=row.completed_at,
         completion_deployment_id=row.completion_deployment_id,
     )
+
+
+def _parameter_string(parameters: dict[str, object], key: str) -> str:
+    value = parameters.get(key)
+    if not isinstance(value, str):
+        raise DatabaseFailure(details={"operation": "reconstruct_project_onboarding"})
+    return value

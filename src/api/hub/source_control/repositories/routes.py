@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
@@ -34,6 +34,8 @@ from api.hub.source_control.repositories.schemas import (
 from hub.application.source_control.repositories.connect_repository import ConnectRepositoryCommand
 from hub.application.source_control.repositories.create_private_repository import (
     CreatePrivateRepositoryCommand,
+    CreatePrivateRepositoryResult,
+    GetPrivateRepositoryCreationQuery,
 )
 from hub.application.source_control.repositories.disconnect_repository import (
     DisconnectRepositoryCommand,
@@ -128,17 +130,23 @@ async def connect_repository(
 
 @router.post(
     "/repositories/create-private",
-    response_model=RepositoryView,
-    status_code=status.HTTP_201_CREATED,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    operation_id="create_private_repository",
+    response_model=CreatePrivateRepositoryResult,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def create_private_repository(
     project_id: UUID,
     body: CreatePrivateRepositoryRequest,
+    request: Request,
+    response: Response,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-) -> RepositoryView:
+) -> CreatePrivateRepositoryResult:
     command = CreatePrivateRepositoryCommand(
         project_id=project_id,
         connector_id=body.connector_id,
@@ -146,15 +154,34 @@ async def create_private_repository(
         description=body.description,
     )
     result = await module.execute(command)
-    return result.on_match(
-        lambda value: RepositoryView.model_validate(
-            {
-                **value.model_dump(),
-                "provider": "github",
-            }
-        ),
-        raise_application_error,
+    accepted = result.on_match(lambda value: value, raise_application_error)
+    response.headers["Location"] = str(
+        request.url_for(
+            "get_private_repository_creation",
+            project_id=str(project_id),
+            creation_id=str(accepted.creation_id),
+        )
     )
+    return accepted
+
+
+@router.get(
+    "/repository-creations/{creation_id}",
+    operation_id="get_private_repository_creation",
+    response_model=CreatePrivateRepositoryResult,
+    responses=error_responses(401, 403, 404, 503),
+)
+@inject
+async def get_private_repository_creation(
+    project_id: UUID,
+    creation_id: UUID,
+    _credentials: Credentials,
+    module: FromDishka[HubFacade],
+) -> CreatePrivateRepositoryResult:
+    result = await module.query(
+        GetPrivateRepositoryCreationQuery(project_id=project_id, creation_id=creation_id)
+    )
+    return result.on_match(lambda value: value, raise_application_error)
 
 
 @router.get(

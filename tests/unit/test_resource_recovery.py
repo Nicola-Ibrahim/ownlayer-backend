@@ -2,7 +2,7 @@ import asyncio
 from datetime import timedelta
 from uuid import uuid4
 
-from worker.application.provisioning.recovery import RecoverResourceOperationsHandler
+from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 
 
 def test_resource_recovery_rearms_deterministic_message_for_current_attempt() -> None:
@@ -21,7 +21,7 @@ def test_resource_recovery_rearms_deterministic_message_for_current_attempt() ->
             return len(messages)
 
     outbox = Outbox()
-    handler = RecoverResourceOperationsHandler(Queue(), outbox)
+    handler = RecoverResourceOperationsJob(Queue(), outbox)
 
     count = asyncio.run(handler.execute(cooldown=timedelta(seconds=30)))
 

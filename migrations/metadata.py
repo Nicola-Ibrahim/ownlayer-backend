@@ -5,6 +5,7 @@ from sqlalchemy import MetaData
 from hub.infra.persistence.models import build as _build_models
 from hub.infra.persistence.models import deployments as _deployment_models
 from hub.infra.persistence.models import environments as _environment_models
+from hub.infra.persistence.models import external_source_operations as _external_source_models
 from hub.infra.persistence.models import infrastructure as _infrastructure_models
 from hub.infra.persistence.models import onboarding as _onboarding_models
 from hub.infra.persistence.models import organizations as _organization_models
@@ -36,6 +37,7 @@ def registered_metadata() -> MetaData:
         _build_models,
         _deployment_models,
         _environment_models,
+        _external_source_models,
         _outbox_models,
     )
     return Base.metadata

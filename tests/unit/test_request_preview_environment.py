@@ -233,14 +233,10 @@ def configured(state="open", commit="a" * 40):
     )
     store.owner_id = user_id
 
-    class AcceptanceAccess:
-        async def accept(self, command, source, *, principal):
-            return await handler.accept(command, source, actor_id=principal.user_id)
-
     request_handler = RequestPreviewEnvironmentHandler(
-        access=IntegrationStore(),
+        queries=IntegrationStore(),
         github=github,
-        acceptance=AcceptanceAccess(),
+        acceptance=handler,
         principal=AuthenticatedPrincipal(user_id, uuid4()),
     )
     command = RequestPreviewEnvironmentCommand(

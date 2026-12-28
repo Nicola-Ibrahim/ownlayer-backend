@@ -6,7 +6,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.source_control import GitHubRepositoryAccess, GitHubWorkflowReader
+from hub.application.interfaces.source_control import GitHubWorkflowReader, SourceControlQueries
+from hub.application.source_control.connections.connection_access import (
+    get_repository_provider_access,
+)
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
@@ -40,15 +43,15 @@ class GetWorkflowRunQuery(BaseModel, Query[WorkflowRunResult]):
     run_id: str = Field(pattern=r"^[0-9]{1,20}$")
 
 
-@query_handler(GetWorkflowRunQuery, external_io=True)
+@query_handler(GetWorkflowRunQuery)
 class GetWorkflowRunHandler:
-    def __init__(self, access: GitHubRepositoryAccess, github: GitHubWorkflowReader) -> None:
-        self._access = access
+    def __init__(self, queries: SourceControlQueries, github: GitHubWorkflowReader) -> None:
+        self._queries = queries
         self._github = github
 
     async def execute(self, query: GetWorkflowRunQuery) -> WorkflowRunResult:
-        access = await self._access.get_repository_provider_access(
-            project_id=query.project_id, repository_id=query.repository_id
+        access = await get_repository_provider_access(
+            self._queries, project_id=query.project_id, repository_id=query.repository_id
         )
         row = await self._github.get_workflow_run(access.installation, access.slug, query.run_id)
         return WorkflowRunResult(

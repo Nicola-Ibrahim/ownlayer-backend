@@ -1,0 +1,102 @@
+"""Customer-owned infrastructure persistence, credentials, and verification ports."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+from hub.application.interfaces.infrastructure import SshPrivateKey
+from hub.application.messages import HubMessage
+from hub.domain.infrastructure.server import CustomerVps
+from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
+from hub.domain.infrastructure.server_verification import ServerVerificationOperation
+
+MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
+
+if TYPE_CHECKING:
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class ServerVerificationCandidate:
+    operation: ServerVerificationOperation
+    observed_at: datetime
+    server: CustomerVps | None
+    credential_ciphertext: bytes | None
+    credential_key_id: str | None
+
+
+class ServerVerificationExecution(ABC):
+    """Persistence phases for durable verification execution."""
+
+    @abstractmethod
+    async def load(self, operation_id: UUID) -> ServerVerificationCandidate | None: ...
+
+    @abstractmethod
+    async def current_time(self) -> datetime: ...
+
+    @abstractmethod
+    async def persist(
+        self,
+        *,
+        expected: ServerVerificationOperation,
+        operation: ServerVerificationOperation,
+        expected_server_version: int | None = None,
+        server: CustomerVps | None = None,
+        message: HubMessage | None = None,
+        available_at: datetime | None = None,
+    ) -> bool: ...
+
+    @abstractmethod
+    async def recoverable_ids(self, *, now: datetime, limit: int) -> tuple[UUID, ...]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ServerConfigurationCandidate:
+    operation: ServerConfigurationOperation
+    observed_at: datetime
+    server: CustomerVps | None
+    credential_ciphertext: bytes | None
+    credential_key_id: str | None
+
+
+class ServerConfigurationExecution(ABC):
+    """Persistence phases for durable customer server configuration."""
+
+    @abstractmethod
+    async def load(self, operation_id: UUID) -> ServerConfigurationCandidate | None: ...
+
+    @abstractmethod
+    async def persist(
+        self,
+        *,
+        expected: ServerConfigurationOperation,
+        operation: ServerConfigurationOperation,
+        expected_server_version: int | None = None,
+        message: HubMessage | None = None,
+        available_at: datetime | None = None,
+    ) -> bool: ...
+
+    @abstractmethod
+    async def recoverable_ids(self, *, now: datetime, limit: int) -> tuple[UUID, ...]: ...
+
+    @abstractmethod
+    async def current_time(self) -> datetime: ...
+
+
+class ServerConfigurationError(Exception):
+    """Safe failure from the approved, bounded customer VPS configurator."""
+
+
+class ServerConfigurator(ABC):
+    @abstractmethod
+    async def configure(
+        self,
+        server: CustomerVps,
+        private_key: SshPrivateKey,
+        *,
+        deployment_public_key: str | None,
+    ) -> None: ...

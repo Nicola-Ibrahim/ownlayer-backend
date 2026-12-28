@@ -12,16 +12,16 @@ from hub.application.messages.delivery import (
     PREVIEW_DEPLOYMENT_RECOVERY,
 )
 from hub.application.messages.environments import PREVIEW_DEPLOYMENT
-from worker.application.deployments.process import DeploymentWorkerHandler
-from worker.application.deployments.process_customer import (
-    CustomerWorkflowDeploymentWorker,
-)
-from worker.application.deployments.process_preview import (
-    ProcessPreviewDeploymentHandler,
-    RecoverPreviewDeploymentsHandler,
-)
-from worker.application.deployments.recovery import RecoverDeploymentExecutionsHandler
 from worker.brokers import application_broker as broker
+from worker.jobs.deployments.customer_workflow import (
+    CustomerWorkflowDeploymentJob,
+)
+from worker.jobs.deployments.deploy import DeployApplicationJob
+from worker.jobs.deployments.preview import (
+    DeployPreviewJob,
+    RecoverPreviewDeploymentsJob,
+)
+from worker.jobs.deployments.recovery import RecoverDeploymentExecutionsJob
 from worker.settings import TaskiqSettings
 
 
@@ -30,9 +30,9 @@ from worker.settings import TaskiqSettings
 async def process_deployment(
     deployment_id: UUID,
     generation: int,
-    worker: FromDishka[DeploymentWorkerHandler],
+    worker: FromDishka[DeployApplicationJob],
 ) -> None:
-    await worker.process(deployment_id=deployment_id, generation=generation)
+    await worker.execute(deployment_id=deployment_id, generation=generation)
 
 
 @broker.task(
@@ -45,10 +45,10 @@ async def process_deployment(
 async def process_customer_deployment(
     deployment_id: UUID,
     generation: int,
-    worker: FromDishka[CustomerWorkflowDeploymentWorker],
+    worker: FromDishka[CustomerWorkflowDeploymentJob],
     version: int | None = None,
 ) -> None:
-    await worker.process(deployment_id=deployment_id, generation=generation, version=version)
+    await worker.execute(deployment_id=deployment_id, generation=generation, version=version)
 
 
 @broker.task(
@@ -60,7 +60,7 @@ async def process_customer_deployment(
 )
 @inject(patch_module=True)
 async def recover_deployments(
-    handler: FromDishka[RecoverDeploymentExecutionsHandler],
+    handler: FromDishka[RecoverDeploymentExecutionsJob],
     settings: FromDishka[TaskiqSettings],
 ) -> int:
     return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))
@@ -72,9 +72,9 @@ async def deploy_preview(
     project_id: UUID,
     environment_id: UUID,
     build_id: UUID,
-    handler: FromDishka[ProcessPreviewDeploymentHandler],
+    handler: FromDishka[DeployPreviewJob],
 ) -> None:
-    await handler.process(
+    await handler.execute(
         project_id=project_id,
         environment_id=environment_id,
         build_id=build_id,
@@ -90,7 +90,7 @@ async def deploy_preview(
 )
 @inject(patch_module=True)
 async def recover_preview_deployments(
-    handler: FromDishka[RecoverPreviewDeploymentsHandler],
+    handler: FromDishka[RecoverPreviewDeploymentsJob],
     settings: FromDishka[TaskiqSettings],
 ) -> int:
     return await handler.execute(

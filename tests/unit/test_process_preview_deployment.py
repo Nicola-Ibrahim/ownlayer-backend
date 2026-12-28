@@ -23,8 +23,8 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from worker.application.deployments.process_preview import (
-    ProcessPreviewDeploymentHandler,
+from worker.jobs.deployments.preview import (
+    DeployPreviewJob,
 )
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
@@ -165,7 +165,7 @@ def configured():
     instance = instance.start_build(generation=instance.generation, now=NOW + timedelta(seconds=1))
     instance = instance.confirm_build_ready(build_id=build.id, now=NOW + timedelta(seconds=3))
     repositories = Repositories(instance, build)
-    handler = ProcessPreviewDeploymentHandler(
+    handler = DeployPreviewJob(
         builds=repositories,
         deployments=repositories,
         environments=repositories,
@@ -180,7 +180,7 @@ def test_ready_preview_plan_creates_and_schedules_one_durable_deployment():
     assert environment.preview_deployment_is_ready
 
     accepted = asyncio.run(
-        handler.process(
+        handler.execute(
             project_id=environment.project_id,
             environment_id=environment.id,
             build_id=build.id,
@@ -198,7 +198,7 @@ def test_ready_preview_plan_creates_and_schedules_one_durable_deployment():
 def test_replayed_preview_handoff_returns_existing_deployment_without_scheduling_again():
     handler, repositories, environment, build = configured()
     first = asyncio.run(
-        handler.process(
+        handler.execute(
             project_id=environment.project_id,
             environment_id=environment.id,
             build_id=build.id,
@@ -206,7 +206,7 @@ def test_replayed_preview_handoff_returns_existing_deployment_without_scheduling
     )
 
     replay = asyncio.run(
-        handler.process(
+        handler.execute(
             project_id=environment.project_id,
             environment_id=environment.id,
             build_id=build.id,
@@ -230,7 +230,7 @@ def test_preview_handoff_waits_for_resource_readiness():
     assert not waiting.preview_deployment_is_ready
 
     accepted = asyncio.run(
-        handler.process(
+        handler.execute(
             project_id=environment.project_id,
             environment_id=environment.id,
             build_id=build.id,
@@ -250,7 +250,7 @@ def test_preview_handoff_fails_environment_when_build_revision_does_not_match():
     )
 
     accepted = asyncio.run(
-        handler.process(
+        handler.execute(
             project_id=environment.project_id,
             environment_id=environment.id,
             build_id=build.id,

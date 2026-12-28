@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+import hub.infra.source_control.github.authorization as authorization_module
 from hub.application.interfaces.source_control import (
     GitHubAuthorizedUser,
     GitHubConnectionAttempt,
@@ -34,6 +35,7 @@ from hub.application.source_control.connections.verify_github_installation impor
     VerifyGitHubInstallationCommand,
     VerifyGitHubInstallationHandler,
 )
+from hub.infra.source_control.github.authorization import GitHubAuthorization
 from identity.contracts import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 15, tzinfo=UTC)
@@ -94,7 +96,7 @@ class _AuthorizationAccess:
         )
 
     async def transition_attempt(
-        self, principal, _operation, *, project_id, state, now, expected_status, attempt
+        self, principal, *, project_id, state, now, expected_status, attempt
     ):
         current = await self.load_attempt(principal, project_id=project_id, state=state, now=now)
         if current.status != expected_status:
@@ -102,19 +104,28 @@ class _AuthorizationAccess:
         await self.repository.update_connection_attempt(attempt)
         return attempt
 
-    async def complete_attempt(self, _principal, _operation, state_digest):
+    async def complete_attempt(self, principal, *, project_id, state, now, state_digest):
+        current = await self.load_attempt(principal, project_id=project_id, state=state, now=now)
+        if current.state_digest != state_digest:
+            raise invalid_github_state()
         await self.repository.complete_connection_attempt(state_digest)
 
     async def get_connection_by_account(self, **kwargs):
         return await self.repository.get_connection_by_account(**kwargs)
 
     async def persist_authorized_connection(
-        self, principal, _operation, *, project_id, state, now, integration
+        self, principal, *, project_id, state, now, integration
     ):
         attempt = await self.load_attempt(principal, project_id=project_id, state=state, now=now)
         assert attempt.status == "verifying_user"
         connected = await self.repository.connect_source_control(integration=integration, now=now)
-        await self.complete_attempt(principal, _operation, attempt.state_digest)
+        await self.complete_attempt(
+            principal,
+            project_id=project_id,
+            state=state,
+            now=now,
+            state_digest=attempt.state_digest,
+        )
         return connected
 
 
@@ -321,6 +332,39 @@ def test_oauth_provider_failure_consumes_attempt_and_requires_new_flow():
     repository.complete_connection_attempt.assert_awaited_once()
     with pytest.raises(HubApplicationError):
         asyncio.run(handler.execute(command))
+
+
+def test_github_oauth_verification_has_a_total_timeout(monkeypatch):
+    monkeypatch.setattr(authorization_module, "_AUTHORIZATION_VERIFICATION_TIMEOUT_SECONDS", 0.001)
+
+    class SlowClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def post(self, *_args, **_kwargs):
+            await asyncio.sleep(0.02)
+
+    monkeypatch.setattr(authorization_module.httpx, "AsyncClient", lambda **_kwargs: SlowClient())
+    transport = SimpleNamespace(
+        oauth_client_id="client-id",
+        oauth_client_secret="client-secret",
+        oauth_callback_url="https://example.test/callback",
+        api_url="https://api.github.com",
+    )
+
+    with pytest.raises(HubApplicationError) as failure:
+        asyncio.run(
+            GitHubAuthorization(transport).verify_authorized_installation(
+                code="single-use-code",
+                verifier="pkce-verifier",
+                installation_id=123,
+            )
+        )
+
+    assert failure.value.code == "provider_unavailable"
 
 
 def test_rejected_authorization_consumes_attempt_without_provider_call():

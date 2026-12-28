@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_foundation_postgres import async_engine_for
 
 from shared.outbox.model import OutboxMessage, OutboxStatus
-from shared.outbox.relay import OutboxRelay
+from worker.relay import OutboxRelay
 
 pytestmark = pytest.mark.postgres
 

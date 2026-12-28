@@ -16,21 +16,21 @@ from hub.application.messages.infrastructure import (
 from hub.domain.infrastructure.terraform_run import (
     TerraformRunStage,
 )
-from worker.application.provisioning.process_configuration import (
-    ProcessServerConfigurationHandler,
-)
-from worker.application.provisioning.process_terraform import ProcessTerraformRunHandler
-from worker.application.provisioning.process_verification import (
-    ProcessServerVerificationHandler,
-)
 from worker.brokers import infrastructure_broker as broker
+from worker.jobs.servers.configure import (
+    ConfigureServerJob,
+)
+from worker.jobs.servers.verify import (
+    VerifyServerJob,
+)
+from worker.jobs.terraform.execute import ExecuteTerraformJob
 
 
 @broker.task(task_name=CUSTOMER_VPS_VERIFICATION)
 @inject(patch_module=True)
 async def verify_customer_server(
     operation_id: str,
-    handler: FromDishka[ProcessServerVerificationHandler | None],
+    handler: FromDishka[VerifyServerJob | None],
 ) -> None:
     if handler is None:
         raise RuntimeError("Customer server verification is not configured")
@@ -43,7 +43,7 @@ async def verify_customer_server(
 )
 @inject(patch_module=True)
 async def recover_customer_server_verifications(
-    handler: FromDishka[ProcessServerVerificationHandler | None],
+    handler: FromDishka[VerifyServerJob | None],
 ) -> None:
     if handler is not None:
         await handler.recover_due()
@@ -53,7 +53,7 @@ async def recover_customer_server_verifications(
 @inject(patch_module=True)
 async def configure_customer_server_runtime(
     operation_id: str,
-    handler: FromDishka[ProcessServerConfigurationHandler | None],
+    handler: FromDishka[ConfigureServerJob | None],
 ) -> None:
     if handler is None:
         raise RuntimeError("Customer server configuration is not configured")
@@ -66,7 +66,7 @@ async def configure_customer_server_runtime(
 )
 @inject(patch_module=True)
 async def recover_customer_server_configurations(
-    handler: FromDishka[ProcessServerConfigurationHandler | None],
+    handler: FromDishka[ConfigureServerJob | None],
 ) -> None:
     if handler is not None:
         await handler.recover_due()
@@ -76,7 +76,7 @@ async def recover_customer_server_configurations(
 @inject(patch_module=True)
 async def plan_customer_terraform_stack(
     run_id: str,
-    handler: FromDishka[ProcessTerraformRunHandler | None],
+    handler: FromDishka[ExecuteTerraformJob | None],
 ) -> None:
     if handler is None:
         raise RuntimeError("Customer Terraform execution is disabled or unavailable")
@@ -87,7 +87,7 @@ async def plan_customer_terraform_stack(
 @inject(patch_module=True)
 async def apply_customer_terraform_stack(
     run_id: str,
-    handler: FromDishka[ProcessTerraformRunHandler | None],
+    handler: FromDishka[ExecuteTerraformJob | None],
 ) -> None:
     if handler is None:
         raise RuntimeError("Customer Terraform execution is disabled or unavailable")
@@ -100,7 +100,7 @@ async def apply_customer_terraform_stack(
 )
 @inject(patch_module=True)
 async def recover_customer_terraform_runs(
-    handler: FromDishka[ProcessTerraformRunHandler | None],
+    handler: FromDishka[ExecuteTerraformJob | None],
 ) -> None:
     if handler is not None:
         await handler.recover_due()

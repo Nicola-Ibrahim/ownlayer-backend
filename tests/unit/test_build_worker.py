@@ -29,8 +29,8 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from worker.application.builds.process import BuildWorkerHandler
-from worker.application.interfaces.delivery import (
+from worker.jobs.builds.build_image import BuildImageJob
+from worker.jobs.builds.contracts import (
     BuildClaim,
     BuildClaimCandidate,
     BuildExecutionCancelled,
@@ -40,7 +40,7 @@ from worker.application.interfaces.delivery import (
     ImageBuildFailure,
     PublishedImage,
 )
-from worker.providers.persistence.builds import SQLAlchemyBuildExecutionQueue
+from worker.persistence.builds import SQLAlchemyBuildExecutionQueue
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 
@@ -204,7 +204,7 @@ def test_worker_fetches_the_pinned_revision_then_publishes_and_completes():
     builder = BuilderFake()
 
     processed = asyncio.run(
-        BuildWorkerHandler(queue, source, builder, BuildRetryPolicy()).process(
+        BuildImageJob(queue, source, builder, BuildRetryPolicy()).execute(
             build_id=accepted.id, generation=accepted.generation
         )
     )
@@ -225,7 +225,7 @@ def test_worker_applies_a_deadline_to_source_retrieval_and_records_retryable_tim
             await asyncio.sleep(10)
             raise AssertionError("source retrieval should be cancelled by the build deadline")
 
-    class RecordingWorker(BuildWorkerHandler):
+    class RecordingWorker(BuildImageJob):
         def __init__(
             self,
             queue: QueueFake,
@@ -244,7 +244,7 @@ def test_worker_applies_a_deadline_to_source_retrieval_and_records_retryable_tim
             )
             self.recorded_failures: list[tuple[str, bool]] = []
 
-        async def record_failure(
+        async def _record_failure(
             self,
             claim: BuildClaim,
             failure_code: str,
@@ -253,7 +253,7 @@ def test_worker_applies_a_deadline_to_source_retrieval_and_records_retryable_tim
             build_log: str | None = None,
         ) -> bool:
             self.recorded_failures.append((failure_code, retryable))
-            return await super().record_failure(
+            return await super()._record_failure(
                 claim,
                 failure_code,
                 retryable=retryable,
@@ -269,7 +269,7 @@ def test_worker_applies_a_deadline_to_source_retrieval_and_records_retryable_tim
         BuildRetryPolicy(),
         execution_timeout_seconds=1,
     )
-    processed = asyncio.run(worker.process(build_id=accepted.id, generation=accepted.generation))
+    processed = asyncio.run(worker.execute(build_id=accepted.id, generation=accepted.generation))
 
     assert processed is True
     assert len(queue.transitions) == 1
@@ -287,7 +287,7 @@ def test_worker_discards_cancelled_provider_execution_without_recording_failure(
     builder = BuilderFake(error=BuildExecutionCancelled())
 
     processed = asyncio.run(
-        BuildWorkerHandler(queue, source, builder, BuildRetryPolicy()).process(
+        BuildImageJob(queue, source, builder, BuildRetryPolicy()).execute(
             build_id=accepted.id, generation=accepted.generation
         )
     )
@@ -329,9 +329,9 @@ def test_preview_build_lifecycle_is_committed_with_build_claim_and_completion():
     )
     queue = QueueFake(accepted)
     queue.claim_candidate_value = BuildClaimCandidate(accepted, NOW, environment)
-    worker = BuildWorkerHandler(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
+    worker = BuildImageJob(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
 
-    asyncio.run(worker.process(build_id=accepted.id, generation=accepted.generation))
+    asyncio.run(worker.execute(build_id=accepted.id, generation=accepted.generation))
 
     assert queue.transitions[0][0].status is BuildStatus.SUCCEEDED
     assert queue.environment is not None
@@ -380,9 +380,9 @@ def test_preview_build_completion_hands_off_when_resource_was_ready_first():
     )
     queue = QueueFake(accepted)
     queue.claim_candidate_value = BuildClaimCandidate(accepted, NOW, environment)
-    worker = BuildWorkerHandler(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
+    worker = BuildImageJob(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
 
-    asyncio.run(worker.process(build_id=accepted.id, generation=accepted.generation))
+    asyncio.run(worker.execute(build_id=accepted.id, generation=accepted.generation))
 
     assert queue.transitions[0][0].status is BuildStatus.SUCCEEDED
     updated_environment = queue.environment
@@ -410,9 +410,9 @@ def test_preview_build_finishing_after_expiry_completes_and_expires_environment(
     )
     queue = QueueFake(accepted)
     queue.claim_candidate_value = BuildClaimCandidate(accepted, NOW, environment)
-    worker = BuildWorkerHandler(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
+    worker = BuildImageJob(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
 
-    asyncio.run(worker.process(build_id=accepted.id, generation=accepted.generation))
+    asyncio.run(worker.execute(build_id=accepted.id, generation=accepted.generation))
 
     assert queue.transitions[0][0].status is BuildStatus.SUCCEEDED
     assert queue.environment is not None
@@ -422,9 +422,9 @@ def test_preview_build_finishing_after_expiry_completes_and_expires_environment(
 def test_worker_handler_applies_the_domain_claim_for_a_queued_build():
     accepted = build()
     queue = QueueFake(accepted)
-    worker = BuildWorkerHandler(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
+    worker = BuildImageJob(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
 
-    claim = asyncio.run(worker.claim(build_id=accepted.id, generation=accepted.generation))
+    claim = asyncio.run(worker._claim(build_id=accepted.id, generation=accepted.generation))
 
     assert claim is not None
     assert claim.build.status is BuildStatus.RUNNING
@@ -436,11 +436,11 @@ def test_worker_handler_applies_the_domain_claim_for_a_queued_build():
 def test_worker_handler_renews_a_claim_through_domain_behavior():
     accepted = build()
     queue = QueueFake(accepted)
-    worker = BuildWorkerHandler(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
-    claim = asyncio.run(worker.claim(build_id=accepted.id, generation=accepted.generation))
+    worker = BuildImageJob(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
+    claim = asyncio.run(worker._claim(build_id=accepted.id, generation=accepted.generation))
     assert claim is not None
 
-    renewed = asyncio.run(worker.renew_claim(claim))
+    renewed = asyncio.run(worker._renew_claim(claim))
 
     assert renewed
     updated = queue.transitions[-1][0]
@@ -462,9 +462,9 @@ def test_worker_handler_reclaims_a_lease_expired_build_through_domain_behavior()
     )
     queue = QueueFake(running)
     queue.claim_candidate_value = BuildClaimCandidate(running, NOW + timedelta(seconds=3))
-    worker = BuildWorkerHandler(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
+    worker = BuildImageJob(queue, SourceFake(), BuilderFake(), BuildRetryPolicy())
 
-    claim = asyncio.run(worker.claim(build_id=running.id, generation=running.generation))
+    claim = asyncio.run(worker._claim(build_id=running.id, generation=running.generation))
 
     assert claim is not None
     assert claim.build.status is BuildStatus.RUNNING
@@ -480,7 +480,7 @@ def test_worker_refuses_source_that_does_not_match_the_accepted_commit():
     builder = BuilderFake()
 
     asyncio.run(
-        BuildWorkerHandler(queue, source, builder, BuildRetryPolicy()).process(
+        BuildImageJob(queue, source, builder, BuildRetryPolicy()).execute(
             build_id=accepted.id, generation=accepted.generation
         )
     )
@@ -497,7 +497,7 @@ def test_worker_uses_safe_provider_failures_and_bounded_retry_decision():
     source = SourceFake(error=BuildSourceFailure("source_provider_unavailable", retryable=True))
 
     asyncio.run(
-        BuildWorkerHandler(queue, source, BuilderFake(), BuildRetryPolicy()).process(
+        BuildImageJob(queue, source, BuilderFake(), BuildRetryPolicy()).execute(
             build_id=accepted.id, generation=accepted.generation
         )
     )
@@ -516,7 +516,7 @@ def test_worker_retries_only_typed_transient_image_build_failures():
     builder = BuilderFake(error=failure)
 
     asyncio.run(
-        BuildWorkerHandler(queue, SourceFake(), builder, BuildRetryPolicy()).process(
+        BuildImageJob(queue, SourceFake(), builder, BuildRetryPolicy()).execute(
             build_id=accepted.id, generation=accepted.generation
         )
     )
@@ -532,7 +532,7 @@ def test_worker_fails_build_without_a_configured_isolated_builder():
     queue = QueueFake(accepted)
 
     asyncio.run(
-        BuildWorkerHandler(queue, SourceFake(), None, BuildRetryPolicy()).process(
+        BuildImageJob(queue, SourceFake(), None, BuildRetryPolicy()).execute(
             build_id=accepted.id, generation=accepted.generation
         )
     )

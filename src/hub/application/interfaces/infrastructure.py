@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from hub.domain.errors import DomainError
@@ -25,8 +25,7 @@ from hub.domain.infrastructure.terraform_stack import (
 MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
 
 if TYPE_CHECKING:
-    from identity.contracts import AuthenticatedPrincipal
-    from shared.mediator import Command, Query
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,18 +215,6 @@ class AwsCustomerConnectionRepository(ABC):
 
     @abstractmethod
     async def save(self, connection: AwsCustomerConnection, *, expected_version: int) -> bool: ...
-
-
-class AwsCustomerConnectionAccess(Protocol):
-    """Persist a verified AWS connection in one authorized ACTION transaction."""
-
-    async def add(
-        self,
-        connection: AwsCustomerConnection,
-        *,
-        principal: AuthenticatedPrincipal,
-        operation: Command[Any] | Query[Any],
-    ) -> bool: ...
 
 
 class TerraformStackRepository(ABC):

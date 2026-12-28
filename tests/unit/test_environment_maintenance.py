@@ -5,15 +5,15 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from hub.application.interfaces.source_control import GitHubInstallation
-from worker.application.deployments.maintenance import (
-    CleanupPullRequestPreviewsHandler,
+from worker.jobs.deployments.maintenance import (
+    CleanupPullRequestPreviewsJob,
     EnvironmentCleanupCandidate,
-    ExpireEnvironmentInstancesHandler,
+    ExpireEnvironmentInstancesJob,
     PreviewCleanupCandidate,
-    SweepClosedPullRequestPreviewsHandler,
+    SweepClosedPullRequestPreviewsJob,
 )
-from worker.providers.persistence import environments as cleanup_persistence
-from worker.providers.persistence.environments import SQLAlchemyPreviewCleanupExecution
+from worker.persistence import environments as cleanup_persistence
+from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
 
 
 def test_expiry_handler_delegates_each_scoped_cleanup_to_the_application_use_case() -> None:
@@ -23,7 +23,7 @@ def test_expiry_handler_delegates_each_scoped_cleanup_to_the_application_use_cas
         second = (uuid4(), uuid4())
         execution = AsyncMock()
         execution.expired_instances.return_value = (first, second)
-        handler = ExpireEnvironmentInstancesHandler(execution)
+        handler = ExpireEnvironmentInstancesJob(execution)
 
         result = await handler.execute(now=now, limit=10)
 
@@ -51,7 +51,7 @@ def test_closed_pull_request_cleanup_is_scoped_by_connected_repository_and_insta
         instance = EnvironmentCleanupCandidate(environment_id=uuid4(), project_id=uuid4())
         execution = AsyncMock()
         execution.pull_request_preview_instances.return_value = (instance,)
-        handler = CleanupPullRequestPreviewsHandler(execution)
+        handler = CleanupPullRequestPreviewsJob(execution)
 
         result = await handler.execute(provider_repository_id="123456", pull_request_number=9)
 
@@ -85,7 +85,7 @@ def test_expiry_cleanup_commits_prior_environments_when_a_later_cleanup_fails() 
                     raise RuntimeError("write failed")
                 committed.append((project_id, environment_id))
 
-        handler = ExpireEnvironmentInstancesHandler(Execution())
+        handler = ExpireEnvironmentInstancesJob(Execution())
         try:
             await handler.execute()
         except RuntimeError as error:
@@ -160,7 +160,7 @@ def test_cleanup_execution_uses_one_transaction_per_environment_and_rolls_back_o
     monkeypatch.setattr(cleanup_persistence, "SQLAlchemyBuildRepository", Repository)
     monkeypatch.setattr(cleanup_persistence, "SQLAlchemyResourceRepository", Repository)
     monkeypatch.setattr(cleanup_persistence, "SQLAlchemyDeploymentRepository", Repository)
-    monkeypatch.setattr(cleanup_persistence, "SQLAlchemyTransactionalOutbox", Repository)
+    monkeypatch.setattr(cleanup_persistence, "WorkerTransactionalOutbox", Repository)
     monkeypatch.setattr(cleanup_persistence, "DeleteEnvironmentInstanceHandler", DeletionHandler)
 
     async def run() -> None:
@@ -218,7 +218,7 @@ def test_sweep_checks_provider_before_requesting_cleanup() -> None:
                 return SimpleNamespace(state="closed")
 
         execution = Execution()
-        result = await SweepClosedPullRequestPreviewsHandler(execution, GitHub()).execute()
+        result = await SweepClosedPullRequestPreviewsJob(execution, GitHub()).execute()
 
         assert result.requested == 1
         assert execution.deleted == [(candidate.project_id, candidate.environment_id)]

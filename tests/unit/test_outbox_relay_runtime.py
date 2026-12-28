@@ -2,8 +2,7 @@ import asyncio
 import os
 from types import SimpleNamespace
 
-from shared.outbox import OutboxRelay
-from worker.relay import make_outbox_relay, run_relay
+from worker.relay import OutboxRelay, make_outbox_relay, run_relay
 
 
 def test_relay_composition_does_not_require_provider_credentials(monkeypatch) -> None:

@@ -27,7 +27,6 @@ from hub.application.interfaces.delivery import (
 )
 from hub.application.interfaces.source_control import (
     GitHubInstallation,
-    RepositoryProviderAccess,
     RepositoryProviderContext,
 )
 from hub.application.messages.delivery import BuildExecutionRequested, DeploymentExecutionRequested
@@ -54,21 +53,23 @@ from hub.domain.resources.target import (
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from identity.contracts import AuthenticatedPrincipal
-from worker.application.builds.process import BuildWorkerHandler
-from worker.application.deployments.process import DeploymentWorkerHandler
-from worker.application.deployments.process_preview import (
-    ProcessPreviewDeploymentHandler,
-)
-from worker.application.interfaces.delivery import (
+from worker.jobs.builds.build_image import BuildImageJob
+from worker.jobs.builds.contracts import (
     BuildClaim,
     BuildClaimCandidate,
     BuildExecutionOutput,
     BuildTransitionCandidate,
+    PublishedImage,
+)
+from worker.jobs.deployments.contracts import (
     DeploymentClaim,
     DeploymentClaimCandidate,
     DeploymentRuntimeEnvironment,
     DeploymentTransitionCandidate,
-    PublishedImage,
+)
+from worker.jobs.deployments.deploy import DeployApplicationJob
+from worker.jobs.deployments.preview import (
+    DeployPreviewJob,
 )
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
@@ -502,18 +503,11 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     )
 
     class AcceptanceAccess:
-        async def accept(self, command, source, *, principal):
-            return await acceptance.accept(command, source, actor_id=principal.user_id)
-
-    class RepositoryAccess:
-        async def get_repository_provider_access(self, *, project_id, repository_id):
-            assert (project_id, repository_id) == (scenario.project_id, scenario.repository_id)
-            return RepositoryProviderAccess(
-                "developers/preview-project", GitHubInstallation(installation_id=456)
-            )
+        async def accept(self, command, source, *, actor_id):
+            return await acceptance.accept(command, source, actor_id=actor_id)
 
     request_preview = RequestPreviewEnvironmentHandler(
-        access=RepositoryAccess(),
+        queries=scenario,
         github=scenario,
         acceptance=AcceptanceAccess(),
         principal=principal,
@@ -556,20 +550,20 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     assert environment.ready_resource_ids == frozenset({scenario.resource_id})
     scenario.environment = environment
 
-    build_worker = BuildWorkerHandler(
+    build_worker = BuildImageJob(
         scenario,
         SourceProviderFake(),
         ImageBuilderFake(),
         BuildRetryPolicy(),
     )
     assert asyncio.run(
-        build_worker.process(build_id=accepted.build_id, generation=accepted.build_generation)
+        build_worker.execute(build_id=accepted.build_id, generation=accepted.build_generation)
     )
     assert scenario.build.artifact.digest == IMAGE_DIGEST
     assert scenario.environment.build_ready
     assert scenario.environment.preview_deployment_is_ready
 
-    process_preview = ProcessPreviewDeploymentHandler(
+    process_preview = DeployPreviewJob(
         builds=scenario,
         deployments=scenario,
         environments=scenario,
@@ -577,7 +571,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         target=scenario.runtime_target,
     )
     scheduled = asyncio.run(
-        process_preview.process(
+        process_preview.execute(
             project_id=scenario.project_id,
             environment_id=accepted.environment_id,
             build_id=accepted.build_id,
@@ -589,7 +583,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     assert (scheduled_id, scheduled_generation) == (scheduled.deployment_id, 1)
 
     provider = DeploymentProviderFake()
-    deployment_worker = DeploymentWorkerHandler(
+    deployment_worker = DeployApplicationJob(
         DeploymentQueueFake(scenario),
         provider,
         DeploymentRetryPolicy(),
@@ -597,7 +591,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         RuntimeEnvironmentFake(),
     )
     assert asyncio.run(
-        deployment_worker.process(
+        deployment_worker.execute(
             deployment_id=scheduled.deployment_id,
             generation=scheduled.generation,
         )
@@ -643,7 +637,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     assert scenario.environment.status is EnvironmentInstanceStatus.DELETING
 
     assert asyncio.run(
-        deployment_worker.process(
+        deployment_worker.execute(
             deployment_id=scheduled.deployment_id,
             generation=scenario.deployment.generation,
         )
@@ -660,18 +654,11 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
     )
 
     class AcceptanceAccess:
-        async def accept(self, command, source, *, principal):
-            return await acceptance.accept(command, source, actor_id=principal.user_id)
-
-    class RepositoryAccess:
-        async def get_repository_provider_access(self, *, project_id, repository_id):
-            assert (project_id, repository_id) == (scenario.project_id, scenario.repository_id)
-            return RepositoryProviderAccess(
-                "developers/preview-project", GitHubInstallation(installation_id=456)
-            )
+        async def accept(self, command, source, *, actor_id):
+            return await acceptance.accept(command, source, actor_id=actor_id)
 
     request_preview = RequestPreviewEnvironmentHandler(
-        access=RepositoryAccess(),
+        queries=scenario,
         github=scenario,
         acceptance=AcceptanceAccess(),
         principal=AuthenticatedPrincipal(scenario.user_id, scenario.session_id),
@@ -687,14 +674,14 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
 
     assert scenario.environment is not None
     assert scenario.environment.deployment_specification is None
-    worker = BuildWorkerHandler(
+    worker = BuildImageJob(
         scenario,
         SourceProviderFake(),
         ImageBuilderFake(),
         BuildRetryPolicy(),
     )
     assert asyncio.run(
-        worker.process(build_id=accepted.build_id, generation=accepted.build_generation)
+        worker.execute(build_id=accepted.build_id, generation=accepted.build_generation)
     )
 
     assert scenario.build.status.value == "succeeded"

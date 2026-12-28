@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import io
 import ipaddress
-import os
 import re
 import tarfile
 import tempfile
@@ -24,12 +23,13 @@ from psycopg import sql
 
 from hub.application.interfaces.provisioning import ProviderFailure
 from hub.domain.resources.specification import DatabaseSpecification
-from worker.application.interfaces.provisioning import (
+from worker.jobs.resources.contracts import (
     DatabaseProvider,
     DatabaseProvisioningJob,
     DeletionObservation,
     ResourceProviderEndpoint,
 )
+from worker.providers.docker.tls_files import write_tls_file
 
 _T = TypeVar("_T")
 _MANAGED = "devops-hub.managed"
@@ -151,11 +151,7 @@ class DockerPostgresProvider(DatabaseProvider):
     def _write_tls_file(self, name: str, value: str | None) -> str:
         if self._tls_directory is None or value is None:
             raise ValueError("Docker TLS material is incomplete")
-        path = os.path.join(self._tls_directory.name, name)
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            file.write(value)
-        return path
+        return write_tls_file(self._tls_directory.name, name, value)
 
     def close(self) -> None:
         try:

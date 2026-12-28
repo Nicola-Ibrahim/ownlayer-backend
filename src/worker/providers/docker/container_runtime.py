@@ -6,7 +6,6 @@ import asyncio
 import hashlib
 import hmac
 import ipaddress
-import os
 import re
 import tempfile
 from collections.abc import Callable
@@ -20,7 +19,7 @@ from docker.errors import NotFound  # type: ignore[import-untyped]
 from docker.tls import TLSConfig  # type: ignore[import-untyped]
 
 from hub.domain.delivery.deployment import ApplicationEndpoint, Deployment
-from worker.application.interfaces.delivery import (
+from worker.jobs.deployments.contracts import (
     ContainerDeploymentProvider,
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,
@@ -30,6 +29,7 @@ from worker.providers.docker.registry_auth import (
     RegistryAuthenticationError,
     RegistryAuthenticator,
 )
+from worker.providers.docker.tls_files import write_tls_file
 
 _ROUTE_HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 _TARGET_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,99}\Z")
@@ -161,11 +161,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
         self._max_memory_bytes = max_memory_bytes
 
     def _write_tls_file(self, name: str, value: str) -> str:
-        path = os.path.join(self._tls_directory.name, name)
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            file.write(value)
-        return path
+        return write_tls_file(self._tls_directory.name, name, value)
 
     async def _threaded(self, operation: Callable[..., _T], *args: object) -> _T:
         task = asyncio.create_task(asyncio.to_thread(operation, *args))

@@ -15,8 +15,8 @@ from hub.domain.infrastructure.terraform_stack import (
     AwsVpsStackConfiguration,
     TerraformStack,
 )
-from worker.application.interfaces.infrastructure import TerraformExecutorError
-from worker.application.provisioning.process_terraform import _CLAIM_DURATION
+from worker.jobs.terraform.contracts import TerraformExecutorError
+from worker.jobs.terraform.execute import _CLAIM_DURATION
 from worker.providers.terraform.executor import (
     _COMMAND_TIMEOUT_SECONDS,
     AwsTerraformExecutor,

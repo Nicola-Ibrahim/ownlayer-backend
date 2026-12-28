@@ -104,16 +104,17 @@ class GitHubClient:
         json: dict[str, object] | None = None,
         expected: set[int] | None = None,
     ) -> dict[str, object] | list[object]:
-        client, headers = await self.authenticated_client(credential)
-        async with client:
-            try:
-                response = await client.request(
-                    method, path, headers=headers, params=params, json=json
-                )
-            except httpx.HTTPError as error:
-                raise HubApplicationError(
-                    "provider_unavailable", "GitHub is unavailable", kind="unavailable"
-                ) from error
+        try:
+            async with asyncio.timeout(25):
+                client, headers = await self.authenticated_client(credential)
+                async with client:
+                    response = await client.request(
+                        method, path, headers=headers, params=params, json=json
+                    )
+        except (httpx.HTTPError, TimeoutError) as error:
+            raise HubApplicationError(
+                "provider_unavailable", "GitHub is unavailable", kind="unavailable"
+            ) from error
         self.check_response(response, expected)
         if response.status_code == 204:
             return {}

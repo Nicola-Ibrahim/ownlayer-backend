@@ -183,7 +183,7 @@ def _is_database_unavailable(
     for cause in chain:
         if isinstance(
             cause,
-            (ConnectionError, TimeoutError, OSError, DisconnectionError, SQLAlchemyPoolTimeout),
+            ConnectionError | TimeoutError | OSError | DisconnectionError | SQLAlchemyPoolTimeout,
         ):
             return True
         if isinstance(cause, PsycopgOperationalError):

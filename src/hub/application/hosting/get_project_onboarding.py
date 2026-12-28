@@ -35,6 +35,8 @@ class ProjectOnboardingResult(BaseModel):
     configuration_branch: str | None
     configuration_pull_request_url: str | None
     configuration_head_commit_sha: str | None
+    production_reviewer_ids: tuple[int, ...]
+    failure_code: str | None
     completed_at: datetime | None
     completion_deployment_id: UUID | None
     development_server_configuration_operation_id: UUID | None
@@ -124,6 +126,8 @@ def project_onboarding_result(onboarding: ProjectOnboarding) -> ProjectOnboardin
         configuration_branch=onboarding.configuration_branch,
         configuration_pull_request_url=onboarding.configuration_pull_request_url,
         configuration_head_commit_sha=onboarding.configuration_head_commit_sha,
+        production_reviewer_ids=onboarding.production_reviewer_ids,
+        failure_code=onboarding.failure_code,
         completed_at=onboarding.completed_at,
         completion_deployment_id=onboarding.completion_deployment_id,
         development_server_configuration_operation_id=None,

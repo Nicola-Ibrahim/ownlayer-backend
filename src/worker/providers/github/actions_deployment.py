@@ -29,7 +29,7 @@ from hub.infra.persistence.repositories.projects import SQLAlchemyProjectReposit
 from hub.infra.persistence.repositories.source_control_connection import (
     SQLAlchemySourceControlQueries,
 )
-from worker.application.interfaces.delivery import (
+from worker.jobs.deployments.contracts import (
     CustomerWorkflowDeploymentProvider,
     ExternalDeploymentObservation,
     ExternalDeploymentProviderFailure,

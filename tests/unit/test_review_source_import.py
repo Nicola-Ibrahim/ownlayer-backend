@@ -5,8 +5,6 @@ from uuid import uuid4
 import pytest
 
 from hub.application.interfaces.source_control import (
-    GitHubConnectionAccess,
-    GitHubInstallation,
     SourceArchiveFile,
     SourceArchiveInspection,
 )
@@ -21,21 +19,16 @@ from hub.domain.source_control.connection import SourceControlConnection, Source
 def test_source_import_review_is_scoped_and_never_returns_file_contents():
     project_id, connector_id = uuid4(), uuid4()
     access = AsyncMock()
-    access.get_github_connection_access.return_value = GitHubConnectionAccess(
-        connection=SourceControlConnection(
-            connector_id,
-            project_id,
-            SourceControlProvider.GITHUB,
-            "customer",
-            uuid4(),
-            installation_id=456,
-            account_id=789,
-            github_user_id=987654,
-            github_user_login="octocat",
-        ),
-        installation=GitHubInstallation(installation_id=456),
-        authorizing_user_id=987654,
-        authorizing_user_login="octocat",
+    access.get_source_control_connection.return_value = SourceControlConnection(
+        connector_id,
+        project_id,
+        SourceControlProvider.GITHUB,
+        "customer",
+        uuid4(),
+        installation_id=456,
+        account_id=789,
+        github_user_id=987654,
+        github_user_login="octocat",
     )
     inspector = Mock()
     inspector.inspect.return_value = SourceArchiveInspection(
@@ -59,7 +52,7 @@ def test_source_import_review_is_scoped_and_never_returns_file_contents():
     handler = ReviewSourceImportHandler(access, inspector)
     result = asyncio.run(handler.execute(query))
 
-    access.get_github_connection_access.assert_awaited_once_with(
+    access.get_source_control_connection.assert_awaited_once_with(
         project_id=project_id, connector_id=connector_id
     )
     inspector.inspect.assert_called_once_with(b"secret source contents")
@@ -72,7 +65,7 @@ def test_source_import_review_is_scoped_and_never_returns_file_contents():
 def test_source_import_review_requires_connected_provider():
     access = AsyncMock()
     error = HubApplicationError("connector_not_found", "Not found", kind="not_found")
-    access.get_github_connection_access.side_effect = error
+    access.get_source_control_connection.side_effect = error
     inspector = Mock()
     query = ReviewSourceImportQuery(project_id=uuid4(), connector_id=uuid4(), archive=b"zip data")
 

@@ -35,63 +35,71 @@ class ProjectOnboardingRow(Base):
             "AND production_server_id IS NULL AND parameters IS NULL AND revision = 0 "
             "AND configuration_pull_request_number IS NULL AND configuration_branch IS NULL "
             "AND configuration_pull_request_url IS NULL "
-            "AND configuration_head_commit_sha IS NULL) OR "
-            "(stage = 'blueprint_selected' AND blueprint_id IS NOT NULL "
+            "AND configuration_head_commit_sha IS NULL "
+            "AND production_reviewer_ids = '[]'::jsonb AND failure_code IS NULL) OR "
+            "(stage IN ('blueprint_selected','configuration_publishing',"
+            "'configuration_publication_failed') AND blueprint_id IS NOT NULL "
             "AND blueprint_version IS NOT NULL AND service_id IS NOT NULL "
             "AND development_environment_id IS NOT NULL AND production_environment_id IS NOT NULL "
             "AND development_server_id IS NOT NULL AND production_server_id IS NOT NULL "
-            "AND parameters IS NOT NULL AND revision >= 1 "
+            "AND parameters IS NOT NULL "
+            "AND jsonb_typeof(parameters->'service_configuration_revision') = 'number' "
+            "AND (parameters->>'service_configuration_revision') ~ '^[1-9][0-9]*$' "
+            "AND revision >= 1 "
             "AND configuration_pull_request_number IS NULL AND configuration_branch IS NULL "
             "AND configuration_pull_request_url IS NULL "
-            "AND configuration_head_commit_sha IS NULL) OR "
+            "AND configuration_head_commit_sha IS NULL AND production_reviewer_ids = '[]'::jsonb "
+            "AND ((stage = 'configuration_publication_failed') = (failure_code IS NOT NULL))) OR "
             "(stage = 'configuration_proposed' AND blueprint_id IS NOT NULL "
             "AND blueprint_version IS NOT NULL AND service_id IS NOT NULL "
             "AND development_environment_id IS NOT NULL AND production_environment_id IS NOT NULL "
             "AND development_server_id IS NOT NULL AND production_server_id IS NOT NULL "
-            "AND parameters IS NOT NULL AND revision >= 2 "
+            "AND parameters IS NOT NULL "
+            "AND jsonb_typeof(parameters->'service_configuration_revision') = 'number' "
+            "AND (parameters->>'service_configuration_revision') ~ '^[1-9][0-9]*$' "
+            "AND revision >= 2 "
             "AND configuration_pull_request_number > 0 AND configuration_branch IS NOT NULL "
             "AND configuration_pull_request_url IS NOT NULL "
-            "AND configuration_head_commit_sha IS NOT NULL) OR "
-            "(stage = 'configuration_accepted' AND blueprint_id IS NOT NULL "
+            "AND configuration_head_commit_sha IS NOT NULL "
+            "AND production_reviewer_ids = '[]'::jsonb "
+            "AND failure_code IS NULL) OR "
+            "(stage IN ('configuration_accepted','delivery_configuring',"
+            "'delivery_configuration_failed','delivery_configured','delivery_disconnecting',"
+            "'delivery_disconnection_failed') AND blueprint_id IS NOT NULL "
             "AND blueprint_version IS NOT NULL AND service_id IS NOT NULL "
             "AND development_environment_id IS NOT NULL AND production_environment_id IS NOT NULL "
             "AND development_server_id IS NOT NULL AND production_server_id IS NOT NULL "
-            "AND parameters IS NOT NULL AND revision >= 3 "
+            "AND parameters IS NOT NULL "
+            "AND jsonb_typeof(parameters->'service_configuration_revision') = 'number' "
+            "AND (parameters->>'service_configuration_revision') ~ '^[1-9][0-9]*$' "
+            "AND revision >= "
+            "CASE WHEN stage IN ('delivery_disconnecting','delivery_disconnection_failed') "
+            "THEN 5 WHEN stage IN ('delivery_configuring','delivery_configuration_failed',"
+            "'delivery_configured') THEN 4 WHEN stage = 'configuration_accepted' THEN 3 "
+            "ELSE 2 END "
             "AND configuration_pull_request_number > 0 AND configuration_branch IS NOT NULL "
             "AND configuration_pull_request_url IS NOT NULL "
-            "AND configuration_head_commit_sha IS NOT NULL) OR "
-            "(stage = 'delivery_configuring' AND blueprint_id IS NOT NULL "
-            "AND blueprint_version IS NOT NULL AND service_id IS NOT NULL "
-            "AND development_environment_id IS NOT NULL AND production_environment_id IS NOT NULL "
-            "AND development_server_id IS NOT NULL AND production_server_id IS NOT NULL "
-            "AND parameters IS NOT NULL AND revision >= 4 "
-            "AND configuration_pull_request_number > 0 AND configuration_branch IS NOT NULL "
-            "AND configuration_pull_request_url IS NOT NULL "
-            "AND configuration_head_commit_sha IS NOT NULL) OR "
-            "(stage = 'delivery_configured' AND blueprint_id IS NOT NULL "
-            "AND blueprint_version IS NOT NULL AND service_id IS NOT NULL "
-            "AND development_environment_id IS NOT NULL AND production_environment_id IS NOT NULL "
-            "AND development_server_id IS NOT NULL AND production_server_id IS NOT NULL "
-            "AND parameters IS NOT NULL AND revision >= 4 "
-            "AND configuration_pull_request_number > 0 AND configuration_branch IS NOT NULL "
-            "AND configuration_pull_request_url IS NOT NULL "
-            "AND configuration_head_commit_sha IS NOT NULL) OR "
-            "(stage = 'delivery_disconnecting' AND blueprint_id IS NOT NULL "
-            "AND blueprint_version IS NOT NULL AND service_id IS NOT NULL "
-            "AND development_environment_id IS NOT NULL AND production_environment_id IS NOT NULL "
-            "AND development_server_id IS NOT NULL AND production_server_id IS NOT NULL "
-            "AND parameters IS NOT NULL AND revision >= 5 "
-            "AND configuration_pull_request_number > 0 AND configuration_branch IS NOT NULL "
-            "AND configuration_pull_request_url IS NOT NULL "
-            "AND configuration_head_commit_sha IS NOT NULL)",
+            "AND configuration_head_commit_sha IS NOT NULL "
+            "AND ((stage IN ('delivery_configuring','delivery_configured',"
+            "'delivery_disconnecting','delivery_disconnection_failed') "
+            "AND CASE WHEN jsonb_typeof(production_reviewer_ids) = 'array' "
+            "THEN jsonb_array_length(production_reviewer_ids) BETWEEN 1 AND 6 ELSE FALSE END) OR "
+            "(stage = 'delivery_configuration_failed' AND "
+            "((failure_code = 'legacy_reviewer_input_unavailable' "
+            "AND production_reviewer_ids = '[]'::jsonb) OR "
+            "(CASE WHEN jsonb_typeof(production_reviewer_ids) = 'array' "
+            "THEN jsonb_array_length(production_reviewer_ids) BETWEEN 1 AND 6 ELSE FALSE END))) OR "
+            "(stage = 'configuration_accepted' AND production_reviewer_ids = '[]'::jsonb)) "
+            "AND ((stage IN ('delivery_configuration_failed','delivery_disconnection_failed')) "
+            "= (failure_code IS NOT NULL)))",
             name="stage_blueprint_state",
         ),
         CheckConstraint(
             "(completed_at IS NULL AND completion_deployment_id IS NULL) OR "
             "(completed_at IS NOT NULL AND completion_deployment_id IS NOT NULL "
             "AND revision >= 5 AND stage IN "
-            "('configuration_accepted','delivery_configuring','delivery_configured',"
-            "'delivery_disconnecting'))",
+            "('configuration_accepted','delivery_configuring','delivery_configuration_failed',"
+            "'delivery_configured','delivery_disconnecting','delivery_disconnection_failed'))",
             name="completion_state",
         ),
         ForeignKeyConstraint(
@@ -160,9 +168,13 @@ class ProjectOnboardingRow(Base):
     production_environment_id: Mapped[UUID | None] = mapped_column(nullable=True)
     development_server_id: Mapped[UUID | None] = mapped_column(nullable=True)
     production_server_id: Mapped[UUID | None] = mapped_column(nullable=True)
-    parameters: Mapped[dict[str, str] | None] = mapped_column(
+    parameters: Mapped[dict[str, object] | None] = mapped_column(
         JSONB(none_as_null=True), nullable=True
     )
+    production_reviewer_ids: Mapped[list[int]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    failure_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     configuration_pull_request_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     configuration_branch: Mapped[str | None] = mapped_column(String(255), nullable=True)
     configuration_pull_request_url: Mapped[str | None] = mapped_column(String(500), nullable=True)

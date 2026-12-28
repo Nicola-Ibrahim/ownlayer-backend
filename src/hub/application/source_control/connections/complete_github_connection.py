@@ -72,7 +72,6 @@ class CompleteGitHubConnectionHandler:
             raise invalid_github_state()
         await self._access.transition_attempt(
             self._principal,
-            command,
             project_id=command.project_id,
             state=command.state,
             now=command.now,
@@ -86,7 +85,13 @@ class CompleteGitHubConnectionHandler:
                 installation_id=attempt.installation_id,
             )
         except HubApplicationError:
-            await self._access.complete_attempt(self._principal, command, attempt.state_digest)
+            await self._access.complete_attempt(
+                self._principal,
+                project_id=command.project_id,
+                state=command.state,
+                now=command.now,
+                state_digest=attempt.state_digest,
+            )
             raise
         current = await self._access.load_attempt(
             self._principal,
@@ -97,7 +102,13 @@ class CompleteGitHubConnectionHandler:
         if current.status != "verifying_user":
             raise invalid_github_state()
         if provider_result is None:
-            await self._access.complete_attempt(self._principal, command, current.state_digest)
+            await self._access.complete_attempt(
+                self._principal,
+                project_id=command.project_id,
+                state=command.state,
+                now=command.now,
+                state_digest=current.state_digest,
+            )
             raise HubApplicationError(
                 "github_installation_not_authorized",
                 "The GitHub user cannot access this installation",
@@ -108,7 +119,13 @@ class CompleteGitHubConnectionHandler:
             or current.account_id is None
             or current.account_login is None
         ):
-            await self._access.complete_attempt(self._principal, command, current.state_digest)
+            await self._access.complete_attempt(
+                self._principal,
+                project_id=command.project_id,
+                state=command.state,
+                now=command.now,
+                state_digest=current.state_digest,
+            )
             raise HubApplicationError(
                 "github_authorization_state_invalid",
                 "GitHub authorization expired or is invalid",
@@ -133,7 +150,13 @@ class CompleteGitHubConnectionHandler:
         )
         if existing is not None:
             if existing.connected:
-                await self._access.complete_attempt(self._principal, command, current.state_digest)
+                await self._access.complete_attempt(
+                    self._principal,
+                    project_id=command.project_id,
+                    state=command.state,
+                    now=command.now,
+                    state_digest=current.state_digest,
+                )
                 raise HubApplicationError(
                     "connector_conflict",
                     "This GitHub account is already connected",
@@ -149,7 +172,6 @@ class CompleteGitHubConnectionHandler:
             )
         if not await self._access.persist_authorized_connection(
             self._principal,
-            command,
             project_id=command.project_id,
             state=command.state,
             now=command.now,

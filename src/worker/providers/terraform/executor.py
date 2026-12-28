@@ -24,7 +24,7 @@ from hub.domain.infrastructure.terraform_run import (
 from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
 )
-from worker.application.interfaces.infrastructure import (
+from worker.jobs.terraform.contracts import (
     TerraformExecutor,
     TerraformExecutorError,
     TerraformPlanArtifact,

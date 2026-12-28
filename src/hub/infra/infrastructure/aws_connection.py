@@ -15,10 +15,11 @@ from hub.domain.infrastructure.aws_connection import (
 )
 
 _AWS_CALL_CONFIG = Config(
-    connect_timeout=5,
-    read_timeout=15,
-    retries={"mode": "standard", "total_max_attempts": 3},
+    connect_timeout=3,
+    read_timeout=5,
+    retries={"mode": "standard", "total_max_attempts": 1},
 )
+_AWS_VERIFICATION_TIMEOUT_SECONDS = 45
 
 
 class AwsCustomerAccountVerifier(AwsConnectionVerifier):
@@ -35,7 +36,10 @@ class AwsCustomerAccountVerifier(AwsConnectionVerifier):
 
     async def verify(self, connection: AwsCustomerConnection) -> str:
         try:
-            return await asyncio.wait_for(asyncio.to_thread(self._verify, connection), timeout=60)
+            return await asyncio.wait_for(
+                asyncio.to_thread(self._verify, connection),
+                timeout=_AWS_VERIFICATION_TIMEOUT_SECONDS,
+            )
         except TimeoutError as error:
             raise AwsConnectionVerificationError("AWS connection verification timed out") from error
         except AwsConnectionVerificationError:

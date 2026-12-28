@@ -28,14 +28,13 @@ from hub.application.hosting.select_hosting_blueprint import (
     SelectHostingBlueprintHandler,
 )
 from hub.application.interfaces.delivery import (
-    GitHubPullRequest,
     GitHubPullRequestReviewStatus,
 )
 from hub.application.interfaces.source_control import (
     GitHubInstallation,
-    RepositoryProviderAccess,
     RepositoryProviderContext,
 )
+from hub.application.messages.hosting import HostingConfigurationPublicationRequested
 from hub.application.projects.create_project import (
     CreateProjectCommand,
     CreateProjectHandler,
@@ -686,6 +685,7 @@ def test_blueprint_host_fingerprints_survive_onboarding_persistence_mapping():
             production_domain="app.example.com",
             development_host_key_fingerprint=FINGERPRINT,
             production_host_key_fingerprint="SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+            service_configuration_revision=1,
         ),
     )
 
@@ -721,6 +721,7 @@ def test_verified_production_completion_survives_onboarding_persistence_mapping(
                 production_domain="app.example.com",
                 development_host_key_fingerprint=FINGERPRINT,
                 production_host_key_fingerprint=FINGERPRINT,
+                service_configuration_revision=1,
             ),
         )
         .propose_configuration(
@@ -736,7 +737,7 @@ def test_verified_production_completion_survives_onboarding_persistence_mapping(
             merged=True,
             approved_review_count=1,
         )
-        .begin_delivery_configuration()
+        .begin_delivery_configuration(production_reviewer_ids=(1234,))
         .complete_delivery_configuration()
         .record_production_deployment(
             deployment_id=deployment_id,
@@ -1029,6 +1030,7 @@ def test_select_blueprint_checks_service_environment_and_verified_server_ownersh
     assert result.source_commit_sha == "a" * 40
     assert result.development_server_id == servers[0].id
     assert result.production_server_id == servers[1].id
+    assert onboardings.save.await_args.args[0].parameters.service_configuration_revision == 1
     updated_project = projects.save.await_args.args[0]
     environments = {item.name.value: item for item in updated_project.environments}
     assert environments["development"].customer_server_id == servers[0].id
@@ -1087,7 +1089,7 @@ def test_select_blueprint_rejects_unreviewed_or_unknown_blueprint_versions():
     onboardings.get_for_update.assert_not_awaited()
 
 
-def test_configuration_proposal_publishes_files_and_persists_pull_request_progress():
+def test_configuration_proposal_persists_pending_state_and_outbox_message():
     project_id, organization_id, user_id, connector_id = uuid4(), uuid4(), uuid4(), uuid4()
     project = Project.create(
         project_id=project_id,
@@ -1123,6 +1125,7 @@ def test_configuration_proposal_publishes_files_and_persists_pull_request_progre
             production_domain="app.example.com",
             development_host_key_fingerprint=FINGERPRINT,
             production_host_key_fingerprint=FINGERPRINT,
+            service_configuration_revision=service.configuration_revision,
         ),
     )
     onboardings = AsyncMock()
@@ -1153,7 +1156,6 @@ def test_configuration_proposal_publishes_files_and_persists_pull_request_progre
         github_user_login="octocat",
     )
     integrations.get_installation.return_value = GitHubInstallation(installation_id=456)
-    github = AsyncMock()
     source_preparations = AsyncMock()
     source_preparations.get.return_value = SimpleNamespace(
         repository_id=repository_id,
@@ -1161,52 +1163,22 @@ def test_configuration_proposal_publishes_files_and_persists_pull_request_progre
         result=_source_inspection(),
     )
 
-    async def create_pull_request(*args, **kwargs):
-        assert kwargs["default_branch"] == "main"
-        assert "hub.yaml" in {item.path for item in kwargs["files"]}
-        return GitHubPullRequest(
-            number=17,
-            title=kwargs["title"],
-            state="open",
-            head_branch=kwargs["branch"],
-            head_commit_sha="a" * 40,
-            web_url="https://github.com/customer/api/pull/17",
-            created_at=NOW,
-            updated_at=NOW,
-        )
-
-    github.create_configuration_pull_request.side_effect = create_pull_request
-    hosting = AsyncMock()
-    hosting.get_configuration_context.return_value = SimpleNamespace(
-        onboarding=onboarding,
-        project=project,
-        service=service,
-        repository=repository,
-        source_preparation=source_preparations.get.return_value,
-    )
-    hosting.save_onboarding.side_effect = onboardings.save
-    repository_access = AsyncMock()
-    repository_access.get_repository_provider_access.return_value = RepositoryProviderAccess(
-        repository.slug.value, GitHubInstallation(installation_id=456)
-    )
+    outbox = AsyncMock()
     handler = ProposeHostingConfigurationHandler(
-        hosting,
-        repository_access,
-        github,
-        FastApiVpsHostingConfigurationRenderer(),
-        AuthenticatedPrincipal(uuid4(), uuid4()),
+        onboardings, projects, services, integrations, source_preparations, outbox
     )
     command = ProposeHostingConfigurationCommand(project_id=project_id)
     result = asyncio.run(handler.execute(command))
 
     assert result.project_id == project_id
-    assert result.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
+    assert result.stage is ProjectOnboardingStage.CONFIGURATION_PUBLISHING
     assert result.revision == onboarding.revision + 1
-    assert result.pull_request_number == 17
+    assert result.pull_request_number is None
+    outbox.schedule.assert_awaited_once_with(
+        HostingConfigurationPublicationRequested(project_id, result.revision)
+    )
     saved = onboardings.save.await_args.args[0]
-    assert saved.configuration_branch == result.branch
-    assert saved.configuration_pull_request_url == result.pull_request_url
-    assert saved.configuration_head_commit_sha == "a" * 40
+    assert saved.stage is ProjectOnboardingStage.CONFIGURATION_PUBLISHING
 
 
 def test_merged_configuration_is_accepted_only_after_a_current_head_approval():
@@ -1284,21 +1256,14 @@ def test_merged_configuration_is_accepted_only_after_a_current_head_approval():
         web_url="https://github.com/customer/api/pull/17",
         updated_at=NOW,
     )
-    hosting = AsyncMock()
-    hosting.get_configuration_context.return_value = SimpleNamespace(
-        onboarding=proposal,
-        project=None,
-        service=service,
-        repository=repository,
-        source_preparation=None,
-    )
-    hosting.save_onboarding.side_effect = onboardings.save
-    repository_access = AsyncMock()
-    repository_access.get_repository_provider_access.return_value = RepositoryProviderAccess(
-        repository.slug.value, GitHubInstallation(installation_id=456)
+    integrations.get_repository_provider_context.return_value = RepositoryProviderContext(
+        repository_slug=repository.slug.value,
+        repository_connected=True,
+        connector_connected=True,
+        installation_id=456,
     )
     handler = AcceptMergedConfigurationHandler(
-        hosting, repository_access, github, AuthenticatedPrincipal(uuid4(), uuid4())
+        onboardings, services, integrations, integrations, github
     )
     command = AcceptMergedConfigurationCommand(project_id=project_id)
     result = asyncio.run(handler.execute(command))

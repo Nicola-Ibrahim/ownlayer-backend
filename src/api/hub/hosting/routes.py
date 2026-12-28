@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response, status
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
@@ -128,17 +128,27 @@ async def select_hosting_blueprint(
 @router.post(
     "/projects/{project_id}/onboarding/configuration",
     response_model=ProposeHostingConfigurationResult,
-    responses=error_responses(400, 401, 403, 404, 409, 422, 503),
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        **error_responses(400, 401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def propose_hosting_configuration(
     project_id: UUID,
+    request: Request,
+    response: Response,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ProposeHostingConfigurationResult:
     command = ProposeHostingConfigurationCommand(project_id=project_id)
     result = await module.execute(command)
-    return result.on_match(lambda value: value, raise_application_error)
+    accepted = result.on_match(lambda value: value, raise_application_error)
+    response.headers["Location"] = str(
+        request.url_for("get_project_onboarding", project_id=str(project_id))
+    )
+    return accepted
 
 
 @router.post(
@@ -160,12 +170,18 @@ async def accept_merged_configuration(
 @router.put(
     "/projects/{project_id}/onboarding/delivery",
     response_model=ConfigureDeploymentEnvironmentsResult,
-    responses=error_responses(400, 401, 403, 404, 409, 422, 503),
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        **error_responses(400, 401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def configure_deployment_environments(
     project_id: UUID,
     body: ConfigureDeploymentEnvironmentsBody,
+    request: Request,
+    response: Response,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ConfigureDeploymentEnvironmentsResult:
@@ -174,20 +190,34 @@ async def configure_deployment_environments(
         production_reviewer_ids=body.production_reviewer_ids,
     )
     result = await module.execute(command)
-    return result.on_match(lambda value: value, raise_application_error)
+    accepted = result.on_match(lambda value: value, raise_application_error)
+    response.headers["Location"] = str(
+        request.url_for("get_project_onboarding", project_id=str(project_id))
+    )
+    return accepted
 
 
 @router.delete(
     "/projects/{project_id}/onboarding/delivery",
     response_model=DisconnectDeliveryResult,
-    responses=error_responses(401, 403, 404, 409, 422, 503),
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        **error_responses(401, 403, 404, 409, 422, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
 )
 @inject
 async def disconnect_delivery_management(
     project_id: UUID,
+    request: Request,
+    response: Response,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> DisconnectDeliveryResult:
     command = DisconnectDeliveryCommand(project_id=project_id)
     result = await module.execute(command)
-    return result.on_match(lambda value: value, raise_application_error)
+    accepted = result.on_match(lambda value: value, raise_application_error)
+    response.headers["Location"] = str(
+        request.url_for("get_project_onboarding", project_id=str(project_id))
+    )
+    return accepted

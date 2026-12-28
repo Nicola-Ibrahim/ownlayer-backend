@@ -208,6 +208,9 @@ services:
     <<: [*process, *worker-image]
     environment:
       <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment]
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+      BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       WORKER_ROLE: application
     stop_grace_period: 60s
     depends_on:
@@ -227,6 +230,9 @@ services:
     profiles: [local-docker]
     environment:
       <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment]
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+      BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       WORKER_ROLE: application
     stop_grace_period: 60s
     volumes:

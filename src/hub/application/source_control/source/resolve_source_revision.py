@@ -6,8 +6,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.application.interfaces.source_control import GitHubRepositoryAccess, GitHubSourceProvider
+from hub.application.interfaces.source_control import GitHubSourceProvider, SourceControlQueries
 from hub.application.shared.errors import HubApplicationError
+from hub.application.source_control.connections.connection_access import (
+    get_repository_provider_access,
+)
 from hub.domain.delivery.source_revision import SourceRevision
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
@@ -51,15 +54,15 @@ class ResolveSourceRevisionQuery(BaseModel, Query[ResolveSourceRevisionResult]):
     ref: str = Field(min_length=1, max_length=255)
 
 
-@query_handler(ResolveSourceRevisionQuery, external_io=True)
+@query_handler(ResolveSourceRevisionQuery)
 class ResolveSourceRevisionHandler:
-    def __init__(self, access: GitHubRepositoryAccess, github: GitHubSourceProvider) -> None:
-        self.access, self.github = access, github
+    def __init__(self, queries: SourceControlQueries, github: GitHubSourceProvider) -> None:
+        self.queries, self.github = queries, github
 
     async def execute(self, query: ResolveSourceRevisionQuery) -> ResolveSourceRevisionResult:
         ref = _validate_ref(query.ref)
-        access = await self.access.get_repository_provider_access(
-            project_id=query.project_id, repository_id=query.repository_id
+        access = await get_repository_provider_access(
+            self.queries, project_id=query.project_id, repository_id=query.repository_id
         )
         commit = await self.github.resolve_commit(access.installation, access.slug, ref)
         revision = SourceRevision(commit_sha=commit.sha)

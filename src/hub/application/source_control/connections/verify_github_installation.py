@@ -66,7 +66,6 @@ class VerifyGitHubInstallationHandler:
             raise invalid_github_state()
         attempt = await self._access.transition_attempt(
             self._principal,
-            command,
             project_id=command.project_id,
             state=command.state,
             now=command.now,
@@ -87,7 +86,6 @@ class VerifyGitHubInstallationHandler:
             if error.code == "provider_unavailable":
                 await self._access.transition_attempt(
                     self._principal,
-                    command,
                     project_id=command.project_id,
                     state=command.state,
                     now=command.now,
@@ -95,7 +93,13 @@ class VerifyGitHubInstallationHandler:
                     attempt=replace(current, status="install"),
                 )
             else:
-                await self._access.complete_attempt(self._principal, command, current.state_digest)
+                await self._access.complete_attempt(
+                    self._principal,
+                    project_id=command.project_id,
+                    state=command.state,
+                    now=command.now,
+                    state_digest=current.state_digest,
+                )
             raise
 
         attempt = await self._access.load_attempt(
@@ -107,14 +111,26 @@ class VerifyGitHubInstallationHandler:
         if attempt.status != "verifying_installation":
             raise invalid_github_state()
         if provider_result.installation_id != command.installation_id:
-            await self._access.complete_attempt(self._principal, command, attempt.state_digest)
+            await self._access.complete_attempt(
+                self._principal,
+                project_id=command.project_id,
+                state=command.state,
+                now=command.now,
+                state_digest=attempt.state_digest,
+            )
             raise HubApplicationError(
                 "connector_credential_invalid",
                 "GitHub returned a different installation identity",
                 kind="invalid",
             )
         if provider_result.suspended:
-            await self._access.complete_attempt(self._principal, command, attempt.state_digest)
+            await self._access.complete_attempt(
+                self._principal,
+                project_id=command.project_id,
+                state=command.state,
+                now=command.now,
+                state_digest=attempt.state_digest,
+            )
             raise HubApplicationError(
                 "installation_suspended",
                 "GitHub App installation is suspended",
@@ -122,7 +138,6 @@ class VerifyGitHubInstallationHandler:
             )
         await self._access.transition_attempt(
             self._principal,
-            command,
             project_id=command.project_id,
             state=command.state,
             now=command.now,

@@ -6,12 +6,19 @@ from uuid import UUID
 from dishka.integrations.taskiq import FromDishka, inject
 
 from hub.application.messages.source_control import (
+    PRIVATE_REPOSITORY_CREATION,
+    SOURCE_IMPORT_EXECUTION,
     SOURCE_PREPARATION_EXECUTION,
     SOURCE_PREPARATION_RECOVERY,
 )
-from worker.application.source_control.process import ProcessSourcePreparationHandler
-from worker.application.source_control.recovery import RecoverSourcePreparationsHandler
 from worker.brokers import application_broker as broker
+from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
+from worker.jobs.source_control.prepare_source import PrepareSourceJob
+from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
+from worker.jobs.source_control.recover_external_operations import (
+    RecoverExternalSourceOperationsJob,
+)
+from worker.jobs.source_control.recover_preparations import RecoverSourcePreparationsJob
 from worker.settings import TaskiqSettings
 
 
@@ -25,9 +32,9 @@ from worker.settings import TaskiqSettings
 async def prepare_repository_source(
     preparation_id: UUID,
     generation: int,
-    worker: FromDishka[ProcessSourcePreparationHandler],
+    worker: FromDishka[PrepareSourceJob],
 ) -> None:
-    await worker.process(preparation_id=preparation_id, generation=generation)
+    await worker.execute(preparation_id=preparation_id, generation=generation)
 
 
 @broker.task(
@@ -39,7 +46,40 @@ async def prepare_repository_source(
 )
 @inject(patch_module=True)
 async def recover_source_preparations(
-    handler: FromDishka[RecoverSourcePreparationsHandler],
+    handler: FromDishka[RecoverSourcePreparationsJob],
+    settings: FromDishka[TaskiqSettings],
+) -> int:
+    return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))
+
+
+@broker.task(task_name=PRIVATE_REPOSITORY_CREATION, retry_on_error=True, max_retries=5, delay=5)
+@inject(patch_module=True)
+async def create_private_repository(
+    creation_id: UUID,
+    worker: FromDishka[CreatePrivateRepositoryJob],
+) -> None:
+    await worker.execute(creation_id)
+
+
+@broker.task(task_name=SOURCE_IMPORT_EXECUTION, retry_on_error=True, max_retries=5, delay=5)
+@inject(patch_module=True)
+async def publish_source_import(
+    import_id: UUID,
+    worker: FromDishka[PublishSourceImportJob],
+) -> None:
+    await worker.execute(import_id)
+
+
+@broker.task(
+    task_name="developers_hub.source_control.recover_external_operations",
+    schedule=[{"interval": 30}],
+    retry_on_error=True,
+    max_retries=5,
+    delay=5,
+)
+@inject(patch_module=True)
+async def recover_external_source_operations(
+    handler: FromDishka[RecoverExternalSourceOperationsJob],
     settings: FromDishka[TaskiqSettings],
 ) -> int:
     return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))

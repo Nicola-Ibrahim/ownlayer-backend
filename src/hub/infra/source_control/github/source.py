@@ -20,6 +20,7 @@ _REPOSITORY_PATH = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 _MAX_ARCHIVE_FILES = 20_000
 _MAX_ARCHIVE_FILE_BYTES = 100_000_000
 _MAX_ARCHIVE_EXPANDED_BYTES = 500_000_000
+_SOURCE_ARCHIVE_TIMEOUT_SECONDS = 30
 
 
 class GitHubSource:
@@ -56,77 +57,78 @@ class GitHubSource:
                 "source_revision_invalid", "Source revision is invalid", kind="invalid"
             )
         encoded_repository = "/".join(quote(part, safe="") for part in repository.split("/"))
-        client, headers = await self.client.authenticated_client(credential)
         chunks: list[bytes] = []
         size = 0
         current_url = f"/repos/{encoded_repository}/zipball/{revision.commit_sha}"
         allowed_hosts = {urlsplit(self.client.api_url).hostname, "codeload.github.com"}
         try:
-            async with client:
-                for redirect_count in range(6):
-                    async with client.stream(
-                        "GET", current_url, headers=headers, follow_redirects=False
-                    ) as response:
-                        if response.status_code in {301, 302, 303, 307, 308}:
-                            location = response.headers.get("location")
-                            if location is None:
-                                raise self.client.invalid_response()
-                            destination = urljoin(str(response.url), location)
-                            parsed_destination = urlsplit(destination)
-                            try:
-                                destination_port = parsed_destination.port
-                            except ValueError as error:
-                                raise self.client.invalid_response() from error
+            async with asyncio.timeout(_SOURCE_ARCHIVE_TIMEOUT_SECONDS):
+                client, headers = await self.client.authenticated_client(credential)
+                async with client:
+                    for redirect_count in range(6):
+                        async with client.stream(
+                            "GET", current_url, headers=headers, follow_redirects=False
+                        ) as response:
+                            if response.status_code in {301, 302, 303, 307, 308}:
+                                location = response.headers.get("location")
+                                if location is None:
+                                    raise self.client.invalid_response()
+                                destination = urljoin(str(response.url), location)
+                                parsed_destination = urlsplit(destination)
+                                try:
+                                    destination_port = parsed_destination.port
+                                except ValueError as error:
+                                    raise self.client.invalid_response() from error
+                                if (
+                                    parsed_destination.scheme != "https"
+                                    or parsed_destination.hostname not in allowed_hosts
+                                    or parsed_destination.username is not None
+                                    or parsed_destination.password is not None
+                                    or destination_port not in {None, 443}
+                                ):
+                                    raise self.client.invalid_response()
+                                if redirect_count == 5:
+                                    raise self.client.invalid_response()
+                                response_origin = (
+                                    response.url.scheme,
+                                    response.url.host,
+                                    response.url.port or 443,
+                                )
+                                destination_origin = (
+                                    parsed_destination.scheme,
+                                    parsed_destination.hostname,
+                                    destination_port or 443,
+                                )
+                                current_url = destination
+                                # The connector token is only valid for the configured API
+                                # origin. An allowed archive host never receives it.
+                                if destination_origin != response_origin:
+                                    headers = {}
+                                continue
+
+                            self.client.check_response(response)
                             if (
-                                parsed_destination.scheme != "https"
-                                or parsed_destination.hostname not in allowed_hosts
-                                or parsed_destination.username is not None
-                                or parsed_destination.password is not None
-                                or destination_port not in {None, 443}
+                                response.url.scheme != "https"
+                                or response.url.host not in allowed_hosts
+                                or response.url.port not in {None, 443}
                             ):
                                 raise self.client.invalid_response()
-                            if redirect_count == 5:
-                                raise self.client.invalid_response()
-                            response_origin = (
-                                response.url.scheme,
-                                response.url.host,
-                                response.url.port or 443,
-                            )
-                            destination_origin = (
-                                parsed_destination.scheme,
-                                parsed_destination.hostname,
-                                destination_port or 443,
-                            )
-                            current_url = destination
-                            # The connector token is only valid for the configured API
-                            # origin. An allowed archive host never receives it.
-                            if destination_origin != response_origin:
-                                headers = {}
-                            continue
-
-                        self.client.check_response(response)
-                        if (
-                            response.url.scheme != "https"
-                            or response.url.host not in allowed_hosts
-                            or response.url.port not in {None, 443}
-                        ):
-                            raise self.client.invalid_response()
-                        content_length = response.headers.get("content-length")
-                        if content_length is not None:
-                            try:
-                                if int(content_length) > MAX_SOURCE_ARCHIVE_BYTES:
+                            content_length = response.headers.get("content-length")
+                            if content_length is not None:
+                                try:
+                                    if int(content_length) > MAX_SOURCE_ARCHIVE_BYTES:
+                                        raise self.client.archive_too_large()
+                                except ValueError as error:
+                                    raise self.client.invalid_response() from error
+                            async for chunk in response.aiter_bytes():
+                                size += len(chunk)
+                                if size > MAX_SOURCE_ARCHIVE_BYTES:
                                     raise self.client.archive_too_large()
-                            except ValueError as error:
-                                raise self.client.invalid_response() from error
-                        async for chunk in response.aiter_bytes():
-                            size += len(chunk)
-                            if size > MAX_SOURCE_ARCHIVE_BYTES:
-                                raise self.client.archive_too_large()
-                            chunks.append(chunk)
-                        break
-                else:
-                    raise self.client.invalid_response()
-        except httpx.HTTPError as error:
+                                chunks.append(chunk)
+                            break
+                    else:
+                        raise self.client.invalid_response()
+        except (httpx.HTTPError, TimeoutError) as error:
             raise HubApplicationError(
                 "provider_unavailable", "GitHub is unavailable", kind="unavailable"
             ) from error

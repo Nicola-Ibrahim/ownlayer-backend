@@ -5,7 +5,6 @@ from uuid import uuid4
 import pytest
 
 from hub.application.interfaces.source_control import (
-    GitHubConnectionAccess,
     GitHubInstallation,
     GitHubRepository,
 )
@@ -25,7 +24,6 @@ from hub.application.source_control.repositories.disconnect_repository import (
 from hub.application.source_control.repositories.repository_association import associate_repository
 from hub.domain.errors import DomainError
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from identity.contracts import AuthenticatedPrincipal
 
 
 def test_disconnect_handler_persists_domain_lifecycle_without_deleting_identity() -> None:
@@ -190,14 +188,11 @@ def test_connect_repository_queries_provider_then_associates_local_repository() 
         github_user_id=987654,
         github_user_login="octocat",
     )
-    access = AsyncMock()
-    access.get_github_connection_access.return_value = GitHubConnectionAccess(
-        connection=integration,
-        installation=GitHubInstallation(installation_id=456),
-        authorizing_user_id=987654,
-        authorizing_user_login="octocat",
-    )
-    access.associate_repository.side_effect = lambda candidate, **_kwargs: candidate
+    connections = AsyncMock()
+    connections.get_source_control_connection.return_value = integration
+    repositories = AsyncMock()
+    repositories.get_repository_by_provider_id.return_value = None
+    repositories.connect_repository.return_value = True
     provider = AsyncMock()
     provider.get_repository.return_value = GitHubRepository(
         provider_repository_id="123",
@@ -208,8 +203,7 @@ def test_connect_repository_queries_provider_then_associates_local_repository() 
     )
     authorization = AsyncMock()
     authorization.has_repository_write_access.return_value = True
-    principal = AuthenticatedPrincipal(uuid4(), uuid4())
-    handler = ConnectRepositoryHandler(access, provider, authorization, principal)
+    handler = ConnectRepositoryHandler(connections, repositories, provider, authorization)
     command = ConnectRepositoryCommand(
         project_id=integration.project_id,
         connector_id=integration.id,
@@ -219,7 +213,7 @@ def test_connect_repository_queries_provider_then_associates_local_repository() 
     result = asyncio.run(handler.execute(command))
 
     provider.get_repository.assert_awaited_once_with(GitHubInstallation(installation_id=456), "123")
-    candidate = access.associate_repository.await_args.args[0]
+    candidate = repositories.connect_repository.await_args.args[0]
     assert candidate.project_id == integration.project_id
     assert candidate.connection_id == integration.id
     assert result.id == candidate.id
@@ -274,13 +268,9 @@ def test_connect_repository_fails_closed_when_authorizing_user_lacks_write_permi
         github_user_id=987654,
         github_user_login="octocat",
     )
-    access = AsyncMock()
-    access.get_github_connection_access.return_value = GitHubConnectionAccess(
-        connection=integration,
-        installation=GitHubInstallation(installation_id=456),
-        authorizing_user_id=987654,
-        authorizing_user_login="octocat",
-    )
+    connections = AsyncMock()
+    connections.get_source_control_connection.return_value = integration
+    repositories = AsyncMock()
     provider = AsyncMock()
     provider.get_repository.return_value = GitHubRepository(
         provider_repository_id="123",
@@ -291,9 +281,7 @@ def test_connect_repository_fails_closed_when_authorizing_user_lacks_write_permi
     )
     authorization = AsyncMock()
     authorization.has_repository_write_access.return_value = False
-    handler = ConnectRepositoryHandler(
-        access, provider, authorization, AuthenticatedPrincipal(uuid4(), uuid4())
-    )
+    handler = ConnectRepositoryHandler(connections, repositories, provider, authorization)
     command = ConnectRepositoryCommand(
         project_id=integration.project_id,
         connector_id=integration.id,
@@ -304,7 +292,7 @@ def test_connect_repository_fails_closed_when_authorizing_user_lacks_write_permi
         asyncio.run(handler.execute(command))
 
     assert error.value.code == "github_repository_access_denied"
-    access.associate_repository.assert_not_awaited()
+    repositories.connect_repository.assert_not_awaited()
 
 
 def test_connect_repository_rejects_access_snapshot_outside_requested_scope() -> None:
@@ -319,17 +307,10 @@ def test_connect_repository_rejects_access_snapshot_outside_requested_scope() ->
         github_user_id=987654,
         github_user_login="octocat",
     )
-    access = AsyncMock()
-    access.get_github_connection_access.return_value = GitHubConnectionAccess(
-        connection=integration,
-        installation=GitHubInstallation(installation_id=456),
-        authorizing_user_id=987654,
-        authorizing_user_login="octocat",
-    )
+    connections = AsyncMock()
+    connections.get_source_control_connection.return_value = integration
     provider = AsyncMock()
-    handler = ConnectRepositoryHandler(
-        access, provider, AsyncMock(), AuthenticatedPrincipal(uuid4(), uuid4())
-    )
+    handler = ConnectRepositoryHandler(connections, AsyncMock(), provider, AsyncMock())
     command = ConnectRepositoryCommand(
         project_id=uuid4(), connector_id=integration.id, provider_repository_id="123"
     )

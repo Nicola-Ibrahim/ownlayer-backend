@@ -7,12 +7,12 @@ from hub.application.messages.environments import (
     ENVIRONMENT_INSTANCE_EXPIRY,
     PULL_REQUEST_PREVIEW_CLEANUP,
 )
-from worker.application.deployments.maintenance import (
-    CleanupPullRequestPreviewsHandler,
-    ExpireEnvironmentInstancesHandler,
-    SweepClosedPullRequestPreviewsHandler,
-)
 from worker.brokers import application_broker as broker
+from worker.jobs.deployments.maintenance import (
+    CleanupPullRequestPreviewsJob,
+    ExpireEnvironmentInstancesJob,
+    SweepClosedPullRequestPreviewsJob,
+)
 
 
 @broker.task(
@@ -24,7 +24,7 @@ from worker.brokers import application_broker as broker
 )
 @inject(patch_module=True)
 async def expire_environment_instances(
-    handler: FromDishka[ExpireEnvironmentInstancesHandler],
+    handler: FromDishka[ExpireEnvironmentInstancesJob],
 ) -> int:
     """Turn expired environments into durable resource/deployment cleanup requests."""
     result = await handler.execute()
@@ -40,7 +40,7 @@ async def expire_environment_instances(
 )
 @inject(patch_module=True)
 async def cleanup_closed_pull_request_previews(
-    handler: FromDishka[SweepClosedPullRequestPreviewsHandler],
+    handler: FromDishka[SweepClosedPullRequestPreviewsJob],
 ) -> int:
     """Request cleanup when GitHub confirms the preview's pull request is closed."""
     result = await handler.execute()
@@ -57,7 +57,7 @@ async def cleanup_closed_pull_request_previews(
 async def cleanup_pull_request_preview(
     provider_repository_id: str,
     pull_request_number: int,
-    handler: FromDishka[CleanupPullRequestPreviewsHandler],
+    handler: FromDishka[CleanupPullRequestPreviewsJob],
 ) -> int:
     """Request durable cleanup for previews named by a verified GitHub webhook."""
     result = await handler.execute(

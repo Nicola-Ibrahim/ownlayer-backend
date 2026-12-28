@@ -101,7 +101,7 @@ recovery re-arms eligible work. An ambiguous external apply is not blindly repea
 
 | Process | Queue / settings boundary |
 | --- | --- |
-| Application worker | Resources, builds, deployments, environments, source preparation, and reconciliation |
+| Application worker | Resources, builds, deployments, environments, source preparation, hosting mutations, repository creation, source imports, and reconciliation |
 | Provisioning worker | Customer VPS verification/configuration and opt-in Terraform; separate queue and provider credentials |
 | Relay | Routes messages to both brokers; no customer credentials |
 | Application scheduler | Application retry, expiry, and recovery tasks |
@@ -135,4 +135,4 @@ use PostgreSQL notifications with polling fallback; other streams poll their sco
 GitHub workflow status and logs use their provider-specific queries. Facades yield typed progress
 results; the FastAPI route performs JSON serialization at the HTTP presentation boundary.
 
-Sources: [outbox model](../../src/shared/outbox/model.py) · [outbox relay](../../src/shared/outbox/relay.py) · [worker task modules](../../src/worker/tasks/)
+Sources: [outbox model](../../src/shared/outbox/model.py) · [worker relay](../../src/worker/relay.py) · [worker jobs](../../src/worker/jobs/) · [worker task modules](../../src/worker/tasks/)

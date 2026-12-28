@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.messages import HubMessage
-from shared.outbox.repository import OutboxRepository
+from shared.outbox.repository import enqueue_or_rearm_outbox_message, enqueue_outbox_message
 
 
 class SQLAlchemyTransactionalOutbox(TransactionalOutbox):
@@ -15,13 +15,12 @@ class SQLAlchemyTransactionalOutbox(TransactionalOutbox):
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-        self._repository = OutboxRepository()
 
     async def schedule(self, message: HubMessage, *, available_at: datetime | None = None) -> None:
         await enqueue_hub_message(self._session, message, available_at=available_at)
 
     async def rearm(self, message: HubMessage, *, now: datetime, cooldown: timedelta) -> bool:
-        return await self._repository.enqueue_or_rearm(
+        return await enqueue_or_rearm_outbox_message(
             self._session,
             message.topic,
             message.payload(),
@@ -37,7 +36,7 @@ async def enqueue_hub_message(
     *,
     available_at: datetime | None = None,
 ) -> UUID:
-    return await OutboxRepository().enqueue(
+    return await enqueue_outbox_message(
         session,
         message.topic,
         message.payload(),

@@ -99,8 +99,10 @@ Runtime network placement, IAM roles, managed service settings, storage use, tas
 deployment automation still require a separately reviewed design and implementation. The API gets
 only settings for authenticated requests, encrypting registered server credentials, and enabled
 connection checks. The application worker gets settings and permissions for its enabled application
-and resource providers. The provisioning worker gets customer infrastructure credentials needed by
-approved VPS and Terraform operations. Relay settings cover PostgreSQL and broker publication;
+and resource providers, including the customer-server credential encryption key used to transfer
+approved SSH keys into GitHub deployment secrets. The provisioning worker gets customer
+infrastructure credentials needed by approved VPS and Terraform operations. Relay settings cover
+PostgreSQL and broker publication;
 schedulers use their broker settings, with scheduled handlers obtaining their own required runtime
 dependencies. OPA receives policy-evaluation configuration. These are responsibility boundaries,
 not specified AWS IAM policies or network rules. The configured Doppler project keeps the `dev`,

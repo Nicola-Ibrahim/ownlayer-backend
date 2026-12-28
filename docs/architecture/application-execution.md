@@ -105,14 +105,20 @@ membership demotions, session revocation, and password-setup invalidation commit
 
 ## External provider calls
 
-Authorize and load scoped credentials in a short action; close it before GitHub, SSH, Docker, or
-AWS calls. When provider results change local state, open another action, revalidate permission,
-and persist the result. The shared Hub protection check validates and refreshes the session and
-evaluates OPA inside that persistence action. Access adapters invoke the check directly and do not
-depend on HubFacade. Related reads share an action, as do related writes. Provider effects already
-started cannot be rolled back by a later revocation; existing retry and reconciliation behavior
-handles operations whose local persistence fails. Durable asynchronous operations use the
-[transactional outbox](asynchronous-processing.md).
+Durable provider mutations are accepted with an outbox message and run by Worker. Immediate
+provider reads remain synchronous. The bounded GitHub and AWS reads use strict provider timeouts
+and a total Hub operation deadline. They can remain inside the normal UnitOfWork when the operation
+needs the provider result before making its atomic local decision. These requests do not provision
+infrastructure, retry with application backoff, or take an unnecessary database lock. Long-running
+external mutations remain Worker jobs.
+
+GitHub connection verification uses a separate staged boundary. The Facade authorizes and commits
+one short ACTION before execution. `VerifyGitHubInstallationHandler` and
+`CompleteGitHubConnectionHandler` then call the provider between short state transitions through
+`ActionGitHubAuthorizationAccess`; their handler scope does not own a UnitOfWork. Each transition
+reloads the attempt and checks its principal, session binding, status, and state digest before
+writing, which prevents stale and replayed callbacks. Removing this access adapter would either
+hold a transaction across GitHub or lose those attempt-state transition boundaries.
 
 ```mermaid
 sequenceDiagram
@@ -130,26 +136,25 @@ sequenceDiagram
     X->>A: Read repositories and commit short action
     H->>P: Make provider request outside transaction
     opt Provider result changes protected state
-        H->>X: Persist result
-        X->>A: Revalidate session and OPA, then persist
+        H->>X: Re-read attempt and persist result
+        X->>A: Check principal binding, status, and digest; commit
     end
     H-->>F: Typed result
 ```
 
-Ordinary operations use one authorized ACTION and UnitOfWork. Only registrations marked
-`external_io` use the provider-spanning path above; their handler scope has no UnitOfWork, and
-access adapters open short actions for trusted reads and protected persistence.
+Ordinary operations use one authorized ACTION and UnitOfWork. Only the two GitHub connection
+handlers are marked `external_io`; their handler scope has no UnitOfWork and the access adapter
+opens short actions for each protected state transition.
 
 ## GitHub and hosting execution classification
 
-GitHub reads that the caller needs immediately stay synchronous. Their Hub handlers first load a
-trusted installation/repository snapshot through an access port, which commits its short ACTION,
-then call GitHub and return the typed result. This includes `ListAvailableRepositoriesHandler`,
-`ListBranchesHandler`, `ListPullRequestsHandler`, `GetPullRequestHandler`,
-`ListWorkflowsHandler`, `ListWorkflowRunsHandler`, `GetWorkflowRunHandler`,
-`GetWorkflowLogsHandler`, `ListProviderDeploymentsHandler`, `GetProviderDeploymentHandler`,
-`GetConfigurationPullRequestStatusHandler`, and `ResolveSourceRevisionHandler`. These reads do not
-create operation records or outbox messages.
+GitHub reads that the caller needs immediately stay synchronous and do not create operation
+records or outbox messages. Their provider requests use bounded client timeouts and the Facade's
+total operation deadline. This includes `ListAvailableRepositoriesHandler`, `ListBranchesHandler`,
+`ListPullRequestsHandler`, `GetPullRequestHandler`, `ListWorkflowsHandler`,
+`ListWorkflowRunsHandler`, `GetWorkflowRunHandler`, `GetWorkflowLogsHandler`,
+`ListProviderDeploymentsHandler`, `GetProviderDeploymentHandler`,
+`GetConfigurationPullRequestStatusHandler`, and `ResolveSourceRevisionHandler`.
 
 `CompleteGitHubConnectionHandler`, `VerifyGitHubInstallationHandler`, `ConnectRepositoryHandler`,
 and `ConnectAwsAccountHandler` remain interactive authorization/verification. `RequestPreviewEnvironmentHandler`
@@ -158,26 +163,37 @@ before its next domain transition; persistence uses a fresh authorized ACTION.
 Preview acceptance already writes the preview, immutable build request, optional resource request,
 and their outbox messages atomically after the immediate pull-request check.
 
-Source import review is local archive inspection. It verifies the connector, then inspects and
-reads the archive with `asyncio.to_thread()`; it does not call GitHub or schedule a message.
+Source import review is local archive inspection. Publication re-inspects the uploaded archive in
+the authorized Hub request, persists the validated bytes in a dedicated bounded archive table, and
+commits the source-import record and outbox message atomically. The Worker reads the staged archive;
+it never depends on request memory or browser credentials.
 
-These durable mutation candidates remain synchronous until their lifecycle and HTTP contracts can
-represent an accepted operation and its terminal outcome: `ProposeHostingConfigurationHandler`,
-`ConfigureDeploymentEnvironmentsHandler`, `DisconnectDeliveryHandler`, `PublishSourceImportHandler`,
-and `CreatePrivateRepositoryHandler`.
+Durable provider mutations are accepted by Hub and executed by application Worker handlers:
 
-| Mutation | Missing durable state or API contract |
+| Mutation | Accepted state and Worker outcome |
 | --- | --- |
-| `ProposeHostingConfigurationHandler` | Onboarding records the pull request only after GitHub creates it. There is no publishing state or operation identity, while the current response requires the pull-request number, URL, branch, and head commit. |
-| `ConfigureDeploymentEnvironmentsHandler` | `DELIVERY_CONFIGURING` exists, but reviewer IDs are not persisted and there is no failed outcome. The current result has no pending/failed status. |
-| `DisconnectDeliveryHandler` | `DELIVERY_DISCONNECTING` exists, but no failed outcome is recorded. The current response reports `delivery_connected=false` only after secret deletion succeeds. |
-| `PublishSourceImportHandler` | No source-import operation is persisted, and the uploaded archive exists only in the request. The current `201` response contains the created repository identity. |
-| `CreatePrivateRepositoryHandler` | No pending repository lifecycle exists. The current `201` response contains the provider repository identity. |
+| `ProposeHostingConfigurationHandler` | `configuration_publishing` is persisted with the onboarding revision. Worker creates or reconciles the pull request and records its number, URL, branch, and head commit, or moves onboarding to `configuration_publication_failed`. |
+| `ConfigureDeploymentEnvironmentsHandler` | `delivery_configuring` persists production reviewer IDs. Worker configures both environments and records `delivery_configured`, or records `delivery_configuration_failed`. |
+| `DisconnectDeliveryHandler` | `delivery_disconnecting` remains pending until Worker removes managed secrets. Success returns onboarding to `configuration_accepted`; permanent errors become `delivery_disconnection_failed`. |
+| `CreatePrivateRepositoryHandler` | A capability-specific creation record stores the request and trusted GitHub connection snapshot. Worker creates or reconciles the private repository and records its actual identity or failure. |
+| `PublishSourceImportHandler` | A capability-specific import record and separately stored archive are committed with the outbox message. Worker publishes the reviewed files, records the repository identity or failure, then removes staged archive bytes. |
 
-Moving these mutations requires a domain-specific pending/failure record and an HTTP `202` result
-with an existing status path or a coordinated status endpoint. The repository has no frontend
-client to update, so those response changes are not enabled here. Preserve the current synchronous
-contracts until that cutover is coordinated; do not enqueue these mutations without durable input
-and user-visible outcome state.
+These commands return `202 Accepted`; each status query is project-scoped and authorizes the caller
+at the Hub facade boundary. Authorization is checked when the operation is accepted. A later
+membership or role revocation does not cancel already accepted work; there is no cancellation API.
+Workers revalidate the persisted connector identity and installation before provider execution, so
+disconnecting or replacing the GitHub connector stops stale pending work. Only the durable requester
+ID and provider identity snapshot are persisted; browser session and CSRF credentials are never
+included in operation rows or outbox payloads.
+
+The repository has no frontend client. Before deployment, clients must treat proposal, delivery
+configuration, and delivery disconnection responses as pending onboarding stages and poll the
+returned `/projects/{project_id}/onboarding` resource. Private repository creation returns a
+backend-generated `creation_id` and a `Location` for
+`/projects/{project_id}/repository-creations/{creation_id}`; source import returns a backend-
+generated `import_id` and a `Location` for
+`/projects/{project_id}/source-imports/{import_id}`. Those operation resources expose `pending`,
+`succeeded`, and `failed`; provider details are available only after success. Source import no
+longer accepts a client-generated `import_id`.
 
 Sources: [API composition](../../src/api/composition.py) · [Hub Facade](../../src/hub/infra/facade.py) · [Identity Facade](../../src/identity/infra/facade.py) · [Unit of Work](../../src/shared/db/unit_of_work.py)

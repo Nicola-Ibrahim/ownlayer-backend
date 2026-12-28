@@ -18,7 +18,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from worker.application.interfaces.delivery import (
+from worker.jobs.builds.contracts import (
     BuildCancellation,
     BuildExecutionCancelled,
     ImageBuildFailure,

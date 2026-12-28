@@ -4,7 +4,7 @@ from taskiq.abc.schedule_source import ScheduleSource
 from taskiq.middlewares import SmartRetryMiddleware
 from taskiq_redis import ListRedisScheduleSource, RedisStreamBroker
 
-from worker.settings import TaskiqSettings
+from worker.settings import TaskiqSettings, WorkerRole
 
 settings = TaskiqSettings()  # type: ignore[call-arg]
 
@@ -50,3 +50,7 @@ infrastructure_broker = _create_broker(
     queue_name=f"{settings.queue_name}-infrastructure",
     consumer_group=f"{settings.consumer_group}-infrastructure",
 )
+
+
+def broker_for_role(role: WorkerRole) -> RedisStreamBroker:
+    return infrastructure_broker if role is WorkerRole.PROVISIONING else application_broker

@@ -29,6 +29,7 @@
 - Local password hashing and verification use `asyncio.to_thread()` and do not require a separate transaction framework.
 - Facades coordinate authorization, execution and `Result` mapping; Modules contain dependency and handler registration only.
 - Do not hold database transactions open during unpredictable external network operations; run long-running infrastructure work through workers.
+- Permit explicitly bounded interactive provider reads or verifications inside the normal Facade UnitOfWork when needed to preserve one atomic application operation. Require strict provider and total request timeouts, no long retries or backoff, no infrastructure provisioning or lengthy external mutations, and no unnecessary database locks. Preserve explicit transaction boundaries when an operation cannot be safely bounded or needs durable intermediate progress.
 - Avoid premature optimization and unnecessary execution abstractions.
 - Enforce business invariants within domain models.
 - Use repositories for persistence and queries, not business logic.

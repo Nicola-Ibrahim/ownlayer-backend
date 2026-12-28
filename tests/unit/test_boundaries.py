@@ -485,8 +485,16 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
         ("identity.infra.persistence", "import sqlalchemy", False),
         ("identity.infra.persistence", "from datetime import datetime", False),
         ("identity.infra.persistence", "import shared", False),
-        ("identity.infra.persistence", "from shared.outbox import OutboxRepository", False),
-        ("identity.application.flow", "from shared.outbox import OutboxRepository", True),
+        (
+            "identity.infra.persistence",
+            "from shared.outbox.repository import enqueue_outbox_message",
+            False,
+        ),
+        (
+            "identity.application.flow",
+            "from shared.outbox.repository import enqueue_outbox_message",
+            True,
+        ),
         ("identity.infra.persistence", "from shared.domain import value", True),
         ("identity.infra.persistence", "from api import errors", True),
         ("identity.infra.persistence", "from backend import settings", True),
@@ -497,7 +505,7 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
         ),
         (
             "worker.composition",
-            "from worker.providers.registration import ApplicationWorkerProvider",
+            "from worker.dependencies import ApplicationWorkerProvider",
             False,
         ),
         (

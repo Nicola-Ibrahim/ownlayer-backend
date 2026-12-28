@@ -7,12 +7,17 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.delivery import GitHubPullRequestReviewStatus
-from hub.application.interfaces.onboarding import HostingAccess
+from hub.application.interfaces.onboarding import ProjectOnboardingRepository
+from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
-    GitHubRepositoryAccess,
+    ConnectedRepositoryRepository,
     GitHubRepositoryReader,
+    SourceControlQueries,
 )
 from hub.application.shared.errors import HubApplicationError
+from hub.application.source_control.connections.connection_access import (
+    get_repository_provider_access,
+)
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
 from shared.mediator import AuthorizationMetadata, Query, query_handler
@@ -47,23 +52,26 @@ class GetConfigurationPullRequestStatusQuery(
     project_id: UUID
 
 
-@query_handler(GetConfigurationPullRequestStatusQuery, external_io=True)
+@query_handler(GetConfigurationPullRequestStatusQuery)
 class GetConfigurationPullRequestStatusHandler:
     def __init__(
         self,
-        hosting: HostingAccess,
-        repository_access: GitHubRepositoryAccess,
+        onboardings: ProjectOnboardingRepository,
+        services: ServiceRepository,
+        repositories: ConnectedRepositoryRepository,
+        source_control: SourceControlQueries,
         github: GitHubRepositoryReader,
     ) -> None:
-        self._hosting = hosting
-        self._repository_access = repository_access
+        self._onboardings = onboardings
+        self._services = services
+        self._repositories = repositories
+        self._source_control = source_control
         self._github = github
 
     async def execute(
         self, query: GetConfigurationPullRequestStatusQuery
     ) -> ConfigurationPullRequestStatusResult:
-        context = await self._hosting.get_configuration_context(query.project_id)
-        onboarding = context.onboarding
+        onboarding = await self._onboardings.get(project_id=query.project_id)
         if (
             onboarding is None
             or onboarding.stage
@@ -83,10 +91,14 @@ class GetConfigurationPullRequestStatusHandler:
                 "Configuration pull request was not found",
                 kind="not_found",
             )
-        service = context.service
+        service = await self._services.get(
+            project_id=query.project_id, service_id=onboarding.parameters.service_id
+        )
         if service is None:
             raise HubApplicationError("service_not_found", "Service not found", kind="not_found")
-        repository = context.repository
+        repository = await self._repositories.get_repository_state(
+            project_id=query.project_id, repository_id=service.source_repository_id
+        )
         if repository is None or not repository.connected:
             raise HubApplicationError(
                 "repository_not_found",
@@ -99,9 +111,8 @@ class GetConfigurationPullRequestStatusHandler:
                 "The selected hosting blueprint currently requires a GitHub repository",
                 kind="invalid",
             )
-        access = await self._repository_access.get_repository_provider_access(
-            project_id=query.project_id,
-            repository_id=repository.id,
+        access = await get_repository_provider_access(
+            self._source_control, project_id=query.project_id, repository_id=repository.id
         )
         status: GitHubPullRequestReviewStatus = await self._github.get_pull_request_review_status(
             access.installation, access.slug, onboarding.configuration_pull_request_number

@@ -8,11 +8,14 @@ from pydantic import BaseModel, ConfigDict, Field, SecretBytes
 
 from hub.application.interfaces.source_control import (
     MAX_SOURCE_ARCHIVE_BYTES,
-    GitHubRepositoryAccess,
     SourceArchiveInspector,
     SourceArchiveWarning,
+    SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
+from hub.application.source_control.connections.connection_access import (
+    get_github_connection_access,
+)
 from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
@@ -54,15 +57,15 @@ class ReviewSourceImportQuery(BaseModel, Query[SourceImportReviewResult]):
 class ReviewSourceImportHandler:
     def __init__(
         self,
-        access: GitHubRepositoryAccess,
+        connections: SourceControlConnectionRepository,
         inspector: SourceArchiveInspector,
     ) -> None:
-        self._access = access
+        self._connections = connections
         self._inspector = inspector
 
     async def execute(self, query: ReviewSourceImportQuery) -> SourceImportReviewResult:
-        await self._access.get_github_connection_access(
-            project_id=query.project_id, connector_id=query.connector_id
+        await get_github_connection_access(
+            self._connections, project_id=query.project_id, connector_id=query.connector_id
         )
         archive = query.archive.get_secret_value()
         if len(archive) > MAX_SOURCE_ARCHIVE_BYTES:

@@ -26,13 +26,13 @@ from hub.domain.projects.environment import (
     EnvironmentName,
 )
 from hub.domain.services.active_release import ActiveServiceRelease
-from worker.application.deployments.process_customer import (
-    CustomerWorkflowDeploymentWorker,
-)
-from worker.application.interfaces.delivery import (
+from worker.jobs.deployments.contracts import (
     DeploymentTransitionCandidate,
     ExternalDeploymentObservation,
     ExternalDeploymentProviderFailure,
+)
+from worker.jobs.deployments.customer_workflow import (
+    CustomerWorkflowDeploymentJob,
 )
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=UTC)
@@ -179,7 +179,7 @@ def test_deployment_is_persisted_before_external_dispatch_and_poll_is_durable():
     queue, provider = QueueFake(requested), ProviderFake()
 
     processed = asyncio.run(
-        CustomerWorkflowDeploymentWorker(queue, provider).process(
+        CustomerWorkflowDeploymentJob(queue, provider).execute(
             deployment_id=requested.id,
             generation=requested.generation,
         )
@@ -210,7 +210,7 @@ def test_success_requires_external_run_and_verified_public_health_outcome():
     )
 
     processed = asyncio.run(
-        CustomerWorkflowDeploymentWorker(queue, provider).process(
+        CustomerWorkflowDeploymentJob(queue, provider).execute(
             deployment_id=started.id,
             generation=started.generation,
             version=started.version,
@@ -251,7 +251,7 @@ def test_delayed_older_deployment_cannot_replace_newer_active_release():
     )
 
     processed = asyncio.run(
-        CustomerWorkflowDeploymentWorker(queue, provider).process(
+        CustomerWorkflowDeploymentJob(queue, provider).execute(
             deployment_id=started.id,
             generation=started.generation,
             version=started.version,
@@ -299,7 +299,7 @@ def test_verified_production_deployment_records_onboarding_completion():
             merged=True,
             approved_review_count=1,
         )
-        .begin_delivery_configuration()
+        .begin_delivery_configuration(production_reviewer_ids=(1234,))
         .complete_delivery_configuration()
     )
     started = requested.start_external(generation=1, now=NOW + timedelta(seconds=5))
@@ -315,7 +315,7 @@ def test_verified_production_deployment_records_onboarding_completion():
     )
 
     processed = asyncio.run(
-        CustomerWorkflowDeploymentWorker(queue, provider).process(
+        CustomerWorkflowDeploymentJob(queue, provider).execute(
             deployment_id=started.id,
             generation=started.generation,
         )
@@ -337,7 +337,7 @@ def test_terminal_provider_failure_is_persisted_without_a_public_endpoint():
     )
 
     processed = asyncio.run(
-        CustomerWorkflowDeploymentWorker(queue, provider).process(
+        CustomerWorkflowDeploymentJob(queue, provider).execute(
             deployment_id=started.id,
             generation=started.generation,
         )

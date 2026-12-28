@@ -9,14 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from hub.application.interfaces.infrastructure import (
     AwsConnectionVerificationError,
     AwsConnectionVerifier,
-    AwsCustomerConnectionAccess,
+    AwsCustomerConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
-from identity.contracts import AuthenticatedPrincipal
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -48,17 +47,15 @@ class ConnectAwsAccountCommand(BaseModel, Command[AwsCustomerConnectionResult]):
     state_key_prefix: str = Field(min_length=1, max_length=500)
 
 
-@command_handler(ConnectAwsAccountCommand, external_io=True)
+@command_handler(ConnectAwsAccountCommand)
 class ConnectAwsAccountHandler:
     def __init__(
         self,
-        connections: AwsCustomerConnectionAccess,
+        connections: AwsCustomerConnectionRepository,
         verifier: AwsConnectionVerifier,
-        principal: AuthenticatedPrincipal,
     ) -> None:
         self._connections = connections
         self._verifier = verifier
-        self._principal = principal
 
     async def execute(self, command: ConnectAwsAccountCommand) -> AwsCustomerConnectionResult:
         now = datetime.now(UTC)
@@ -96,8 +93,6 @@ class ConnectAwsAccountHandler:
             ) from error
         if not await self._connections.add(
             verified_connection,
-            principal=self._principal,
-            operation=command,
         ):
             raise HubApplicationError(
                 "aws_connection_conflict",

@@ -21,7 +21,7 @@ from hub.infra.persistence.repositories.connected_repository import (
 from hub.infra.persistence.repositories.source_control_connection import (
     SQLAlchemySourceControlQueries,
 )
-from worker.application.interfaces.delivery import (
+from worker.jobs.builds.contracts import (
     CustomerWorkflowBuildProvider,
     ExternalBuildObservation,
     ExternalBuildProviderFailure,

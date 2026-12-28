@@ -1,24 +1,29 @@
-"""Scheduler entry point for the selected worker queue."""
+"""TaskIQ scheduler construction and entry point for the selected worker queue."""
 
-from importlib import import_module
+from collections.abc import Sequence
 
-from worker.brokers import (
-    application_broker,
-    application_retry_schedule_source,
-    infrastructure_broker,
-)
-from worker.schedulers import make_scheduler
+from taskiq import TaskiqScheduler
+from taskiq.abc import AsyncBroker
+from taskiq.abc.schedule_source import ScheduleSource
+from taskiq.schedule_sources import LabelScheduleSource
+
+from worker.brokers import application_retry_schedule_source, broker_for_role
 from worker.settings import WorkerRole, WorkerRuntimeSettings
+from worker.tasks import load_task_modules
+
+
+def make_scheduler(
+    broker: AsyncBroker,
+    additional_sources: Sequence[ScheduleSource] = (),
+) -> TaskiqScheduler:
+    return TaskiqScheduler(
+        broker=broker,
+        sources=[*additional_sources, LabelScheduleSource(broker)],
+    )
+
 
 _role = WorkerRuntimeSettings().role
-if _role is WorkerRole.PROVISIONING:
-    import_module("worker.tasks.infrastructure")
-
-    broker = infrastructure_broker
-    scheduler = make_scheduler(broker)
-else:
-    for _task_module in ("builds", "deployments", "environments", "resources", "source_control"):
-        import_module(f"worker.tasks.{_task_module}")
-
-    broker = application_broker
-    scheduler = make_scheduler(broker, (application_retry_schedule_source,))
+load_task_modules(_role)
+broker = broker_for_role(_role)
+additional_sources = (application_retry_schedule_source,) if _role is WorkerRole.APPLICATION else ()
+scheduler = make_scheduler(broker, additional_sources)

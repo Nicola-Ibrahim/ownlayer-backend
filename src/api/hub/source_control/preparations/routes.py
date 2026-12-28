@@ -21,6 +21,7 @@ from hub.application.interfaces.source_control import MAX_SOURCE_ARCHIVE_BYTES
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.source.get_source_preparation import GetSourcePreparationQuery
 from hub.application.source_control.source.publish_source_import import (
+    GetSourceImportQuery,
     PublishSourceImportCommand,
     PublishSourceImportResult,
 )
@@ -186,8 +187,11 @@ async def review_source_import(
 @router.post(
     "/connectors/{connector_id}/source-import/publish",
     response_model=PublishSourceImportResult,
-    status_code=status.HTTP_201_CREATED,
-    responses=error_responses(401, 403, 404, 409, 413, 422, 502, 503),
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        **error_responses(401, 403, 404, 409, 413, 422, 502, 503),
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+    },
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -200,9 +204,9 @@ async def publish_source_import(
     project_id: UUID,
     connector_id: UUID,
     request: Request,
+    response: Response,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
-    import_id: Annotated[UUID, Query()],
     archive_sha256: Annotated[str, Query(pattern=r"^[0-9a-f]{64}$")],
     repository_name: Annotated[
         str, Query(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_.-]+$")
@@ -225,7 +229,6 @@ async def publish_source_import(
     command = PublishSourceImportCommand(
         project_id=project_id,
         connector_id=connector_id,
-        import_id=import_id,
         archive_sha256=archive_sha256,
         repository_name=repository_name,
         description=description,
@@ -234,4 +237,29 @@ async def publish_source_import(
         archive=SecretBytes(bytes(archive)),
     )
     result = await module.execute(command)
+    accepted = result.on_match(lambda value: value, raise_application_error)
+    response.headers["Location"] = str(
+        request.url_for(
+            "get_source_import",
+            project_id=str(project_id),
+            import_id=str(accepted.import_id),
+        )
+    )
+    return accepted
+
+
+@router.get(
+    "/source-imports/{import_id}",
+    operation_id="get_source_import",
+    response_model=PublishSourceImportResult,
+    responses=error_responses(401, 403, 404, 503),
+)
+@inject
+async def get_source_import(
+    project_id: UUID,
+    import_id: UUID,
+    _credentials: Credentials,
+    module: FromDishka[HubFacade],
+) -> PublishSourceImportResult:
+    result = await module.query(GetSourceImportQuery(project_id=project_id, import_id=import_id))
     return result.on_match(lambda value: value, raise_application_error)
