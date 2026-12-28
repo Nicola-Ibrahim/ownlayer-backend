@@ -2,19 +2,18 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.application.infrastructure.servers.process_verification import (
-    ProcessServerVerificationHandler,
-)
-from hub.application.interfaces.infrastructure import (
-    ServerVerificationCandidate,
-    ServerVerificationExecution,
-    SshPrivateKey,
-    VpsVerificationError,
-)
+from hub.application.interfaces.infrastructure import SshPrivateKey, VpsVerificationError
 from hub.domain.infrastructure.server import CustomerVps, VpsInspection
 from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
+)
+from worker.application.interfaces.infrastructure import (
+    ServerVerificationCandidate,
+    ServerVerificationExecution,
+)
+from worker.application.provisioning.process_verification import (
+    ProcessServerVerificationHandler,
 )
 
 NOW = datetime(2026, 12, 20, tzinfo=UTC)

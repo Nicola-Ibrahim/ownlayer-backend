@@ -11,10 +11,10 @@ from hub.application.messages.resources import (
     RESOURCE_OPERATION_RECOVERY,
     RESOURCE_PROVIDER_RECONCILIATION,
 )
-from hub.application.resources.expiration import ExpireResourceLeasesHandler
-from hub.application.resources.provisioning import ResourceWorkerHandler
-from hub.application.resources.reconciliation import ReconcileResourceProvidersHandler
-from hub.application.resources.recovery import RecoverResourceOperationsHandler
+from worker.application.provisioning.expiration import ExpireResourceLeasesHandler
+from worker.application.provisioning.process import ResourceWorkerHandler
+from worker.application.provisioning.reconciliation import ReconcileResourceProvidersHandler
+from worker.application.provisioning.recovery import RecoverResourceOperationsHandler
 from worker.brokers import application_broker as broker
 from worker.settings import TaskiqSettings
 

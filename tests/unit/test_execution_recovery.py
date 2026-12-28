@@ -3,11 +3,6 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
-from hub.application.delivery.builds.recovery import RecoverBuildExecutionsHandler
-from hub.application.delivery.deployments.recovery import RecoverDeploymentExecutionsHandler
-from hub.application.environments.process_preview_deployment import (
-    RecoverPreviewDeploymentsHandler,
-)
 from hub.application.messages.delivery import (
     BUILD_EXECUTION,
     CUSTOMER_BUILD_CANCELLATION,
@@ -17,9 +12,14 @@ from hub.application.messages.delivery import (
 )
 from hub.application.messages.environments import PREVIEW_DEPLOYMENT
 from hub.application.messages.source_control import SOURCE_PREPARATION_EXECUTION
-from hub.application.source_control.source.recovery import RecoverSourcePreparationsHandler
 from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
+from worker.application.builds.recovery import RecoverBuildExecutionsHandler
+from worker.application.deployments.process_preview import (
+    RecoverPreviewDeploymentsHandler,
+)
+from worker.application.deployments.recovery import RecoverDeploymentExecutionsHandler
+from worker.application.source_control.recovery import RecoverSourcePreparationsHandler
 
 
 class _Outbox:

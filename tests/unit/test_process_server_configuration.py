@@ -2,19 +2,19 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.application.infrastructure.servers.process_configuration import (
-    ProcessServerConfigurationHandler,
-)
-from hub.application.interfaces.infrastructure import (
-    ServerConfigurationCandidate,
-    ServerConfigurationError,
-    ServerConfigurationExecution,
-    SshPrivateKey,
-)
+from hub.application.interfaces.infrastructure import SshPrivateKey
 from hub.domain.infrastructure.server import CustomerVps, VpsInspection
 from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationOperation,
     ServerConfigurationStatus,
+)
+from worker.application.interfaces.infrastructure import (
+    ServerConfigurationCandidate,
+    ServerConfigurationError,
+    ServerConfigurationExecution,
+)
+from worker.application.provisioning.process_configuration import (
+    ProcessServerConfigurationHandler,
 )
 
 NOW = datetime(2026, 12, 20, tzinfo=UTC)

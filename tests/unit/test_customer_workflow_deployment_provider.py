@@ -31,7 +31,7 @@ from hub.domain.projects.environment import (
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
-from hub.infra.delivery.github_actions_deployment import GitHubActionsDeploymentProvider
+from worker.providers.github.actions_deployment import GitHubActionsDeploymentProvider
 
 NOW = datetime(2026, 12, 14, tzinfo=UTC)
 IMAGE_DIGEST = "sha256:" + "e" * 64
@@ -177,19 +177,19 @@ class GitHubFake:
 def make_provider(monkeypatch, github: GitHubFake, project) -> GitHubActionsDeploymentProvider:
     integrations = SourceControlStateFake()
     monkeypatch.setattr(
-        "hub.infra.delivery.github_actions_deployment.SQLAlchemySourceControlQueries",
+        "worker.providers.github.actions_deployment.SQLAlchemySourceControlQueries",
         lambda _session: integrations,
     )
     monkeypatch.setattr(
-        "hub.infra.delivery.github_actions_deployment.SQLAlchemyConnectedRepositoryRepository",
+        "worker.providers.github.actions_deployment.SQLAlchemyConnectedRepositoryRepository",
         lambda _session: integrations,
     )
     monkeypatch.setattr(
-        "hub.infra.delivery.github_actions_deployment.SQLAlchemyProjectRepository",
+        "worker.providers.github.actions_deployment.SQLAlchemyProjectRepository",
         lambda _session: SimpleNamespace(get=lambda _project_id: _get(project)),
     )
     monkeypatch.setattr(
-        "hub.infra.delivery.github_actions_deployment.SQLAlchemyProjectOnboardingRepository",
+        "worker.providers.github.actions_deployment.SQLAlchemyProjectOnboardingRepository",
         lambda _session: SimpleNamespace(
             get=lambda **_: _get(
                 SimpleNamespace(

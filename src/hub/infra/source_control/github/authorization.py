@@ -10,7 +10,7 @@ from hub.application.interfaces.source_control import (
     GitHubInstallationAccount,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.infra.source_control.github.client import GitHubClient
+from hub.integrations.github.client import GitHubClient
 
 
 class GitHubAuthorization:

@@ -3,12 +3,6 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from hub.application.infrastructure.terraform.process import ProcessTerraformRunHandler
-from hub.application.interfaces.infrastructure import (
-    TerraformExecution,
-    TerraformExecutionCandidate,
-    TerraformPlanArtifact,
-)
 from hub.domain.infrastructure.aws_connection import AwsCustomerConnection
 from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
@@ -16,6 +10,12 @@ from hub.domain.infrastructure.terraform_run import (
     TerraformRunStatus,
 )
 from hub.domain.infrastructure.terraform_stack import AwsVpsStackConfiguration, TerraformStack
+from worker.application.interfaces.infrastructure import (
+    TerraformExecution,
+    TerraformExecutionCandidate,
+    TerraformPlanArtifact,
+)
+from worker.application.provisioning.process_terraform import ProcessTerraformRunHandler
 
 NOW = datetime(2026, 12, 20, tzinfo=UTC)
 

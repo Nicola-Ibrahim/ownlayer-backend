@@ -4,17 +4,17 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.application.delivery.builds.process_customer import CustomerWorkflowBuildWorker
-from hub.application.interfaces.delivery import (
-    BuildTransitionCandidate,
-    ExternalBuildObservation,
-)
 from hub.domain.delivery.build import Build, BuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
     ApplicationResources,
     DeploymentSpecification,
+)
+from worker.application.builds.process_customer import CustomerWorkflowBuildWorker
+from worker.application.interfaces.delivery import (
+    BuildTransitionCandidate,
+    ExternalBuildObservation,
 )
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)

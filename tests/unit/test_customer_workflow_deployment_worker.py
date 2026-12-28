@@ -4,14 +4,6 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.application.delivery.deployments.process_customer import (
-    CustomerWorkflowDeploymentWorker,
-)
-from hub.application.interfaces.delivery import (
-    DeploymentTransitionCandidate,
-    ExternalDeploymentObservation,
-    ExternalDeploymentProviderFailure,
-)
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.build import Build
 from hub.domain.delivery.deployment import (
@@ -34,6 +26,14 @@ from hub.domain.projects.environment import (
     EnvironmentName,
 )
 from hub.domain.services.active_release import ActiveServiceRelease
+from worker.application.deployments.process_customer import (
+    CustomerWorkflowDeploymentWorker,
+)
+from worker.application.interfaces.delivery import (
+    DeploymentTransitionCandidate,
+    ExternalDeploymentObservation,
+    ExternalDeploymentProviderFailure,
+)
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=UTC)
 

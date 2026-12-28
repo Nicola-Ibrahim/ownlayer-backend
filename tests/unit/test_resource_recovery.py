@@ -2,7 +2,7 @@ import asyncio
 from datetime import timedelta
 from uuid import uuid4
 
-from hub.application.resources.recovery import RecoverResourceOperationsHandler
+from worker.application.provisioning.recovery import RecoverResourceOperationsHandler
 
 
 def test_resource_recovery_rearms_deterministic_message_for_current_attempt() -> None:

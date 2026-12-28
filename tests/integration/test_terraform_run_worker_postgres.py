@@ -13,8 +13,6 @@ from test_foundation_postgres import async_engine_for
 from hub.application.infrastructure.terraform.disconnect_terraform_stack import (
     DisconnectTerraformStackCommand,
 )
-from hub.application.infrastructure.terraform.process import ProcessTerraformRunHandler
-from hub.application.interfaces.infrastructure import TerraformPlanArtifact
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
@@ -29,7 +27,6 @@ from hub.domain.infrastructure.terraform_stack import (
     TerraformStackStatus,
 )
 from hub.infra.persistence.authorization_facts import SQLAlchemyAuthorizationFactsReader
-from hub.infra.persistence.execution.infrastructure import SQLAlchemyTerraformExecution
 from hub.infra.persistence.repositories.infrastructure.aws_connection import (
     SQLAlchemyAwsCustomerConnectionRepository,
 )
@@ -38,6 +35,9 @@ from hub.infra.persistence.repositories.infrastructure.terraform import (
     SQLAlchemyTerraformStackRepository,
 )
 from identity.infra.persistence.models.user import UserRow
+from worker.application.interfaces.infrastructure import TerraformPlanArtifact
+from worker.application.provisioning.process_terraform import ProcessTerraformRunHandler
+from worker.providers.persistence.infrastructure import SQLAlchemyTerraformExecution
 
 pytestmark = pytest.mark.postgres
 

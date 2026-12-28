@@ -8,19 +8,19 @@ from dishka.integrations.taskiq import TaskiqProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend_settings import BackendSettings
-from hub.application.infrastructure.servers.process_configuration import (
-    ProcessServerConfigurationHandler,
-)
-from hub.application.infrastructure.servers.process_verification import (
-    ProcessServerVerificationHandler,
-)
-from hub.application.infrastructure.terraform.process import ProcessTerraformRunHandler
 from hub.infra.credentials_provider import ResourceCredentialProvider
 from identity.infra.persistence.models import user as _identity_user_models
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
-from worker.providers import (
+from worker.application.provisioning.process_configuration import (
+    ProcessServerConfigurationHandler,
+)
+from worker.application.provisioning.process_terraform import ProcessTerraformRunHandler
+from worker.application.provisioning.process_verification import (
+    ProcessServerVerificationHandler,
+)
+from worker.providers.registration import (
     ApplicationWorkerProvider,
     InfrastructureWorkerProvider,
     WorkerExecutionProvider,

@@ -13,20 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
-from hub.application.interfaces.provisioning import (
-    DatabaseCredentials,
-    DeletionObservation,
-    ProviderFailure,
-    ResourceProviderEndpoint,
-)
+from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.application.messages.resources import RESOURCE_OPERATION
 from hub.application.resources.delete_resource import DeleteResourceCommand, DeleteResourceHandler
-from hub.application.resources.expiration import ExpireResourceLeasesHandler
-from hub.application.resources.provisioning import ResourceWorkerHandler
 from hub.domain.resources.operation import OperationRetryPolicy
 from hub.domain.resources.resource import ResourceEndpoint
-from hub.infra.persistence.execution.effect_guards import PostgresResourceEffectGuard
-from hub.infra.persistence.execution.provisioning import SQLAlchemyProvisioningQueue
 from hub.infra.persistence.models.environments import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
@@ -45,12 +36,15 @@ from hub.infra.persistence.repositories.resource import (
     SQLAlchemyResourceRepository,
 )
 from hub.infra.persistence.resource_reader import SQLAlchemyResourceReader
-from hub.infra.security.credentials import (
-    FernetResourceCredentialCipher,
-    SecureDatabaseCredentialGenerator,
-)
+from hub.infra.security.credentials import FernetResourceCredentialCipher
 from identity.infra.persistence.models.user import UserRow
 from shared.outbox.model import OutboxMessage
+from worker.application.interfaces.provisioning import DeletionObservation, ResourceProviderEndpoint
+from worker.application.provisioning.expiration import ExpireResourceLeasesHandler
+from worker.application.provisioning.process import ResourceWorkerHandler
+from worker.providers.persistence.effect_guards import PostgresResourceEffectGuard
+from worker.providers.persistence.provisioning import SQLAlchemyProvisioningQueue
+from worker.providers.security import SecureDatabaseCredentialGenerator
 
 pytestmark = pytest.mark.postgres
 

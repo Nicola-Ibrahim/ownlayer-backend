@@ -497,7 +497,7 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
         ),
         (
             "worker.composition",
-            "from worker.providers import ApplicationWorkerProvider",
+            "from worker.providers.registration import ApplicationWorkerProvider",
             False,
         ),
         (

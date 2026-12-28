@@ -25,7 +25,7 @@ from hub.application.interfaces.source_control import (
     GitHubInstallation,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.infra.source_control.github.client import GitHubClient
+from hub.integrations.github.client import GitHubClient
 
 _DEVELOPERS_HUB_BUILD_TITLE = re.compile(
     r"Developers-Hub build ([0-9a-fA-F-]{36}) ([0-9a-fA-F-]{36})\Z"

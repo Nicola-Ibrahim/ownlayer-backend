@@ -7,14 +7,14 @@ import pytest
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
-import hub.infra.provisioning.adapters.aws_ec2_vm as aws_ec2_provider
-import hub.infra.provisioning.adapters.aws_rds_postgres as aws_rds_provider
-import hub.infra.provisioning.adapters.docker_postgres as docker_provider
+import worker.providers.aws.ec2_vm as aws_ec2_provider
+import worker.providers.aws.rds_postgres as aws_rds_provider
+import worker.providers.docker.postgres as docker_provider
 from backend_settings import BackendSettings
 from hub.domain.resources.target import TargetCapability
 from hub.infra.resource_catalog import create_approved_resource_catalog
 from worker.composition import WorkerBackendSettings
-from worker.providers import ApplicationWorkerProvider
+from worker.providers.registration import ApplicationWorkerProvider
 from worker.settings import InfrastructureWorkerSettings
 
 
@@ -533,7 +533,7 @@ def test_worker_image_builder_owns_tls_files_and_client_lifecycle(monkeypatch) -
         def close(self):
             state["closed"] = True
 
-    monkeypatch.setattr("worker.providers.DockerImageBuilder", Builder)
+    monkeypatch.setattr("worker.providers.registration.DockerImageBuilder", Builder)
     settings = WorkerBackendSettings(
         **build_values(
             build_tls_ca_pem="trusted-ca",

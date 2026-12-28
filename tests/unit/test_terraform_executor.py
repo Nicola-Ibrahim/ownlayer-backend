@@ -5,8 +5,6 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.infrastructure.terraform.process import _CLAIM_DURATION
-from hub.application.interfaces.infrastructure import TerraformExecutorError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
@@ -17,7 +15,9 @@ from hub.domain.infrastructure.terraform_stack import (
     AwsVpsStackConfiguration,
     TerraformStack,
 )
-from hub.infra.infrastructure.terraform_executor import (
+from worker.application.interfaces.infrastructure import TerraformExecutorError
+from worker.application.provisioning.process_terraform import _CLAIM_DURATION
+from worker.providers.terraform.executor import (
     _COMMAND_TIMEOUT_SECONDS,
     AwsTerraformExecutor,
 )

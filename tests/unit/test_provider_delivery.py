@@ -50,11 +50,11 @@ from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.infra.source_control.github.authorization import GitHubAuthorization
-from hub.infra.source_control.github.client import GitHubClient
 from hub.infra.source_control.github.configuration import GitHubConfiguration
 from hub.infra.source_control.github.delivery import GitHubDelivery
 from hub.infra.source_control.github.repositories import GitHubRepositories
 from hub.infra.source_control.github.source import GitHubSource
+from hub.integrations.github.client import GitHubClient
 
 
 class IntegrationStoreFake:
@@ -132,7 +132,7 @@ def test_github_app_installation_exchange_signs_jwt_and_caches_short_lived_token
     def client_factory(*args, **kwargs):
         return real_client(*args, **kwargs, transport=transport)
 
-    monkeypatch.setattr("hub.infra.source_control.github.client.httpx.AsyncClient", client_factory)
+    monkeypatch.setattr("hub.integrations.github.client.httpx.AsyncClient", client_factory)
 
     installation = asyncio.run(adapter.verify_installation(456))
     assert installation.login == "example-org"
@@ -189,7 +189,7 @@ def test_github_app_lists_only_repositories_available_to_its_installation(monkey
     def client_factory(*args, **kwargs):
         return real_client(*args, **kwargs, transport=transport)
 
-    monkeypatch.setattr("hub.infra.source_control.github.client.httpx.AsyncClient", client_factory)
+    monkeypatch.setattr("hub.integrations.github.client.httpx.AsyncClient", client_factory)
     client = GitHubClient()
     authorization = GitHubAuthorization(client)
     repository_provider = GitHubRepositories(client, authorization)
@@ -305,7 +305,7 @@ def test_github_private_repository_creation_requests_private_authenticated_user_
     def client_factory(*args, **kwargs):
         return real_client(*args, **kwargs, transport=transport)
 
-    monkeypatch.setattr("hub.infra.source_control.github.client.httpx.AsyncClient", client_factory)
+    monkeypatch.setattr("hub.integrations.github.client.httpx.AsyncClient", client_factory)
     client = GitHubClient("https://api.github.test", app_id="123", app_private_key=pem)
     authorization = GitHubAuthorization(client)
     repository_provider = GitHubRepositories(client, authorization)
@@ -380,7 +380,7 @@ def test_github_app_installation_creates_repository_in_its_organization(monkeypa
     def client_factory(*args, **kwargs):
         return real_client(*args, **kwargs, transport=transport)
 
-    monkeypatch.setattr("hub.infra.source_control.github.client.httpx.AsyncClient", client_factory)
+    monkeypatch.setattr("hub.integrations.github.client.httpx.AsyncClient", client_factory)
     client = GitHubClient("https://api.github.test", app_id="123", app_private_key=pem)
     authorization = GitHubAuthorization(client)
     adapter = GitHubRepositories(client, authorization)
@@ -577,7 +577,7 @@ def test_github_installation_repository_discovery_reads_beyond_the_first_page(mo
     def client_factory(*args, **kwargs):
         return real_client(*args, **kwargs, transport=transport)
 
-    monkeypatch.setattr("hub.infra.source_control.github.client.httpx.AsyncClient", client_factory)
+    monkeypatch.setattr("hub.integrations.github.client.httpx.AsyncClient", client_factory)
     client = GitHubClient()
     authorization = GitHubAuthorization(client)
     adapter = GitHubRepositories(client, authorization)
@@ -624,7 +624,7 @@ def test_github_installation_repository_discovery_reads_only_cursor_pages(monkey
     def client_factory(*args, **kwargs):
         return real_client(*args, **kwargs, transport=transport)
 
-    monkeypatch.setattr("hub.infra.source_control.github.client.httpx.AsyncClient", client_factory)
+    monkeypatch.setattr("hub.integrations.github.client.httpx.AsyncClient", client_factory)
     client = GitHubClient()
     adapter = GitHubRepositories(client, GitHubAuthorization(client))
 
@@ -666,7 +666,7 @@ def test_github_repository_discovery_rejects_malformed_entries_instead_of_return
     def client_factory(*args, **kwargs):
         return real_client(*args, **kwargs, transport=transport)
 
-    monkeypatch.setattr("hub.infra.source_control.github.client.httpx.AsyncClient", client_factory)
+    monkeypatch.setattr("hub.integrations.github.client.httpx.AsyncClient", client_factory)
     client = GitHubClient()
     authorization = GitHubAuthorization(client)
     repository_provider = GitHubRepositories(client, authorization)

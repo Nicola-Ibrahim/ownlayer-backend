@@ -4,18 +4,7 @@ from uuid import uuid4
 
 from sqlalchemy.dialects import postgresql
 
-from hub.application.delivery.builds.process import BuildWorkerHandler
-from hub.application.interfaces.delivery import (
-    BuildClaim,
-    BuildClaimCandidate,
-    BuildExecutionCancelled,
-    BuildExecutionOutput,
-    BuildSourceFailure,
-    BuildTransitionCandidate,
-    GitHubSourceArchive,
-    ImageBuildFailure,
-    PublishedImage,
-)
+from hub.application.interfaces.delivery import GitHubSourceArchive
 from hub.domain.delivery.build import (
     Build,
     BuildExecutionStrategy,
@@ -40,7 +29,18 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from hub.infra.persistence.execution.builds import SQLAlchemyBuildExecutionQueue
+from worker.application.builds.process import BuildWorkerHandler
+from worker.application.interfaces.delivery import (
+    BuildClaim,
+    BuildClaimCandidate,
+    BuildExecutionCancelled,
+    BuildExecutionOutput,
+    BuildSourceFailure,
+    BuildTransitionCandidate,
+    ImageBuildFailure,
+    PublishedImage,
+)
+from worker.providers.persistence.builds import SQLAlchemyBuildExecutionQueue
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 

@@ -9,8 +9,8 @@ from hub.application.messages.source_control import (
     SOURCE_PREPARATION_EXECUTION,
     SOURCE_PREPARATION_RECOVERY,
 )
-from hub.application.source_control.source.process import ProcessSourcePreparationHandler
-from hub.application.source_control.source.recovery import RecoverSourcePreparationsHandler
+from worker.application.source_control.process import ProcessSourcePreparationHandler
+from worker.application.source_control.recovery import RecoverSourcePreparationsHandler
 from worker.brokers import application_broker as broker
 from worker.settings import TaskiqSettings
 

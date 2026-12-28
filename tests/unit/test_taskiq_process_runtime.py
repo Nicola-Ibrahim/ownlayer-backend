@@ -15,22 +15,6 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncEngine
 from taskiq_redis import ListRedisScheduleSource, RedisStreamBroker
 
-from hub.application.delivery.builds.process import BuildWorkerHandler
-from hub.application.delivery.builds.process_customer import CustomerWorkflowBuildWorker
-from hub.application.delivery.deployments.process import DeploymentWorkerHandler
-from hub.application.environments.maintenance import (
-    CleanupPullRequestPreviewsHandler,
-    ExpireEnvironmentInstancesHandler,
-    PreviewCleanupExecution,
-    SweepClosedPullRequestPreviewsHandler,
-)
-from hub.application.environments.process_preview_deployment import RecoverPreviewDeploymentsHandler
-from hub.application.interfaces.delivery import (
-    BuildExecutionQueue,
-    BuildSourceProvider,
-    DeploymentExecutionQueue,
-)
-from hub.application.interfaces.provisioning import ProvisioningQueue
 from hub.application.messages.delivery import (
     BUILD_RECOVERY,
     DEPLOYMENT_RECOVERY,
@@ -58,14 +42,30 @@ from hub.application.messages.resources import (
     RESOURCE_PROVIDER_RECONCILIATION,
 )
 from hub.application.messages.source_control import SOURCE_PREPARATION_RECOVERY
-from hub.application.resources.expiration import ExpireResourceLeasesHandler
-from hub.application.resources.provisioning import ResourceWorkerHandler
-from hub.application.resources.reconciliation import ReconcileResourceProvidersHandler
-from hub.application.resources.recovery import RecoverResourceOperationsHandler
 from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
 from hub.infra.persistence.outbox import enqueue_hub_message
 from shared.db.settings import DatabaseSettings
+from worker.application.builds.process import BuildWorkerHandler
+from worker.application.builds.process_customer import CustomerWorkflowBuildWorker
+from worker.application.deployments.maintenance import (
+    CleanupPullRequestPreviewsHandler,
+    ExpireEnvironmentInstancesHandler,
+    PreviewCleanupExecution,
+    SweepClosedPullRequestPreviewsHandler,
+)
+from worker.application.deployments.process import DeploymentWorkerHandler
+from worker.application.deployments.process_preview import RecoverPreviewDeploymentsHandler
+from worker.application.interfaces.delivery import (
+    BuildExecutionQueue,
+    BuildSourceProvider,
+    DeploymentExecutionQueue,
+)
+from worker.application.interfaces.provisioning import ProvisioningQueue
+from worker.application.provisioning.expiration import ExpireResourceLeasesHandler
+from worker.application.provisioning.process import ResourceWorkerHandler
+from worker.application.provisioning.reconciliation import ReconcileResourceProvidersHandler
+from worker.application.provisioning.recovery import RecoverResourceOperationsHandler
 from worker.brokers import application_broker as broker
 from worker.brokers import infrastructure_broker
 from worker.composition import (
@@ -295,10 +295,10 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
 
 
 def test_infrastructure_worker_starts_without_general_worker_or_customer_credentials() -> None:
-    from hub.application.infrastructure.servers.process_configuration import (
+    from worker.application.provisioning.process_configuration import (
         ProcessServerConfigurationHandler,
     )
-    from hub.application.infrastructure.servers.process_verification import (
+    from worker.application.provisioning.process_verification import (
         ProcessServerVerificationHandler,
     )
     from worker.composition import close_worker, start_worker
@@ -317,10 +317,10 @@ def test_infrastructure_worker_starts_without_general_worker_or_customer_credent
 def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> None:
     from cryptography.fernet import Fernet
 
-    from hub.application.infrastructure.servers.process_configuration import (
+    from worker.application.provisioning.process_configuration import (
         ProcessServerConfigurationHandler,
     )
-    from hub.application.infrastructure.servers.process_verification import (
+    from worker.application.provisioning.process_verification import (
         ProcessServerVerificationHandler,
     )
     from worker.composition import close_worker, start_worker, validate_worker_startup

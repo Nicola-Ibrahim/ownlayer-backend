@@ -2,15 +2,15 @@
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.environments.maintenance import (
-    CleanupPullRequestPreviewsHandler,
-    ExpireEnvironmentInstancesHandler,
-    SweepClosedPullRequestPreviewsHandler,
-)
 from hub.application.messages.environments import (
     CLOSED_PULL_REQUEST_PREVIEW_SWEEP,
     ENVIRONMENT_INSTANCE_EXPIRY,
     PULL_REQUEST_PREVIEW_CLEANUP,
+)
+from worker.application.deployments.maintenance import (
+    CleanupPullRequestPreviewsHandler,
+    ExpireEnvironmentInstancesHandler,
+    SweepClosedPullRequestPreviewsHandler,
 )
 from worker.brokers import application_broker as broker
 

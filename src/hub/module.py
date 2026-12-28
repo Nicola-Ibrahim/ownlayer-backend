@@ -136,12 +136,12 @@ from hub.infra.security.server_credentials import (
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from hub.infra.source_control.authorization_access import ActionGitHubAuthorizationAccess
 from hub.infra.source_control.github.authorization import GitHubAuthorization
-from hub.infra.source_control.github.client import GitHubClient
 from hub.infra.source_control.github.configuration import GitHubConfiguration
 from hub.infra.source_control.github.delivery import GitHubDelivery
 from hub.infra.source_control.github.repositories import GitHubRepositories
 from hub.infra.source_control.github.source import GitHubSource
 from hub.infra.source_control.repository_access import ActionGitHubRepositoryAccess
+from hub.integrations.github.client import GitHubClient
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.credentials import RequestCredentials
 from shared.mediator import HandlerRegistry

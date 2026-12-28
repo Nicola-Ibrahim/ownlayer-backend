@@ -9,22 +9,22 @@ from uuid import uuid4
 import pytest
 from docker.errors import NotFound
 
-from hub.application.interfaces.delivery import (
-    DeploymentDatabaseNetwork,
-    DeploymentProviderFailure,
-    DeploymentRuntimeEnvironment,
-)
 from hub.domain.delivery.specification import (
     DatabaseDependency,
     RuntimeVariable,
     SecretReference,
 )
-from hub.infra.delivery.docker_container_runtime import DockerContainerRuntime
-from hub.infra.delivery.registry_auth import (
+from tests.unit.test_deployment_worker import requested_deployment
+from worker.application.interfaces.delivery import (
+    DeploymentDatabaseNetwork,
+    DeploymentProviderFailure,
+    DeploymentRuntimeEnvironment,
+)
+from worker.providers.docker.container_runtime import DockerContainerRuntime
+from worker.providers.docker.registry_auth import (
     RegistryCredentials,
     StaticRegistryAuthenticator,
 )
-from tests.unit.test_deployment_worker import requested_deployment
 
 
 class NetworkFake:

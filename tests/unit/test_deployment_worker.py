@@ -4,16 +4,6 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
-from hub.application.delivery.deployments.process import DeploymentWorkerHandler
-from hub.application.interfaces.delivery import (
-    ContainerDeploymentProvider,
-    DeploymentClaim,
-    DeploymentClaimCandidate,
-    DeploymentExecutionQueue,
-    DeploymentProviderFailure,
-    DeploymentRuntimeEnvironment,
-    DeploymentTransitionCandidate,
-)
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.build import Build
 from hub.domain.delivery.deployment import (
@@ -39,6 +29,16 @@ from hub.domain.resources.target import (
     InfrastructureProvider,
     InfrastructureTarget,
     TargetCapability,
+)
+from worker.application.deployments.process import DeploymentWorkerHandler
+from worker.application.interfaces.delivery import (
+    ContainerDeploymentProvider,
+    DeploymentClaim,
+    DeploymentClaimCandidate,
+    DeploymentExecutionQueue,
+    DeploymentProviderFailure,
+    DeploymentRuntimeEnvironment,
+    DeploymentTransitionCandidate,
 )
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)

@@ -7,11 +7,9 @@ from types import SimpleNamespace
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from hub.application.delivery.builds.process_customer import CustomerWorkflowBuildWorker
+from worker.application.interfaces.source_preparation import SourcePreparationClaim
+
 from hub.application.delivery.builds.request_build import RequestBuildCommand, RequestBuildHandler
-from hub.application.delivery.deployments.process_customer import (
-    CustomerWorkflowDeploymentWorker,
-)
 from hub.application.delivery.deployments.promote_deployment import (
     PromoteDeploymentCommand,
     PromoteDeploymentHandler,
@@ -42,11 +40,7 @@ from hub.application.infrastructure.servers.configure_server import (
 )
 from hub.application.interfaces.delivery import (
     BuildRequestAttempt,
-    BuildTransitionCandidate,
     DeploymentRequestAttempt,
-    DeploymentTransitionCandidate,
-    ExternalBuildObservation,
-    ExternalDeploymentObservation,
     GitHubCommit,
     GitHubPullRequest,
     GitHubPullRequestReviewStatus,
@@ -58,11 +52,9 @@ from hub.application.interfaces.source_control import (
     RepositoryProviderAccess,
     RepositoryProviderContext,
 )
-from hub.application.interfaces.source_preparation import SourcePreparationClaim
 from hub.application.messages.delivery import BuildExecutionRequested, DeploymentExecutionRequested
 from hub.application.messages.infrastructure import ServerConfigurationRequested
 from hub.application.messages.source_control import SourcePreparationRequested
-from hub.application.source_control.source.process import ProcessSourcePreparationHandler
 from hub.application.source_control.source.request_source_preparation import (
     RequestSourcePreparationCommand,
     RequestSourcePreparationHandler,
@@ -87,6 +79,17 @@ from hub.domain.source_control.source_preparation import SourcePreparation
 from hub.infra.hosting.renderer import FastApiVpsHostingConfigurationRenderer
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from identity.contracts import AuthenticatedPrincipal
+from worker.application.builds.process_customer import CustomerWorkflowBuildWorker
+from worker.application.deployments.process_customer import (
+    CustomerWorkflowDeploymentWorker,
+)
+from worker.application.interfaces.delivery import (
+    BuildTransitionCandidate,
+    DeploymentTransitionCandidate,
+    ExternalBuildObservation,
+    ExternalDeploymentObservation,
+)
+from worker.application.source_control.process import ProcessSourcePreparationHandler
 
 NOW = datetime.now(UTC)
 COMMIT = "a" * 40

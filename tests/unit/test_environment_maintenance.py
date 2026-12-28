@@ -4,16 +4,16 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from hub.application.environments.maintenance import (
+from hub.application.interfaces.source_control import GitHubInstallation
+from worker.application.deployments.maintenance import (
     CleanupPullRequestPreviewsHandler,
     EnvironmentCleanupCandidate,
     ExpireEnvironmentInstancesHandler,
     PreviewCleanupCandidate,
     SweepClosedPullRequestPreviewsHandler,
 )
-from hub.application.interfaces.source_control import GitHubInstallation
-from hub.infra.persistence.execution import environments as cleanup_persistence
-from hub.infra.persistence.execution.environments import SQLAlchemyPreviewCleanupExecution
+from worker.providers.persistence import environments as cleanup_persistence
+from worker.providers.persistence.environments import SQLAlchemyPreviewCleanupExecution
 
 
 def test_expiry_handler_delegates_each_scoped_cleanup_to_the_application_use_case() -> None:

@@ -5,15 +5,6 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.delivery.deployments.process import DeploymentWorkerHandler
-from hub.application.delivery.deployments.process_customer import (
-    CustomerWorkflowDeploymentWorker,
-)
-from hub.application.delivery.deployments.recovery import RecoverDeploymentExecutionsHandler
-from hub.application.environments.process_preview_deployment import (
-    ProcessPreviewDeploymentHandler,
-    RecoverPreviewDeploymentsHandler,
-)
 from hub.application.messages.delivery import (
     CUSTOMER_DEPLOYMENT_EXECUTION,
     DEPLOYMENT_EXECUTION,
@@ -21,6 +12,15 @@ from hub.application.messages.delivery import (
     PREVIEW_DEPLOYMENT_RECOVERY,
 )
 from hub.application.messages.environments import PREVIEW_DEPLOYMENT
+from worker.application.deployments.process import DeploymentWorkerHandler
+from worker.application.deployments.process_customer import (
+    CustomerWorkflowDeploymentWorker,
+)
+from worker.application.deployments.process_preview import (
+    ProcessPreviewDeploymentHandler,
+    RecoverPreviewDeploymentsHandler,
+)
+from worker.application.deployments.recovery import RecoverDeploymentExecutionsHandler
 from worker.brokers import application_broker as broker
 from worker.settings import TaskiqSettings
 

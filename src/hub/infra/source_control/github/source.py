@@ -14,7 +14,7 @@ from hub.application.interfaces.delivery import GitHubCommit, GitHubSourceArchiv
 from hub.application.interfaces.source_control import MAX_SOURCE_ARCHIVE_BYTES, GitHubInstallation
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.source_revision import SourceRevision
-from hub.infra.source_control.github.client import GitHubClient
+from hub.integrations.github.client import GitHubClient
 
 _REPOSITORY_PATH = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 _MAX_ARCHIVE_FILES = 20_000

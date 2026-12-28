@@ -8,27 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.interfaces.provisioning import (
-    ComputeProvider,
-    ComputeProvisioningJob,
-    DatabaseCredentials,
-    DatabaseProvider,
-    DatabaseProvisioningJob,
-    DeletionObservation,
-    ExpiredResourceCandidate,
-    ProviderFailure,
-    ProvisioningJob,
-    ResourceClaimCandidate,
-    ResourceDeletionCandidate,
-    ResourceOperationCandidate,
-    ResourceProviderEndpoint,
-    ResourceReconciliationCandidate,
-)
-from hub.application.resources.expiration import ExpireResourceLeasesHandler
-from hub.application.resources.provisioning import (
-    ResourceWorkerHandler,
-)
-from hub.application.resources.reconciliation import ReconcileResourceProvidersHandler
+from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -43,6 +23,25 @@ from hub.domain.resources.specification import (
     DatabaseSpecification,
     VirtualMachineSpecification,
 )
+from worker.application.interfaces.provisioning import (
+    ComputeProvider,
+    ComputeProvisioningJob,
+    DatabaseProvider,
+    DatabaseProvisioningJob,
+    DeletionObservation,
+    ExpiredResourceCandidate,
+    ProvisioningJob,
+    ResourceClaimCandidate,
+    ResourceDeletionCandidate,
+    ResourceOperationCandidate,
+    ResourceProviderEndpoint,
+    ResourceReconciliationCandidate,
+)
+from worker.application.provisioning.expiration import ExpireResourceLeasesHandler
+from worker.application.provisioning.process import (
+    ResourceWorkerHandler,
+)
+from worker.application.provisioning.reconciliation import ReconcileResourceProvidersHandler
 
 
 def job(action: str = "provision", target_id: str = "local") -> ProvisioningJob:
@@ -453,7 +452,7 @@ def test_worker_heartbeat_uses_operation_domain_transition(monkeypatch: pytest.M
     async def no_wait(_duration: int) -> None:
         return
 
-    monkeypatch.setattr("hub.application.resources.provisioning.asyncio.sleep", no_wait)
+    monkeypatch.setattr("worker.application.provisioning.process.asyncio.sleep", no_wait)
     worker = make_worker(queue, SourceControlProvider(), allow_guard())
 
     asyncio.run(worker._heartbeat(claimed))

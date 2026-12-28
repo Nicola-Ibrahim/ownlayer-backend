@@ -491,7 +491,7 @@ from hub.application.interfaces.provisioning import (
     DatabaseCredentials,
     ProvisioningJob,
 )
-from hub.infra.provisioning.adapters.docker_postgres import (
+from worker.providers.docker.postgres import (
     DockerPostgresProvider,
 )
 from hub.infra.persistence.models.resources import QuotaBudget

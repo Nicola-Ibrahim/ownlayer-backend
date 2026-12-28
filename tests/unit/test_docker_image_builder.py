@@ -10,11 +10,6 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
-from hub.application.interfaces.delivery import (
-    BuildCancellation,
-    BuildExecutionCancelled,
-    ImageBuildFailure,
-)
 from hub.domain.delivery.build import Build
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.resources.capacity import Capacity
@@ -23,13 +18,18 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from hub.infra.delivery.docker_image_builder import (
+from worker.application.interfaces.delivery import (
+    BuildCancellation,
+    BuildExecutionCancelled,
+    ImageBuildFailure,
+)
+from worker.providers.docker.image_builder import (
     DockerImageBuilder,
     _append_log,
     _log_content,
     _safe_build_context,
 )
-from hub.infra.delivery.registry_auth import RegistryCredentials, StaticRegistryAuthenticator
+from worker.providers.docker.registry_auth import RegistryCredentials, StaticRegistryAuthenticator
 
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
 

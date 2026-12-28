@@ -4,13 +4,6 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.infrastructure.servers.process_configuration import (
-    ProcessServerConfigurationHandler,
-)
-from hub.application.infrastructure.servers.process_verification import (
-    ProcessServerVerificationHandler,
-)
-from hub.application.infrastructure.terraform.process import ProcessTerraformRunHandler
 from hub.application.messages.infrastructure import (
     CUSTOMER_TERRAFORM_APPLY,
     CUSTOMER_TERRAFORM_PLAN,
@@ -22,6 +15,13 @@ from hub.application.messages.infrastructure import (
 )
 from hub.domain.infrastructure.terraform_run import (
     TerraformRunStage,
+)
+from worker.application.provisioning.process_configuration import (
+    ProcessServerConfigurationHandler,
+)
+from worker.application.provisioning.process_terraform import ProcessTerraformRunHandler
+from worker.application.provisioning.process_verification import (
+    ProcessServerVerificationHandler,
 )
 from worker.brokers import infrastructure_broker as broker
 

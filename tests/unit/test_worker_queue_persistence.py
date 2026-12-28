@@ -7,7 +7,7 @@ from uuid import uuid4
 from sqlalchemy.dialects import postgresql
 
 from hub.application.messages.environments import PreviewDeploymentRequested
-from hub.infra.persistence.execution import provisioning as worker_queue
+from worker.providers.persistence import provisioning as worker_queue
 
 
 class _Transaction:

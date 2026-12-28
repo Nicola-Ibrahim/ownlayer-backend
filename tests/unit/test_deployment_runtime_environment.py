@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.interfaces.delivery import DeploymentDatabaseNetwork, DeploymentProviderFailure
 from hub.application.interfaces.provisioning import DatabaseCredentials
 from hub.domain.delivery.specification import (
     DatabaseDependency,
@@ -19,12 +18,18 @@ from hub.domain.environments.instance import (
     EnvironmentInstance,
     EnvironmentInstanceStatus,
 )
-from hub.infra.delivery.runtime_environment import SQLAlchemyDeploymentRuntimeEnvironmentReader
 from hub.infra.persistence.environment_mapping import (
     environment_instance_associations,
     environment_instance_row_from_state,
 )
 from hub.infra.persistence.models.resources import Resource, ResourceSecret
+from worker.application.interfaces.delivery import (
+    DeploymentDatabaseNetwork,
+    DeploymentProviderFailure,
+)
+from worker.providers.persistence.runtime_environment import (
+    SQLAlchemyDeploymentRuntimeEnvironmentReader,
+)
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 

@@ -20,14 +20,7 @@ from test_foundation_postgres import (
 
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
-from hub.application.resources.expiration import ExpireResourceLeasesHandler
-from hub.application.resources.provisioning import (
-    ResourceWorkerHandler,
-)
-from hub.application.resources.reconciliation import ReconcileResourceProvidersHandler
 from hub.domain.resources.operation import OperationRetryPolicy
-from hub.infra.persistence.execution.effect_guards import PostgresResourceEffectGuard
-from hub.infra.persistence.execution.provisioning import SQLAlchemyProvisioningQueue
 from hub.infra.persistence.models.resources import (
     Operation,
     QuotaBudget,
@@ -35,14 +28,19 @@ from hub.infra.persistence.models.resources import (
     Resource,
     ResourceSecret,
 )
-from hub.infra.provisioning.adapters.docker_postgres import (
+from hub.infra.security.credentials import FernetResourceCredentialCipher
+from shared.db.settings import DatabaseSettings
+from worker.application.provisioning.expiration import ExpireResourceLeasesHandler
+from worker.application.provisioning.process import (
+    ResourceWorkerHandler,
+)
+from worker.application.provisioning.reconciliation import ReconcileResourceProvidersHandler
+from worker.providers.docker.postgres import (
     DockerPostgresProvider,
 )
-from hub.infra.security.credentials import (
-    FernetResourceCredentialCipher,
-    SecureDatabaseCredentialGenerator,
-)
-from shared.db.settings import DatabaseSettings
+from worker.providers.persistence.effect_guards import PostgresResourceEffectGuard
+from worker.providers.persistence.provisioning import SQLAlchemyProvisioningQueue
+from worker.providers.security import SecureDatabaseCredentialGenerator
 
 pytestmark = pytest.mark.postgres
 

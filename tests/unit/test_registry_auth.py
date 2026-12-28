@@ -5,12 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from hub.infra.delivery.registry_auth import (
+from worker.providers.docker.registry_auth import (
     AwsEcrRegistryAuthenticator,
     RegistryAuthenticationError,
     StaticRegistryAuthenticator,
 )
-from worker.providers import _registry_authenticator
+from worker.providers.registration import _registry_authenticator
 
 
 class EcrClientFake:

@@ -12,15 +12,14 @@ from uuid import UUID, uuid4
 import docker
 import pytest
 
-import hub.infra.provisioning.adapters.docker_postgres as docker_provider
-from hub.application.interfaces.provisioning import (
-    DatabaseCredentials,
+import worker.providers.docker.postgres as docker_provider
+from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
+from hub.domain.resources.specification import DatabaseSpecification
+from worker.application.interfaces.provisioning import (
     DatabaseProvisioningJob,
-    ProviderFailure,
     ResourceProviderEndpoint,
 )
-from hub.domain.resources.specification import DatabaseSpecification
-from hub.infra.provisioning.adapters.docker_postgres import (
+from worker.providers.docker.postgres import (
     DockerPostgresProvider,
 )
 

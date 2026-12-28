@@ -5,9 +5,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.application.environments.process_preview_deployment import (
-    ProcessPreviewDeploymentHandler,
-)
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.build import Build
 from hub.domain.delivery.deployment import DeploymentCapacity
@@ -25,6 +22,9 @@ from hub.domain.resources.target import (
     InfrastructureProvider,
     InfrastructureTarget,
     TargetCapability,
+)
+from worker.application.deployments.process_preview import (
+    ProcessPreviewDeploymentHandler,
 )
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)

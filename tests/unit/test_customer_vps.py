@@ -44,12 +44,12 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationStatus,
 )
 from hub.infra.infrastructure.openssh import (
-    AnsibleCustomerVpsConfigurator,
     OpenSshVpsVerifier,
     _process,
     _ProcessResult,
 )
 from hub.infra.security.server_credentials import FernetServerCredentialCipher
+from worker.providers.ansible.configurator import AnsibleCustomerVpsConfigurator
 
 NOW = datetime(2026, 12, 13, tzinfo=UTC)
 _HOST_KEY = base64.b64encode(b"mock ed25519 SSH host public key").decode("ascii")

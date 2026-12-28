@@ -5,15 +5,15 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.application.delivery.builds.process import BuildWorkerHandler
-from hub.application.delivery.builds.process_customer import CustomerWorkflowBuildWorker
-from hub.application.delivery.builds.recovery import RecoverBuildExecutionsHandler
 from hub.application.messages.delivery import (
     BUILD_EXECUTION,
     BUILD_RECOVERY,
     CUSTOMER_BUILD_CANCELLATION,
     CUSTOMER_BUILD_EXECUTION,
 )
+from worker.application.builds.process import BuildWorkerHandler
+from worker.application.builds.process_customer import CustomerWorkflowBuildWorker
+from worker.application.builds.recovery import RecoverBuildExecutionsHandler
 from worker.brokers import application_broker as broker
 from worker.settings import TaskiqSettings
 

@@ -21,7 +21,7 @@ from hub.domain.delivery.specification import (
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
-from hub.infra.delivery.github_actions_build import GitHubActionsBuildProvider
+from worker.providers.github.actions_build import GitHubActionsBuildProvider
 
 NOW = datetime(2026, 12, 12, tzinfo=UTC)
 IMAGE_DIGEST = "sha256:" + "a" * 64
@@ -148,11 +148,11 @@ def make_provider(monkeypatch, github: GitHubFake):
         return repository
 
     monkeypatch.setattr(
-        "hub.infra.delivery.github_actions_build.SQLAlchemySourceControlQueries",
+        "worker.providers.github.actions_build.SQLAlchemySourceControlQueries",
         repository_factory,
     )
     monkeypatch.setattr(
-        "hub.infra.delivery.github_actions_build.SQLAlchemyConnectedRepositoryRepository",
+        "worker.providers.github.actions_build.SQLAlchemyConnectedRepositoryRepository",
         repository_factory,
     )
 

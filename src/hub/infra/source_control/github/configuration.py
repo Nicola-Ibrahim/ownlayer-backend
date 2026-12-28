@@ -11,7 +11,7 @@ from hub.application.interfaces.source_control import (
     SourceArchiveContent,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.infra.source_control.github.client import GitHubClient
+from hub.integrations.github.client import GitHubClient
 
 _REPOSITORY_PATH = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 

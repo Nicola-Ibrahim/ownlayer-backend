@@ -5,14 +5,11 @@ from uuid import uuid4
 import pytest
 from botocore.exceptions import ClientError
 
-from hub.application.interfaces.provisioning import (
-    DatabaseCredentials,
-    DatabaseProvisioningJob,
-    ProviderFailure,
-)
+from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.resources.specification import DatabaseSpecification
-from hub.infra.provisioning.adapters import aws_rds_postgres
-from hub.infra.provisioning.adapters.aws_rds_postgres import AwsRdsPostgresProvider
+from worker.application.interfaces.provisioning import DatabaseProvisioningJob
+from worker.providers.aws import rds_postgres as aws_rds_postgres
+from worker.providers.aws.rds_postgres import AwsRdsPostgresProvider
 
 GIB = 1024**3
 TARGET_ID = "aws-rds-test"

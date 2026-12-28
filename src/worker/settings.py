@@ -8,7 +8,7 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from backend_settings import BackendSettings
-from hub.infra.delivery.registry_auth import is_aws_ecr_registry
+from worker.providers.docker.registry_auth import is_aws_ecr_registry
 
 
 class WorkerRole(StrEnum):
