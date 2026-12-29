@@ -632,70 +632,6 @@ wheels = [
 ]
 
 [[package]]
-name = "devops-hub-backend"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "alembic" },
-    { name = "argon2-cffi" },
-    { name = "boto3" },
-    { name = "cryptography" },
-    { name = "dishka" },
-    { name = "docker" },
-    { name = "fastapi", extra = ["standard-no-fastapi-cloud-cli"] },
-    { name = "httpx" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "pydantic-settings" },
-    { name = "pyjwt" },
-    { name = "pynacl" },
-    { name = "sqlalchemy", extra = ["asyncio"] },
-    { name = "taskiq" },
-    { name = "taskiq-redis" },
-    { name = "uvicorn" },
-]
-
-[package.optional-dependencies]
-customer-infrastructure = [
-    { name = "ansible-core" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "mypy" },
-    { name = "pytest" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "alembic", specifier = ">=1.16,<2" },
-    { name = "ansible-core", marker = "extra == 'customer-infrastructure'", specifier = ">=2.18,<2.19" },
-    { name = "argon2-cffi", specifier = ">=23.1,<26" },
-    { name = "boto3", specifier = ">=1.35,<2" },
-    { name = "cryptography", specifier = ">=44,<52" },
-    { name = "dishka", specifier = ">=1.6,<2" },
-    { name = "docker", specifier = ">=7,<8" },
-    { name = "fastapi", extras = ["standard-no-fastapi-cloud-cli"], specifier = ">=0.135,<1" },
-    { name = "httpx", specifier = ">=0.28,<1" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
-    { name = "pydantic-settings", specifier = ">=2.8,<3" },
-    { name = "pyjwt", specifier = ">=2.10,<3" },
-    { name = "pynacl", specifier = ">=1.5,<2" },
-    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0,<2.1" },
-    { name = "taskiq", specifier = ">=0.12,<1" },
-    { name = "taskiq-redis", specifier = ">=1.2.4,<2" },
-    { name = "uvicorn", specifier = ">=0.34,<1" },
-]
-provides-extras = ["customer-infrastructure"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "mypy", specifier = ">=1.15,<2" },
-    { name = "pytest", specifier = ">=8.3,<10" },
-    { name = "ruff", specifier = ">=0.11,<1" },
-]
-
-[[package]]
 name = "dishka"
 version = "1.10.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1707,6 +1643,74 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/37/3f/50f95972b50e8e353f5b9342034c9cd17730f1956f009ce6a3fbbd89f9ce/opentelemetry_semantic_conventions-0.66b2.tar.gz", hash = "sha256:7da5f1a5dc4383eb66711d4d3d3e71824d9403ac1559fea021cc103c1a4c4976", size = 150246, upload-time = "2026-10-29T17:29:55.682Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/67/bd/6bf33ed31521c565931c037e9e81bac47c1acb000e850c6e24220e2a0c00/opentelemetry_semantic_conventions-0.66b2-py3-none-any.whl", hash = "sha256:4cbe61e5f9275d57ab31708446e7938ef4291ebbe6a7fca6f7a629c5acae87d8", size = 206280, upload-time = "2026-10-29T17:29:35.062Z" },
+]
+
+[[package]]
+name = "ownlayer-backend"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "boto3" },
+    { name = "cryptography" },
+    { name = "dishka" },
+    { name = "httpx" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+
+[package.optional-dependencies]
+api = [
+    { name = "alembic" },
+    { name = "argon2-cffi" },
+    { name = "fastapi", extra = ["standard-no-fastapi-cloud-cli"] },
+    { name = "pyjwt" },
+    { name = "uvicorn" },
+]
+worker = [
+    { name = "ansible-core" },
+    { name = "docker" },
+    { name = "pynacl" },
+    { name = "taskiq" },
+    { name = "taskiq-redis" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", marker = "extra == 'api'", specifier = ">=1.16,<2" },
+    { name = "ansible-core", marker = "extra == 'worker'", specifier = ">=2.18,<2.19" },
+    { name = "argon2-cffi", marker = "extra == 'api'", specifier = ">=23.1,<26" },
+    { name = "boto3", specifier = ">=1.35,<2" },
+    { name = "cryptography", specifier = ">=44,<52" },
+    { name = "dishka", specifier = ">=1.6,<2" },
+    { name = "docker", marker = "extra == 'worker'", specifier = ">=7,<8" },
+    { name = "fastapi", extras = ["standard-no-fastapi-cloud-cli"], marker = "extra == 'api'", specifier = ">=0.135,<1" },
+    { name = "httpx", specifier = ">=0.28,<1" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "pydantic", specifier = ">=2.7,<3" },
+    { name = "pydantic-settings", specifier = ">=2.8,<3" },
+    { name = "pyjwt", marker = "extra == 'api'", specifier = ">=2.10,<3" },
+    { name = "pynacl", marker = "extra == 'worker'", specifier = ">=1.5,<2" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0,<2.1" },
+    { name = "taskiq", marker = "extra == 'worker'", specifier = ">=0.12,<1" },
+    { name = "taskiq-redis", marker = "extra == 'worker'", specifier = ">=1.2.4,<2" },
+    { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.34,<1" },
+]
+provides-extras = ["api", "worker"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=1.15,<2" },
+    { name = "pytest", specifier = ">=8.3,<10" },
+    { name = "ruff", specifier = ">=0.11,<1" },
 ]
 
 [[package]]

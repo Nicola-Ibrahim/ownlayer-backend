@@ -154,22 +154,22 @@ jobs:
           version: 0.8.6
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv sync --frozen --python 3.12 --extra customer-infrastructure
+      - run: uv sync --frozen --python 3.12 --all-extras
       - uses: docker/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a # v2.4.0
         with:
           version: v5.8.1
       - name: Lint, type check and format
         run: |
-          uv run --frozen ruff check src migrations tests
-          uv run --frozen ruff format --check src migrations tests
-          uv run --frozen mypy src
+          uv run --frozen --all-extras ruff check src migrations tests
+          uv run --frozen --all-extras ruff format --check src migrations tests
+          uv run --frozen --all-extras mypy src
       - name: Validate customer VPS Ansible playbook syntax
         run: >-
-          uv run --frozen ansible-playbook --syntax-check
+          uv run --frozen --all-extras ansible-playbook --syntax-check
           --inventory 'customer_vps,'
           src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml
       - name: Test local development command routing
-        run: uv run --frozen python -m unittest discover -s scripts/tests -v
+        run: uv run --frozen --all-extras python -m unittest discover -s scripts/tests -v
       - name: Start OPA for integration tests
         shell: bash
         run: |
@@ -203,7 +203,7 @@ jobs:
             docker logs "$opa_container" 2>&1 || true
             exit 1
           fi
-          uv run --frozen pytest -q
+          uv run --frozen --all-extras pytest -q
           docker run --rm --volume "$GITHUB_WORKSPACE/policies:/policies:ro" \
             "$opa_image" check --strict /policies
           docker run --rm --volume "$GITHUB_WORKSPACE/policies:/policies:ro" \
@@ -245,4 +245,4 @@ jobs:
           PLATFORM_TEST_API_IMAGE: ownlayer/api:local
           PLATFORM_TEST_WORKER_IMAGE: ownlayer/worker:local
           PLATFORM_TEST_OPA_IMAGE: ownlayer/opa:local
-        run: uv run --frozen pytest -q tests/acceptance
+        run: uv run --frozen --all-extras pytest -q tests/acceptance

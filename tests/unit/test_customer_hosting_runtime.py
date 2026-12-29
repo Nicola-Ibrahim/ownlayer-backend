@@ -173,7 +173,7 @@ def test_component_images_keep_customer_infrastructure_tools_in_the_worker_image
     assert provisioning_scheduler["image"] == application_worker["image"]
     assert provisioning_worker["environment"]["WORKER_ROLE"] == "provisioning"
     assert not (ROOT / "Dockerfile").exists()
-    assert "--extra customer-infrastructure" in worker_dockerfile
+    assert "--extra worker" in worker_dockerfile
     assert "openssh-client" in worker_dockerfile
     assert "terraform_1.10.5" in worker_dockerfile
     assert "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local" in worker_dockerfile
@@ -184,10 +184,7 @@ def test_component_images_keep_customer_infrastructure_tools_in_the_worker_image
     assert "FROM openpolicyagent/opa:1.0.1-static" in opa_dockerfile
     assert "*.rego /policies/" in opa_dockerfile
     assert "tests" not in opa_dockerfile
-    assert (
-        "uv sync --frozen --python 3.12 --extra customer-infrastructure"
-        in ci["jobs"]["backend"]["steps"][2]["run"]
-    )
+    assert "uv sync --frozen --python 3.12 --all-extras" in ci["jobs"]["backend"]["steps"][2]["run"]
     syntax_check = next(
         step
         for step in ci["jobs"]["backend"]["steps"]
@@ -211,10 +208,10 @@ def test_migration_service_uses_runtime_configuration_source() -> None:
 
 def test_dependency_layers_precede_application_source_in_api_and_worker_images() -> None:
     for image_path, extra in (
-        (ROOT / "src/api/Dockerfile", "--no-dev --no-install-project"),
+        (ROOT / "src/api/Dockerfile", "--no-dev --no-install-project --extra api"),
         (
             ROOT / "src/worker/Dockerfile",
-            "--no-dev --no-install-project --extra customer-infrastructure",
+            "--no-dev --no-install-project --extra worker",
         ),
     ):
         dockerfile = image_path.read_text()

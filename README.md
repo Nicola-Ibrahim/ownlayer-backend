@@ -44,7 +44,7 @@ Requires Docker Engine/Desktop, Docker Compose v5.8.1, Bash, Python, and Doppler
 `developers-hub/dev` config.
 
 ```sh
-uv sync --frozen
+uv sync --frozen --all-extras
 doppler login
 doppler setup --project developers-hub --config dev
 scripts/dev.sh up
@@ -74,10 +74,10 @@ settings, optional execution profiles, migrations, and startup failures.
 ## Development checks
 
 ```sh
-uv run ruff check src migrations tests
-uv run ruff format --check src migrations tests
-uv run mypy src
-uv run pytest -q tests/unit
+uv run --all-extras ruff check src migrations tests
+uv run --all-extras ruff format --check src migrations tests
+uv run --all-extras mypy src
+uv run --all-extras pytest -q tests/unit
 ```
 
 See [CI/CD](docs/infrastructure/ci-cd.md) for the full CI and release gates.

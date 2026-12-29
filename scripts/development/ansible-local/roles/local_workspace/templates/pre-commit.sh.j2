@@ -5,5 +5,5 @@ repo_root="$(git rev-parse --show-toplevel)"
 cd "${repo_root}"
 
 command -v uv >/dev/null || { echo "uv is required; install it before committing." >&2; exit 1; }
-uv run --frozen ruff check src migrations tests
-uv run --frozen ruff format --check src migrations tests
+uv run --frozen --all-extras ruff check src migrations tests
+uv run --frozen --all-extras ruff format --check src migrations tests

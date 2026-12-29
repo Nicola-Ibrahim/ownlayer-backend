@@ -127,7 +127,7 @@ jobs:
           version: 0.8.6
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv sync --frozen --python 3.12
+      - run: uv sync --frozen --python 3.12 --all-extras
       - name: Run packaged acceptance against the scanned image digests
         env:
           PLATFORM_RUN_PACKAGED_ACCEPTANCE: "1"
@@ -135,7 +135,7 @@ jobs:
           PLATFORM_TEST_API_IMAGE: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}
           PLATFORM_TEST_WORKER_IMAGE: ${{ steps.names.outputs.worker }}@${{ steps.worker.outputs.digest }}
           PLATFORM_TEST_OPA_IMAGE: ${{ steps.names.outputs.opa }}@${{ steps.opa.outputs.digest }}
-        run: uv run --frozen pytest -q tests/acceptance
+        run: uv run --frozen --all-extras pytest -q tests/acceptance
       - name: Promote verified image digests to the release version
         env:
           API: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}

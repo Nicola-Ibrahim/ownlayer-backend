@@ -49,7 +49,7 @@
 
 **Development**
 
-- Dependencies: `uv sync --frozen`
+- Dependencies: `uv sync --frozen --all-extras`
 - Authentication: `doppler login`
 - Configuration: `doppler setup --config dev`
 - Start: `scripts/dev.sh up` (or use the explicit Doppler command documented in `README.md`)
@@ -59,10 +59,10 @@
 
 **Quality**
 
-- Lint: `uv run ruff check src migrations tests`
-- Format check: `uv run ruff format --check src migrations tests`
-- Types: `uv run mypy src`
-- Unit tests: `uv run pytest -q tests/unit`
+- Lint: `uv run --all-extras ruff check src migrations tests`
+- Format check: `uv run --all-extras ruff format --check src migrations tests`
+- Types: `uv run --all-extras mypy src`
+- Unit tests: `uv run --all-extras pytest -q tests/unit`
 - Run affected integration and acceptance tests when applicable.
 
 ## Configuration & Delivery

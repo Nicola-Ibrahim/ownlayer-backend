@@ -1,31 +1,34 @@
 [project]
-name = "devops-hub-backend"
+name = "ownlayer-backend"
 version = "0.1.0"
 description = "Ownlayer customer-owned application hosting and infrastructure platform"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "alembic>=1.16,<2",
-    "argon2-cffi>=23.1,<26",
     "boto3>=1.35,<2",
     "cryptography>=44,<52",
     "dishka>=1.6,<2",
-    "docker>=7,<8",
-    "fastapi[standard-no-fastapi-cloud-cli]>=0.135,<1",
     "httpx>=0.28,<1",
     "psycopg[binary]>=3.2,<4",
+    "pydantic>=2.7,<3",
     "pydantic-settings>=2.8,<3",
-    "pyjwt>=2.10,<3",
-    "pynacl>=1.5,<2",
     "sqlalchemy[asyncio]>=2.0,<2.1",
-    "taskiq>=0.12,<1",
-    "taskiq-redis>=1.2.4,<2",
-    "uvicorn>=0.34,<1",
 ]
 
 [project.optional-dependencies]
-customer-infrastructure = [
+api = [
+    "alembic>=1.16,<2",
+    "argon2-cffi>=23.1,<26",
+    "fastapi[standard-no-fastapi-cloud-cli]>=0.135,<1",
+    "pyjwt>=2.10,<3",
+    "uvicorn>=0.34,<1",
+]
+worker = [
     "ansible-core>=2.18,<2.19",
+    "docker>=7,<8",
+    "pynacl>=1.5,<2",
+    "taskiq>=0.12,<1",
+    "taskiq-redis>=1.2.4,<2",
 ]
 
 [dependency-groups]
@@ -74,40 +77,3 @@ python_version = "3.12"
 files = ["src"]
 strict = true
 exclude = ["^src/hub/infra/templates/catalogs/"]
-
-
-# ====================================================================================
-# Poe tasks
-# ====================================================================================
-
-[tool.poe.tasks.test]
-cmd = "pytest"
-help = "TEST: Run the test suite. Usage: poe test"
-
-[tool.poe.tasks.test-cov]
-cmd = "pytest --cov=src --cov-report=term-missing --cov-report=html"
-help = "TEST COV: Run tests with coverage reporting. Usage: poe test-cov"
-
-[tool.poe.tasks.lint]
-cmd = "ruff check ."
-help = "LINT: Check for linting issues using ruff. Usage: poe lint"
-
-[tool.poe.tasks.lint-fix]
-cmd = "ruff check . --fix"
-help = "LINT FIX: Automatically fix linting issues. Usage: poe lint-fix"
-
-[tool.poe.tasks.format]
-sequence = [
-    { cmd = "ruff check . --select I --fix" },
-    { cmd = "ruff format ." },
-]
-help = "FORMAT: Sort imports and format code. Usage: poe format"
-
-[tool.poe.tasks.format-check]
-cmd = "ruff format . --check"
-help = "FORMAT CHECK: Check formatting without changing files. Usage: poe format-check"
-
-[tool.poe.tasks.check]
-sequence = ["lint", "format-check"]
-ignore_fail = false
-help = "CHECK: Run read-only linting and formatting checks. Usage: poe check"

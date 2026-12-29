@@ -6,7 +6,7 @@ Install Python 3.12+, `uv`, Docker Engine/Desktop, Docker Compose v5.8.1, and Do
 `developers-hub` project and `dev` host config.
 
 ```sh
-uv sync --frozen
+uv sync --frozen --all-extras
 doppler login
 doppler setup --project developers-hub --config dev
 scripts/dev.sh up
