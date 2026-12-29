@@ -15,12 +15,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, cast
 
-from hub.domain.errors import DomainError
-from hub.domain.infrastructure.server import CustomerVps, VpsInspection
 from worker.jobs.servers.contracts import (
-    SshPrivateKey,
+    VerificationObservation,
+    VerificationServer,
     VpsVerificationError,
     VpsVerificationProvider,
+    WorkerPrivateKey,
 )
 
 _HOST_PROBE = (
@@ -189,8 +189,12 @@ class OpenSshVpsVerifier(VpsVerificationProvider):
         self._runner = runner
         self._resolver = resolver
 
-    async def verify(self, server: CustomerVps, private_key: SshPrivateKey) -> VpsInspection:
-        if not isinstance(server, CustomerVps) or not isinstance(private_key, SshPrivateKey):
+    async def verify(
+        self, server: VerificationServer, private_key: WorkerPrivateKey
+    ) -> VerificationObservation:
+        if not isinstance(server, VerificationServer) or not isinstance(
+            private_key, WorkerPrivateKey
+        ):
             raise VpsVerificationError("VPS verification request is invalid.")
         try:
             addresses = await self._resolver(server.hostname, server.port)
@@ -212,12 +216,12 @@ class OpenSshVpsVerifier(VpsVerificationProvider):
             raise VpsVerificationError("SSH verification timed out.") from error
 
     def _verify_sync(
-        self, server: CustomerVps, private_key: str, addresses: tuple[str, ...]
-    ) -> VpsInspection:
+        self, server: VerificationServer, private_key: str, addresses: tuple[str, ...]
+    ) -> VerificationObservation:
         if not addresses:
             raise VpsVerificationError("VPS address is unavailable.")
         address = addresses[0]
-        alias = f"devhub-{server.id.hex}"
+        alias = f"devhub-{hashlib.sha256(server.hostname.encode()).hexdigest()[:20]}"
         with tempfile.TemporaryDirectory(prefix="devhub-ssh-") as temporary_directory:
             directory = Path(temporary_directory)
             key_file = directory / "management-key"
@@ -295,7 +299,7 @@ class OpenSshVpsVerifier(VpsVerificationProvider):
         if result.returncode != 0 or not result.stdout.startswith(("ssh-", "ecdsa-", "sk-")):
             raise VpsVerificationError("SSH management key is invalid or encrypted.")
 
-    def _pinned_host_keys(self, server: CustomerVps, address: str, alias: str) -> str:
+    def _pinned_host_keys(self, server: VerificationServer, address: str, alias: str) -> str:
         try:
             result = self._runner(
                 ["ssh-keyscan", "-T", "5", "-p", str(server.port), address],
@@ -322,7 +326,7 @@ class OpenSshVpsVerifier(VpsVerificationProvider):
         return "\n".join(pinned) + "\n"
 
     @staticmethod
-    def _inspection(output: str, address: str) -> VpsInspection:
+    def _inspection(output: str, address: str) -> VerificationObservation:
         lines = output.strip().splitlines()
         if len(lines) != 1:
             raise VpsVerificationError("VPS returned an invalid system inspection.")
@@ -340,7 +344,7 @@ class OpenSshVpsVerifier(VpsVerificationProvider):
             docker_version,
         ) = fields
         try:
-            return VpsInspection(
+            return VerificationObservation(
                 address=address,
                 operating_system=operating_system,
                 distribution=distribution,
@@ -351,5 +355,5 @@ class OpenSshVpsVerifier(VpsVerificationProvider):
                 available_storage_bytes=int(storage),
                 docker_version=docker_version.strip() or None,
             )
-        except (DomainError, ValueError, TypeError) as error:
+        except (ValueError, TypeError) as error:
             raise VpsVerificationError("VPS returned unsupported system facts.") from error

@@ -33,6 +33,7 @@ class ServerVerificationOperation:
     next_attempt_at: datetime
     deadline_at: datetime
     dispatch_generation: int = 0
+    execution_protocol: str = "v1"
     claim_token: UUID | None = None
     claim_expires_at: datetime | None = None
     completed_at: datetime | None = None
@@ -47,6 +48,7 @@ class ServerVerificationOperation:
         server_id: UUID,
         expected_server_version: int,
         now: datetime,
+        execution_protocol: str = "v1",
     ) -> "ServerVerificationOperation":
         _aware(now)
         if (
@@ -68,6 +70,7 @@ class ServerVerificationOperation:
             created_at=now,
             next_attempt_at=now,
             deadline_at=now + timedelta(minutes=15),
+            execution_protocol=execution_protocol,
         )
 
     def __post_init__(self) -> None:
@@ -86,6 +89,8 @@ class ServerVerificationOperation:
             or isinstance(self.dispatch_generation, bool)
             or not isinstance(self.dispatch_generation, int)
             or self.dispatch_generation < 0
+            or not isinstance(self.execution_protocol, str)
+            or self.execution_protocol not in {"v1", "v2"}
         ):
             raise DomainError("Server verification operation state is invalid.")
         _aware(self.created_at)
@@ -110,7 +115,7 @@ class ServerVerificationOperation:
         }
         if terminal != (self.completed_at is not None):
             raise DomainError("Server verification completion state is inconsistent.")
-        if (self.status is ServerVerificationStatus.RUNNING) != (self.claim_token is not None):
+        if self.claim_token is not None and self.status is not ServerVerificationStatus.RUNNING:
             raise DomainError("Server verification claim state is inconsistent.")
 
     def claim(
@@ -194,6 +199,50 @@ class ServerVerificationOperation:
             claim_token=None,
             claim_expires_at=None,
             completed_at=now,
+        )
+
+    def apply_worker_result(
+        self, *, outcome: str, attempt: int, now: datetime, error_code: str | None = None
+    ) -> "ServerVerificationOperation":
+        """Apply a fenced Worker outcome without making its lease a business credential."""
+        _aware(now)
+        if self.status in {
+            ServerVerificationStatus.SUCCEEDED,
+            ServerVerificationStatus.FAILED,
+            ServerVerificationStatus.CANCELLED,
+        }:
+            if self.status.value == outcome and self.error_code == error_code:
+                return self
+            raise DomainError("Server verification already has a conflicting terminal result.")
+        if outcome == "running":
+            return replace(
+                self,
+                status=ServerVerificationStatus.RUNNING,
+                claim_token=None,
+                claim_expires_at=None,
+                attempts=max(self.attempts, attempt),
+            )
+        if outcome == "retry_scheduled":
+            return replace(
+                self,
+                status=ServerVerificationStatus.PENDING,
+                attempts=max(self.attempts, attempt),
+                error_code=error_code,
+            )
+        if outcome not in {"succeeded", "failed"}:
+            raise DomainError("Server verification outcome is invalid.")
+        return replace(
+            self,
+            status=(
+                ServerVerificationStatus.SUCCEEDED
+                if outcome == "succeeded"
+                else ServerVerificationStatus.FAILED
+            ),
+            claim_token=None,
+            claim_expires_at=None,
+            completed_at=now,
+            error_code=error_code,
+            attempts=max(self.attempts, attempt),
         )
 
     def expire(self, *, now: datetime) -> "ServerVerificationOperation":

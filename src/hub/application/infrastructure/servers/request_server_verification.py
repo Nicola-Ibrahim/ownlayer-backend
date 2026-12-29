@@ -17,7 +17,7 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
-from hub.messages.infrastructure import verify_customer_server
+from hub.messages.infrastructure import verify_customer_server_v2
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -89,7 +89,16 @@ class RequestServerVerificationHandler:
             server_id=server.id,
         )
         if current is not None:
-            return server_verification_result(current)
+            return ServerVerificationResult(
+                operation_id=current.id,
+                organization_id=current.organization_id,
+                server_id=current.server_id,
+                status=current.status,
+                attempts=current.attempts,
+                created_at=current.created_at,
+                completed_at=current.completed_at,
+                error_code=current.error_code,
+            )
         now = datetime.now(UTC)
         operation = ServerVerificationOperation.request(
             operation_id=uuid4(),
@@ -97,6 +106,7 @@ class RequestServerVerificationHandler:
             server_id=server.id,
             expected_server_version=server.version,
             now=now,
+            execution_protocol="v2",
         )
         if not await self._verifications.add(operation):
             existing = await self._verifications.get_active(
@@ -109,23 +119,32 @@ class RequestServerVerificationHandler:
                     "Server verification could not be scheduled",
                     kind="conflict",
                 )
-            return server_verification_result(existing)
+            return ServerVerificationResult(
+                operation_id=existing.id,
+                organization_id=existing.organization_id,
+                server_id=existing.server_id,
+                status=existing.status,
+                attempts=existing.attempts,
+                created_at=existing.created_at,
+                completed_at=existing.completed_at,
+                error_code=existing.error_code,
+            )
         await self._outbox.schedule(
-            verify_customer_server(operation.id), available_at=operation.next_attempt_at
+            verify_customer_server_v2(
+                operation.id,
+                operation.dispatch_generation,
+                operation.expected_server_version,
+                operation.deadline_at,
+            ),
+            available_at=operation.next_attempt_at,
         )
-        return server_verification_result(operation)
-
-
-def server_verification_result(
-    operation: ServerVerificationOperation,
-) -> ServerVerificationResult:
-    return ServerVerificationResult(
-        operation_id=operation.id,
-        organization_id=operation.organization_id,
-        server_id=operation.server_id,
-        status=operation.status,
-        attempts=operation.attempts,
-        created_at=operation.created_at,
-        completed_at=operation.completed_at,
-        error_code=operation.error_code,
-    )
+        return ServerVerificationResult(
+            operation_id=operation.id,
+            organization_id=operation.organization_id,
+            server_id=operation.server_id,
+            status=operation.status,
+            attempts=operation.attempts,
+            created_at=operation.created_at,
+            completed_at=operation.completed_at,
+            error_code=operation.error_code,
+        )

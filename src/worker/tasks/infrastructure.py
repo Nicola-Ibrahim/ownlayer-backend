@@ -10,19 +10,24 @@ from hub.domain.infrastructure.terraform_run import (
 from hub.messages.infrastructure import (
     SERVER_CONFIGURE_TOPIC,
     SERVER_VERIFY_TOPIC,
+    SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_APPLY_TOPIC,
     TERRAFORM_PLAN_TOPIC,
+    ServerVerificationCommand,
 )
 from worker.brokers import infrastructure_broker as broker
 from worker.jobs.servers.configure import (
     ConfigureServerJob,
 )
+from worker.jobs.servers.recover_verifications import RecoverServerVerificationsJob
 from worker.jobs.servers.verify import (
     VerifyServerJob,
 )
+from worker.jobs.servers.verify_legacy import VerifyServerJob as LegacyVerifyServerJob
 from worker.jobs.terraform.execute import ExecuteTerraformJob
 
 SERVER_VERIFICATION_RECOVERY_TASK = "server.verify.recover.v1"
+SERVER_VERIFICATION_V2_RECOVERY_TASK = "server.verify.recover.v2"
 SERVER_CONFIGURATION_RECOVERY_TASK = "server.configure.recover.v1"
 TERRAFORM_RUN_RECOVERY_TASK = "terraform.recover.v1"
 
@@ -31,7 +36,7 @@ TERRAFORM_RUN_RECOVERY_TASK = "terraform.recover.v1"
 @inject(patch_module=True)
 async def verify_customer_server(
     operation_id: str,
-    handler: FromDishka[VerifyServerJob | None],
+    handler: FromDishka[LegacyVerifyServerJob | None],
 ) -> None:
     if handler is None:
         raise RuntimeError("Customer server verification is not configured")
@@ -44,10 +49,45 @@ async def verify_customer_server(
 )
 @inject(patch_module=True)
 async def recover_customer_server_verifications(
-    handler: FromDishka[VerifyServerJob | None],
+    handler: FromDishka[LegacyVerifyServerJob | None],
 ) -> None:
     if handler is not None:
         await handler.recover_due()
+
+
+@broker.task(task_name=SERVER_VERIFY_V2_TOPIC)
+@inject(patch_module=True)
+async def verify_customer_server_v2(
+    operation_id: str,
+    generation: int,
+    expected_server_version: int,
+    deadline_at: str,
+    handler: FromDishka[VerifyServerJob | None],
+) -> None:
+    if handler is None:
+        raise RuntimeError("Independent customer server verification is not configured")
+    from datetime import datetime
+
+    await handler.execute(
+        ServerVerificationCommand(
+            operation_id=UUID(operation_id),
+            generation=generation,
+            expected_server_version=expected_server_version,
+            deadline_at=datetime.fromisoformat(deadline_at),
+        )
+    )
+
+
+@broker.task(
+    task_name=SERVER_VERIFICATION_V2_RECOVERY_TASK,
+    schedule=[{"interval": 30}],
+)
+@inject(patch_module=True)
+async def recover_customer_server_verifications_v2(
+    handler: FromDishka[RecoverServerVerificationsJob | None],
+) -> None:
+    if handler is not None:
+        await handler.execute()
 
 
 @broker.task(task_name=SERVER_CONFIGURE_TOPIC)

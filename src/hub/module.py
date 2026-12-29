@@ -24,7 +24,6 @@ from hub.application.interfaces.infrastructure import (
     SshDeploymentKeyGenerator,
     TerraformRunRepository,
     TerraformStackRepository,
-    VpsVerificationProvider,
 )
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.organizations import OrganizationRepository
@@ -66,7 +65,6 @@ from hub.infra.github.repositories import GitHubRepositories
 from hub.infra.github.source import GitHubSource
 from hub.infra.github.workflows import GitHubWorkflows
 from hub.infra.infrastructure.aws_connection import AwsCustomerAccountVerifier
-from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
 from hub.infra.operation_progress import CurrentOperationProgressReader
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.delivery.application_deployments import (
@@ -117,6 +115,7 @@ from hub.infra.security.server_credentials import (
     FernetServerCredentialCipher,
 )
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
+from hub.server_verification_contracts import ServerVerificationExecution
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.contracts import RequestCredentials
 from shared.mediator import HandlerRegistry
@@ -127,6 +126,7 @@ class HubModule(Provider):
 
     facade_contract = alias(HubFacade, provides=HubFacadeContract)
     webhook_processor = alias(HubFacade, provides=GitHubWebhookProcessor)
+    server_verification_execution = alias(HubFacade, provides=ServerVerificationExecution)
 
     @provide(scope=Scope.REQUEST)
     def facade(
@@ -195,10 +195,6 @@ class HubModule(Provider):
         provides=SshDeploymentKeyGenerator,
         scope=Scope.APP,
     )
-
-    @provide(scope=Scope.APP, provides=VpsVerificationProvider)
-    def vps_verification_provider(self) -> VpsVerificationProvider:
-        return OpenSshVpsVerifier()
 
     @provide(scope=Scope.APP, provides=AwsConnectionVerifier)
     def aws_connection_verifier(self, settings: BackendSettings) -> AwsConnectionVerifier:

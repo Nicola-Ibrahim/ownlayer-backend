@@ -281,12 +281,32 @@ def violation(module, target):
             "api.core.providers",
             "api.health.metrics_adapter",
             "api.health.readiness",
+            "api.internal_asgi",
+            "api.internal_server_verification",
+            "api.result_consumer",
         }
         if module in api_adapters:
             is_context_infrastructure = target_context is not None and "infra" in target_parts
             if is_context_infrastructure or target.startswith("shared.infra."):
                 return False
             if module == "api.app" and target in {
+                "shared.db.settings",
+                "shared.db.settings.DatabaseSettings",
+            }:
+                return False
+            if module in {"api.internal_asgi", "api.result_consumer"} and other in {
+                "alembic",
+                "dishka",
+                "sqlalchemy",
+                "taskiq",
+                "taskiq_redis",
+            }:
+                return False
+            if module in {
+                "api.internal_asgi",
+                "api.internal_server_verification",
+                "api.result_consumer",
+            } and target in {
                 "shared.db.settings",
                 "shared.db.settings.DatabaseSettings",
             }:

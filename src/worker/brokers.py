@@ -51,6 +51,11 @@ infrastructure_broker = _create_broker(
     consumer_group=f"{settings.consumer_group}-infrastructure",
 )
 
+server_verification_result_broker = _create_broker(
+    queue_name=settings.result_queue_name,
+    consumer_group=settings.result_consumer_group,
+)
+
 
 def broker_for_role(role: WorkerRole) -> RedisStreamBroker:
     return infrastructure_broker if role is WorkerRole.PROVISIONING else application_broker

@@ -10,13 +10,26 @@ from dishka import AsyncContainer, Scope
 from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
 )
+from hub.application.infrastructure.servers.complete_server_verification import (
+    CompleteServerVerificationCommand,
+)
+from hub.application.infrastructure.servers.get_server_verification_context import (
+    GetServerVerificationContextCommand,
+)
 from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.application.resources.get_resource_operation import OperationProgressReader
 from hub.application.shared.errors import HubApplicationError, ledger_unavailable
 from hub.authorization import authorize_operation
-from hub.contracts import GitHubWebhookProcessor
+from hub.contracts import (
+    GitHubWebhookProcessor,
+)
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.errors import DomainError
+from hub.messages.infrastructure import ServerVerificationResultMessage
+from hub.server_verification_contracts import (
+    ServerVerificationContext,
+    ServerVerificationExecution,
+)
 from identity.contracts import (
     AuthenticatedPrincipal,
     IdentityAuthenticationRejected,
@@ -52,7 +65,7 @@ _EXPECTED_ERRORS = (
 )
 
 
-class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
+class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExecution):
     def __init__(
         self,
         container: AsyncContainer,
@@ -67,6 +80,27 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor):
 
     async def execute(self, command: Command[ResultT]) -> Result[ResultT]:
         return await self._execute(command)
+
+    async def get_server_verification_context(
+        self, *, operation_id: UUID, generation: int, expected_server_version: int
+    ) -> Result[ServerVerificationContext]:
+        command = GetServerVerificationContextCommand(
+            operation_id=operation_id,
+            generation=generation,
+            expected_server_version=expected_server_version,
+        )
+        return await self._execute(command, trusted_internal=True)
+
+    async def apply_server_verification_result(
+        self, message: ServerVerificationResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteServerVerificationCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
 
     async def query(self, query: Query[ResultT]) -> Result[ResultT]:
         return await self._execute(query)

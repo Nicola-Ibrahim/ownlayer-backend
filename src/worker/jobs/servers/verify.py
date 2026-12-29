@@ -1,191 +1,125 @@
-"""Durable customer VPS verification orchestration."""
+"""Execute a fenced server verification without importing Hub business state."""
 
-from datetime import timedelta
-from uuid import UUID, uuid4
+import httpx
+from pydantic import BaseModel, ConfigDict, SecretStr
 
-from hub.domain.errors import DomainError
-from hub.domain.execution.claim import claim_is_expired
-from hub.domain.infrastructure.server_verification import (
-    ServerVerificationStatus,
-)
-from hub.messages.infrastructure import verify_customer_server
+from hub.messages.infrastructure import ServerVerificationCommand
 from worker.jobs.servers.contracts import (
-    ServerCredentialCipher,
-    ServerCredentialCipherError,
     ServerVerificationExecution,
+    VerificationContext,
+    VerificationContextRequest,
+    VerificationServer,
     VpsVerificationError,
     VpsVerificationProvider,
+    WorkerPrivateKey,
 )
 
-_CLAIM_DURATION = timedelta(seconds=60)
-_TERMINAL = frozenset(
-    {
-        ServerVerificationStatus.SUCCEEDED,
-        ServerVerificationStatus.FAILED,
-        ServerVerificationStatus.CANCELLED,
-    }
-)
+
+class VerifyServerResult(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    accepted: bool
+    outcome: str
+    attempt: int
+
+
+class ServerVerificationContextReader:
+    def __init__(self, base_url: str, token: SecretStr) -> None:
+        self._url = f"{base_url.rstrip('/')}/internal/server-verifications/context"
+        self._token = token
+
+    async def get(self, request: VerificationContextRequest) -> VerificationContext:
+        timeout = httpx.Timeout(5.0, connect=2.0)
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            response = await client.post(
+                self._url,
+                json=request.model_dump(mode="json"),
+                headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
+            )
+            response.raise_for_status()
+            return VerificationContext.model_validate(response.json())
 
 
 class VerifyServerJob:
     def __init__(
         self,
         execution: ServerVerificationExecution,
-        cipher: ServerCredentialCipher,
+        context_reader: ServerVerificationContextReader,
         verifier: VpsVerificationProvider,
     ) -> None:
         self._execution = execution
-        self._cipher = cipher
+        self._context = context_reader
         self._verifier = verifier
 
-    async def execute(self, operation_id: UUID) -> None:
-        candidate = await self._execution.load(operation_id)
-        if candidate is None or candidate.operation.status in _TERMINAL:
-            return
-        operation = candidate.operation
-        now = candidate.observed_at
-        reclaimable = operation.status is ServerVerificationStatus.RUNNING and claim_is_expired(
-            claim_expires_at=operation.claim_expires_at, now=now
+    async def execute(self, command: ServerVerificationCommand) -> VerifyServerResult:
+        accepted = await self._execution.accept(
+            command.operation_id,
+            command.generation,
+            command.expected_server_version,
+            command.deadline_at,
         )
-        if operation.status is ServerVerificationStatus.RUNNING and not reclaimable:
-            return
-        if operation.deadline_at <= now or (operation.attempts >= 3 and reclaimable):
-            await self._execution.persist(
-                expected=operation,
-                operation=operation.expire(now=now),
-            )
-            return
-        if operation.next_attempt_at > now:
-            return
-
-        claim_token = uuid4()
-        claimed = operation.claim(token=claim_token, now=now, duration=_CLAIM_DURATION)
-        if not await self._execution.persist(
-            expected=operation,
-            operation=claimed,
-            expected_server_version=(
-                candidate.server.version if candidate.server is not None else None
-            ),
-        ):
-            return
-        if candidate.server is None:
-            await self._fail(operation_id, claim_token, "server_unavailable", retryable=False)
-            return
-        if (
-            candidate.server.version != claimed.expected_server_version
-            or candidate.credential_ciphertext is None
-            or candidate.credential_key_id is None
-        ):
-            await self._fail(operation_id, claim_token, "server_changed", retryable=False)
-            return
+        if accepted is None:
+            return VerifyServerResult(accepted=False, outcome="conflict", attempt=0)
+        execution = await self._execution.claim(command.operation_id, command.generation)
+        if execution is None:
+            return VerifyServerResult(accepted=accepted, outcome="ignored", attempt=0)
         try:
-            private_key = self._cipher.decrypt(
-                server_id=candidate.server.id,
-                organization_id=candidate.server.organization_id,
-                ciphertext=candidate.credential_ciphertext,
-                key_id=candidate.credential_key_id,
-            )
-        except ServerCredentialCipherError:
-            await self._fail(operation_id, claim_token, "credentials_unavailable", retryable=False)
-            return
-
-        try:
-            inspection = await self._verifier.verify(candidate.server, private_key)
-        except VpsVerificationError:
-            await self._fail(operation_id, claim_token, "connectivity_failed", retryable=True)
-            return
-        except Exception:
-            await self._fail(operation_id, claim_token, "verification_error", retryable=True)
-            return
-
-        current = await self._execution.load(operation_id)
-        if (
-            current is None
-            or current.server is None
-            or current.operation.claim_token != claim_token
-        ):
-            return
-        if current.server.version != current.operation.expected_server_version:
-            await self._fail(operation_id, claim_token, "server_changed", retryable=False)
-            return
-        try:
-            completed_at = current.observed_at
-            verified_server = current.server.confirm_verification(
-                inspection=inspection,
-                now=completed_at,
-            )
-            completed = current.operation.succeed(token=claim_token, now=completed_at)
-        except DomainError:
-            await self._fail(operation_id, claim_token, "inspection_invalid", retryable=False)
-            return
-        await self._execution.persist(
-            expected=current.operation,
-            operation=completed,
-            expected_server_version=current.server.version,
-            server=verified_server,
-        )
-
-    async def recover_due(self, *, limit: int = 100) -> int:
-        now = await self._execution.current_time()
-        operation_ids = await self._execution.recoverable_ids(now=now, limit=limit)
-        recovered = 0
-        for operation_id in operation_ids:
-            candidate = await self._execution.load(operation_id)
-            if candidate is None:
-                continue
-            operation = candidate.operation
-            if operation.status is ServerVerificationStatus.RUNNING and (
-                not claim_is_expired(claim_expires_at=operation.claim_expires_at, now=now)
-            ):
-                continue
-            if operation.deadline_at <= now or operation.attempts >= 3:
-                try:
-                    updated = operation.expire(now=now)
-                except DomainError:
-                    continue
-                did_persist = await self._execution.persist(expected=operation, operation=updated)
-            else:
-                try:
-                    updated = operation.rearm(now=now)
-                except DomainError:
-                    continue
-                did_persist = await self._execution.persist(
-                    expected=operation,
-                    operation=updated,
-                    message=verify_customer_server(updated.id, updated.dispatch_generation),
-                    available_at=updated.next_attempt_at,
+            context = await self._context.get(
+                VerificationContextRequest(
+                    operation_id=command.operation_id,
+                    generation=command.generation,
+                    expected_server_version=command.expected_server_version,
                 )
-            recovered += int(did_persist)
-        return recovered
-
-    async def _fail(
-        self,
-        operation_id: UUID,
-        claim_token: UUID,
-        error_code: str,
-        *,
-        retryable: bool,
-    ) -> None:
-        current = await self._execution.load(operation_id)
-        if current is None or current.operation.claim_token != claim_token:
-            return
-        try:
-            failed = current.operation.fail(
-                token=claim_token,
-                now=current.observed_at,
-                error_code=error_code,
-                retryable=retryable,
             )
-        except DomainError:
-            return
-        message = (
-            verify_customer_server(failed.id, failed.dispatch_generation)
-            if failed.status is ServerVerificationStatus.PENDING
-            else None
+            observation = await self._verifier.verify(
+                VerificationServer(
+                    hostname=context.hostname,
+                    port=context.port,
+                    username=context.username,
+                    host_key_fingerprint=context.host_key_fingerprint,
+                ),
+                WorkerPrivateKey(context.private_key.get_secret_value()),
+            )
+        except httpx.HTTPStatusError as error:
+            code = (
+                "execution_context_rejected"
+                if error.response.status_code < 500
+                else "context_unavailable"
+            )
+            retryable = error.response.status_code >= 500
+            outcome = "retry_scheduled" if retryable else "failed"
+            await self._execution.finish(execution, outcome=outcome, error_code=code)
+            return VerifyServerResult(
+                accepted=accepted, outcome=outcome, attempt=execution.attempts
+            )
+        except (httpx.HTTPError, TimeoutError):
+            outcome = "retry_scheduled"
+            await self._execution.finish(
+                execution, outcome=outcome, error_code="context_unavailable"
+            )
+            return VerifyServerResult(
+                accepted=accepted, outcome=outcome, attempt=execution.attempts
+            )
+        except VpsVerificationError:
+            outcome = "retry_scheduled"
+            await self._execution.finish(
+                execution, outcome=outcome, error_code="connectivity_failed"
+            )
+            return VerifyServerResult(
+                accepted=accepted, outcome=outcome, attempt=execution.attempts
+            )
+        except Exception:
+            outcome = "retry_scheduled"
+            await self._execution.finish(
+                execution, outcome=outcome, error_code="verification_error"
+            )
+            return VerifyServerResult(
+                accepted=accepted, outcome=outcome, attempt=execution.attempts
+            )
+        await self._execution.finish(
+            execution,
+            outcome="succeeded",
+            observations=observation.as_payload(),
         )
-        await self._execution.persist(
-            expected=current.operation,
-            operation=failed,
-            message=message,
-            available_at=failed.next_attempt_at if message is not None else None,
+        return VerifyServerResult(
+            accepted=accepted, outcome="succeeded", attempt=execution.attempts
         )

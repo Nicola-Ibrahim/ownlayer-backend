@@ -40,6 +40,8 @@ x-taskiq-environment: &taskiq-environment
   TASKIQ_REDIS_URL:
   TASKIQ_QUEUE_NAME:
   TASKIQ_CONSUMER_GROUP:
+  TASKIQ_RESULT_QUEUE_NAME:
+  TASKIQ_RESULT_CONSUMER_GROUP:
   TASKIQ_MAX_CONNECTIONS:
   TASKIQ_STREAM_MAX_LENGTH:
   TASKIQ_IDLE_TIMEOUT_MS:
@@ -101,8 +103,21 @@ x-api-environment: &api-environment
   BACKEND_GITHUB_CALLBACK_URL:
   BACKEND_GITHUB_WEBHOOK_SECRET:
 
+x-verification-worker-environment: &verification-worker-environment
+  WORKER_SERVER_VERIFICATION_ENABLED:
+  WORKER_SERVER_VERIFICATION_ENVIRONMENT: ${BACKEND_ENVIRONMENT:-dev}
+  WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL:
+  WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_TOKEN: ${BACKEND_WORKER_EXECUTION_TOKEN:?Doppler must provide the private Worker service token}
+
+networks:
+  backend_private:
+    internal: true
+  private_execution:
+    internal: true
+
 services:
   postgres:
+    networks: [default, backend_private]
     image: ${POSTGRES_IMAGE:-postgres:16.6}
     restart: unless-stopped
     environment:
@@ -143,6 +158,7 @@ services:
       retries: 10
 
   opa:
+    networks: [default, backend_private]
     image: ${OPA_IMAGE:-ownlayer/opa:local}
     build:
       context: policies
@@ -289,15 +305,19 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: [*database-environment, *taskiq-environment]
+      <<: [*database-environment, *taskiq-environment, *verification-worker-environment]
+      WORKER_DATABASE_URL:
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       BACKEND_TERRAFORM_EXECUTION_ENABLED:
       WORKER_ROLE: provisioning
+    networks: [default, private_execution]
     stop_grace_period: 60s
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      worker-migrate:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
@@ -307,6 +327,64 @@ services:
       timeout: 3s
       retries: 3
       start_period: 30s
+
+  worker-migrate:
+    <<: [*process, *worker-image]
+    profiles: [infrastructure]
+    restart: "no"
+    environment:
+      WORKER_DATABASE_URL: ${WORKER_MIGRATION_DATABASE_URL:?Doppler must provide the Worker migration database URL}
+    command: ["alembic", "-c", "worker-alembic.ini", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  server-verification-result-relay:
+    <<: [*process, *worker-image]
+    profiles: [infrastructure]
+    environment:
+      <<: [*taskiq-environment]
+      WORKER_DATABASE_URL:
+    command: ["python", "-m", "worker.result_relay"]
+    networks: [default]
+    depends_on:
+      worker-migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  backend-result-consumer:
+    <<: [*process, *api-image]
+    profiles: [infrastructure]
+    environment:
+      <<: [*backend-environment, *database-environment, *taskiq-environment]
+      BACKEND_TOKEN_PEPPER:
+      TASKIQ_RESULT_QUEUE_NAME:
+      TASKIQ_RESULT_CONSUMER_GROUP:
+    command: ["taskiq", "worker", "api.result_consumer:broker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  internal-execution-api:
+    <<: [*process, *api-image]
+    profiles: [infrastructure]
+    environment:
+      <<: [*backend-environment, *database-environment]
+      BACKEND_TOKEN_PEPPER:
+      BACKEND_WORKER_EXECUTION_TOKEN:
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+      BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
+    command: ["uvicorn", "api.internal_asgi:app", "--host", "0.0.0.0", "--port", "8081"]
+    networks: [backend_private, private_execution]
+    depends_on:
+      opa:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   provisioning-scheduler:
     <<: [*process, *worker-image]

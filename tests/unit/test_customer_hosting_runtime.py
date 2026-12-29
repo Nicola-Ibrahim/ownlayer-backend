@@ -303,6 +303,10 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         "opa",
         "postgres",
         "redis",
+        "worker-migrate",
+        "server-verification-result-relay",
+        "backend-result-consumer",
+        "internal-execution-api",
     }
     assert compose["name"] == "devops-hub"
     assert set(compose["volumes"]) == {"control_plane_data", "task_queue_data"}
@@ -310,6 +314,13 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert services["redis"]["volumes"] == ["task_queue_data:/data"]
     assert services["provisioning-worker"]["profiles"] == ["infrastructure"]
     assert services["provisioning-scheduler"]["profiles"] == ["infrastructure"]
+    for service_name in (
+        "worker-migrate",
+        "server-verification-result-relay",
+        "backend-result-consumer",
+        "internal-execution-api",
+    ):
+        assert services[service_name]["profiles"] == ["infrastructure"]
     assert services["local-docker-worker"]["profiles"] == ["local-docker"]
     assert services["migrate"]["restart"] == "no"
     assert services["migrate"]["image"].startswith("${API_IMAGE")
@@ -334,7 +345,16 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert all(
         "profiles" not in service
         for name, service in services.items()
-        if name not in {"provisioning-worker", "provisioning-scheduler", "local-docker-worker"}
+        if name
+        not in {
+            "provisioning-worker",
+            "provisioning-scheduler",
+            "local-docker-worker",
+            "worker-migrate",
+            "server-verification-result-relay",
+            "backend-result-consumer",
+            "internal-execution-api",
+        }
     )
     assert all("network_mode" not in service for service in services.values())
     assert all("env_file" not in service for service in services.values())
@@ -343,6 +363,12 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         assert not any(name.startswith("DOPPLER_") for name in service.get("environment", {}))
     assert "DATABASE_URL" in services["migrate"]["environment"]
     assert "BACKEND_TOKEN_PEPPER" in services["api"]["environment"]
+    assert "BACKEND_WORKER_EXECUTION_TOKEN" not in services["api"]["environment"]
+    assert "BACKEND_WORKER_EXECUTION_TOKEN" in services["internal-execution-api"]["environment"]
+    assert "WORKER_DATABASE_URL" in services["provisioning-worker"]["environment"]
+    assert "WORKER_DATABASE_URL" in services["server-verification-result-relay"]["environment"]
+    assert "DATABASE_URL" not in services["server-verification-result-relay"]["environment"]
+    assert "ports" not in services["internal-execution-api"]
     assert "BACKEND_TOKEN_PEPPER" not in services["worker"]["environment"]
     assert (
         "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED"

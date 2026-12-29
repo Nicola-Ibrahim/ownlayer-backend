@@ -1,0 +1,43 @@
+"""Alembic environment for the isolated Worker database."""
+
+from alembic import context
+from sqlalchemy import engine_from_config, pool
+from sqlalchemy.engine import make_url
+
+from shared.db.base import Base
+from shared.outbox.model import OutboxMessage  # noqa: F401
+from worker.persistence.server_verification import ServerVerificationExecutionRow  # noqa: F401
+
+config = context.config
+target_metadata = Base.metadata
+
+
+def _url() -> str:
+    import os
+
+    value = os.environ.get("WORKER_DATABASE_URL")
+    if not value:
+        raise RuntimeError("WORKER_DATABASE_URL is required for Worker migrations")
+    if not value.startswith("postgresql+psycopg://"):
+        raise RuntimeError("Worker database URL must use postgresql+psycopg")
+    return value
+
+
+def run_migrations_offline() -> None:
+    context.configure(url=make_url(_url()), target_metadata=target_metadata, literal_binds=True)
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+def run_migrations_online() -> None:
+    section = config.get_section(config.config_ini_section, {})
+    section["sqlalchemy.url"] = _url()
+    connectable = engine_from_config(section, prefix="sqlalchemy.", poolclass=pool.NullPool)
+    with connectable.connect() as connection:
+        context.configure(connection=connection, target_metadata=target_metadata)
+        with context.begin_transaction():
+            context.run_migrations()
+    connectable.dispose()
+
+
+run_migrations_offline() if context.is_offline_mode() else run_migrations_online()

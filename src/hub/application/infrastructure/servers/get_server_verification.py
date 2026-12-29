@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict
 
 from hub.application.infrastructure.servers.request_server_verification import (
     ServerVerificationResult,
-    server_verification_result,
 )
 from hub.application.interfaces.infrastructure import ServerVerificationRepository
 from hub.application.shared.errors import HubApplicationError
@@ -49,4 +48,13 @@ class GetServerVerificationHandler:
                 "Server verification was not found",
                 kind="not_found",
             )
-        return server_verification_result(operation)
+        return ServerVerificationResult(
+            operation_id=operation.id,
+            organization_id=operation.organization_id,
+            server_id=operation.server_id,
+            status=operation.status,
+            attempts=operation.attempts,
+            created_at=operation.created_at,
+            completed_at=operation.completed_at,
+            error_code=operation.error_code,
+        )

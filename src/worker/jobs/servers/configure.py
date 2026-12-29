@@ -10,7 +10,7 @@ from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationStatus,
 )
 from hub.messages.infrastructure import configure_customer_server
-from worker.jobs.servers.contracts import (
+from worker.jobs.servers.legacy_contracts import (
     ServerConfigurationError,
     ServerConfigurationExecution,
     ServerConfigurator,

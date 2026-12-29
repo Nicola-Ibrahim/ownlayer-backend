@@ -10,13 +10,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from hub.domain.infrastructure.server import CustomerVps
-from worker.jobs.servers.contracts import (
+from worker.jobs.servers.legacy_contracts import (
     ServerConfigurationError,
     ServerConfigurator,
     SshPrivateKey,
     VpsVerificationError,
 )
-from worker.providers.ansible.openssh import (
+from worker.providers.ansible.openssh_legacy import (
     AddressResolver,
     AnsibleProcessRunner,
     OpenSshVpsVerifier,

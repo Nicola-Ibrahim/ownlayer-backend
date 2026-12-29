@@ -79,14 +79,15 @@ class ServerVerificationOperationRow(Base):
     __table_args__ = (
         CheckConstraint("attempts BETWEEN 0 AND 3", name="attempts_range"),
         CheckConstraint("dispatch_generation >= 0", name="dispatch_generation_nonnegative"),
+        CheckConstraint("execution_protocol IN ('v1', 'v2')", name="execution_protocol_valid"),
         CheckConstraint(
             "status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')",
             name="status_valid",
         ),
         CheckConstraint("expected_server_version >= 0", name="server_version_nonnegative"),
         CheckConstraint(
-            "(status = 'running' AND claim_token IS NOT NULL AND claim_expires_at IS NOT NULL) "
-            "OR (status <> 'running' AND claim_token IS NULL AND claim_expires_at IS NULL)",
+            "(claim_token IS NULL AND claim_expires_at IS NULL) OR "
+            "(status = 'running' AND claim_token IS NOT NULL AND claim_expires_at IS NOT NULL)",
             name="claim_state",
         ),
         CheckConstraint(
@@ -122,6 +123,7 @@ class ServerVerificationOperationRow(Base):
     status: Mapped[str] = mapped_column(String(20))
     attempts: Mapped[int] = mapped_column(Integer)
     dispatch_generation: Mapped[int] = mapped_column(Integer, default=0)
+    execution_protocol: Mapped[str] = mapped_column(String(12), nullable=False, default="v1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

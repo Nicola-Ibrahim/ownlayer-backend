@@ -5,7 +5,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from backend_settings import BackendSettings
@@ -79,6 +79,52 @@ class InfrastructureWorkerSettings(BaseSettings):
             or not (self.terraform_blueprint_path / ".terraform.lock.hcl").is_file()
         ):
             raise ValueError("Enabled customer Terraform execution requires the pinned runtime")
+        return self
+
+
+class ServerVerificationWorkerSettings(BaseSettings):
+    """Independent Worker database and authenticated Backend context client settings."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="WORKER_SERVER_VERIFICATION_",
+        env_ignore_empty=True,
+        case_sensitive=False,
+        extra="ignore",
+        hide_input_in_errors=True,
+        frozen=True,
+    )
+
+    enabled: bool = False
+    environment: str = "dev"
+    database_url: SecretStr | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("WORKER_DATABASE_URL", "database_url"),
+    )
+    backend_context_url: str | None = None
+    backend_context_token: SecretStr | None = Field(default=None, repr=False, min_length=32)
+
+    @model_validator(mode="after")
+    def valid_settings(self) -> "ServerVerificationWorkerSettings":
+        if self.enabled and (
+            self.database_url is None
+            or self.backend_context_url is None
+            or self.backend_context_token is None
+        ):
+            raise ValueError(
+                "Enabled server verification requires its Worker database and Backend "
+                "context credentials"
+            )
+        if self.backend_context_url is not None and not self.backend_context_url.startswith(
+            ("https://", "http://")
+        ):
+            raise ValueError("Backend execution context URL must use HTTP or HTTPS")
+        if (
+            self.backend_context_url is not None
+            and self.environment not in {"dev", "local", "test"}
+            and not self.backend_context_url.startswith("https://")
+        ):
+            raise ValueError("Non-development server verification context must use HTTPS")
         return self
 
 
@@ -230,6 +276,12 @@ class TaskiqSettings(BaseSettings):
     redis_url: SecretStr
     queue_name: str = Field(min_length=1, max_length=128)
     consumer_group: str = Field(min_length=1, max_length=128)
+    result_queue_name: str = Field(
+        default="server-verification-results", min_length=1, max_length=128
+    )
+    result_consumer_group: str = Field(
+        default="backend-server-verification-results", min_length=1, max_length=128
+    )
     max_connections: int = Field(ge=2, le=500)
     stream_max_length: int = Field(ge=1_000, le=10_000_000)
     idle_timeout_ms: int = Field(ge=1_000, le=86_400_000)

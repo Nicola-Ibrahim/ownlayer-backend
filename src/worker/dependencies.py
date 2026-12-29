@@ -15,6 +15,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
+from shared.db.engine import create_async_database_engine
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
     CustomerWorkflowImageBuildProvider,
@@ -71,13 +72,22 @@ from worker.jobs.servers.configure import (
     ConfigureServerJob,
 )
 from worker.jobs.servers.contracts import (
-    ServerConfigurator,
-    ServerCredentialCipher,
+    ServerVerificationExecution,
     VpsVerificationProvider,
 )
+from worker.jobs.servers.legacy_contracts import (
+    ServerConfigurator,
+    ServerCredentialCipher,
+)
+from worker.jobs.servers.legacy_contracts import (
+    VpsVerificationProvider as LegacyVpsVerificationProvider,
+)
+from worker.jobs.servers.recover_verifications import RecoverServerVerificationsJob
 from worker.jobs.servers.verify import (
+    ServerVerificationContextReader,
     VerifyServerJob,
 )
+from worker.jobs.servers.verify_legacy import VerifyServerJob as LegacyVerifyServerJob
 from worker.jobs.source_control.contracts import (
     ExternalSourceOperationExecution,
     GitHubExecutionContextReader,
@@ -116,12 +126,18 @@ from worker.persistence.resource_operations import (
 from worker.persistence.runtime_environment import (
     SQLAlchemyDeploymentRuntimeEnvironmentReader,
 )
+from worker.persistence.server_verification_execution import (
+    SQLAlchemyServerVerificationExecution as WorkerServerVerificationExecution,
+)
 from worker.persistence.source_operations import SQLAlchemyExternalSourceOperationExecution
 from worker.persistence.source_preparation import (
     SQLAlchemySourcePreparationExecutionRepository,
 )
 from worker.providers.ansible.configurator import AnsibleCustomerVpsConfigurator
 from worker.providers.ansible.openssh import OpenSshVpsVerifier
+from worker.providers.ansible.openssh_legacy import (
+    OpenSshVpsVerifier as LegacyOpenSshVpsVerifier,
+)
 from worker.providers.aws.ec2_vm import AwsEc2VirtualMachineProvider
 from worker.providers.aws.rds_postgres import AwsRdsPostgresProvider
 from worker.providers.docker.container_runtime import DockerContainerRuntime
@@ -159,7 +175,7 @@ from worker.providers.security import (
     SecureDatabaseCredentialGenerator,
 )
 from worker.providers.terraform.executor import AwsTerraformExecutor
-from worker.settings import InfrastructureWorkerSettings
+from worker.settings import InfrastructureWorkerSettings, ServerVerificationWorkerSettings
 
 
 def _registry_authenticator(
@@ -819,22 +835,83 @@ class InfrastructureWorkerProvider(Provider):
     def vps_verifier(self) -> VpsVerificationProvider:
         return OpenSshVpsVerifier()
 
+    @provide(scope=Scope.APP, provides=LegacyVpsVerificationProvider)
+    def legacy_vps_verifier(self) -> LegacyVpsVerificationProvider:
+        return LegacyOpenSshVpsVerifier()
+
+    @provide(scope=Scope.APP)
+    async def server_verification_sessions(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> AsyncIterator[async_sessionmaker[AsyncSession] | None]:
+        if not settings.enabled or settings.database_url is None:
+            yield None
+            return
+        engine = create_async_database_engine(settings.database_url.get_secret_value())
+        try:
+            yield async_sessionmaker(engine, expire_on_commit=False)
+        finally:
+            await engine.dispose()
+
+    @provide(scope=Scope.APP, provides=ServerVerificationExecution | None)
+    def server_verification_execution(
+        self,
+        settings: ServerVerificationWorkerSettings,
+        sessions: async_sessionmaker[AsyncSession] | None,
+    ) -> ServerVerificationExecution | None:
+        if not settings.enabled:
+            return None
+        if sessions is None:
+            raise RuntimeError("Enabled server verification has no Worker database")
+        return WorkerServerVerificationExecution(sessions)
+
     @provide(scope=Scope.REQUEST)
     def server_verification_job(
         self,
+        execution: ServerVerificationExecution | None,
+        settings: ServerVerificationWorkerSettings,
+        verifier: VpsVerificationProvider,
+    ) -> VerifyServerJob | None:
+        if not settings.enabled:
+            return None
+        if (
+            execution is None
+            or settings.backend_context_url is None
+            or settings.backend_context_token is None
+        ):
+            raise RuntimeError("Enabled server verification has incomplete execution dependencies")
+        return VerifyServerJob(
+            execution,
+            ServerVerificationContextReader(
+                settings.backend_context_url, settings.backend_context_token
+            ),
+            verifier,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def recover_server_verifications_job(
+        self,
+        settings: ServerVerificationWorkerSettings,
+        execution: ServerVerificationExecution | None,
+        verification: VerifyServerJob | None,
+    ) -> RecoverServerVerificationsJob | None:
+        if not settings.enabled or execution is None or verification is None:
+            return None
+        return RecoverServerVerificationsJob(execution, verification)
+
+    @provide(scope=Scope.REQUEST)
+    def legacy_server_verification_job(
+        self,
         sessions: async_sessionmaker[AsyncSession],
         settings: InfrastructureWorkerSettings,
-        verifier: VpsVerificationProvider,
+        verifier: LegacyVpsVerificationProvider,
         cipher: ServerCredentialCipher | None,
-    ) -> VerifyServerJob | None:
+    ) -> LegacyVerifyServerJob | None:
         if not settings.customer_server_execution_enabled:
             return None
         if cipher is None:
-            raise RuntimeError("Enabled customer server execution has no credential key")
-        return VerifyServerJob(
-            SQLAlchemyServerVerificationExecution(sessions),
-            cipher,
-            verifier,
+            raise RuntimeError("Enabled legacy customer server execution has no credential key")
+        return LegacyVerifyServerJob(
+            SQLAlchemyServerVerificationExecution(sessions), cipher, verifier
         )
 
     @provide(scope=Scope.APP, provides=ServerConfigurator)

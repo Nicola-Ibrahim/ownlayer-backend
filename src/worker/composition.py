@@ -41,9 +41,11 @@ from worker.jobs.servers.configure import (
 from worker.jobs.servers.verify import (
     VerifyServerJob,
 )
+from worker.jobs.servers.verify_legacy import VerifyServerJob as LegacyVerifyServerJob
 from worker.jobs.terraform.execute import ExecuteTerraformJob
 from worker.settings import (
     InfrastructureWorkerSettings,
+    ServerVerificationWorkerSettings,
     TaskiqSettings,
     WorkerBackendSettings,
     WorkerRole,
@@ -85,6 +87,7 @@ def make_worker_container(
     context: dict[type[object], object] = {
         DatabaseSettings: database_config,
         TaskiqSettings: taskiq_settings or TaskiqSettings(),  # type: ignore[call-arg]
+        ServerVerificationWorkerSettings: ServerVerificationWorkerSettings(),
         ExternalDatabase: ExternalDatabase(engine),
     }
     if selected_role is WorkerRole.APPLICATION:
@@ -108,14 +111,18 @@ def make_worker_container(
 async def validate_worker_startup(container: AsyncContainer) -> None:
     """Fail startup when enabled infrastructure work has no executable handler."""
     settings = await container.get(InfrastructureWorkerSettings)
+    verification_settings = await container.get(ServerVerificationWorkerSettings)
     async with container() as request_container:
         verification_handler = await request_container.get(VerifyServerJob | None)
+        legacy_verification_handler = await request_container.get(LegacyVerifyServerJob | None)
         configuration_handler = await request_container.get(ConfigureServerJob | None)
         terraform_handler = await request_container.get(ExecuteTerraformJob | None)
     if settings.customer_server_execution_enabled and (
-        verification_handler is None or configuration_handler is None
+        legacy_verification_handler is None or configuration_handler is None
     ):
         raise RuntimeError("Customer server execution was enabled but has no handler")
+    if verification_settings.enabled and verification_handler is None:
+        raise RuntimeError("Independent server verification was enabled but has no handler")
     if settings.terraform_execution_enabled and terraform_handler is None:
         raise RuntimeError("Customer Terraform execution was enabled but has no handler")
 

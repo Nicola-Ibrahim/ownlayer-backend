@@ -9,11 +9,11 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationStatus,
 )
 from hub.messages.infrastructure import verify_customer_server
-from worker.jobs.servers.contracts import (
+from worker.jobs.servers.legacy_contracts import (
     ServerVerificationCandidate,
     ServerVerificationExecution,
 )
-from worker.jobs.servers.verify import (
+from worker.jobs.servers.verify_legacy import (
     VerifyServerJob,
 )
 

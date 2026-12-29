@@ -349,7 +349,7 @@ def test_infrastructure_worker_starts_without_general_worker_or_customer_credent
     from worker.jobs.servers.configure import (
         ConfigureServerJob,
     )
-    from worker.jobs.servers.verify import (
+    from worker.jobs.servers.verify_legacy import (
         VerifyServerJob,
     )
 
@@ -371,7 +371,7 @@ def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> N
     from worker.jobs.servers.configure import (
         ConfigureServerJob,
     )
-    from worker.jobs.servers.verify import (
+    from worker.jobs.servers.verify_legacy import (
         VerifyServerJob,
     )
 

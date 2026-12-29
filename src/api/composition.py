@@ -49,6 +49,7 @@ def make_api_container(
     api_settings: APISettings | None = None,
     engine: AsyncEngine | None = None,
     overrides: Sequence[Provider] = (),
+    include_taskiq: bool = False,
 ) -> AsyncContainer:
     """Build API dependencies and discover each context's handlers once."""
     context: dict[type[object], object] = {
@@ -59,7 +60,7 @@ def make_api_container(
     }
     identity_registry = HandlerDiscovery.discover(identity_application)
     hub_registry = HandlerDiscovery.discover(hub_application)
-    return make_async_container(
+    providers: list[Provider] = [
         RuntimeContext(),
         DatabaseProvider(),
         ReadinessProvider(),
@@ -71,6 +72,13 @@ def make_api_container(
         APISettingsProvider(),
         APIProvider(),
         FastapiProvider(),
+    ]
+    if include_taskiq:
+        from dishka.integrations.taskiq import TaskiqProvider
+
+        providers.append(TaskiqProvider())
+    return make_async_container(
+        *providers,
         *overrides,
         context=context,
         lock_factory=asyncio.Lock,

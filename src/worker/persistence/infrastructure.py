@@ -39,7 +39,7 @@ from hub.infra.persistence.infrastructure.models import (
 from hub.messages import ExecutionMessage
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
-from worker.jobs.servers.contracts import (
+from worker.jobs.servers.legacy_contracts import (
     ServerConfigurationCandidate,
     ServerConfigurationExecution,
     ServerVerificationCandidate,
@@ -172,7 +172,10 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
         async with self._sessions() as session, session.begin():
             operation_row = await session.scalar(
                 select(ServerVerificationOperationRow)
-                .where(ServerVerificationOperationRow.id == operation_id)
+                .where(
+                    ServerVerificationOperationRow.id == operation_id,
+                    ServerVerificationOperationRow.execution_protocol == "v1",
+                )
                 .with_for_update()
             )
             if operation_row is None:
@@ -209,7 +212,10 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
         async with self._sessions() as session, session.begin():
             operation_row = await session.scalar(
                 select(ServerVerificationOperationRow)
-                .where(ServerVerificationOperationRow.id == expected.id)
+                .where(
+                    ServerVerificationOperationRow.id == expected.id,
+                    ServerVerificationOperationRow.execution_protocol == "v1",
+                )
                 .with_for_update()
             )
             if operation_row is None or _verification(operation_row) != expected:
@@ -265,6 +271,7 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
             rows = await session.scalars(
                 select(ServerVerificationOperationRow.id)
                 .where(
+                    ServerVerificationOperationRow.execution_protocol == "v1",
                     ServerVerificationOperationRow.status.in_(
                         (
                             ServerVerificationStatus.PENDING.value,

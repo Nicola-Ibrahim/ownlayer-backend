@@ -43,9 +43,32 @@ does not receive provisioning credentials or controls; Pydantic keeps those exec
 default.
 Terraform execution remains disabled unless explicitly enabled and has no live-AWS verification.
 
+Server verification v2 uses a second logical database on the existing local PostgreSQL instance.
+Provision it without changing the existing volume, then add these values to Doppler `dev`:
+
+- `WORKER_DATABASE_NAME`, `WORKER_DATABASE_USER`, `WORKER_DATABASE_PASSWORD`
+- `WORKER_MIGRATION_USER`, `WORKER_MIGRATION_PASSWORD`
+- `WORKER_DATABASE_URL` for runtime access and `WORKER_MIGRATION_DATABASE_URL` for Alembic
+- `WORKER_SERVER_VERIFICATION_ENABLED=true`
+- `WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL=http://internal-execution-api:8081`
+- `BACKEND_WORKER_EXECUTION_TOKEN` (a dedicated random service token)
+
+Run the idempotent role/database setup through the host Doppler environment before the profile:
+
+```sh
+scripts/db/provision-worker-database.sh
+scripts/dev.sh up --infrastructure
+```
+
+The Worker migration service uses the migration DSN. Worker runtime and result relay use the
+restricted runtime DSN. The private execution API has no published host port and is reachable from
+the infrastructure Worker only on Compose's internal execution network. Production must use HTTPS
+for the context URL.
+
 ## Migrations and health
 
-Compose runs `migrate` before dependent processes. For an explicit upgrade use
+Compose runs `migrate` before dependent processes. With the infrastructure profile it also runs
+`worker-migrate` against the separate Worker database. For an explicit Backend upgrade use
 `scripts/db.sh upgrade --yes`. Useful local health endpoints:
 
 ```sh
