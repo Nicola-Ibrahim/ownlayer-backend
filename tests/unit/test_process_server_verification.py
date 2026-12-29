@@ -2,7 +2,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from hub.application.interfaces.infrastructure import SshPrivateKey, VpsVerificationError
+from hub.application.interfaces.infrastructure import SshPrivateKey
 from hub.domain.infrastructure.server import CustomerVps, VpsInspection
 from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
@@ -12,6 +12,7 @@ from hub.messages.infrastructure import verify_customer_server
 from worker.jobs.servers.legacy_contracts import (
     ServerVerificationCandidate,
     ServerVerificationExecution,
+    VpsVerificationError,
 )
 from worker.jobs.servers.verify_legacy import (
     VerifyServerJob,

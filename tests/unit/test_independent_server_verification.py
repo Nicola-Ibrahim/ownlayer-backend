@@ -25,16 +25,16 @@ from hub.domain.infrastructure.server_verification import ServerVerificationOper
 from hub.messages.infrastructure import (
     SERVER_VERIFY_V2_TOPIC,
     ServerVerificationCommand,
+    ServerVerificationContext,
+    ServerVerificationContextRequest,
     ServerVerificationOutcome,
     ServerVerificationResultMessage,
     verify_customer_server,
     verify_customer_server_v2,
 )
-from hub.server_verification_contracts import ServerVerificationContext, ServerVerificationExecution
+from hub.server_verification_contracts import ServerVerificationExecution
 from shared.result import Result
 from worker.jobs.servers.contracts import (
-    VerificationContext,
-    VerificationContextRequest,
     VerificationExecution,
     VerificationObservation,
     VerificationServer,
@@ -66,8 +66,8 @@ class _Execution:
         self.finished.append(kwargs)
         return True
 
-    async def due_executions(self, *, limit=100):
-        return ()
+    async def recover_due(self, *, limit=100):
+        return 0
 
 
 class _AsyncUnit:
@@ -129,8 +129,8 @@ def _worker_execution_row(
 
 
 class _Context:
-    async def get(self, request: VerificationContextRequest) -> VerificationContext:
-        return VerificationContext(
+    async def get(self, request: ServerVerificationContextRequest) -> ServerVerificationContext:
+        return ServerVerificationContext(
             server_id=uuid4(),
             organization_id=uuid4(),
             expected_server_version=request.expected_server_version,
@@ -192,13 +192,16 @@ class _Verifications:
 
 
 class _Boundary:
-    def __init__(self) -> None:
+    def __init__(self, failure: Exception | None = None) -> None:
         self.calls = 0
+        self.failure = failure
 
     async def get_server_verification_context(
         self, *, operation_id, generation, expected_server_version
     ):
         self.calls += 1
+        if self.failure is not None:
+            return Result.fail(self.failure)
         return Result.ok(
             ServerVerificationContext(
                 server_id=operation_id,
@@ -466,6 +469,33 @@ def test_backend_rejects_conflicting_terminal_result() -> None:
     assert verifications.operation.error_code == "connectivity_failed"
 
 
+def test_backend_ignores_out_of_order_running_result_for_completed_attempt() -> None:
+    server = _registered_server()
+    operation = ServerVerificationOperation.request(
+        operation_id=uuid4(),
+        organization_id=server.organization_id,
+        server_id=server.id,
+        expected_server_version=server.version,
+        now=datetime.now(UTC),
+        execution_protocol="v2",
+    )
+    retried = operation.apply_worker_result(
+        outcome="retry_scheduled",
+        attempt=1,
+        now=datetime.now(UTC),
+        error_code="connectivity_failed",
+    )
+
+    stale_running = retried.apply_worker_result(outcome="running", attempt=1, now=datetime.now(UTC))
+    next_attempt = retried.apply_worker_result(outcome="running", attempt=2, now=datetime.now(UTC))
+
+    assert stale_running.status.value == "pending"
+    assert stale_running.error_code == "connectivity_failed"
+    assert next_attempt.status.value == "running"
+    assert next_attempt.attempts == 2
+    assert next_attempt.error_code is None
+
+
 def test_backend_rejects_result_when_server_changed_during_execution() -> None:
     server = _registered_server()
     operation = ServerVerificationOperation.request(
@@ -588,6 +618,14 @@ def test_stale_and_cancelled_context_requests_are_rejected() -> None:
         execution_protocol="v2",
     )
     cancelled = pending.cancel(now=datetime.now(UTC))
+    expired = ServerVerificationOperation.request(
+        operation_id=uuid4(),
+        organization_id=server.organization_id,
+        server_id=server.id,
+        expected_server_version=server.version,
+        now=datetime.now(UTC) - timedelta(days=1),
+        execution_protocol="v2",
+    )
 
     class NeverDecrypt:
         def decrypt(self, **kwargs):
@@ -596,6 +634,7 @@ def test_stale_and_cancelled_context_requests_are_rejected() -> None:
     for operation, generation in (
         (cancelled, cancelled.dispatch_generation),
         (pending, pending.dispatch_generation + 1),
+        (expired, expired.dispatch_generation),
     ):
         handler = GetServerVerificationContextHandler(
             _Servers(server),
@@ -651,6 +690,51 @@ def test_worker_reclaims_expired_claim_with_a_new_fenced_attempt() -> None:
     assert len(session.added) == 1
 
 
+def test_worker_recovery_rearms_durable_verification_messages(monkeypatch) -> None:
+    import worker.persistence.server_verification_execution as persistence
+
+    now = datetime.now(UTC)
+    pending = _worker_execution_row(
+        status="pending", attempts=1, deadline_at=now + timedelta(minutes=5)
+    )
+    expired = _worker_execution_row(
+        status="running",
+        attempts=2,
+        deadline_at=now + timedelta(minutes=5),
+        claim_expired=True,
+    )
+
+    class Rows:
+        def all(self):
+            return [pending, expired]
+
+    class RecoverySession(_Session):
+        async def scalars(self, statement):
+            self.statement = statement
+            return Rows()
+
+    session = RecoverySession(pending)
+    calls = []
+
+    async def enqueue(_session, topic, payload, message_id, **kwargs):
+        calls.append((topic, payload, message_id, kwargs))
+        return len(calls) == 1
+
+    monkeypatch.setattr(persistence, "enqueue_or_rearm_outbox_message", enqueue)
+    execution = SQLAlchemyServerVerificationExecution(_Sessions(session))  # type: ignore[arg-type]
+
+    recovered = asyncio.run(execution.recover_due())
+
+    assert recovered == 1
+    assert len(calls) == 2
+    assert all(call[0] == SERVER_VERIFY_V2_TOPIC for call in calls)
+    assert {call[1]["operation_id"] for call in calls} == {
+        str(pending.operation_id),
+        str(expired.operation_id),
+    }
+    assert all(call[3]["cooldown"] == timedelta(minutes=5) for call in calls)
+
+
 def test_worker_expiry_before_first_attempt_publishes_valid_terminal_result() -> None:
     row = _worker_execution_row(
         status="pending", attempts=0, deadline_at=datetime.now(UTC) - timedelta(seconds=1)
@@ -667,6 +751,48 @@ def test_worker_expiry_before_first_attempt_publishes_valid_terminal_result() ->
     )
     assert result.attempt == 0
     assert result.error_code == "deadline_expired"
+
+
+def test_worker_recovery_does_not_expire_an_active_final_attempt() -> None:
+    row = _worker_execution_row(
+        status="running", attempts=3, deadline_at=datetime.now(UTC) - timedelta(seconds=1)
+    )
+    session = _Session(row)
+    execution = SQLAlchemyServerVerificationExecution(_Sessions(session))  # type: ignore[arg-type]
+
+    claimed = asyncio.run(execution.claim(row.operation_id, row.generation))
+
+    assert claimed is None
+    assert row.status == "running"
+    assert row.claim_token is not None
+    assert session.added == []
+
+
+def test_worker_finish_rejects_an_expired_claim() -> None:
+    row = _worker_execution_row(
+        status="running", attempts=1, deadline_at=datetime.now(UTC) + timedelta(minutes=5)
+    )
+    assert row.claim_token is not None
+    row.claim_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    session = _Session(row)
+    execution = SQLAlchemyServerVerificationExecution(_Sessions(session))  # type: ignore[arg-type]
+    claim = VerificationExecution(
+        operation_id=row.operation_id,
+        generation=row.generation,
+        expected_server_version=row.expected_server_version,
+        attempts=row.attempts,
+        status=row.status,
+        next_attempt_at=row.next_attempt_at,
+        deadline_at=row.deadline_at,
+        claim_token=row.claim_token,
+        claim_expires_at=row.claim_expires_at,
+    )
+
+    finished = asyncio.run(execution.finish(claim, outcome="succeeded"))
+
+    assert not finished
+    assert row.status == "running"
+    assert session.added == []
 
 
 def test_worker_retry_result_is_published_immediately_but_execution_waits() -> None:
@@ -762,7 +888,39 @@ def test_internal_context_endpoint_authenticates_worker_and_hides_credentials(
         assert unauthorized.status_code == 401, unauthorized.text
         assert boundary.calls == 1
         assert authorized.status_code == 200
+        assert authorized.headers["cache-control"] == "no-store"
+        assert authorized.headers["pragma"] == "no-cache"
         assert authorized.json()["private_key"] == "-----BEGIN OPENSSH PRIVATE KEY-----secret"
+    finally:
+        asyncio.run(container.close())
+
+
+def test_internal_context_temporary_failures_are_retryable(monkeypatch) -> None:
+    from api.internal_server_verification import router
+
+    service_token = "test-service-token-with-more-than-32-chars"
+    monkeypatch.setenv("BACKEND_WORKER_EXECUTION_TOKEN", service_token)
+    monkeypatch.setenv("BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED", "true")
+    boundary = _Boundary(
+        HubApplicationError("credential_store_unavailable", "Unavailable", kind="unavailable")
+    )
+    container = make_async_container(_BoundaryProvider(boundary))
+    app = FastAPI()
+    app.include_router(router)
+    setup_dishka(container, app)
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/internal/server-verifications/context",
+                json={
+                    "operation_id": str(uuid4()),
+                    "generation": 1,
+                    "expected_server_version": 3,
+                },
+                headers={"Authorization": f"Bearer {service_token}"},
+            )
+        assert response.status_code == 503
+        assert response.headers["cache-control"] == "no-store"
     finally:
         asyncio.run(container.close())
 

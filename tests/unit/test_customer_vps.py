@@ -29,8 +29,6 @@ from hub.application.interfaces.infrastructure import (
     ServerCredentialCipherError,
     ServerVerificationRepository,
     SshPrivateKey,
-    VpsVerificationError,
-    VpsVerificationProvider,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
@@ -43,13 +41,14 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
-from hub.infra.infrastructure.openssh import (
-    OpenSshVpsVerifier,
-    _process,
-    _ProcessResult,
-)
 from hub.infra.security.server_credentials import FernetServerCredentialCipher
+from worker.jobs.servers.contracts import (
+    VerificationServer,
+    VpsVerificationError,
+    WorkerPrivateKey,
+)
 from worker.providers.ansible.configurator import AnsibleCustomerVpsConfigurator
+from worker.providers.ansible.openssh import OpenSshVpsVerifier, _process, _ProcessResult
 
 NOW = datetime(2026, 12, 13, tzinfo=UTC)
 _HOST_KEY = base64.b64encode(b"mock ed25519 SSH host public key").decode("ascii")
@@ -68,6 +67,16 @@ def registered_server(*, host: str = "vps.example.com", fingerprint: str = FINGE
         username="devops",
         host_key_fingerprint=fingerprint,
         now=NOW,
+    )
+
+
+def verification_server(server: CustomerVps) -> VerificationServer:
+    return VerificationServer(
+        hostname=server.hostname,
+        port=server.port,
+        username=server.username,
+        host_key_fingerprint=server.host_key_fingerprint,
+        server_id=server.id,
     )
 
 
@@ -144,16 +153,6 @@ class FakeCustomerVpsRepository(CustomerVpsRepository):
         ):
             return None, None
         return self.deployment_ciphertext, self.deployment_key_id
-
-
-class FakeVpsVerifier(VpsVerificationProvider):
-    def __init__(self, inspection: VpsInspection) -> None:
-        self.inspection = inspection
-        self.private_key = None
-
-    async def verify(self, server, private_key):
-        self.private_key = private_key
-        return self.inspection
 
 
 class FakeServerVerificationRepository(ServerVerificationRepository):
@@ -481,7 +480,10 @@ def test_openssh_verifier_pins_the_expected_host_key_and_runs_only_fixed_probe()
         OpenSshVpsVerifier(
             runner=run,
             resolver=resolve_public_host,
-        ).verify(server, SshPrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----\nredacted\n"))
+        ).verify(
+            verification_server(server),
+            WorkerPrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----\nredacted\n"),
+        )
     )
 
     assert inspection.address == "1.1.1.1"
@@ -512,8 +514,8 @@ def test_openssh_verifier_stops_when_host_key_does_not_match():
                 runner=run,
                 resolver=resolve_public_host,
             ).verify(
-                registered_server(),
-                SshPrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----\nredacted\n"),
+                verification_server(registered_server()),
+                WorkerPrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----\nredacted\n"),
             )
         )
     assert all(call[0] != "ssh" for call in calls)
@@ -600,8 +602,8 @@ def test_openssh_verifier_rejects_non_public_dns_results_before_network_io():
     with pytest.raises(VpsVerificationError, match="public network"):
         asyncio.run(
             verifier.verify(
-                registered_server(),
-                SshPrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----\nredacted\n"),
+                verification_server(registered_server()),
+                WorkerPrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----\nredacted\n"),
             )
         )
     assert calls == []

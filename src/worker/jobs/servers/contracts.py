@@ -5,27 +5,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
-
-
-class VerificationContextRequest(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    operation_id: UUID
-    generation: int
-    expected_server_version: int
-
-
-class VerificationContext(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid", hide_input_in_errors=True)
-    server_id: UUID
-    organization_id: UUID
-    expected_server_version: int
-    hostname: str
-    port: int
-    username: str
-    host_key_fingerprint: str
-    private_key: SecretStr = Field(repr=False)
-
 
 @dataclass(frozen=True, slots=True)
 class VerificationServer:
@@ -33,6 +12,7 @@ class VerificationServer:
     port: int
     username: str
     host_key_fingerprint: str
+    server_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +94,4 @@ class ServerVerificationExecution(ABC):
     ) -> bool: ...
 
     @abstractmethod
-    async def due_executions(
-        self, *, limit: int = 100
-    ) -> tuple[tuple[UUID, int, int, datetime], ...]: ...
+    async def recover_due(self, *, limit: int = 100) -> int: ...

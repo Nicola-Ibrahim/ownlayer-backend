@@ -254,37 +254,47 @@ async def run_relay(
             continue
 
 
-async def serve() -> None:
-    container, relay, settings = await make_outbox_relay()
+async def serve_relay_loop(
+    relay: OutboxRelay,
+    *,
+    poll_interval: float,
+    brokers: tuple[Any, ...],
+) -> None:
+    """Own signal handling and broker lifecycle for a polling relay process."""
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, stopping.set)
-    started_brokers = []
+    started: list[Any] = []
+    try:
+        for task_broker in brokers:
+            await task_broker.startup()
+            started.append(task_broker)
+        await run_relay(relay, poll_interval=poll_interval, stopping=stopping)
+    finally:
+        for task_broker in reversed(started):
+            try:
+                await task_broker.shutdown()
+            except Exception:
+                _LOGGER.exception("Outbox relay broker shutdown failed")
+
+
+async def serve() -> None:
+    container, relay, settings = await make_outbox_relay()
     try:
         from sqlalchemy.ext.asyncio import AsyncEngine
 
         await container.get(AsyncEngine)
-        for task_broker in (application_broker, infrastructure_broker):
-            await task_broker.startup()
-            started_brokers.append(task_broker)
-        await run_relay(
+        await serve_relay_loop(
             relay,
             poll_interval=settings.outbox_poll_interval_seconds,
-            stopping=stopping,
+            brokers=(application_broker, infrastructure_broker),
         )
     except Exception:
         _LOGGER.exception("Outbox relay stopped after an unhandled error")
         raise
     finally:
-        try:
-            for task_broker in reversed(started_brokers):
-                try:
-                    await task_broker.shutdown()
-                except Exception:
-                    _LOGGER.exception("Outbox relay broker shutdown failed")
-        finally:
-            await container.close()
+        await container.close()
 
 
 def main() -> None:

@@ -1,7 +1,6 @@
 """Publish the Worker-owned verification result outbox to its dedicated stream."""
 
 import asyncio
-import signal
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
@@ -10,17 +9,22 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from taskiq.kicker import AsyncKicker
 
+from hub.messages.infrastructure import SERVER_VERIFY_RESULT_TOPIC, SERVER_VERIFY_V2_TOPIC
 from shared.db.engine import create_async_database_engine
-from worker.brokers import server_verification_result_broker
-from worker.relay import OutboxRelay
+from worker.brokers import infrastructure_broker, server_verification_result_broker
+from worker.relay import OutboxRelay, serve_relay_loop
 from worker.settings import TaskiqSettings, WorkerDatabaseSettings
 
 
 class ResultPublisher:
     async def publish(self, topic: str, payload: Mapping[str, Any], message_id: UUID) -> None:
-        kicker: AsyncKicker[Any, Any] = AsyncKicker(
-            topic, server_verification_result_broker, labels={}
-        )
+        if topic == SERVER_VERIFY_RESULT_TOPIC:
+            broker = server_verification_result_broker
+        elif topic == SERVER_VERIFY_V2_TOPIC:
+            broker = infrastructure_broker
+        else:
+            raise ValueError("Unsupported server verification outbox topic")
+        kicker: AsyncKicker[Any, Any] = AsyncKicker(topic, broker, labels={})
         await kicker.with_task_id(str(message_id)).kiq(**dict(payload))
 
 
@@ -36,19 +40,13 @@ async def run() -> None:
         lease=timedelta(seconds=queue.outbox_lease_seconds),
         retry_delay=timedelta(seconds=queue.outbox_retry_delay_seconds),
     )
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, stop.set)
     try:
-        while not stop.is_set():
-            await relay.publish_due()
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=queue.outbox_poll_interval_seconds)
-            except TimeoutError:
-                pass
+        await serve_relay_loop(
+            relay,
+            poll_interval=queue.outbox_poll_interval_seconds,
+            brokers=(server_verification_result_broker, infrastructure_broker),
+        )
     finally:
-        await server_verification_result_broker.shutdown()
         await engine.dispose()
 
 

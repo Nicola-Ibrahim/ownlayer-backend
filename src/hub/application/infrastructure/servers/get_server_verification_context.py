@@ -1,5 +1,6 @@
 """Authorize one Worker request for a short lived server verification context."""
 
+from datetime import UTC, datetime
 from typing import ClassVar
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerCredentialCipher,
+    ServerCredentialCipherError,
     ServerVerificationRepository,
 )
 from hub.application.shared.errors import HubApplicationError
@@ -51,6 +53,7 @@ class GetServerVerificationContextHandler:
             or operation.dispatch_generation != command.generation
             or operation.expected_server_version != command.expected_server_version
             or operation.status.value not in {"pending", "running"}
+            or operation.deadline_at <= datetime.now(UTC)
         ):
             raise HubApplicationError(
                 "verification_obsolete", "Execution request is obsolete", kind="conflict"
@@ -78,7 +81,7 @@ class GetServerVerificationContextHandler:
                 ciphertext=ciphertext,
                 key_id=key_id,
             )
-        except Exception as error:
+        except ServerCredentialCipherError as error:
             raise HubApplicationError(
                 "credentials_unavailable", "Server credentials are unavailable", kind="conflict"
             ) from error

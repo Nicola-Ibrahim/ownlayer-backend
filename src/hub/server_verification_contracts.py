@@ -3,26 +3,10 @@
 from abc import ABC, abstractmethod
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_serializer
-
-from hub.messages.infrastructure import ServerVerificationResultMessage
+from hub.messages.infrastructure import ServerVerificationContext, ServerVerificationResultMessage
 from shared.result import Result
 
-
-class ServerVerificationContext(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid", hide_input_in_errors=True)
-    server_id: UUID
-    organization_id: UUID
-    expected_server_version: int
-    hostname: str
-    port: int
-    username: str
-    host_key_fingerprint: str
-    private_key: SecretStr = Field(repr=False)
-
-    @field_serializer("private_key")
-    def serialize_private_key(self, value: SecretStr) -> str:
-        return value.get_secret_value()
+__all__ = ["ServerVerificationContext", "ServerVerificationExecution"]
 
 
 class ServerVerificationExecution(ABC):

@@ -215,18 +215,23 @@ class ServerVerificationOperation:
                 return self
             raise DomainError("Server verification already has a conflicting terminal result.")
         if outcome == "running":
+            if attempt <= self.attempts:
+                return self
             return replace(
                 self,
                 status=ServerVerificationStatus.RUNNING,
                 claim_token=None,
                 claim_expires_at=None,
-                attempts=max(self.attempts, attempt),
+                attempts=attempt,
+                error_code=None,
             )
         if outcome == "retry_scheduled":
+            if attempt < self.attempts:
+                return self
             return replace(
                 self,
                 status=ServerVerificationStatus.PENDING,
-                attempts=max(self.attempts, attempt),
+                attempts=attempt,
                 error_code=error_code,
             )
         if outcome not in {"succeeded", "failed"}:

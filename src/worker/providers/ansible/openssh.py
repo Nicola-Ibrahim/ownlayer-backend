@@ -48,14 +48,22 @@ AnsibleProcessRunner = Callable[[Sequence[str], float, dict[str, str]], _Process
 AddressResolver = Callable[[str, int], Awaitable[tuple[str, ...]]]
 
 
-def _process(arguments: Sequence[str], timeout: float, input_text: str | None) -> _ProcessResult:
+def _process(
+    arguments: Sequence[str],
+    timeout: float,
+    input_text: str | None,
+    *,
+    environment: dict[str, str] | None = None,
+    output_context: str = "SSH",
+) -> _ProcessResult:
     process = subprocess.Popen(
         list(arguments),
         stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env={"PATH": os.defpath, "HOME": tempfile.gettempdir()},
+        env=environment or {"PATH": os.defpath, "HOME": tempfile.gettempdir()},
         bufsize=0,
+        close_fds=True,
     )
     assert process.stdout is not None and process.stderr is not None
     output = {process.stdout: bytearray(), process.stderr: bytearray()}
@@ -83,7 +91,7 @@ def _process(arguments: Sequence[str], timeout: float, input_text: str | None) -
                         continue
                     output[stream].extend(chunk)
                     if len(output[stream]) > output_limit:
-                        raise OSError("SSH subprocess output exceeded its limit")
+                        raise OSError(f"{output_context} subprocess output exceeded its limit")
             returncode = process.wait(timeout=max(0.0, deadline - time.monotonic()))
         except BaseException:
             process.kill()
@@ -99,47 +107,12 @@ def _process(arguments: Sequence[str], timeout: float, input_text: str | None) -
 def _bounded_process(
     arguments: Sequence[str], timeout: float, environment: dict[str, str]
 ) -> _ProcessResult:
-    process = subprocess.Popen(
-        list(arguments),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=environment,
-        bufsize=0,
-        close_fds=True,
-    )
-    assert process.stdout is not None and process.stderr is not None
-    output = {process.stdout: bytearray(), process.stderr: bytearray()}
-    output_limit = 65_536
-    deadline = time.monotonic() + timeout
-    with selectors.DefaultSelector() as selector:
-        selector.register(process.stdout, selectors.EVENT_READ)
-        selector.register(process.stderr, selectors.EVENT_READ)
-        try:
-            while selector.get_map():
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise subprocess.TimeoutExpired(arguments, timeout)
-                for event, _ in selector.select(remaining):
-                    stream = cast(IO[bytes], event.fileobj)
-                    chunk = os.read(
-                        stream.fileno(), min(8192, output_limit - len(output[stream]) + 1)
-                    )
-                    if not chunk:
-                        selector.unregister(stream)
-                        continue
-                    output[stream].extend(chunk)
-                    if len(output[stream]) > output_limit:
-                        raise OSError("Ansible output exceeded its limit")
-            returncode = process.wait(timeout=max(0.0, deadline - time.monotonic()))
-        except BaseException:
-            process.kill()
-            process.wait()
-            raise
-    return _ProcessResult(
-        returncode,
-        output[process.stdout].decode("utf-8", errors="replace"),
-        output[process.stderr].decode("utf-8", errors="replace"),
+    return _process(
+        arguments,
+        timeout,
+        None,
+        environment=environment,
+        output_context="Ansible",
     )
 
 
@@ -221,7 +194,11 @@ class OpenSshVpsVerifier(VpsVerificationProvider):
         if not addresses:
             raise VpsVerificationError("VPS address is unavailable.")
         address = addresses[0]
-        alias = f"devhub-{hashlib.sha256(server.hostname.encode()).hexdigest()[:20]}"
+        alias = (
+            f"devhub-{server.server_id.hex}"
+            if server.server_id is not None
+            else f"devhub-{hashlib.sha256(server.hostname.encode()).hexdigest()[:20]}"
+        )
         with tempfile.TemporaryDirectory(prefix="devhub-ssh-") as temporary_directory:
             directory = Path(temporary_directory)
             key_file = directory / "management-key"

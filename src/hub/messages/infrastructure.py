@@ -6,7 +6,15 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from hub.messages import ExecutionMessage
 
@@ -87,6 +95,33 @@ class ServerVerificationCommand(BaseModel):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("Server verification deadline must include a timezone")
         return value
+
+
+class ServerVerificationContextRequest(BaseModel):
+    """Private request for a short lived, authorized Worker execution context."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    operation_id: UUID
+    generation: int = Field(ge=0, strict=True)
+    expected_server_version: int = Field(ge=0, strict=True)
+
+
+class ServerVerificationContext(BaseModel):
+    """Credential-bearing context returned only to an authenticated Worker."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid", hide_input_in_errors=True)
+    server_id: UUID
+    organization_id: UUID
+    expected_server_version: int = Field(ge=0)
+    hostname: str
+    port: int = Field(ge=1, le=65535)
+    username: str
+    host_key_fingerprint: str
+    private_key: SecretStr = Field(repr=False)
+
+    @field_serializer("private_key")
+    def serialize_private_key(self, value: SecretStr) -> str:
+        return value.get_secret_value()
 
 
 class ServerVerificationResultMessage(BaseModel):

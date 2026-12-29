@@ -10,13 +10,14 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from hub.domain.infrastructure.server import CustomerVps
+from worker.jobs.servers.contracts import VerificationServer
 from worker.jobs.servers.legacy_contracts import (
     ServerConfigurationError,
     ServerConfigurator,
     SshPrivateKey,
     VpsVerificationError,
 )
-from worker.providers.ansible.openssh_legacy import (
+from worker.providers.ansible.openssh import (
     AddressResolver,
     AnsibleProcessRunner,
     OpenSshVpsVerifier,
@@ -97,7 +98,18 @@ class AnsibleCustomerVpsConfigurator(ServerConfigurator):
             key_file.chmod(0o600)
             self._verifier._require_private_key(key_file)
             known_hosts_file.write_text(
-                self._verifier._pinned_host_keys(server, address, alias), encoding="ascii"
+                self._verifier._pinned_host_keys(
+                    VerificationServer(
+                        hostname=server.hostname,
+                        port=server.port,
+                        username=server.username,
+                        host_key_fingerprint=server.host_key_fingerprint,
+                        server_id=server.id,
+                    ),
+                    address,
+                    alias,
+                ),
+                encoding="ascii",
             )
             known_hosts_file.chmod(0o600)
             ssh_args = (

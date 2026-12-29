@@ -892,11 +892,10 @@ class InfrastructureWorkerProvider(Provider):
         self,
         settings: ServerVerificationWorkerSettings,
         execution: ServerVerificationExecution | None,
-        verification: VerifyServerJob | None,
     ) -> RecoverServerVerificationsJob | None:
-        if not settings.enabled or execution is None or verification is None:
+        if not settings.enabled or execution is None:
             return None
-        return RecoverServerVerificationsJob(execution, verification)
+        return RecoverServerVerificationsJob(execution)
 
     @provide(scope=Scope.REQUEST)
     def legacy_server_verification_job(

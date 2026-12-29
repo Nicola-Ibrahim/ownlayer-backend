@@ -386,9 +386,9 @@ def test_source_import_contracts():
     assert not (SRC / "developers_hub").exists()
     assert not (SRC / "devops_hub").exists()
     assert not any((SRC / root).exists() for root in RETIRED_ROOTS)
-    assert not (
-        SRC / "platform.py"
-    ).exists(), "src/platform.py would shadow Python's platform module"
+    assert not (SRC / "platform.py").exists(), (
+        "src/platform.py would shadow Python's platform module"
+    )
     import platform
 
     assert SRC not in Path(platform.__file__).resolve().parents
@@ -437,9 +437,9 @@ def test_worker_uses_only_domain_and_persistence_schema_from_hub():
     for module in worker_modules:
         for target in graph[module]:
             if target.startswith("hub.infra.persistence."):
-                assert (
-                    module.startswith("worker.persistence.") or module == "worker.composition"
-                ), f"{module} imports Hub ORM outside Worker persistence/composition: {target}"
+                assert module.startswith("worker.persistence.") or module == "worker.composition", (
+                    f"{module} imports Hub ORM outside Worker persistence/composition: {target}"
+                )
             if target.startswith("identity."):
                 assert module == "worker.composition" and target in {
                     "identity.infra.persistence.models",
@@ -454,9 +454,9 @@ def test_worker_uses_only_domain_and_persistence_schema_from_hub():
             if target in visited:
                 continue
             visited.add(target)
-            assert not target.startswith(
-                ("hub.application.", "hub.module", "hub.infra.facade")
-            ), f"{origin} transitively imports Hub application code: {target}"
+            assert not target.startswith(("hub.application.", "hub.module", "hub.infra.facade")), (
+                f"{origin} transitively imports Hub application code: {target}"
+            )
             if target.startswith("identity."):
                 assert target in {
                     "identity.infra.persistence.models",

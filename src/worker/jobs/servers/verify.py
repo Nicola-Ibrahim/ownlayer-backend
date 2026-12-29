@@ -3,11 +3,13 @@
 import httpx
 from pydantic import BaseModel, ConfigDict, SecretStr
 
-from hub.messages.infrastructure import ServerVerificationCommand
+from hub.messages.infrastructure import (
+    ServerVerificationCommand,
+    ServerVerificationContext,
+    ServerVerificationContextRequest,
+)
 from worker.jobs.servers.contracts import (
     ServerVerificationExecution,
-    VerificationContext,
-    VerificationContextRequest,
     VerificationServer,
     VpsVerificationError,
     VpsVerificationProvider,
@@ -27,7 +29,7 @@ class ServerVerificationContextReader:
         self._url = f"{base_url.rstrip('/')}/internal/server-verifications/context"
         self._token = token
 
-    async def get(self, request: VerificationContextRequest) -> VerificationContext:
+    async def get(self, request: ServerVerificationContextRequest) -> ServerVerificationContext:
         timeout = httpx.Timeout(5.0, connect=2.0)
         async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             response = await client.post(
@@ -36,7 +38,7 @@ class ServerVerificationContextReader:
                 headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
             )
             response.raise_for_status()
-            return VerificationContext.model_validate(response.json())
+            return ServerVerificationContext.model_validate(response.json())
 
 
 class VerifyServerJob:
@@ -64,7 +66,7 @@ class VerifyServerJob:
             return VerifyServerResult(accepted=accepted, outcome="ignored", attempt=0)
         try:
             context = await self._context.get(
-                VerificationContextRequest(
+                ServerVerificationContextRequest(
                     operation_id=command.operation_id,
                     generation=command.generation,
                     expected_server_version=command.expected_server_version,

@@ -14,13 +14,14 @@ from sqlalchemy.pool import NullPool
 
 from hub.messages.infrastructure import (
     SERVER_VERIFY_RESULT_TOPIC,
+    SERVER_VERIFY_V2_TOPIC,
     ServerVerificationCommand,
+    ServerVerificationContext,
+    ServerVerificationContextRequest,
     ServerVerificationObservations,
 )
 from shared.outbox.model import OutboxMessage
 from worker.jobs.servers.contracts import (
-    VerificationContext,
-    VerificationContextRequest,
     VerificationObservation,
     VerificationServer,
     VpsVerificationProvider,
@@ -37,8 +38,8 @@ class StaticVerificationContextReader(ServerVerificationContextReader):
     def __init__(self) -> None:
         pass
 
-    async def get(self, request: VerificationContextRequest) -> VerificationContext:
-        return VerificationContext(
+    async def get(self, request: ServerVerificationContextRequest) -> ServerVerificationContext:
+        return ServerVerificationContext(
             server_id=uuid4(),
             organization_id=uuid4(),
             expected_server_version=request.expected_server_version,
@@ -78,6 +79,16 @@ def test_v2_worker_verification_persists_result_in_worker_database(postgres_engi
         execution = SQLAlchemyServerVerificationExecution(sessions)
         operation_id = uuid4()
         deadline_at = datetime.now(UTC) + timedelta(minutes=5)
+        assert await execution.accept(operation_id, 0, 3, deadline_at) is True
+        assert await execution.recover_due() == 1
+        async with sessions() as session:
+            recovery_message = await session.scalar(
+                select(OutboxMessage).where(
+                    OutboxMessage.topic == SERVER_VERIFY_V2_TOPIC,
+                    OutboxMessage.payload["operation_id"].as_string() == str(operation_id),
+                )
+            )
+            assert recovery_message is not None
         handler = VerifyServerJob(
             execution,
             StaticVerificationContextReader(),

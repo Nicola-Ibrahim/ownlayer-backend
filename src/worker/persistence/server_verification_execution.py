@@ -7,8 +7,12 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.messages.infrastructure import SERVER_VERIFY_RESULT_TOPIC
+from hub.messages.infrastructure import (
+    SERVER_VERIFY_RESULT_TOPIC,
+    verify_customer_server_v2,
+)
 from shared.outbox.model import OutboxMessage
+from shared.outbox.repository import enqueue_or_rearm_outbox_message
 from worker.jobs.servers.contracts import ServerVerificationExecution, VerificationExecution
 from worker.persistence.server_verification import ServerVerificationExecutionRow
 
@@ -69,6 +73,12 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
             )
             if row is None or row.status in {"succeeded", "failed", "cancelled"}:
                 return None
+            if (
+                row.status == "running"
+                and row.claim_expires_at is not None
+                and row.claim_expires_at > now
+            ):
+                return None
             if row.deadline_at <= now or row.attempts >= 3:
                 row.status = "failed"
                 row.outcome = "failed"
@@ -80,12 +90,6 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
                 self._enqueue_result(session, row, "failed", now, error_code=row.error_code)
                 return None
             if row.next_attempt_at > now:
-                return None
-            if (
-                row.status == "running"
-                and row.claim_expires_at is not None
-                and row.claim_expires_at > now
-            ):
                 return None
             row.status = "running"
             row.attempts += 1
@@ -113,17 +117,27 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
         observations: dict[str, object] | None = None,
     ) -> bool:
         now = datetime.now(UTC)
+        if execution.claim_token is None:
+            return False
         async with self._sessions() as session, session.begin():
             row = await session.scalar(
                 select(ServerVerificationExecutionRow)
                 .where(
                     ServerVerificationExecutionRow.operation_id == execution.operation_id,
                     ServerVerificationExecutionRow.generation == execution.generation,
+                    ServerVerificationExecutionRow.status == "running",
                     ServerVerificationExecutionRow.claim_token == execution.claim_token,
+                    ServerVerificationExecutionRow.claim_expires_at > now,
                 )
                 .with_for_update()
             )
-            if row is None:
+            if (
+                row is None
+                or row.status != "running"
+                or row.claim_token != execution.claim_token
+                or row.claim_expires_at is None
+                or row.claim_expires_at <= now
+            ):
                 return False
             delay = min(30 * row.attempts, 120)
             retry_at = now + timedelta(seconds=delay)
@@ -150,26 +164,55 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
             )
             return True
 
-    async def due_executions(
-        self, *, limit: int = 100
-    ) -> tuple[tuple[UUID, int, int, datetime], ...]:
+    async def recover_due(self, *, limit: int = 100) -> int:
+        if limit < 1:
+            raise ValueError("Recovery limit must be positive")
         now = datetime.now(UTC)
-        async with self._sessions() as session:
-            rows = await session.scalars(
-                select(ServerVerificationExecutionRow)
-                .where(
-                    ServerVerificationExecutionRow.status.in_(("pending", "running")),
-                    (ServerVerificationExecutionRow.next_attempt_at <= now)
-                    | (ServerVerificationExecutionRow.claim_expires_at <= now)
-                    | (ServerVerificationExecutionRow.deadline_at <= now),
+        async with self._sessions() as session, session.begin():
+            rows = list(
+                (
+                    await session.scalars(
+                        select(ServerVerificationExecutionRow)
+                        .where(
+                            (ServerVerificationExecutionRow.status == "pending")
+                            & (
+                                (ServerVerificationExecutionRow.next_attempt_at <= now)
+                                | (ServerVerificationExecutionRow.deadline_at <= now)
+                                | (ServerVerificationExecutionRow.attempts >= 3)
+                            )
+                            | (
+                                (ServerVerificationExecutionRow.status == "running")
+                                & (
+                                    (ServerVerificationExecutionRow.claim_expires_at <= now)
+                                    | ServerVerificationExecutionRow.claim_expires_at.is_(None)
+                                )
+                            )
+                        )
+                        .order_by(ServerVerificationExecutionRow.next_attempt_at)
+                        .limit(limit)
+                        .with_for_update(skip_locked=True)
+                    )
+                ).all()
+            )
+            recovered = 0
+            for row in rows:
+                message = verify_customer_server_v2(
+                    row.operation_id,
+                    row.generation,
+                    row.expected_server_version,
+                    row.deadline_at,
                 )
-                .order_by(ServerVerificationExecutionRow.next_attempt_at)
-                .limit(limit)
-            )
-            return tuple(
-                (row.operation_id, row.generation, row.expected_server_version, row.deadline_at)
-                for row in rows
-            )
+                recovered += int(
+                    await enqueue_or_rearm_outbox_message(
+                        session,
+                        message.topic,
+                        message.payload,
+                        message.message_id,
+                        now=now,
+                        cooldown=timedelta(minutes=5),
+                    )
+                )
+            return recovered
 
     @staticmethod
     def _enqueue_result(
