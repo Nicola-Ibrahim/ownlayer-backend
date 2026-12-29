@@ -12,7 +12,7 @@ import httpx
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from hub.application.shared.errors import HubApplicationError
+from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.contracts import GitHubPullRequest
 
@@ -111,7 +111,7 @@ class GitHubClient:
                     method, path, headers=headers, params=params, json=json
                 )
         except (httpx.HTTPError, TimeoutError) as error:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_unavailable", "GitHub is unavailable", kind="unavailable"
             ) from error
         self.check_response(response, expected)
@@ -176,7 +176,7 @@ class GitHubClient:
             async with asyncio.timeout(20):
                 response = await self._http.request(method, path, headers=self.app_headers())
         except (httpx.HTTPError, TimeoutError) as error:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_unavailable", "GitHub is unavailable", kind="unavailable"
             ) from error
         self.check_response(response)
@@ -192,7 +192,7 @@ class GitHubClient:
         self, credential: GitHubInstallation, *, follow_redirects: bool = False
     ) -> tuple[httpx.AsyncClient, dict[str, str]]:
         if not isinstance(credential, GitHubInstallation):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "connector_unavailable", "GitHub connector is unavailable", kind="unavailable"
             )
         token = await self._installation_access_token(credential.installation_id)
@@ -208,7 +208,7 @@ class GitHubClient:
             or not isinstance(installation_id, int)
             or not 1 <= installation_id <= 9_223_372_036_854_775_807
         ):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "connector_credential_invalid", "GitHub installation is invalid", kind="invalid"
             )
         now = datetime.now(UTC)
@@ -222,7 +222,7 @@ class GitHubClient:
                     headers=self.app_headers(),
                 )
             except httpx.HTTPError as error:
-                raise HubApplicationError(
+                raise WorkerFailure(
                     "provider_unavailable", "GitHub is unavailable", kind="unavailable"
                 ) from error
             self.check_response(response, {201})
@@ -230,7 +230,7 @@ class GitHubClient:
                 payload = self.response_object(response.json())
                 token = payload.get("token")
                 expires_at = self.datetime(payload.get("expires_at"))
-            except (HubApplicationError, ValueError) as error:
+            except (WorkerFailure, ValueError) as error:
                 raise self.invalid_response() from error
             if not isinstance(token, str) or not token or expires_at <= now:
                 raise self.invalid_response()
@@ -239,7 +239,7 @@ class GitHubClient:
 
     def app_headers(self) -> dict[str, str]:
         if self._app_id is None or self._private_key is None:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "github_app_not_configured",
                 "GitHub App authentication is not configured",
                 kind="unavailable",
@@ -270,18 +270,18 @@ class GitHubClient:
         if response.status_code in expected:
             return
         if response.status_code == 404:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_resource_not_found", "GitHub resource was not found", kind="not_found"
             )
         if response.status_code in {401, 403}:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_access_denied", "GitHub denied connector access", kind="forbidden"
             )
         if response.status_code == 422:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "providerrequest_invalid", "GitHub rejected the request", kind="invalid"
             )
-        raise HubApplicationError(
+        raise WorkerFailure(
             "provider_unavailable", "GitHub request could not be completed", kind="upstream_failure"
         )
 
@@ -301,14 +301,14 @@ class GitHubClient:
         return data
 
     @staticmethod
-    def invalid_response() -> HubApplicationError:
-        return HubApplicationError(
+    def invalid_response() -> WorkerFailure:
+        return WorkerFailure(
             "provider_response_invalid", "GitHub response was invalid", kind="upstream_failure"
         )
 
     @staticmethod
-    def list_too_large() -> HubApplicationError:
-        return HubApplicationError(
+    def list_too_large() -> WorkerFailure:
+        return WorkerFailure(
             "provider_list_too_large",
             "GitHub collection exceeds the supported pagination limit",
             kind="response_too_large",
@@ -344,8 +344,8 @@ class GitHubClient:
         )
 
     @staticmethod
-    def archive_too_large() -> HubApplicationError:
-        return HubApplicationError(
+    def archive_too_large() -> WorkerFailure:
+        return WorkerFailure(
             "source_archive_too_large",
             "ConnectedRepository source exceeds size limits",
             kind="response_too_large",

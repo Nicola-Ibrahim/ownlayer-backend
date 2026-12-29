@@ -13,10 +13,11 @@ import docker
 import pytest
 
 import worker.providers.docker.postgres as docker_provider
-from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.resources.specification import DatabaseSpecification
+from shared.contracts.credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import (
     DatabaseProvisioningJob,
+    ProviderFailure,
     ResourceProviderEndpoint,
 )
 from worker.providers.docker.postgres import (

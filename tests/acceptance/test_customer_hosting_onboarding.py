@@ -42,23 +42,12 @@ from hub.application.interfaces.delivery import (
     GitHubPullRequest,
     GitHubPullRequestReviewStatus,
 )
-from hub.application.interfaces.infrastructure import (
-    CustomerVpsRepository,
-    ServerConfigurationRepository,
-    SshDeploymentKeyPair,
-    SshPrivateKey,
-)
-from hub.application.interfaces.onboarding import ProjectOnboardingRepository
-from hub.application.interfaces.projects import ProjectRepository
-from hub.application.interfaces.services import ServiceRepository
+from hub.application.interfaces.infrastructure import SshDeploymentKeyPair, SshPrivateKey
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryStore,
     GitHubInstallation,
     RepositoryProviderAccess,
     RepositoryProviderContext,
-    SourceControlConnectionRepository,
 )
-from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.source_control.source.request_source_preparation import (
     RequestSourcePreparationCommand,
     RequestSourcePreparationHandler,
@@ -102,6 +91,13 @@ from worker.jobs.deployments.customer_workflow import (
     CustomerWorkflowDeploymentJob,
 )
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
+from worker.jobs.hosting.contracts import (
+    HostingConfigurationPublicationContext,
+    HostingDeliveryConfigurationContext,
+    HostingDeliveryContext,
+    HostingDeliveryExecution,
+    HostingServerConfiguration,
+)
 from worker.jobs.hosting.publish_configuration import PublishHostingConfigurationJob
 from worker.jobs.source_control.contracts import SourcePreparationClaim
 from worker.jobs.source_control.prepare_source import PrepareSourceJob
@@ -114,39 +110,17 @@ MERGED_COMMIT = "b" * 40
 HOST_FINGERPRINT = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 
-class _ActionContainer:
-    def __init__(self, providers):
-        self.providers = providers
-
-    def __call__(self, *, scope=None, context=None):
-        del scope, context
-        return self
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_args):
-        return None
-
-    async def get(self, dependency):
-        from shared.application.interfaces.unit_of_work import UnitOfWork
-
-        if dependency is UnitOfWork:
-            return _ImmediateUnitOfWork()
-        return self.providers[dependency]
-
-
-class _ImmediateUnitOfWork:
-    async def run(self, action):
-        return await action()
-
-
 class _Outbox:
     def __init__(self):
         self.messages = []
 
     async def schedule(self, message):
         self.messages.append(message)
+
+    async def rearm(self, messages, *, now=None, cooldown=None):
+        del now, cooldown
+        self.messages.extend(messages)
+        return len(messages)
 
 
 class HostingScenario:
@@ -694,6 +668,131 @@ class ServerConfigurationStore:
         return operation
 
 
+class HostingExecution(HostingDeliveryExecution):
+    """In-memory implementation of the Worker-owned hosting persistence contract."""
+
+    def __init__(self, scenario: HostingScenario) -> None:
+        self.scenario = scenario
+
+    async def load_disconnection(self, *, project_id, revision):
+        if not self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_DISCONNECTING):
+            return None
+        connection = await IntegrationStore(self.scenario).get_source_control_connection(
+            project_id=project_id, connector_id=self.scenario.connector_id
+        )
+        return HostingDeliveryContext(self.scenario.repository, connection)
+
+    async def complete_disconnection(self, *, project_id, revision):
+        if not self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_DISCONNECTING):
+            return False
+        self.scenario.onboarding = self.scenario.onboarding.complete_delivery_disconnect()
+        return True
+
+    async def fail_disconnection(self, *, project_id, revision, code):
+        if self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_DISCONNECTING):
+            self.scenario.onboarding = self.scenario.onboarding.fail_delivery_disconnect(
+                error_code=code
+            )
+
+    async def load_configuration_publication(self, *, project_id, revision):
+        if not self._matches(project_id, revision, ProjectOnboardingStage.CONFIGURATION_PUBLISHING):
+            return None
+        preparation = self.scenario.source_preparation
+        if preparation is None or preparation.result is None:
+            return None
+        connection = await IntegrationStore(self.scenario).get_source_control_connection(
+            project_id=project_id, connector_id=self.scenario.connector_id
+        )
+        return HostingConfigurationPublicationContext(
+            onboarding=self.scenario.onboarding,
+            project=self.scenario.project,
+            service=self.scenario.service,
+            repository=self.scenario.repository,
+            connection=connection,
+            source_inspection=preparation.result,
+        )
+
+    async def complete_configuration_publication(
+        self,
+        *,
+        project_id,
+        revision,
+        pull_request_number,
+        branch,
+        pull_request_url,
+        head_commit_sha,
+    ):
+        if not self._matches(project_id, revision, ProjectOnboardingStage.CONFIGURATION_PUBLISHING):
+            return False
+        self.scenario.onboarding = self.scenario.onboarding.propose_configuration(
+            pull_request_number=pull_request_number,
+            branch=branch,
+            pull_request_url=pull_request_url,
+            head_commit_sha=head_commit_sha,
+        )
+        return True
+
+    async def fail_configuration_publication(self, *, project_id, revision, code):
+        if self._matches(project_id, revision, ProjectOnboardingStage.CONFIGURATION_PUBLISHING):
+            self.scenario.onboarding = self.scenario.onboarding.fail_configuration_publication(
+                error_code=code
+            )
+
+    async def load_delivery_configuration(self, *, project_id, revision):
+        if not self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_CONFIGURING):
+            return None
+        parameters = self.scenario.onboarding.parameters
+        if parameters is None:
+            return None
+        connection = await IntegrationStore(self.scenario).get_source_control_connection(
+            project_id=project_id, connector_id=self.scenario.connector_id
+        )
+        servers = []
+        for server_id in (parameters.development_server_id, parameters.production_server_id):
+            server = self.scenario.servers.get(server_id)
+            if server is None:
+                return None
+            credential_ciphertext, credential_key_id = self.scenario.deployment_credentials.get(
+                server_id, (None, None)
+            )
+            operation = self.scenario.server_configurations.get(server_id)
+            servers.append(
+                HostingServerConfiguration(
+                    server=server,
+                    credential_ciphertext=credential_ciphertext,
+                    credential_key_id=credential_key_id,
+                    status=None if operation is None else operation.status,
+                )
+            )
+        return HostingDeliveryConfigurationContext(
+            onboarding=self.scenario.onboarding,
+            project=self.scenario.project,
+            repository=self.scenario.repository,
+            connection=connection,
+            servers=(servers[0], servers[1]),
+        )
+
+    async def complete_delivery_configuration(self, *, project_id, revision):
+        if not self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_CONFIGURING):
+            return False
+        self.scenario.onboarding = self.scenario.onboarding.complete_delivery_configuration()
+        return True
+
+    async def fail_delivery_configuration(self, *, project_id, revision, code):
+        if self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_CONFIGURING):
+            self.scenario.onboarding = self.scenario.onboarding.fail_delivery_configuration(
+                error_code=code
+            )
+
+    def _matches(self, project_id, revision, stage):
+        onboarding = self.scenario.onboarding
+        return (
+            project_id == self.scenario.project_id
+            and revision == onboarding.revision
+            and onboarding.stage is stage
+        )
+
+
 class ServerConfigurationScheduler:
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario
@@ -819,22 +918,12 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert outbox.messages == [
             HostingConfigurationPublicationRequested(scenario.project_id, proposed.revision)
         ]
-        action_container = _ActionContainer(
-            {
-                ProjectOnboardingRepository: onboarding_store,
-                ProjectRepository: project_store,
-                ServiceRepository: service_store,
-                ConnectedRepositoryStore: integration_store,
-                SourcePreparationRepository: preparation_store,
-                SourceControlConnectionRepository: integration_store,
-                CustomerVpsRepository: ServerStore(scenario),
-                ServerConfigurationRepository: ServerConfigurationStore(scenario),
-            }
-        )
+        hosting_execution = HostingExecution(scenario)
         publication_worker = PublishHostingConfigurationJob(
-            action_container,
+            hosting_execution,
             scenario.github,
             FastApiVpsHostingConfigurationRenderer(),
+            outbox,
         )
         assert await publication_worker.execute(scenario.project_id, proposed.revision)
         assert scenario.onboarding.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
@@ -928,7 +1017,10 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             )
         ]
         delivery_worker = ConfigureHostingDeliveryJob(
-            action_container, scenario.github, DeploymentCredentialCipher()
+            hosting_execution,
+            scenario.github,
+            DeploymentCredentialCipher(),
+            delivery_outbox,
         )
         assert await delivery_worker.execute(
             scenario.project_id, configured_delivery.onboarding_revision

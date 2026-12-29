@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from hub.application.shared.errors import HubApplicationError
+from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.contracts import GitHubPullRequestReader
 
@@ -41,7 +41,7 @@ class ExpireEnvironmentInstancesJob:
                 await self._execution.request_cleanup(
                     project_id=project_id, environment_id=instance_id
                 )
-            except HubApplicationError as error:
+            except WorkerFailure as error:
                 if error.code == "build_already_started":
                     skipped += 1
                     continue
@@ -74,7 +74,7 @@ class CleanupPullRequestPreviewsJob:
                     project_id=instance.project_id,
                     environment_id=instance.environment_id,
                 )
-            except HubApplicationError as error:
+            except WorkerFailure as error:
                 if error.code == "build_already_started":
                     skipped += 1
                     continue
@@ -154,7 +154,7 @@ class SweepClosedPullRequestPreviewsJob:
                         candidate.repository_slug,
                         candidate.pull_request_number,
                     )
-                except HubApplicationError:
+                except WorkerFailure:
                     skipped += 1
                     continue
                 if pull_request.state != "closed":
@@ -164,7 +164,7 @@ class SweepClosedPullRequestPreviewsJob:
                         project_id=candidate.project_id,
                         environment_id=candidate.environment_id,
                     )
-                except HubApplicationError as error:
+                except WorkerFailure as error:
                     if error.code == "build_already_started":
                         skipped += 1
                         continue

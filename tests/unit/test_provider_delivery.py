@@ -52,6 +52,7 @@ from hub.infra.github.pull_requests import GitHubPullRequests
 from hub.infra.github.repositories import GitHubRepositories
 from hub.infra.github.source import GitHubSource
 from hub.infra.github.workflows import GitHubWorkflows
+from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import GitHubInstallation as WorkerGitHubInstallation
 from worker.providers.github.builds import GitHubBuilds
 from worker.providers.github.client import GitHubClient as WorkerGitHubClient
@@ -449,7 +450,7 @@ def test_github_repository_creation_recovers_ambiguous_write_only_when_exact_pri
         update={"description": f"[developers-hub-create:{operation_id.hex}]"}
     )
     client = AsyncMock()
-    client.request.side_effect = HubApplicationError(
+    client.request.side_effect = WorkerFailure(
         "provider_unavailable", "GitHub response was lost", kind="upstream_failure"
     )
     adapter = WorkerGitHubRepositories(client)
@@ -492,11 +493,11 @@ def test_github_source_import_creates_private_repository_and_commits_archive_onc
                 "description": json["description"],
             }
         if path.endswith("/contents/.developers-hub/source-import.json"):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_resource_not_found", "GitHub resource was not found", kind="not_found"
             )
         if path.endswith("/branches/main"):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_resource_not_found", "GitHub resource was not found", kind="not_found"
             )
         if path.endswith("/git/blobs"):
@@ -966,7 +967,7 @@ def test_github_configuration_pull_request_adds_files_only_when_paths_are_new(mo
                 "updated_at": "2026-01-01T00:00:00Z",
             }
         if path.endswith("/git/ref/heads/developers-hub/config-0123456789abcdef"):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_resource_not_found", "GitHub resource was not found", kind="not_found"
             )
         raise AssertionError((method, path, params, json))
@@ -1018,7 +1019,7 @@ def test_github_configuration_pull_request_preserves_conflicting_customer_files(
         if path.endswith("/pulls") and method == "GET":
             return []
         if path.endswith("/git/ref/heads/developers-hub/config-0123456789abcdef"):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_resource_not_found", "GitHub resource was not found", kind="not_found"
             )
         if path.endswith("/git/blobs"):
@@ -1042,7 +1043,7 @@ def test_github_configuration_pull_request_preserves_conflicting_customer_files(
         raise AssertionError((method, path, params, json))
 
     monkeypatch.setattr(adapter.client, "request", request)
-    with pytest.raises(HubApplicationError, match="conflicts with an existing customer file"):
+    with pytest.raises(WorkerFailure, match="conflicts with an existing customer file"):
         asyncio.run(
             adapter.create_configuration_pull_request(
                 WorkerGitHubInstallation(installation_id=456),
@@ -1540,7 +1541,7 @@ def test_github_source_archive_is_pinned_to_sha_and_validates_zip_contents(monke
 )
 def test_github_source_archive_rejects_traversal_and_symlinks(entry):
     archive = _zip_archive([entry])
-    with pytest.raises(HubApplicationError) as error:
+    with pytest.raises(WorkerFailure) as error:
         WorkerGitHubSource._validate_source_archive(archive)
     assert error.value.code == "provider_response_invalid"
 
@@ -1565,7 +1566,7 @@ def test_github_source_archive_rejects_traversal_and_symlinks(entry):
 def test_github_source_archive_rejects_file_directory_collisions(entries):
     archive = _zip_archive(entries)
 
-    with pytest.raises(HubApplicationError) as error:
+    with pytest.raises(WorkerFailure) as error:
         WorkerGitHubSource._validate_source_archive(archive)
 
     assert error.value.code == "provider_response_invalid"
@@ -1579,13 +1580,13 @@ def test_github_source_archive_enforces_per_file_and_expanded_size_limits(monkey
         ]
     )
     monkeypatch.setattr("worker.providers.github.source._MAX_ARCHIVE_FILE_BYTES", 1)
-    with pytest.raises(HubApplicationError) as per_file:
+    with pytest.raises(WorkerFailure) as per_file:
         WorkerGitHubSource._validate_source_archive(archive)
     assert per_file.value.code == "source_archive_too_large"
 
     monkeypatch.setattr("worker.providers.github.source._MAX_ARCHIVE_FILE_BYTES", 3)
     monkeypatch.setattr("worker.providers.github.source._MAX_ARCHIVE_EXPANDED_BYTES", 3)
-    with pytest.raises(HubApplicationError) as total:
+    with pytest.raises(WorkerFailure) as total:
         WorkerGitHubSource._validate_source_archive(archive)
     assert total.value.code == "source_archive_too_large"
 
@@ -1593,7 +1594,7 @@ def test_github_source_archive_enforces_per_file_and_expanded_size_limits(monkey
 def test_github_source_archive_rejects_non_sha_and_cross_host_redirect(monkeypatch):
     client = WorkerGitHubClient()
     adapter = WorkerGitHubSource(client)
-    with pytest.raises(HubApplicationError) as invalid_revision:
+    with pytest.raises(WorkerFailure) as invalid_revision:
         asyncio.run(
             adapter.get_source_archive(
                 WorkerGitHubInstallation(installation_id=456), "owner/repository", "main"
@@ -1621,7 +1622,7 @@ def test_github_source_archive_rejects_non_sha_and_cross_host_redirect(monkeypat
         return client, {"Authorization": "Bearer token"}
 
     monkeypatch.setattr(adapter.client, "authenticated_client", client_for)
-    with pytest.raises(HubApplicationError):
+    with pytest.raises(WorkerFailure):
         asyncio.run(
             adapter.get_source_archive(
                 WorkerGitHubInstallation(installation_id=456),
@@ -1846,7 +1847,7 @@ def test_github_deployment_environment_secret_uses_libsodium_sealed_box(monkeypa
         requests.append((method, path, json))
         if method == "GET" and path.endswith("/environments/production"):
             if configured is None:
-                raise HubApplicationError(
+                raise WorkerFailure(
                     "provider_resource_not_found", "GitHub resource was not found", kind="not_found"
                 )
             return configured
@@ -1990,7 +1991,7 @@ def test_github_deployment_environment_fails_closed_when_reviewers_are_not_enfor
         secrets=(GitHubEnvironmentSecret("DEPLOY_SSH_PRIVATE_KEY", "private-key"),),
     )
 
-    with pytest.raises(HubApplicationError) as error:
+    with pytest.raises(WorkerFailure) as error:
         asyncio.run(
             adapter.configure_deployment_environment(
                 WorkerGitHubInstallation(installation_id=456), "owner/repo", environment

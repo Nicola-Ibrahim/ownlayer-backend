@@ -5,19 +5,30 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
 from uuid import UUID
 
-from hub.application.interfaces.infrastructure import SshPrivateKey
-from hub.domain.infrastructure.server import CustomerVps
+from hub.domain.infrastructure.server import CustomerVps, SshPrivateKey, VpsInspection
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
 from shared.contracts.hub import HubMessage
+from shared.contracts.ssh import ServerCredentialCipher, ServerCredentialCipherError
 
-MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
+__all__ = [
+    "ServerConfigurationExecution",
+    "ServerCredentialCipher",
+    "ServerCredentialCipherError",
+    "ServerVerificationExecution",
+    "SshPrivateKey",
+]
 
-if TYPE_CHECKING:
-    pass
+
+class VpsVerificationProvider(ABC):
+    @abstractmethod
+    async def verify(self, server: CustomerVps, private_key: SshPrivateKey) -> VpsInspection: ...
+
+
+class VpsVerificationError(Exception):
+    """Safe provider failure without remote output or credential material."""
 
 
 @dataclass(frozen=True, slots=True)

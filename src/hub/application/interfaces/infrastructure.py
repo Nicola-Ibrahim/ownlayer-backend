@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING
 from uuid import UUID
 
-from hub.domain.errors import DomainError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
-from hub.domain.infrastructure.server import CustomerVps, VpsInspection
+from hub.domain.infrastructure.server import CustomerVps, SshPrivateKey, VpsInspection
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
 from hub.domain.infrastructure.terraform_run import (
@@ -21,60 +18,22 @@ from hub.domain.infrastructure.terraform_run import (
 from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
 )
+from shared.contracts.ssh import (
+    ServerCredentialCipher,
+    ServerCredentialCipherError,
+    SshDeploymentKeyGenerator,
+    SshDeploymentKeyPair,
+)
+
+__all__ = [
+    "ServerCredentialCipher",
+    "ServerCredentialCipherError",
+    "SshDeploymentKeyGenerator",
+    "SshDeploymentKeyPair",
+    "SshPrivateKey",
+]
 
 MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
-
-if TYPE_CHECKING:
-    pass
-
-
-@dataclass(frozen=True, slots=True)
-class SshPrivateKey:
-    value: str = field(repr=False)
-
-    def __post_init__(self) -> None:
-        if (
-            not isinstance(self.value, str)
-            or not self.value.startswith("-----BEGIN ")
-            or len(self.value) > MAX_SSH_PRIVATE_KEY_LENGTH
-        ):
-            raise DomainError("SSH private key is invalid.")
-
-
-class ServerCredentialCipherError(Exception):
-    """Credential could not be encrypted or resolved using the configured key."""
-
-
-class ServerCredentialCipher(ABC):
-    @property
-    @abstractmethod
-    def key_id(self) -> str: ...
-
-    @abstractmethod
-    def encrypt(
-        self, *, server_id: UUID, organization_id: UUID, private_key: SshPrivateKey
-    ) -> bytes: ...
-
-    @abstractmethod
-    def decrypt(
-        self,
-        *,
-        server_id: UUID,
-        organization_id: UUID,
-        ciphertext: bytes,
-        key_id: str,
-    ) -> SshPrivateKey: ...
-
-
-@dataclass(frozen=True, slots=True)
-class SshDeploymentKeyPair:
-    private_key: SshPrivateKey
-    public_key: str
-
-
-class SshDeploymentKeyGenerator(ABC):
-    @abstractmethod
-    def generate(self) -> SshDeploymentKeyPair: ...
 
 
 class CustomerVpsRepository(ABC):

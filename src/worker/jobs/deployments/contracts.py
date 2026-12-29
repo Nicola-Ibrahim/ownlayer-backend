@@ -15,10 +15,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from hub.domain.delivery.deployment import (
     ApplicationEndpoint,
     Deployment,
+    DeploymentStatus,
 )
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.hosting.onboarding import ProjectOnboarding
+from hub.domain.resources.target import InfrastructureTarget
 from hub.domain.services.active_release import ActiveServiceRelease
+from shared.contracts.hub.environments import PreviewDeploymentRequested
 
 if TYPE_CHECKING:
     pass
@@ -158,6 +161,32 @@ class DeploymentExecutionQueue(ABC):
     async def recoverable_external_deployments(
         self, limit: int = 100
     ) -> tuple[tuple[UUID, int], ...]: ...
+
+
+class PreviewDeploymentScheduled(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    deployment_id: UUID
+    environment_id: UUID
+    status: DeploymentStatus
+    generation: int
+
+
+class PreviewDeploymentExecution(ABC):
+    @abstractmethod
+    async def schedule(
+        self,
+        *,
+        project_id: UUID,
+        environment_id: UUID,
+        build_id: UUID,
+        target: InfrastructureTarget,
+    ) -> PreviewDeploymentScheduled | None: ...
+
+    @abstractmethod
+    async def recoverable(
+        self, *, now: datetime, limit: int
+    ) -> tuple[PreviewDeploymentRequested, ...]: ...
 
 
 @dataclass(frozen=True, slots=True)

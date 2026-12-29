@@ -3,11 +3,11 @@
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.build import Build
-from hub.domain.delivery.deployment import DeploymentCapacity
+from hub.domain.delivery.build import Build, BuildStatus
+from hub.domain.delivery.deployment import Deployment, DeploymentCapacity
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -15,7 +15,12 @@ from hub.domain.delivery.specification import (
     DeploymentSpecification,
     RuntimeVariable,
 )
-from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
+from hub.domain.environments.instance import (
+    EnvironmentDependency,
+    EnvironmentInstance,
+    EnvironmentInstanceStatus,
+)
+from hub.domain.errors import TransitionViolation
 from hub.domain.projects.environment import Environment, EnvironmentName
 from hub.domain.resources.capacity import Capacity
 from hub.domain.resources.target import (
@@ -23,6 +28,8 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
+from worker.errors import WorkerFailure
+from worker.jobs.deployments.contracts import PreviewDeploymentScheduled
 from worker.jobs.deployments.preview import (
     DeployPreviewJob,
 )
@@ -37,44 +44,85 @@ class Repositories:
         self.deployments = {}
         self.scheduled = []
 
-    async def get(self, *, project_id, **identifiers):
-        if "instance_id" in identifiers:
-            if (project_id, identifiers["instance_id"]) == (
-                self.environment.project_id,
-                self.environment.id,
+    async def schedule(self, *, project_id, environment_id, build_id, target):
+        environment = self.environment
+        if (
+            project_id != environment.project_id
+            or environment_id != environment.id
+            or build_id != environment.build_id
+            or environment.source_repository_id is None
+            or environment.deployment_specification is None
+        ):
+            return None
+        build = self.build
+        if (build.project_id, build.repository_id, build.id) != (
+            project_id,
+            environment.source_repository_id,
+            build_id,
+        ):
+            return None
+        if build.source_revision != environment.source_revision:
+            try:
+                self.environment = environment.fail(
+                    generation=environment.generation,
+                    failure_code="preview_build_mismatch",
+                    now=NOW + timedelta(seconds=5),
+                )
+            except TransitionViolation:
+                return None
+            return None
+        if build.status is not BuildStatus.SUCCEEDED:
+            return None
+        deployment_id = uuid5(
+            NAMESPACE_URL,
+            f"developers-hub:preview-deployment:{environment.id}:{build.id}",
+        )
+        existing = self.deployments.get(deployment_id)
+        if existing is not None:
+            if (
+                existing.environment_id != environment.id
+                or existing.build_id != build.id
+                or existing.specification != environment.deployment_specification
             ):
-                return self.environment
+                return None
+            return PreviewDeploymentScheduled(
+                deployment_id=existing.id,
+                environment_id=environment.id,
+                status=existing.status,
+                generation=existing.generation,
+            )
+        if not environment.preview_deployment_is_ready:
             return None
-        if "repository_id" in identifiers:
-            build = self.build
-            if (project_id, identifiers["repository_id"], identifiers["build_id"]) == (
-                build.project_id,
-                build.repository_id,
-                build.id,
-            ):
-                return build
+        if environment.deployment_specification.target_id != target.id:
+            raise WorkerFailure(
+                "deployment_target_unavailable", "Target mismatch", kind="unavailable"
+            )
+        DeploymentCapacity(0, 0, 0, target.capacity).require_available(
+            environment.deployment_specification.resources
+        )
+        now = NOW + timedelta(seconds=5)
+        if now >= environment.expires_at:
             return None
-        if project_id != self.environment.project_id:
-            return None
-        return self.deployments.get(identifiers["deployment_id"])
-
-    async def lock_capacity(self, *, target_id, capacity):
-        assert target_id == "runtime-target"
-        assert capacity.resources == 5
-        return DeploymentCapacity(0, 0, 0, capacity)
-
-    async def current_time(self):
-        return NOW + timedelta(seconds=5)
-
-    async def add(self, deployment):
+        deployment = Deployment.request(
+            deployment_id=deployment_id,
+            environment_id=environment.id,
+            environment_project_id=environment.project_id,
+            build=build,
+            target=target,
+            specification=environment.deployment_specification,
+            now=now,
+        )
+        self.environment = environment.include_deployment(
+            EnvironmentDependency(deployment.id, environment.project_id, environment.id), now=now
+        )
         self.deployments[deployment.id] = deployment
-
-    async def save(self, environment):
-        self.environment = environment
-        return True
-
-    async def schedule(self, message, *, available_at=None):
-        self.scheduled.append((message.deployment_id, message.generation, available_at))
+        self.scheduled.append((deployment.id, deployment.generation, now))
+        return PreviewDeploymentScheduled(
+            deployment_id=deployment.id,
+            environment_id=environment.id,
+            status=deployment.status,
+            generation=deployment.generation,
+        )
 
 
 def configured():
@@ -165,13 +213,7 @@ def configured():
     instance = instance.start_build(generation=instance.generation, now=NOW + timedelta(seconds=1))
     instance = instance.confirm_build_ready(build_id=build.id, now=NOW + timedelta(seconds=3))
     repositories = Repositories(instance, build)
-    handler = DeployPreviewJob(
-        builds=repositories,
-        deployments=repositories,
-        environments=repositories,
-        outbox=repositories,
-        target=target,
-    )
+    handler = DeployPreviewJob(repositories, target)
     return handler, repositories, instance, build
 
 

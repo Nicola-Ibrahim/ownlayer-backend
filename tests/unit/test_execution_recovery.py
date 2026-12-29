@@ -1,6 +1,5 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from uuid import uuid4
 
 from hub.domain.delivery.build import BuildExecutionStrategy
@@ -12,7 +11,7 @@ from shared.contracts.hub.delivery import (
     CUSTOMER_DEPLOYMENT_EXECUTION,
     DEPLOYMENT_EXECUTION,
 )
-from shared.contracts.hub.environments import PREVIEW_DEPLOYMENT
+from shared.contracts.hub.environments import PREVIEW_DEPLOYMENT, PreviewDeploymentRequested
 from shared.contracts.hub.source_control import SOURCE_PREPARATION_EXECUTION
 from worker.jobs.builds.recovery import RecoverBuildExecutionsJob
 from worker.jobs.deployments.preview import (
@@ -26,7 +25,7 @@ class _Outbox:
     def __init__(self) -> None:
         self.messages = ()
 
-    async def rearm(self, messages, *, now, cooldown):
+    async def rearm(self, messages, *, cooldown):
         self.messages = messages
         return len(messages)
 
@@ -104,44 +103,21 @@ def test_source_preparation_recovery_preserves_generation() -> None:
 
 def test_preview_recovery_only_rearms_ready_unexpired_instances() -> None:
     now = datetime.now(UTC)
-    ready_id, incomplete_id, expired_id = uuid4(), uuid4(), uuid4()
-    instances = (
-        SimpleNamespace(
-            id=ready_id,
-            project_id=uuid4(),
-            build_id=uuid4(),
-            preview_deployment_is_ready=True,
-            expires_at=now + timedelta(minutes=5),
-        ),
-        SimpleNamespace(
-            id=incomplete_id,
-            project_id=uuid4(),
-            build_id=uuid4(),
-            preview_deployment_is_ready=False,
-            expires_at=now + timedelta(minutes=5),
-        ),
-        SimpleNamespace(
-            id=expired_id,
-            project_id=uuid4(),
-            build_id=uuid4(),
-            preview_deployment_is_ready=True,
-            expires_at=now,
-        ),
-    )
+    ready_id = uuid4()
+    project_id, build_id = uuid4(), uuid4()
+    expected = PreviewDeploymentRequested(project_id, ready_id, build_id)
 
-    class Environments:
-        called = False
-
-        async def preview_instances(self, *, after, limit):
+    class PreviewExecution:
+        async def recoverable(self, *, now, limit):
             assert limit == 10
-            if self.called:
-                return ()
-            self.called = True
-            return instances
+            assert now == now_value
+            return (expected,)
+
+    now_value = now
 
     outbox = _Outbox()
     result = asyncio.run(
-        RecoverPreviewDeploymentsJob(Environments(), outbox).execute(
+        RecoverPreviewDeploymentsJob(PreviewExecution(), outbox).execute(
             now=now,
             cooldown=timedelta(seconds=30),
             limit=10,

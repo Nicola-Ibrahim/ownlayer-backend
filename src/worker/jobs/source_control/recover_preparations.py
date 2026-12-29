@@ -1,6 +1,6 @@
 """Repair durable repository source preparation wake-ups."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from shared.contracts.hub.source_control import (
     SourcePreparationRequested,
@@ -20,4 +20,4 @@ class RecoverSourcePreparationsJob:
             SourcePreparationRequested(preparation_id, generation)
             for preparation_id, generation in recoverable
         )
-        return await self._outbox.rearm(messages, now=datetime.now(UTC), cooldown=cooldown)
+        return await self._outbox.rearm(messages, cooldown=cooldown)

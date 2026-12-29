@@ -15,13 +15,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, cast
 
-from hub.application.interfaces.infrastructure import (
+from hub.domain.errors import DomainError
+from hub.domain.infrastructure.server import CustomerVps, VpsInspection
+from worker.jobs.servers.contracts import (
     SshPrivateKey,
     VpsVerificationError,
     VpsVerificationProvider,
 )
-from hub.domain.errors import DomainError
-from hub.domain.infrastructure.server import CustomerVps, VpsInspection
 
 _HOST_PROBE = (
     "printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "

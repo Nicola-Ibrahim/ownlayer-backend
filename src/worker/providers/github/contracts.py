@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.domain.delivery.source_revision import SourceRevision
+from shared.contracts.source_archive import SourceArchiveContent
 from worker.jobs.source_control.contracts import GitHubInstallation
 
 MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000
@@ -25,13 +26,6 @@ class GitHubSourceArchive:
             self.content, bytes
         ):
             raise ValueError("GitHub source archive must contain a revision and immutable bytes.")
-
-
-@dataclass(frozen=True, slots=True)
-class SourceArchiveContent:
-    path: str
-    content: bytes = field(repr=False)
-    executable: bool = False
 
 
 class GitHubRepository(BaseModel):

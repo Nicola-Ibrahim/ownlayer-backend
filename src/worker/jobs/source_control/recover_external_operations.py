@@ -2,61 +2,14 @@
 
 from datetime import timedelta
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
-from hub.domain.source_control.repository_creation import RepositoryCreationStatus
-from hub.domain.source_control.source_import import SourceImportStatus
-from shared.contracts.hub.source_control import (
-    PrivateRepositoryCreationRequested,
-    SourceImportRequested,
-)
-from shared.db.database_time import database_now
-from shared.infra.persistence.hub.source_control.operation_models import (
-    PrivateRepositoryCreationRow,
-    SourceImportArchiveRow,
-    SourceImportRow,
-)
-from worker.persistence.outbox import WorkerTransactionalOutbox
+from worker.jobs.outbox_contracts import OutboxRecovery
 
 
 class RecoverExternalSourceOperationsJob:
     """Rearm accepted operations whose worker was interrupted after publication."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
-        self._sessions = sessions
+    def __init__(self, recovery: OutboxRecovery) -> None:
+        self._recovery = recovery
 
     async def execute(self, *, cooldown: timedelta = timedelta(seconds=30)) -> int:
-        async with self._sessions() as session, session.begin():
-            now = await database_now(session, clock="wall")
-            creation_ids = await session.scalars(
-                select(PrivateRepositoryCreationRow.id)
-                .where(
-                    PrivateRepositoryCreationRow.status == RepositoryCreationStatus.PENDING.value
-                )
-                .order_by(PrivateRepositoryCreationRow.created_at)
-                .limit(100)
-            )
-            import_ids = await session.scalars(
-                select(SourceImportRow.id)
-                .join(
-                    SourceImportArchiveRow,
-                    SourceImportArchiveRow.import_id == SourceImportRow.id,
-                )
-                .where(SourceImportRow.status == SourceImportStatus.PENDING.value)
-                .order_by(SourceImportRow.created_at)
-                .limit(100)
-            )
-            outbox = WorkerTransactionalOutbox(session)
-            recovered = 0
-            for creation_id in creation_ids:
-                recovered += int(
-                    await outbox.rearm(
-                        PrivateRepositoryCreationRequested(creation_id), now=now, cooldown=cooldown
-                    )
-                )
-            for import_id in import_ids:
-                recovered += int(
-                    await outbox.rearm(SourceImportRequested(import_id), now=now, cooldown=cooldown)
-                )
-            return recovered
+        return await self._recovery.recover_external_source_operations(cooldown=cooldown)

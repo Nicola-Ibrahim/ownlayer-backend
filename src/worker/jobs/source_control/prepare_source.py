@@ -4,15 +4,15 @@ import re
 from datetime import UTC, datetime
 from uuid import UUID
 
-from hub.application.interfaces.source_control import SourceArchiveInspector
-from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.source.inspection import inspect_source_archive
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.errors import DomainError
+from shared.contracts.source_archive import SourceArchiveInspector
+from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import (
     SourcePreparationClaim,
     SourcePreparationExecutionQueue,
 )
+from worker.jobs.source_control.inspection import inspect_source_archive
 from worker.providers.github.contracts import GitHubSourceProvider
 
 _FAILURE_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
@@ -65,7 +65,7 @@ class PrepareSourceJob:
             return await self._queue.persist_transition(
                 expected=claim, updated=updated, available_at=None
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             return await self._fail(
                 claim,
                 _failure_code(error.code),

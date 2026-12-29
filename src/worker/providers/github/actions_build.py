@@ -3,25 +3,14 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
-from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.connections.connection_access import (
-    get_repository_provider_access,
-)
 from hub.domain.delivery.build import Build, BuildExecutionStrategy
-from hub.infra.persistence.source_control.connections import (
-    SQLAlchemySourceControlQueries,
-)
-from hub.infra.persistence.source_control.repositories import (
-    SQLAlchemyConnectedRepositoryStore,
-)
+from worker.errors import WorkerFailure
 from worker.jobs.builds.contracts import (
     CustomerWorkflowBuildProvider,
     ExternalBuildObservation,
     ExternalBuildProviderFailure,
 )
-from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.jobs.source_control.contracts import GitHubExecutionContextReader, GitHubInstallation
 from worker.providers.github.contracts import (
     GitHubDeploymentProvider,
     GitHubWorkflowProvider,
@@ -42,11 +31,11 @@ _NON_RETRYABLE_ACCESS_ERRORS = {
 class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
     def __init__(
         self,
-        sessions: async_sessionmaker[AsyncSession],
+        access: GitHubExecutionContextReader,
         github: GitHubWorkflowProvider,
         deployments: GitHubDeploymentProvider,
     ) -> None:
-        self._sessions = sessions
+        self._access = access
         self._github = github
         self._deployments = deployments
 
@@ -68,7 +57,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                     "architecture": build.architecture,
                 },
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             raise ExternalBuildProviderFailure(
                 "customer_workflow_dispatch_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure"},
@@ -166,7 +155,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                     f"{build.service_configuration.service_name}"
                 ),
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             raise ExternalBuildProviderFailure(
                 "customer_workflow_observation_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure"},
@@ -182,7 +171,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                     run = await self._github.get_workflow_run(
                         credential, slug, build.external_workflow_run_id
                     )
-                except HubApplicationError as error:
+                except WorkerFailure as error:
                     if error.kind == "not_found":
                         return True
                     raise
@@ -208,7 +197,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                 return True
             await self._github.cancel_workflow(credential, slug, run.id)
             return False
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             raise ExternalBuildProviderFailure(
                 "customer_workflow_cancellation_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure", "not_found"},
@@ -216,26 +205,15 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
 
     async def _provider_access(self, build: Build) -> tuple[str, str, GitHubInstallation]:
         try:
-            async with self._sessions() as session, session.begin():
-                integrations = SQLAlchemyConnectedRepositoryStore(session)
-                source_control_queries = SQLAlchemySourceControlQueries(session)
-                repository = await integrations.get_repository_state(
-                    project_id=build.project_id,
-                    repository_id=build.repository_id,
-                )
-                if repository is None or not repository.connected:
-                    raise ExternalBuildProviderFailure("repository_disconnected", retryable=False)
-                access = await get_repository_provider_access(
-                    source_control_queries,
-                    project_id=build.project_id,
-                    repository_id=build.repository_id,
-                )
-                return (
-                    access.slug,
-                    repository.default_branch,
-                    GitHubInstallation(access.installation.installation_id),
-                )
-        except HubApplicationError as error:
+            access = await self._access.repository(
+                project_id=build.project_id, repository_id=build.repository_id
+            )
+            return (
+                access.slug,
+                access.default_branch,
+                GitHubInstallation(access.installation_id),
+            )
+        except WorkerFailure as error:
             raise ExternalBuildProviderFailure(
                 error.code,
                 retryable=error.code not in _NON_RETRYABLE_ACCESS_ERRORS,
@@ -244,7 +222,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
     async def _workflow_id(self, credential: GitHubInstallation, repository_slug: str) -> str:
         try:
             workflows = await self._github.list_workflows(credential, repository_slug)
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             raise ExternalBuildProviderFailure(
                 "customer_workflow_discovery_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure"},

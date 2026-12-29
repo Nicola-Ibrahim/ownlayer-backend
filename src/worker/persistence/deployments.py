@@ -1,21 +1,25 @@
 """Short-transaction worker claims and recovery for Hub-managed deployments."""
 
 from datetime import datetime
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import BigInteger, and_, cast, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from hub.domain.delivery.build import BuildStatus
 from hub.domain.delivery.deployment import (
     Deployment,
+    DeploymentCapacity,
     DeploymentExecutionStrategy,
     DeploymentStatus,
 )
-from hub.domain.environments.instance import EnvironmentInstance
-from hub.domain.errors import DomainError
+from hub.domain.environments.instance import EnvironmentDependency, EnvironmentInstance
+from hub.domain.errors import DomainError, TransitionViolation
 from hub.domain.hosting.onboarding import ProjectOnboarding
+from hub.domain.resources.target import InfrastructureTarget
 from hub.domain.services.active_release import ActiveServiceRelease
 from shared.contracts.hub.delivery import DeploymentExecutionRequested
+from shared.contracts.hub.environments import PreviewDeploymentRequested
 from shared.db.database_time import database_now
 from shared.infra.persistence.hub.delivery.build_models import BuildRow
 from shared.infra.persistence.hub.delivery.deployment_models import (
@@ -23,6 +27,7 @@ from shared.infra.persistence.hub.delivery.deployment_models import (
     DeploymentRow,
 )
 from shared.infra.persistence.hub.delivery.mapping import (
+    build_from_row,
     deployment_from_row,
     deployment_row_from_state,
 )
@@ -38,17 +43,225 @@ from shared.infra.persistence.hub.onboarding.mapping import onboarding_from_row
 from shared.infra.persistence.hub.onboarding.models import ProjectOnboardingRow
 from shared.infra.persistence.hub.services.models import ActiveServiceReleaseRow
 from shared.outbox.repository import enqueue_outbox_message
+from worker.errors import WorkerFailure
 from worker.jobs.deployments.contracts import (
     DeploymentClaim,
     DeploymentClaimCandidate,
     DeploymentExecutionQueue,
     DeploymentTransitionCandidate,
+    PreviewDeploymentExecution,
+    PreviewDeploymentScheduled,
 )
 
 
-class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue):
+class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploymentExecution):
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
+
+    async def schedule(
+        self,
+        *,
+        project_id: UUID,
+        environment_id: UUID,
+        build_id: UUID,
+        target: InfrastructureTarget,
+    ) -> PreviewDeploymentScheduled | None:
+        async with self._sessions() as session, session.begin():
+            environment_row = await session.scalar(
+                select(EnvironmentInstanceRow)
+                .where(
+                    EnvironmentInstanceRow.project_id == project_id,
+                    EnvironmentInstanceRow.id == environment_id,
+                )
+                .with_for_update()
+            )
+            if environment_row is None:
+                return None
+            environment = await reconstruct_environment_instance(session, environment_row)
+            if (
+                environment.build_id != build_id
+                or environment.source_repository_id is None
+                or environment.deployment_specification is None
+            ):
+                return None
+            build_row = await session.scalar(
+                select(BuildRow).where(
+                    BuildRow.project_id == project_id,
+                    BuildRow.repository_id == environment.source_repository_id,
+                    BuildRow.id == build_id,
+                )
+            )
+            if build_row is None:
+                return None
+            build = build_from_row(build_row)
+            if (
+                build.project_id != environment.project_id
+                or build.repository_id != environment.source_repository_id
+                or build.source_revision != environment.source_revision
+            ):
+                now = await database_now(session, clock="wall")
+                try:
+                    failed = environment.fail(
+                        generation=environment.generation,
+                        failure_code="preview_build_mismatch",
+                        now=now,
+                    )
+                except TransitionViolation:
+                    return None
+                apply_environment_instance_state(failed, environment_row)
+                return None
+            if build.status is not BuildStatus.SUCCEEDED:
+                return None
+
+            deployment_id = uuid5(
+                NAMESPACE_URL,
+                f"developers-hub:preview-deployment:{environment.id}:{build.id}",
+            )
+            existing_row = await session.scalar(
+                select(DeploymentRow).where(
+                    DeploymentRow.project_id == project_id,
+                    DeploymentRow.id == deployment_id,
+                )
+            )
+            if existing_row is not None:
+                existing = deployment_from_row(existing_row)
+                if (
+                    existing.environment_id != environment.id
+                    or existing.build_id != build.id
+                    or existing.specification != environment.deployment_specification
+                ):
+                    return None
+                return PreviewDeploymentScheduled(
+                    deployment_id=existing.id,
+                    environment_id=environment.id,
+                    status=existing.status,
+                    generation=existing.generation,
+                )
+            if not environment.preview_deployment_is_ready:
+                return None
+            if environment.deployment_specification.target_id != target.id:
+                raise WorkerFailure(
+                    "deployment_target_unavailable",
+                    "The accepted preview deployment target is not configured",
+                    kind="unavailable",
+                )
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:target_key))"),
+                {"target_key": f"devhub-deployment-capacity:{target.id}"},
+            )
+            active_count, active_cpu, active_memory = (
+                await session.execute(
+                    select(
+                        func.count(),
+                        func.coalesce(
+                            func.sum(
+                                cast(
+                                    DeploymentRow.specification["resources"]["cpu_millis"].astext,
+                                    BigInteger,
+                                )
+                            ),
+                            0,
+                        ),
+                        func.coalesce(
+                            func.sum(
+                                cast(
+                                    DeploymentRow.specification["resources"]["memory_bytes"].astext,
+                                    BigInteger,
+                                )
+                            ),
+                            0,
+                        ),
+                    ).where(
+                        DeploymentRow.target_id == target.id,
+                        DeploymentRow.status.not_in(
+                            (DeploymentStatus.CANCELLED.value, DeploymentStatus.DELETED.value)
+                        ),
+                    )
+                )
+            ).one()
+            DeploymentCapacity(
+                int(active_count), int(active_cpu), int(active_memory), target.capacity
+            ).require_available(environment.deployment_specification.resources)
+            now = await database_now(session, clock="wall")
+            if now >= environment.expires_at:
+                return None
+            deployment = Deployment.request(
+                deployment_id=deployment_id,
+                environment_id=environment.id,
+                environment_project_id=environment.project_id,
+                build=build,
+                target=target,
+                specification=environment.deployment_specification,
+                now=now,
+            )
+            updated_environment = environment.include_deployment(
+                EnvironmentDependency(deployment.id, environment.project_id, environment.id),
+                now=now,
+            )
+            session.add(deployment_row_from_state(deployment))
+            apply_environment_instance_state(updated_environment, environment_row)
+            session.add(
+                EnvironmentInstanceDeploymentRow(
+                    project_id=environment.project_id,
+                    environment_id=environment.id,
+                    deployment_id=deployment.id,
+                    ready=False,
+                    cleanup_pending=False,
+                )
+            )
+            message = DeploymentExecutionRequested(
+                deployment.id, deployment.generation, deployment.execution_strategy
+            )
+            await enqueue_outbox_message(
+                session,
+                message.topic,
+                message.payload(),
+                message_id=message.message_id,
+                available_at=now,
+            )
+            return PreviewDeploymentScheduled(
+                deployment_id=deployment.id,
+                environment_id=environment.id,
+                status=deployment.status,
+                generation=deployment.generation,
+            )
+
+    async def recoverable(
+        self, *, now: datetime, limit: int
+    ) -> tuple[PreviewDeploymentRequested, ...]:
+        messages: list[PreviewDeploymentRequested] = []
+        after: UUID | None = None
+        async with self._sessions() as session:
+            while True:
+                statement = select(EnvironmentInstanceRow).where(
+                    EnvironmentInstanceRow.pull_request_number.is_not(None),
+                    EnvironmentInstanceRow.status.in_(
+                        ("requested", "building", "preparing", "ready", "failed")
+                    ),
+                )
+                if after is not None:
+                    statement = statement.where(EnvironmentInstanceRow.id > after)
+                rows = tuple(
+                    await session.scalars(
+                        statement.order_by(EnvironmentInstanceRow.id).limit(max(1, min(limit, 500)))
+                    )
+                )
+                if not rows:
+                    break
+                after = rows[-1].id
+                for row in rows:
+                    instance = await reconstruct_environment_instance(session, row)
+                    if (
+                        instance.preview_deployment_is_ready
+                        and instance.build_id is not None
+                        and instance.expires_at > now
+                    ):
+                        messages.append(
+                            PreviewDeploymentRequested(
+                                instance.project_id, instance.id, instance.build_id
+                            )
+                        )
+        return tuple(messages)
 
     async def claim_candidate(
         self, *, deployment_id: UUID, generation: int

@@ -3,19 +3,19 @@
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from hub.application.interfaces.infrastructure import (
-    ServerCredentialCipher,
-    ServerCredentialCipherError,
-    VpsVerificationError,
-    VpsVerificationProvider,
-)
 from hub.domain.errors import DomainError
 from hub.domain.execution.claim import claim_is_expired
 from hub.domain.infrastructure.server_verification import (
     ServerVerificationStatus,
 )
 from shared.contracts.hub.infrastructure import ServerVerificationRequested
-from worker.jobs.servers.contracts import ServerVerificationExecution
+from worker.jobs.servers.contracts import (
+    ServerCredentialCipher,
+    ServerCredentialCipherError,
+    ServerVerificationExecution,
+    VpsVerificationError,
+    VpsVerificationProvider,
+)
 
 _CLAIM_DURATION = timedelta(seconds=60)
 _TERMINAL = frozenset(

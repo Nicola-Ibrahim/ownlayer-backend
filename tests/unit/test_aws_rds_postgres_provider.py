@@ -5,9 +5,9 @@ from uuid import uuid4
 import pytest
 from botocore.exceptions import ClientError
 
-from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.resources.specification import DatabaseSpecification
-from worker.jobs.resources.contracts import DatabaseProvisioningJob
+from shared.contracts.credentials import DatabaseCredentials
+from worker.jobs.resources.contracts import DatabaseProvisioningJob, ProviderFailure
 from worker.providers.aws import rds_postgres as aws_rds_postgres
 from worker.providers.aws.rds_postgres import AwsRdsPostgresProvider
 

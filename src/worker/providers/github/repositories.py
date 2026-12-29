@@ -7,14 +7,14 @@ from typing import Literal, cast
 from urllib.parse import quote
 from uuid import UUID
 
-from hub.application.shared.errors import HubApplicationError
+from shared.contracts.source_archive import SourceArchiveContent
+from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.client import GitHubClient
 from worker.providers.github.contracts import (
     MAX_SOURCE_IMPORT_CONTENT_BYTES,
     GitHubPullRequest,
     GitHubRepository,
-    SourceArchiveContent,
 )
 
 _MAX_GITHUB_LIST_PAGES = 100
@@ -27,16 +27,16 @@ class GitHubRepositories:
 
     async def _repository_creation_path(self, credential: GitHubInstallation, account: str) -> str:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", account):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "connector_account_invalid", "GitHub account is invalid", kind="invalid"
             )
         installation = await self._installation_account_details(credential.installation_id)
         if installation[2]:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "installation_suspended", "GitHub App installation is suspended", kind="unavailable"
             )
         if installation[0].casefold() != account.casefold():
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "connector_account_mismatch",
                 "GitHub installation does not match the connected account",
                 kind="conflict",
@@ -68,7 +68,7 @@ class GitHubRepositories:
                 "GET",
                 f"/repos/{repository}/collaborators/{quote(username, safe='')}/permission",
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             if error.kind in {"not_found", "forbidden"}:
                 return False
             raise
@@ -89,7 +89,7 @@ class GitHubRepositories:
             or not isinstance(installation_id, int)
             or not 1 <= installation_id <= 9_223_372_036_854_775_807
         ):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "connector_credential_invalid", "GitHub installation is invalid", kind="invalid"
             )
         response = await self.client.application_request(
@@ -155,7 +155,7 @@ class GitHubRepositories:
         self, credential: GitHubInstallation, repository: str, number: int
     ) -> GitHubPullRequest:
         if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "pull_request_invalid", "Pull request number is invalid", kind="invalid"
             )
         data = await self.client.request(credential, "GET", f"/repos/{repository}/pulls/{number}")
@@ -173,7 +173,7 @@ class GitHubRepositories:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", account) or not re.fullmatch(
             r"[A-Za-z0-9_.-]{1,100}", name
         ):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "repository_name_invalid", "ConnectedRepository name is invalid", kind="invalid"
             )
         expected_slug = f"{account}/{name}".casefold()
@@ -182,7 +182,7 @@ class GitHubRepositories:
 
         def verify_existing(repository: GitHubRepository) -> GitHubRepository:
             if not repository.private or not (repository.description or "").endswith(marker):
-                raise HubApplicationError(
+                raise WorkerFailure(
                     "repository_name_conflict",
                     "A repository already uses this name and is not this creation request",
                     kind="conflict",
@@ -209,7 +209,7 @@ class GitHubRepositories:
                 json={"name": name, "private": True, "description": marked_description},
                 expected={201},
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             if error.code not in {"provider_unavailable", "provider_request_invalid"}:
                 raise
             existing = next(
@@ -224,7 +224,7 @@ class GitHubRepositories:
                 raise
             try:
                 return verify_existing(existing)
-            except HubApplicationError as conflict:
+            except WorkerFailure as conflict:
                 raise conflict from error
         if not isinstance(data, dict):
             raise self.client.invalid_response()
@@ -274,14 +274,14 @@ class GitHubRepositories:
             or not files
             or len(files) > 2_000
         ):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "source_import_invalid", "Source import request is invalid", kind="invalid"
             )
         expected_slug = f"{account}/{name}".casefold()
         marker = f"[developers-hub-import:{import_id}:{archive_sha256}]"
         marker_path = ".developers-hub/source-import.json"
         if any(file.path == marker_path for file in files):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "source_import_path_reserved",
                 "The source archive contains a reserved import metadata path",
                 kind="invalid",
@@ -290,7 +290,7 @@ class GitHubRepositories:
         if content_bytes > MAX_SOURCE_IMPORT_CONTENT_BYTES:
             raise self.client.archive_too_large()
         if len({file.path for file in files}) != len(files):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "source_import_invalid", "Source import file paths are duplicated", kind="invalid"
             )
 
@@ -319,7 +319,7 @@ class GitHubRepositories:
                     },
                     expected={201},
                 )
-            except HubApplicationError as error:
+            except WorkerFailure as error:
                 if error.code not in {"provider_unavailable", "provider_request_invalid"}:
                     raise
                 existing = next(
@@ -339,20 +339,20 @@ class GitHubRepositories:
             else:
                 created_repository = self._created_repository(created)
                 if created_repository.slug.casefold() != expected_slug:
-                    raise HubApplicationError(
+                    raise WorkerFailure(
                         "provider_repository_mismatch",
                         "GitHub created a repository outside the connected account",
                         kind="conflict",
                     )
                 existing = created_repository
         if existing is None or not existing.private:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "repository_name_conflict",
                 "A private repository with this name is unavailable for source import",
                 kind="conflict",
             )
         if existing.slug.casefold() != expected_slug:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_repository_mismatch",
                 "GitHub repository does not match the connected account",
                 kind="conflict",
@@ -363,13 +363,13 @@ class GitHubRepositories:
         ):
             return existing
         if marker not in (existing.description or ""):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "repository_name_conflict",
                 "A repository with this name already exists and is not this import",
                 kind="conflict",
             )
         if await self._branch_exists(credential, expected_slug, existing.default_branch):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "repository_name_conflict",
                 "The target repository has commits unrelated to this source import",
                 kind="conflict",
@@ -446,7 +446,7 @@ class GitHubRepositories:
                 json={"ref": f"refs/heads/{existing.default_branch}", "sha": commit_sha},
                 expected={201},
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             if error.code not in {"provider_unavailable", "provider_request_invalid"}:
                 raise
             if not await self._import_marker_matches(
@@ -460,7 +460,7 @@ class GitHubRepositories:
                 f"/repos/{expected_slug}",
                 json={"description": description or ""},
             )
-        except HubApplicationError:
+        except WorkerFailure:
             # The imported commit is complete and recoverable through its marker file.
             # A restricted token may not be allowed to clean up repository metadata.
             pass
@@ -503,7 +503,7 @@ class GitHubRepositories:
             await self.client.request(
                 credential, "GET", f"/repos/{repository}/branches/{encoded_branch}"
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             if error.code == "provider_resource_not_found":
                 return False
             raise
@@ -525,7 +525,7 @@ class GitHubRepositories:
                 f"/repos/{repository}/contents/{marker_path}",
                 params={"ref": info.default_branch},
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             if error.code == "provider_resource_not_found":
                 return False
             raise

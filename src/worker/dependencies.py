@@ -2,29 +2,10 @@
 
 from collections.abc import AsyncIterator, Iterator
 
-from dishka import AsyncContainer, Provider, Scope, alias, provide
+from dishka import Provider, Scope, alias, provide
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from backend_settings import BackendSettings
-from hub.application.interfaces.infrastructure import (
-    CustomerVpsRepository,
-    ServerConfigurationRepository,
-    ServerCredentialCipher,
-    VpsVerificationProvider,
-)
-from hub.application.interfaces.onboarding import ProjectOnboardingRepository
-from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.application.interfaces.projects import ProjectRepository
-from hub.application.interfaces.provisioning import ResourceCredentialCipher
-from hub.application.interfaces.services import ServiceRepository
-from hub.application.interfaces.source_control import (
-    ConnectedRepositoryStore,
-    PrivateRepositoryCreationRepository,
-    SourceArchiveInspector,
-    SourceControlConnectionRepository,
-    SourceImportRepository,
-)
-from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.domain.delivery.build import BuildRetryPolicy
 from hub.domain.delivery.deployment import DeploymentRetryPolicy
 from hub.domain.resources.capacity import Capacity
@@ -34,30 +15,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
-from hub.infra.persistence.environments.repository import SQLAlchemyEnvironmentInstanceRepository
-from hub.infra.persistence.infrastructure.servers import (
-    SQLAlchemyCustomerVpsRepository,
-    SQLAlchemyServerConfigurationRepository,
-)
-from hub.infra.persistence.onboarding.repository import SQLAlchemyProjectOnboardingRepository
-from hub.infra.persistence.projects.repository import SQLAlchemyProjectRepository
-from hub.infra.persistence.services.repository import SQLAlchemyServiceRepository
-from hub.infra.persistence.source_control.connections import (
-    SQLAlchemySourceControlConnectionRepository,
-)
-from hub.infra.persistence.source_control.imports import (
-    SQLAlchemyPrivateRepositoryCreationRepository,
-    SQLAlchemySourceImportRepository,
-)
-from hub.infra.persistence.source_control.preparation import (
-    SQLAlchemySourcePreparationRepository,
-)
-from hub.infra.persistence.source_control.repositories import (
-    SQLAlchemyConnectedRepositoryStore,
-)
-from hub.infra.source_control.archive import ZipSourceArchiveInspector
+from shared.contracts.source_archive import SourceArchiveInspector
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
     BuildExecutionQueue,
@@ -73,6 +31,7 @@ from worker.jobs.deployments.contracts import (
     DeploymentEffectGuard,
     DeploymentExecutionQueue,
     DeploymentRuntimeEnvironmentReader,
+    PreviewDeploymentExecution,
 )
 from worker.jobs.deployments.customer_workflow import (
     CustomerWorkflowDeploymentJob,
@@ -90,17 +49,18 @@ from worker.jobs.deployments.preview import (
 )
 from worker.jobs.deployments.recovery import RecoverDeploymentExecutionsJob
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
-from worker.jobs.hosting.contracts import HostingConfigurationRenderer
+from worker.jobs.hosting.contracts import HostingConfigurationRenderer, HostingDeliveryExecution
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.hosting.publish_configuration import PublishHostingConfigurationJob
 from worker.jobs.hosting.recovery import RecoverHostingMutationsJob
-from worker.jobs.outbox_contracts import OutboxRecovery
+from worker.jobs.outbox_contracts import OutboxRecovery, WorkerOutbox
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
 from worker.jobs.resources.contracts import (
     ComputeProvider,
     DatabaseCredentialGenerator,
     DatabaseProvider,
     ProvisioningQueue,
+    ResourceCredentialCipher,
 )
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.provision import (
@@ -111,11 +71,19 @@ from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 from worker.jobs.servers.configure import (
     ConfigureServerJob,
 )
-from worker.jobs.servers.contracts import ServerConfigurator
+from worker.jobs.servers.contracts import (
+    ServerConfigurator,
+    ServerCredentialCipher,
+    VpsVerificationProvider,
+)
 from worker.jobs.servers.verify import (
     VerifyServerJob,
 )
-from worker.jobs.source_control.contracts import SourcePreparationExecutionQueue
+from worker.jobs.source_control.contracts import (
+    ExternalSourceOperationExecution,
+    GitHubExecutionContextReader,
+    SourcePreparationExecutionQueue,
+)
 from worker.jobs.source_control.prepare_source import PrepareSourceJob
 from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
 from worker.jobs.source_control.recover_external_operations import (
@@ -133,6 +101,8 @@ from worker.persistence.effect_guards import (
     PostgresResourceEffectGuard,
 )
 from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
+from worker.persistence.github_access import SQLAlchemyGitHubExecutionReader
+from worker.persistence.hosting import SQLAlchemyHostingDeliveryExecution
 from worker.persistence.infrastructure import (
     SQLAlchemyServerConfigurationExecution,
     SQLAlchemyServerVerificationExecution,
@@ -146,6 +116,7 @@ from worker.persistence.provisioning import (
 from worker.persistence.runtime_environment import (
     SQLAlchemyDeploymentRuntimeEnvironmentReader,
 )
+from worker.persistence.source_operations import SQLAlchemyExternalSourceOperationExecution
 from worker.persistence.source_preparation import (
     SQLAlchemySourcePreparationExecutionQueue,
 )
@@ -164,6 +135,7 @@ from worker.providers.docker.registry_auth import (
 )
 from worker.providers.github.actions_build import GitHubActionsBuildProvider
 from worker.providers.github.actions_deployment import GitHubActionsDeploymentProvider
+from worker.providers.github.archive import ZipSourceArchiveInspector
 from worker.providers.github.build_source import GitHubBuildSourceProvider
 from worker.providers.github.builds import GitHubBuilds
 from worker.providers.github.client import GitHubClient
@@ -182,6 +154,7 @@ from worker.providers.github.repositories import GitHubRepositories
 from worker.providers.github.source import GitHubSource
 from worker.providers.hosting.configuration_renderer import FastApiVpsHostingConfigurationRenderer
 from worker.providers.security import (
+    FernetResourceCredentialCipher,
     FernetServerCredentialCipher,
     SecureDatabaseCredentialGenerator,
 )
@@ -248,6 +221,16 @@ class ApplicationWorkerProvider(Provider):
         scope=Scope.APP,
     )
 
+    @provide(scope=Scope.APP, provides=ResourceCredentialCipher | None)
+    def resource_credential_cipher(
+        self, settings: BackendSettings
+    ) -> ResourceCredentialCipher | None:
+        if settings.resource_key is None:
+            return None
+        return FernetResourceCredentialCipher(
+            settings.resource_key.get_secret_value(), settings.resource_key_id
+        )
+
     @provide(scope=Scope.APP)
     def provisioning_queue(
         self,
@@ -296,10 +279,20 @@ class ApplicationWorkerProvider(Provider):
         provides=DeploymentExecutionQueue,
         scope=Scope.APP,
     )
+    preview_deployment_execution = alias(
+        DeploymentExecutionQueue,
+        provides=PreviewDeploymentExecution,
+    )
 
     source_preparation_execution_queue = provide(
         SQLAlchemySourcePreparationExecutionQueue,
         provides=SourcePreparationExecutionQueue,
+        scope=Scope.APP,
+    )
+
+    external_source_operation_execution = provide(
+        SQLAlchemyExternalSourceOperationExecution,
+        provides=ExternalSourceOperationExecution,
         scope=Scope.APP,
     )
 
@@ -681,8 +674,14 @@ class WorkerExecutionProvider(Provider):
     """Compose application use cases and short worker transaction boundaries."""
 
     @provide(scope=Scope.ACTION)
-    def transactional_outbox(self, session: AsyncSession) -> TransactionalOutbox:
+    def transactional_outbox(self, session: AsyncSession) -> WorkerOutbox:
         return WorkerTransactionalOutbox(session)
+
+    @provide(scope=Scope.APP, provides=GitHubExecutionContextReader)
+    def github_execution_context_reader(
+        self, sessions: async_sessionmaker[AsyncSession]
+    ) -> GitHubExecutionContextReader:
+        return SQLAlchemyGitHubExecutionReader(sessions)
 
     @provide(scope=Scope.APP, provides=ServerCredentialCipher | None)
     def server_credential_cipher(self, settings: BackendSettings) -> ServerCredentialCipher | None:
@@ -697,110 +696,76 @@ class WorkerExecutionProvider(Provider):
             settings.customer_server_credential_key_id,
         )
 
-    project_repository = provide(
-        SQLAlchemyProjectRepository, provides=ProjectRepository, scope=Scope.ACTION
-    )
-    onboarding_repository = provide(
-        SQLAlchemyProjectOnboardingRepository,
-        provides=ProjectOnboardingRepository,
-        scope=Scope.ACTION,
-    )
-    service_repository = provide(
-        SQLAlchemyServiceRepository, provides=ServiceRepository, scope=Scope.ACTION
-    )
-    connected_repository_store = provide(
-        SQLAlchemyConnectedRepositoryStore,
-        provides=ConnectedRepositoryStore,
-        scope=Scope.ACTION,
-    )
-    source_control_connection_repository = provide(
-        SQLAlchemySourceControlConnectionRepository,
-        provides=SourceControlConnectionRepository,
-        scope=Scope.ACTION,
-    )
-    source_preparation_repository = provide(
-        SQLAlchemySourcePreparationRepository,
-        provides=SourcePreparationRepository,
-        scope=Scope.ACTION,
-    )
-    customer_vps_repository = provide(
-        SQLAlchemyCustomerVpsRepository, provides=CustomerVpsRepository, scope=Scope.ACTION
-    )
-    server_configuration_repository = provide(
-        SQLAlchemyServerConfigurationRepository,
-        provides=ServerConfigurationRepository,
-        scope=Scope.ACTION,
-    )
-    private_repository_creation_repository = provide(
-        SQLAlchemyPrivateRepositoryCreationRepository,
-        provides=PrivateRepositoryCreationRepository,
-        scope=Scope.ACTION,
-    )
-    source_import_repository = provide(
-        SQLAlchemySourceImportRepository, provides=SourceImportRepository, scope=Scope.ACTION
-    )
     hosting_configuration_renderer = provide(
         FastApiVpsHostingConfigurationRenderer,
         provides=HostingConfigurationRenderer,
+        scope=Scope.APP,
+    )
+    hosting_delivery_execution = provide(
+        SQLAlchemyHostingDeliveryExecution,
+        provides=HostingDeliveryExecution,
         scope=Scope.APP,
     )
 
     @provide(scope=Scope.REQUEST)
     def private_repository_creation_worker(
         self,
-        container: AsyncContainer,
+        execution: ExternalSourceOperationExecution,
         github: GitHubRepositoryPublisher,
         authorization: GitHubWriteAuthorization,
+        recovery: OutboxRecovery,
     ) -> CreatePrivateRepositoryJob:
-        return CreatePrivateRepositoryJob(container, github, authorization)
+        return CreatePrivateRepositoryJob(execution, github, authorization, recovery)
 
     @provide(scope=Scope.REQUEST)
     def hosting_configuration_publication_worker(
         self,
-        container: AsyncContainer,
+        execution: HostingDeliveryExecution,
         github: GitHubConfigurationPublisher,
         renderer: HostingConfigurationRenderer,
+        recovery: OutboxRecovery,
     ) -> PublishHostingConfigurationJob:
-        return PublishHostingConfigurationJob(container, github, renderer)
+        return PublishHostingConfigurationJob(execution, github, renderer, recovery)
 
     @provide(scope=Scope.REQUEST)
     def hosting_delivery_configuration_worker(
         self,
-        container: AsyncContainer,
+        execution: HostingDeliveryExecution,
         github: GitHubDeploymentProvider,
         server_cipher: ServerCredentialCipher | None,
+        recovery: OutboxRecovery,
     ) -> ConfigureHostingDeliveryJob:
-        return ConfigureHostingDeliveryJob(container, github, server_cipher)
+        return ConfigureHostingDeliveryJob(execution, github, server_cipher, recovery)
 
     @provide(scope=Scope.REQUEST)
     def hosting_delivery_disconnection_worker(
         self,
-        container: AsyncContainer,
+        execution: HostingDeliveryExecution,
         github: GitHubDeploymentProvider,
+        recovery: OutboxRecovery,
     ) -> DisconnectHostingDeliveryJob:
-        return DisconnectHostingDeliveryJob(container, github)
+        return DisconnectHostingDeliveryJob(execution, github, recovery)
 
     @provide(scope=Scope.REQUEST)
-    def recover_hosting_mutations(
-        self, sessions: async_sessionmaker[AsyncSession]
-    ) -> RecoverHostingMutationsJob:
-        return RecoverHostingMutationsJob(sessions)
+    def recover_hosting_mutations(self, recovery: OutboxRecovery) -> RecoverHostingMutationsJob:
+        return RecoverHostingMutationsJob(recovery)
 
     @provide(scope=Scope.REQUEST)
     def source_import_worker(
         self,
-        container: AsyncContainer,
+        execution: ExternalSourceOperationExecution,
         github: GitHubRepositoryPublisher,
         authorization: GitHubWriteAuthorization,
         inspector: SourceArchiveInspector,
+        recovery: OutboxRecovery,
     ) -> PublishSourceImportJob:
-        return PublishSourceImportJob(container, github, authorization, inspector)
+        return PublishSourceImportJob(execution, github, authorization, inspector, recovery)
 
     @provide(scope=Scope.REQUEST)
     def recover_external_source_operations(
-        self, sessions: async_sessionmaker[AsyncSession]
+        self, recovery: OutboxRecovery
     ) -> RecoverExternalSourceOperationsJob:
-        return RecoverExternalSourceOperationsJob(sessions)
+        return RecoverExternalSourceOperationsJob(recovery)
 
     preview_cleanup_execution = provide(
         SQLAlchemyPreviewCleanupExecution,
@@ -818,30 +783,20 @@ class WorkerExecutionProvider(Provider):
     )
 
     @provide(scope=Scope.REQUEST)
-    async def preview_deployment_handler(
+    def preview_deployment_handler(
         self,
-        sessions: async_sessionmaker[AsyncSession],
+        execution: PreviewDeploymentExecution,
         target: InfrastructureTarget,
-    ) -> AsyncIterator[DeployPreviewJob]:
-        async with sessions() as session, session.begin():
-            yield DeployPreviewJob(
-                builds=SQLAlchemyBuildRepository(session),
-                deployments=SQLAlchemyDeploymentRepository(session),
-                environments=SQLAlchemyEnvironmentInstanceRepository(session),
-                outbox=WorkerTransactionalOutbox(session),
-                target=target,
-            )
+    ) -> DeployPreviewJob:
+        return DeployPreviewJob(execution=execution, target=target)
 
     @provide(scope=Scope.REQUEST)
-    async def recover_preview_deployments_handler(
+    def recover_preview_deployments_handler(
         self,
-        sessions: async_sessionmaker[AsyncSession],
+        execution: PreviewDeploymentExecution,
         recovery: OutboxRecovery,
-    ) -> AsyncIterator[RecoverPreviewDeploymentsJob]:
-        async with sessions() as session, session.begin():
-            yield RecoverPreviewDeploymentsJob(
-                SQLAlchemyEnvironmentInstanceRepository(session), recovery
-            )
+    ) -> RecoverPreviewDeploymentsJob:
+        return RecoverPreviewDeploymentsJob(execution, recovery)
 
 
 class InfrastructureWorkerProvider(Provider):

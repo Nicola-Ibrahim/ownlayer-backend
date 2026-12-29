@@ -153,7 +153,15 @@ class SQLAlchemySourcePreparationExecutionQueue(SourcePreparationExecutionQueue)
                             SourcePreparationRow.status == SourcePreparationStatus.RUNNING.value,
                             SourcePreparationRow.claim_expires_at <= now,
                         ),
-                        SourcePreparationRow.deadline_at <= now,
+                        and_(
+                            SourcePreparationRow.status.in_(
+                                (
+                                    SourcePreparationStatus.PENDING.value,
+                                    SourcePreparationStatus.RUNNING.value,
+                                )
+                            ),
+                            SourcePreparationRow.deadline_at <= now,
+                        ),
                     )
                 )
                 .order_by(SourcePreparationRow.next_attempt_at, SourcePreparationRow.id)

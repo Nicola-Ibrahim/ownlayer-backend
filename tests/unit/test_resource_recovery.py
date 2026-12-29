@@ -15,7 +15,7 @@ def test_resource_recovery_rearms_deterministic_message_for_current_attempt() ->
     class Outbox:
         messages = ()
 
-        async def rearm(self, messages, *, now, cooldown):
+        async def rearm(self, messages, *, cooldown):
             self.messages = messages
             assert cooldown == timedelta(seconds=30)
             return len(messages)

@@ -8,6 +8,7 @@ from sqlalchemy.dialects import postgresql
 
 from shared.contracts.hub.environments import PreviewDeploymentRequested
 from worker.persistence import provisioning as worker_queue
+from worker.persistence import source_preparation as source_preparation_queue
 
 
 class _Transaction:
@@ -84,6 +85,27 @@ def test_provider_orphans_are_upserted_in_one_scoped_statement(monkeypatch):
     assert "ON CONFLICT (resource_id) DO UPDATE" in compiled
     assert str(orphan_id) in compiled
     assert str(known_id) not in compiled
+
+
+def test_source_preparation_recovery_only_rearms_active_deadline_expirations(monkeypatch):
+    session = _Session(())
+    session.execute = AsyncMock(return_value=[])
+    queue = source_preparation_queue.SQLAlchemySourcePreparationExecutionQueue(
+        sessions=lambda: session
+    )
+    now = datetime.now(UTC)
+    monkeypatch.setattr(source_preparation_queue, "database_now", AsyncMock(return_value=now))
+
+    asyncio.run(queue.recoverable())
+
+    statement = session.execute.await_args.args[0]
+    compiled = str(
+        statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+    )
+    assert (
+        "source_preparations.status IN ('pending', 'running') AND "
+        "source_preparations.deadline_at <= "
+    ) in compiled
 
 
 def test_stale_environment_candidate_is_rejected_before_any_persistence_mutation(monkeypatch):

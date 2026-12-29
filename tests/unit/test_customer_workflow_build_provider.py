@@ -1,7 +1,6 @@
 """Customer GitHub Actions build dispatch and authoritative outcome observation."""
 
 import asyncio
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -18,9 +17,10 @@ from hub.domain.delivery.specification import (
     ApplicationResources,
     DeploymentSpecification,
 )
-from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
-from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.jobs.source_control.contracts import (
+    GitHubInstallation,
+    GitHubRepositoryExecutionContext,
+)
 from worker.providers.github.actions_build import GitHubActionsBuildProvider
 
 NOW = datetime(2026, 12, 12, tzinfo=UTC)
@@ -54,56 +54,6 @@ def customer_build() -> Build:
         service_configuration_revision=1,
         service_configuration=specification,
     )
-
-
-class SourceControlStateFake:
-    def __init__(self, _session) -> None:
-        self.connector_id = uuid4()
-        self.repository: ConnectedRepository | None = None
-        self.project_id = None
-
-    async def get_repository_state(self, *, project_id, repository_id):
-        self.project_id = project_id
-        self.repository = ConnectedRepository(
-            id=repository_id,
-            project_id=project_id,
-            connection_id=self.connector_id,
-            provider=SourceControlProvider.GITHUB,
-            provider_repository_id="123456",
-            slug=RepositorySlug("example/api"),
-            web_url="https://github.com/example/api",
-            default_branch="main",
-        )
-        return self.repository
-
-    async def get_repository_provider_context(self, *, project_id, repository_id):
-        from hub.application.interfaces.source_control import RepositoryProviderContext
-
-        return RepositoryProviderContext(
-            repository_slug="example/api",
-            repository_connected=True,
-            connector_connected=True,
-            installation_id=456,
-        )
-
-    async def get_source_control_connection(self, *, project_id, connector_id):
-        assert project_id == self.project_id
-        return SourceControlConnection(
-            connector_id,
-            project_id,
-            SourceControlProvider.GITHUB,
-            "example",
-            uuid4(),
-            installation_id=456,
-            account_id=789,
-            github_user_id=987654,
-            github_user_login="octocat",
-        )
-
-    async def get_installation(self, *, project_id, connector_id):
-        assert project_id == self.project_id
-        assert connector_id == self.connector_id
-        return GitHubInstallation(installation_id=456)
 
 
 class GitHubFake:
@@ -142,33 +92,15 @@ class GitHubFake:
 
 
 def make_provider(monkeypatch, github: GitHubFake):
-    repository = SourceControlStateFake(None)
+    class Access:
+        calls = []
 
-    def repository_factory(_session):
-        return repository
+        async def repository(self, *, project_id, repository_id):
+            self.calls.append((project_id, repository_id))
+            return GitHubRepositoryExecutionContext("example/api", "main", 456)
 
-    monkeypatch.setattr(
-        "worker.providers.github.actions_build.SQLAlchemySourceControlQueries",
-        repository_factory,
-    )
-    monkeypatch.setattr(
-        "worker.providers.github.actions_build.SQLAlchemyConnectedRepositoryStore",
-        repository_factory,
-    )
-
-    @asynccontextmanager
-    async def session_context():
-        class Session:
-            def begin(self):
-                return session_context()
-
-        yield Session()
-
-    class Sessions:
-        def __call__(self):
-            return session_context()
-
-    return GitHubActionsBuildProvider(Sessions(), github, github), repository
+    access = Access()
+    return GitHubActionsBuildProvider(access, github, github), access
 
 
 def test_dispatch_targets_generated_workflow_and_pins_accepted_inputs(monkeypatch):
@@ -178,7 +110,7 @@ def test_dispatch_targets_generated_workflow_and_pins_accepted_inputs(monkeypatc
 
     asyncio.run(provider.dispatch(build))
 
-    assert repository.repository is not None
+    assert repository.calls == [(build.project_id, build.repository_id)]
     assert len(github.dispatched) == 1
     credential, slug, workflow_id, branch, inputs = github.dispatched[0]
     assert credential == GitHubInstallation(installation_id=456)

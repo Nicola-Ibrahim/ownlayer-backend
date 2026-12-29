@@ -1,6 +1,6 @@
 """Repair durable resource wake-ups after lost messages or expired claims."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from shared.contracts.hub.resources import ResourceOperationRequested
 from worker.jobs.outbox_contracts import OutboxRecovery
@@ -20,4 +20,4 @@ class RecoverResourceOperationsJob:
             ResourceOperationRequested(operation_id, attempt)
             for operation_id, attempt in recoverable
         )
-        return await self._outbox.rearm(messages, now=datetime.now(UTC), cooldown=cooldown)
+        return await self._outbox.rearm(messages, cooldown=cooldown)

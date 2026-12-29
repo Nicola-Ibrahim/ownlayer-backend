@@ -107,6 +107,25 @@ def context_name(module):
 
 
 def violation(module, target):
+    if target in {
+        "shared.contracts.credentials",
+        "shared.contracts.credentials.DatabaseCredentials",
+        "shared.contracts.credentials.ResourceCredentialCipher",
+        "shared.contracts.outbox",
+        "shared.contracts.outbox.TransactionalOutbox",
+        "shared.contracts.source_archive",
+        "shared.contracts.source_archive.SourceArchiveContent",
+        "shared.contracts.source_archive.SourceArchiveFile",
+        "shared.contracts.source_archive.SourceArchiveInspection",
+        "shared.contracts.source_archive.SourceArchiveInspector",
+        "shared.contracts.source_archive.SourceArchiveWarning",
+        "shared.contracts.ssh",
+        "shared.contracts.ssh.ServerCredentialCipher",
+        "shared.contracts.ssh.ServerCredentialCipherError",
+        "shared.contracts.ssh.SshDeploymentKeyGenerator",
+        "shared.contracts.ssh.SshDeploymentKeyPair",
+    }:
+        return False
     if target in PROJECT_MEMBERSHIP_IMPORTS.get(module, ()):
         return False
     if module in HUB_IDENTITY_PRINCIPAL_IMPORTS and target in {
@@ -176,6 +195,7 @@ def violation(module, target):
             "backend",
             "containers",
             "entrypoints",
+            "worker",
         }:
             return True
         if layer_parts in (["domain"], ["application"]) or module == "identity.contracts":
@@ -197,6 +217,7 @@ def violation(module, target):
                 "backend",
                 "containers",
                 "entrypoints",
+                "worker",
             }:
                 return True
             if other == "shared":
@@ -209,7 +230,9 @@ def violation(module, target):
             return False
         return False
     if root == "shared":
-        if module.startswith("shared.contracts.hub") and target.startswith("hub.domain."):
+        if module.startswith(
+            ("shared.contracts.hub", "shared.contracts.ssh")
+        ) and target.startswith("hub.domain."):
             return False  # Contracts may reference authoritative Hub domain enums.
         if module.startswith("shared.infra.persistence.hub") and target.startswith("hub.domain."):
             return False  # Shared persistence mappings reconstruct authoritative domain state.
@@ -338,6 +361,80 @@ def test_source_import_contracts():
             module = ".".join(parts[:-1] if package else parts)
             sources[module] = (path.read_text(), package)
     assert boundary_failures(sources) == []
+
+
+def test_worker_has_no_hub_or_identity_infrastructure_dependencies():
+    forbidden = ("hub.application", "hub.infra", "hub.integrations", "hub.module", "identity.infra")
+    sources = {}
+    for root in ROOTS:
+        for path in (SRC / root).rglob("*.py"):
+            parts = path.relative_to(SRC).with_suffix("").parts
+            package = parts[-1] == "__init__"
+            module = ".".join(parts[:-1] if package else parts)
+            sources[module] = (path.read_text(), package)
+    graph = {
+        module: set(imports(source, module, package))
+        for module, (source, package) in sources.items()
+    }
+
+    def source_module(target: str) -> str | None:
+        candidate = target
+        while candidate:
+            if candidate in sources:
+                return candidate
+            candidate = candidate.rpartition(".")[0]
+        return None
+
+    worker_modules = tuple(
+        module for module in sources if module == "worker" or module.startswith("worker.")
+    )
+    for origin in worker_modules:
+        visited: set[str] = set()
+        pending = list(graph[origin])
+        while pending:
+            target = pending.pop()
+            if target in visited:
+                continue
+            visited.add(target)
+            assert not any(
+                target == prefix or target.startswith(prefix + ".") for prefix in forbidden
+            ), f"{origin} transitively imports a forbidden implementation: {target}"
+            module = source_module(target)
+            if module is not None:
+                pending.extend(graph[module])
+
+
+def test_worker_task_loader_has_no_forbidden_runtime_dependencies():
+    script = """
+import importlib.abc,os,sys
+sys.path.insert(0,sys.argv[1])
+os.environ.update({
+    'TASKIQ_REDIS_URL': 'redis://127.0.0.1:6379/0',
+    'TASKIQ_QUEUE_NAME': 'boundary-test:tasks',
+    'TASKIQ_CONSUMER_GROUP': 'boundary-test-workers',
+    'TASKIQ_MAX_CONNECTIONS': '2',
+    'TASKIQ_STREAM_MAX_LENGTH': '1000',
+    'TASKIQ_IDLE_TIMEOUT_MS': '1000',
+    'TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS': '5',
+})
+forbidden=('hub.application','hub.infra','hub.integrations','hub.module','identity.infra')
+class DenyForbidden(importlib.abc.MetaPathFinder):
+    def find_spec(self,fullname,path=None,target=None):
+        if any(fullname==name or fullname.startswith(name+'.') for name in forbidden):
+            raise AssertionError('Forbidden worker runtime dependency: '+fullname)
+sys.meta_path.insert(0,DenyForbidden())
+from worker.tasks import load_task_modules
+modules=load_task_modules()
+assert len(modules)==7
+import worker.composition,worker.dependencies
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(SRC)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_api_routes_are_capability_oriented():
@@ -470,6 +567,7 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
         ("identity.application.flow", "from ..infra import tokens", True),
         ("identity.application.flow", "from ..domain import credentials", False),
         ("identity.application.flow", "from shared.mediator import Command", False),
+        ("hub.application.flow", "from worker.jobs import WorkerJob", True),
         ("identity.application.flow", "from pydantic import BaseModel", False),
         ("identity.domain.model", "from pydantic import BaseModel", True),
         ("hub.application.flow", "from identity import contracts", True),

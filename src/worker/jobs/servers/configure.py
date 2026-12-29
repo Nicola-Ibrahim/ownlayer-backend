@@ -3,10 +3,6 @@
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from hub.application.interfaces.infrastructure import (
-    ServerCredentialCipher,
-    ServerCredentialCipherError,
-)
 from hub.domain.errors import DomainError
 from hub.domain.execution.claim import claim_is_expired
 from hub.domain.infrastructure.server import CustomerServerStatus
@@ -18,6 +14,8 @@ from worker.jobs.servers.contracts import (
     ServerConfigurationError,
     ServerConfigurationExecution,
     ServerConfigurator,
+    ServerCredentialCipher,
+    ServerCredentialCipherError,
 )
 
 _CLAIM_DURATION = timedelta(minutes=35)

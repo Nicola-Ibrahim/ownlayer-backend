@@ -1,6 +1,6 @@
 """Repair durable deployment and customer-workflow wake-ups."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
 from shared.contracts.hub.delivery import DeploymentExecutionRequested
@@ -14,7 +14,6 @@ class RecoverDeploymentExecutionsJob:
         self._outbox = outbox
 
     async def execute(self, *, cooldown: timedelta) -> int:
-        now = datetime.now(UTC)
         recoverable = await self._queue.recoverable_deployments()
         external = await self._queue.recoverable_external_deployments()
         messages = tuple(
@@ -28,4 +27,4 @@ class RecoverDeploymentExecutionsJob:
             )
             for deployment_id, generation in external
         )
-        return await self._outbox.rearm(messages, now=now, cooldown=cooldown)
+        return await self._outbox.rearm(messages, cooldown=cooldown)

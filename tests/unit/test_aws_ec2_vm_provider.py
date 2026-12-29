@@ -4,12 +4,12 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.resources.specification import (
     DatabaseSpecification,
     VirtualMachineSpecification,
 )
-from worker.jobs.resources.contracts import ComputeProvisioningJob
+from shared.contracts.credentials import DatabaseCredentials
+from worker.jobs.resources.contracts import ComputeProvisioningJob, ProviderFailure
 from worker.providers.aws.ec2_vm import AwsEc2VirtualMachineProvider
 
 GIB = 1024**3

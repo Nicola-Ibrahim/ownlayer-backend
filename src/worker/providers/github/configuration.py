@@ -5,10 +5,11 @@ import re
 from base64 import b64decode, b64encode
 from urllib.parse import quote
 
-from hub.application.shared.errors import HubApplicationError
+from shared.contracts.source_archive import SourceArchiveContent
+from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.client import GitHubClient
-from worker.providers.github.contracts import GitHubPullRequest, SourceArchiveContent
+from worker.providers.github.contracts import GitHubPullRequest
 
 _REPOSITORY_PATH = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
 
@@ -41,7 +42,7 @@ class GitHubConfiguration:
             or not files
             or len({item.path for item in files}) != len(files)
         ):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "configuration_pull_request_invalid",
                 "Generated repository configuration is invalid",
                 kind="invalid",
@@ -56,7 +57,7 @@ class GitHubConfiguration:
                 or not isinstance(item.content, bytes)
                 or not item.content
             ):
-                raise HubApplicationError(
+                raise WorkerFailure(
                     "configuration_pull_request_invalid",
                     "Generated repository configuration is invalid",
                     kind="invalid",
@@ -121,14 +122,14 @@ class GitHubConfiguration:
                 credential, repository, existing_blob_sha
             )
             if existing_content != item.content:
-                raise HubApplicationError(
+                raise WorkerFailure(
                     "configuration_file_conflict",
                     "Generated configuration conflicts with an existing customer file; "
                     "the file was left unchanged",
                     kind="conflict",
                 )
         if not publication_files:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "configuration_already_present",
                 "All generated configuration files already exist with the reviewed content",
                 kind="conflict",
@@ -142,7 +143,7 @@ class GitHubConfiguration:
                     f"/repos/{repository}/git/ref/heads/{quote(branch, safe='/')}",
                 )
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             if error.code != "provider_resource_not_found":
                 raise
             branch_ref = {}
@@ -154,13 +155,13 @@ class GitHubConfiguration:
             if not await self._configuration_branch_matches(
                 credential, repository, base_sha, branch_sha, publication, set(existing_blobs)
             ):
-                raise HubApplicationError(
+                raise WorkerFailure(
                     "configuration_branch_conflict",
                     "The generated configuration branch already exists with different content",
                     kind="conflict",
                 )
             if existing_pr is not None and existing_pr.head_commit_sha != branch_sha:
-                raise HubApplicationError(
+                raise WorkerFailure(
                     "configuration_branch_conflict",
                     "The open configuration pull request no longer matches its branch",
                     kind="conflict",
@@ -228,7 +229,7 @@ class GitHubConfiguration:
                 json={"title": title, "body": body, "head": branch, "base": default_branch},
                 expected={201},
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             if error.code not in {"provider_unavailable", "provider_request_invalid"}:
                 raise
             recovered = await self._configuration_pull_request(
@@ -290,7 +291,7 @@ class GitHubConfiguration:
         if not matches:
             return None
         if matches[0].state != "open":
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "configuration_pull_request_closed",
                 "The existing configuration pull request is closed",
                 kind="conflict",

@@ -1,6 +1,6 @@
 """Repair durable build and customer-workflow wake-ups."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from hub.domain.delivery.build import BuildExecutionStrategy
 from shared.contracts.hub.delivery import (
@@ -17,7 +17,6 @@ class RecoverBuildExecutionsJob:
         self._outbox = outbox
 
     async def execute(self, *, cooldown: timedelta) -> int:
-        now = datetime.now(UTC)
         recoverable = await self._queue.recoverable_builds()
         external = await self._queue.recoverable_external_builds()
         cancellations = await self._queue.recoverable_external_cancellations()
@@ -37,4 +36,4 @@ class RecoverBuildExecutionsJob:
                 for build_id, generation in cancellations
             )
         )
-        return await self._outbox.rearm(messages, now=now, cooldown=cooldown)
+        return await self._outbox.rearm(messages, cooldown=cooldown)

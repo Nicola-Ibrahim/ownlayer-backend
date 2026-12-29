@@ -21,12 +21,13 @@ from botocore.exceptions import (  # type: ignore[import-untyped]
 )
 from psycopg import sql
 
-from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.resources.specification import DatabaseSpecification
 from worker.jobs.resources.contracts import (
+    DatabaseCredentials,
     DatabaseProvider,
     DatabaseProvisioningJob,
     DeletionObservation,
+    ProviderFailure,
     ResourceProviderEndpoint,
 )
 

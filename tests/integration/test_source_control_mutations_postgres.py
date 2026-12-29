@@ -30,6 +30,7 @@ from hub.application.source_control.source.publish_source_import import (
     PublishSourceImportHandler,
 )
 from hub.domain.source_control.repository_creation import RepositoryCreationStatus
+from hub.domain.source_control.source_preparation import SourcePreparation
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.source_control.connections import (
@@ -52,6 +53,7 @@ from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.infra.persistence.hub.projects.models import ProjectRow
 from shared.infra.persistence.hub.source_control.models import (
     GitHubConnectionAttemptRow,
+    RepositoryRow,
     SourceControlConnectionRow,
 )
 from shared.infra.persistence.hub.source_control.operation_models import (
@@ -59,7 +61,13 @@ from shared.infra.persistence.hub.source_control.operation_models import (
     SourceImportArchiveRow,
     SourceImportRow,
 )
+from shared.infra.persistence.hub.source_control.preparation_mapping import (
+    source_preparation_values,
+)
+from shared.infra.persistence.hub.source_control.preparation_models import SourcePreparationRow
 from shared.outbox.model import OutboxMessage
+from worker.persistence.source_operations import SQLAlchemyExternalSourceOperationExecution
+from worker.persistence.source_preparation import SQLAlchemySourcePreparationExecutionQueue
 
 pytestmark = pytest.mark.postgres
 
@@ -358,5 +366,201 @@ def test_source_import_acceptance_commits_archive_and_outbox(postgres_engine):
 
     try:
         asyncio.run(accept_and_read())
+    finally:
+        asyncio.run(database.dispose())
+
+
+def test_worker_completes_private_repository_creation_atomically(postgres_engine):
+    user_id, project_id, connector_id = _seed_source_context(postgres_engine)
+    database = async_engine_for(postgres_engine)
+
+    async def execute_and_read():
+        async with AsyncSession(database) as session:
+            handler = CreatePrivateRepositoryHandler(
+                SQLAlchemySourceControlConnectionRepository(session),
+                SQLAlchemyPrivateRepositoryCreationRepository(session),
+                SQLAlchemyTransactionalOutbox(session),
+                AuthenticatedPrincipal(user_id, uuid4()),
+            )
+            accepted = await SQLAlchemyUnitOfWork(session).run(
+                lambda: handler.execute(
+                    CreatePrivateRepositoryCommand(
+                        project_id=project_id,
+                        connector_id=connector_id,
+                        name="worker-created-repository",
+                        description=None,
+                    )
+                )
+            )
+            operation = await SQLAlchemyPrivateRepositoryCreationRepository(session).get(
+                accepted.creation_id
+            )
+            connection = await SQLAlchemySourceControlConnectionRepository(
+                session
+            ).get_source_control_connection(project_id=project_id, connector_id=connector_id)
+            assert operation is not None and connection is not None
+
+        candidate = connection.connect_repository(
+            repository_id=uuid4(),
+            provider_repository_id="123456789",
+            slug="customer/worker-created-repository",
+            web_url="https://github.com/customer/worker-created-repository",
+            default_branch="main",
+        )
+        completed = operation.succeed(
+            provider_repository_id=candidate.provider_repository_id,
+            slug=candidate.slug.value,
+            web_url=candidate.web_url,
+            default_branch=candidate.default_branch,
+        )
+        execution = SQLAlchemyExternalSourceOperationExecution(
+            async_sessionmaker(database, expire_on_commit=False)
+        )
+        assert await execution.complete_creation(
+            expected=operation, completed=completed, candidate=candidate
+        )
+
+        async with AsyncSession(database) as session:
+            persisted = await session.get(PrivateRepositoryCreationRow, operation.id)
+            repository = await session.get(RepositoryRow, candidate.id)
+            assert persisted is not None
+            assert persisted.status == "succeeded"
+            assert persisted.provider_repository_id == candidate.provider_repository_id
+            assert repository is not None and repository.connected
+            assert repository.connector_id == connector_id
+
+    try:
+        asyncio.run(execute_and_read())
+    finally:
+        asyncio.run(database.dispose())
+
+
+def test_worker_completes_source_import_and_removes_archive_atomically(postgres_engine):
+    user_id, project_id, connector_id = _seed_source_context(postgres_engine)
+    archive = b"worker source import archive"
+    digest = sha256(archive).hexdigest()
+    database = async_engine_for(postgres_engine)
+
+    class Inspector:
+        def inspect(self, value):
+            assert value == archive
+            return SourceArchiveInspection(
+                sha256=digest,
+                expanded_size_bytes=len(archive),
+                files=(SourceArchiveFile("main.py", len(archive), digest, ()),),
+            )
+
+        def read_files(self, value, paths):
+            assert value == archive
+            assert paths == frozenset({"main.py"})
+            return (SourceArchiveContent("main.py", b"application = True"),)
+
+    async def execute_and_read():
+        async with AsyncSession(database) as session:
+            handler = PublishSourceImportHandler(
+                SQLAlchemySourceControlConnectionRepository(session),
+                SQLAlchemySourceImportRepository(session),
+                SQLAlchemyTransactionalOutbox(session),
+                Inspector(),
+                AuthenticatedPrincipal(user_id, uuid4()),
+            )
+            accepted = await SQLAlchemyUnitOfWork(session).run(
+                lambda: handler.execute(
+                    PublishSourceImportCommand(
+                        project_id=project_id,
+                        connector_id=connector_id,
+                        archive_sha256=digest,
+                        repository_name="worker-imported-repository",
+                        archive=SecretBytes(archive),
+                    )
+                )
+            )
+
+        execution = SQLAlchemyExternalSourceOperationExecution(
+            async_sessionmaker(database, expire_on_commit=False)
+        )
+        context = await execution.load_import(accepted.import_id)
+        assert context is not None and context.connection is not None
+        candidate = context.connection.connect_repository(
+            repository_id=uuid4(),
+            provider_repository_id="987654321",
+            slug="customer/worker-imported-repository",
+            web_url="https://github.com/customer/worker-imported-repository",
+            default_branch="main",
+        )
+        completed = context.operation.succeed(
+            repository_id=candidate.id,
+            provider_repository_id=candidate.provider_repository_id,
+            slug=candidate.slug.value,
+            web_url=candidate.web_url,
+            default_branch=candidate.default_branch,
+        )
+        assert await execution.complete_import(
+            expected=context.operation, completed=completed, candidate=candidate
+        )
+
+        async with AsyncSession(database) as session:
+            persisted = await session.get(SourceImportRow, accepted.import_id)
+            repository = await session.get(RepositoryRow, candidate.id)
+            archived = await session.get(SourceImportArchiveRow, accepted.import_id)
+            assert persisted is not None
+            assert persisted.status == "succeeded"
+            assert persisted.completed_at is not None
+            assert persisted.repository_id == candidate.id
+            assert repository is not None and repository.connected
+            assert archived is None
+
+    try:
+        asyncio.run(execute_and_read())
+    finally:
+        asyncio.run(database.dispose())
+
+
+def test_worker_source_preparation_recovery_excludes_terminal_expired_rows(postgres_engine):
+    user_id, project_id, connector_id = _seed_source_context(postgres_engine)
+    repository_ids = uuid4(), uuid4()
+    now = datetime.now(UTC)
+    pending = SourcePreparation.request(
+        preparation_id=uuid4(),
+        project_id=project_id,
+        repository_id=repository_ids[0],
+        requested_ref="main",
+        now=now - timedelta(hours=1),
+    )
+    terminal = SourcePreparation.request(
+        preparation_id=uuid4(),
+        project_id=project_id,
+        repository_id=repository_ids[1],
+        requested_ref="main",
+        now=now - timedelta(hours=1),
+    ).expire(now=now)
+    database = async_engine_for(postgres_engine)
+    with Session(postgres_engine) as session, session.begin():
+        session.add_all(
+            RepositoryRow(
+                id=repository_id,
+                project_id=project_id,
+                connector_id=connector_id,
+                provider="github",
+                provider_repository_id=str(repository_id.int),
+                slug=f"customer/{repository_id.hex[:12]}",
+                web_url=f"https://github.com/customer/{repository_id.hex[:12]}",
+                default_branch="main",
+            )
+            for repository_id in repository_ids
+        )
+        session.add_all(
+            SourcePreparationRow(**source_preparation_values(preparation))
+            for preparation in (pending, terminal)
+        )
+
+    async def recover():
+        queue = SQLAlchemySourcePreparationExecutionQueue(
+            async_sessionmaker(database, expire_on_commit=False)
+        )
+        return await queue.recoverable()
+
+    try:
+        assert asyncio.run(recover()) == ((pending.id, pending.generation),)
     finally:
         asyncio.run(database.dispose())

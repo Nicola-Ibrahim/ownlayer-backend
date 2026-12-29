@@ -1,7 +1,6 @@
 """GitHub provider correlation for customer-owned deployments."""
 
 import asyncio
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
@@ -21,16 +20,16 @@ from hub.domain.delivery.specification import (
     ApplicationResources,
     DeploymentSpecification,
 )
-from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.projects.environment import (
     Environment,
     EnvironmentDomain,
     EnvironmentLifetime,
     EnvironmentName,
 )
-from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
-from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.jobs.source_control.contracts import (
+    GitHubDeploymentExecutionContext,
+    GitHubInstallation,
+)
 from worker.providers.github.actions_deployment import GitHubActionsDeploymentProvider
 
 NOW = datetime(2026, 12, 14, tzinfo=UTC)
@@ -98,54 +97,6 @@ def customer_deployment() -> tuple[Deployment, Environment]:
     return deployment, environment
 
 
-class SourceControlStateFake:
-    def __init__(self) -> None:
-        self.project_id = None
-        self.connector_id = uuid4()
-
-    async def get_repository_state(self, *, project_id, repository_id):
-        self.project_id = project_id
-        return ConnectedRepository(
-            id=repository_id,
-            project_id=project_id,
-            connection_id=self.connector_id,
-            provider=SourceControlProvider.GITHUB,
-            provider_repository_id="123456",
-            slug=RepositorySlug("example/api"),
-            web_url="https://github.com/example/api",
-            default_branch="main",
-        )
-
-    async def get_repository_provider_context(self, *, project_id, repository_id):
-        from hub.application.interfaces.source_control import RepositoryProviderContext
-
-        return RepositoryProviderContext(
-            repository_slug="example/api",
-            repository_connected=True,
-            connector_connected=True,
-            installation_id=456,
-        )
-
-    async def get_source_control_connection(self, *, project_id, connector_id):
-        assert project_id == self.project_id
-        return SourceControlConnection(
-            connector_id,
-            project_id,
-            SourceControlProvider.GITHUB,
-            "example",
-            uuid4(),
-            installation_id=456,
-            account_id=789,
-            github_user_id=987654,
-            github_user_login="octocat",
-        )
-
-    async def get_installation(self, *, project_id, connector_id):
-        assert project_id == self.project_id
-        assert connector_id == self.connector_id
-        return GitHubInstallation(installation_id=456)
-
-
 class GitHubFake:
     def __init__(self) -> None:
         self.dispatched = []
@@ -175,48 +126,18 @@ class GitHubFake:
 
 
 def make_provider(monkeypatch, github: GitHubFake, project) -> GitHubActionsDeploymentProvider:
-    integrations = SourceControlStateFake()
-    monkeypatch.setattr(
-        "worker.providers.github.actions_deployment.SQLAlchemySourceControlQueries",
-        lambda _session: integrations,
-    )
-    monkeypatch.setattr(
-        "worker.providers.github.actions_deployment.SQLAlchemyConnectedRepositoryStore",
-        lambda _session: integrations,
-    )
-    monkeypatch.setattr(
-        "worker.providers.github.actions_deployment.SQLAlchemyProjectRepository",
-        lambda _session: SimpleNamespace(get=lambda _project_id: _get(project)),
-    )
-    monkeypatch.setattr(
-        "worker.providers.github.actions_deployment.SQLAlchemyProjectOnboardingRepository",
-        lambda _session: SimpleNamespace(
-            get=lambda **_: _get(
-                SimpleNamespace(
-                    stage=ProjectOnboardingStage.DELIVERY_CONFIGURED,
-                    configuration_head_commit_sha=CONFIGURATION_SHA,
-                )
+    class Access:
+        async def deployment(self, *, project_id, repository_id, environment_id):
+            environment = project.environments[0]
+            return GitHubDeploymentExecutionContext(
+                slug="example/api",
+                default_branch="main",
+                installation_id=456,
+                environment=environment,
+                configuration_commit_sha=CONFIGURATION_SHA,
             )
-        ),
-    )
 
-    @asynccontextmanager
-    async def session_context():
-        class Session:
-            def begin(self):
-                return session_context()
-
-        yield Session()
-
-    class Sessions:
-        def __call__(self):
-            return session_context()
-
-    return GitHubActionsDeploymentProvider(Sessions(), github, github)
-
-
-async def _get(project):
-    return project
+    return GitHubActionsDeploymentProvider(Access(), github, github)
 
 
 def project_for(environment: Environment):

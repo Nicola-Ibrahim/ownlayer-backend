@@ -48,7 +48,9 @@ from shared.contracts.hub.hosting import (
     HostingDeliveryConfigurationRequested,
     HostingDeliveryDisconnectionRequested,
 )
+from worker.jobs.hosting.contracts import HostingDeliveryContext, HostingDeliveryExecution
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
+from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.contracts import GitHubInstallation as WorkerGitHubInstallation
 from worker.providers.github.contracts import GitHubDeploymentProvider
 
@@ -375,25 +377,18 @@ def test_delivery_disconnection_worker_removes_managed_secrets_then_records_succ
         github_user_id=987654,
         github_user_login="octocat",
     )
-    container = _WorkerContainer(
-        {
-            ProjectOnboardingRepository: fixture.onboardings,
-            ProjectRepository: AsyncMock(**{"get.return_value": fixture.project}),
-            ServiceRepository: AsyncMock(**{"get.return_value": fixture.service}),
-            ConnectedRepositoryStore: AsyncMock(
-                **{"get_repository_state.return_value": fixture.repository}
-            ),
-            SourceControlConnectionRepository: connections,
-            TransactionalOutbox: fixture.outbox,
-        }
+    execution = AsyncMock(spec=HostingDeliveryExecution)
+    execution.load_disconnection.return_value = HostingDeliveryContext(
+        fixture.repository, connections.get_source_control_connection.return_value
     )
-    worker = DisconnectHostingDeliveryJob(container, github)
+    execution.complete_disconnection.return_value = True
+    recovery = AsyncMock(spec=OutboxRecovery)
+    worker = DisconnectHostingDeliveryJob(execution, github, recovery)
 
     assert asyncio.run(worker.execute(fixture.project_id, disconnecting.revision))
 
-    assert (
-        fixture.onboardings.save.await_args.args[0].stage
-        is ProjectOnboardingStage.CONFIGURATION_ACCEPTED
+    execution.complete_disconnection.assert_awaited_once_with(
+        project_id=fixture.project_id, revision=disconnecting.revision
     )
     assert github.delete_deployment_environment_secret.await_count == 12
     assert {

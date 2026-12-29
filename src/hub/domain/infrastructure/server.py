@@ -2,7 +2,7 @@
 
 import ipaddress
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
@@ -14,6 +14,20 @@ _SSH_USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
 _FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
 _DISTRIBUTION = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\Z")
 DEPLOYMENT_SSH_USERNAME = "developers-hub-deploy"
+MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
+
+
+@dataclass(frozen=True, slots=True)
+class SshPrivateKey:
+    value: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.value, str)
+            or not self.value.startswith("-----BEGIN ")
+            or len(self.value) > MAX_SSH_PRIVATE_KEY_LENGTH
+        ):
+            raise DomainError("SSH private key is invalid.")
 
 
 def _aware(value: datetime, field_name: str) -> None:

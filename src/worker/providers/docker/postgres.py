@@ -21,12 +21,12 @@ from docker.models.volumes import Volume  # type: ignore[import-untyped]
 from docker.tls import TLSConfig  # type: ignore[import-untyped]
 from psycopg import sql
 
-from hub.application.interfaces.provisioning import ProviderFailure
 from hub.domain.resources.specification import DatabaseSpecification
 from worker.jobs.resources.contracts import (
     DatabaseProvider,
     DatabaseProvisioningJob,
     DeletionObservation,
+    ProviderFailure,
     ResourceProviderEndpoint,
 )
 from worker.providers.docker.tls_files import write_tls_file

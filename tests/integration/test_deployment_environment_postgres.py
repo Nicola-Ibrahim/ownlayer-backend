@@ -6,16 +6,12 @@ from uuid import uuid4
 
 import pytest
 from conftest import add_test_organization
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
 from hub.application.delivery.builds.get_build import GetBuildQuery
 from hub.application.delivery.deployments.delete_deployment import DeleteDeploymentCommand
-from hub.application.environments.delete_instance import (
-    DeleteEnvironmentInstanceCommand,
-    DeleteEnvironmentInstanceHandler,
-)
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.build import Build
 from hub.domain.delivery.deployment import ApplicationEndpoint, Deployment
@@ -46,8 +42,6 @@ from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepos
 from hub.infra.persistence.environments.repository import (
     SQLAlchemyEnvironmentInstanceRepository,
 )
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
 from hub.infra.persistence.source_control.repositories import (
     SQLAlchemyConnectedRepositoryStore,
 )
@@ -64,11 +58,12 @@ from shared.infra.persistence.hub.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
+from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
 
 pytestmark = pytest.mark.postgres
 
 
-def test_environment_cleanup_cancels_running_build_in_the_action_session(postgres_engine):
+def test_worker_environment_cleanup_cancels_running_build_atomically(postgres_engine):
     user_id, project_id, definition_id, connector_id, repository_id = (uuid4() for _ in range(5))
     with Session(postgres_engine) as session, session.begin():
         session.add(UserRow(id=user_id, username=f"cleanup-owner-{user_id}"))
@@ -162,19 +157,14 @@ def test_environment_cleanup_cancels_running_build_in_the_action_session(postgre
             environments = SQLAlchemyEnvironmentInstanceRepository(session)
             await builds.add(build)
             await environments.add(environment)
-            handler = DeleteEnvironmentInstanceHandler(
-                environments=environments,
-                builds=builds,
-                resources=SQLAlchemyResourceRepository(session),
-                deployments=SQLAlchemyDeploymentRepository(session),
-                outbox=SQLAlchemyTransactionalOutbox(session),
-            )
-            await handler.execute(
-                DeleteEnvironmentInstanceCommand(
-                    project_id=project_id,
-                    instance_id=environment.id,
-                )
-            )
+        sessions = async_sessionmaker(database, expire_on_commit=False)
+        await SQLAlchemyPreviewCleanupExecution(sessions).request_cleanup(
+            project_id=project_id,
+            environment_id=environment.id,
+        )
+        async with AsyncSession(database) as session:
+            builds = SQLAlchemyBuildRepository(session)
+            environments = SQLAlchemyEnvironmentInstanceRepository(session)
             cancelled = await builds.get(
                 project_id=project_id,
                 repository_id=repository_id,

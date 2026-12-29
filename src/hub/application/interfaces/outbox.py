@@ -1,18 +1,5 @@
-"""Transactional delivery port for Hub application messages."""
+"""Application transaction contract for durable outbound messages."""
 
-from abc import ABC, abstractmethod
-from datetime import datetime, timedelta
+from shared.contracts.outbox import TransactionalOutbox
 
-from shared.contracts.hub import HubMessage
-
-
-class TransactionalOutbox(ABC):
-    """Write a message inside the current application action transaction."""
-
-    @abstractmethod
-    async def schedule(
-        self, message: HubMessage, *, available_at: datetime | None = None
-    ) -> None: ...
-
-    @abstractmethod
-    async def rearm(self, message: HubMessage, *, now: datetime, cooldown: timedelta) -> bool: ...
+__all__ = ["TransactionalOutbox"]

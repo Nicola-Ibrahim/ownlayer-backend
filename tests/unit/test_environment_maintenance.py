@@ -12,7 +12,6 @@ from worker.jobs.deployments.maintenance import (
     PreviewCleanupCandidate,
     SweepClosedPullRequestPreviewsJob,
 )
-from worker.persistence import environments as cleanup_persistence
 from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
 
 
@@ -98,30 +97,21 @@ def test_expiry_cleanup_commits_prior_environments_when_a_later_cleanup_fails() 
     asyncio.run(run())
 
 
-def test_cleanup_execution_uses_one_transaction_per_environment_and_rolls_back_outbox_together(
-    monkeypatch,
-) -> None:
-    first_environment = uuid4()
-    failing_environment = uuid4()
-    committed: list[tuple[object, object]] = []
-    sessions = []
-
+def test_cleanup_execution_uses_atomic_session_transaction_on_database_failure() -> None:
     class Transaction:
         def __init__(self, session):
             self.session = session
 
         async def __aenter__(self):
-            self.session.pending = []
+            self.session.started = True
             return self
 
         async def __aexit__(self, error_type, error, traceback):
-            if error_type is None:
-                committed.extend(self.session.pending)
-            self.session.pending.clear()
+            self.session.rolled_back = error_type is not None
 
     class Session:
-        def __init__(self):
-            self.pending = []
+        started = False
+        rolled_back = False
 
         async def __aenter__(self):
             return self
@@ -132,53 +122,29 @@ def test_cleanup_execution_uses_one_transaction_per_environment_and_rolls_back_o
         def begin(self):
             return Transaction(self)
 
+        async def scalar(self, _statement):
+            raise RuntimeError("database failure")
+
     class Sessions:
+        def __init__(self):
+            self.session = Session()
+
         def __call__(self):
-            session = Session()
-            sessions.append(session)
-            return session
-
-    class Repository:
-        def __init__(self, session):
-            self.session = session
-
-    class DeletionHandler:
-        def __init__(self, *, environments, builds, resources, deployments, outbox):
-            self.session = environments.session
-            assert all(
-                repository.session is self.session
-                for repository in (builds, resources, deployments, outbox)
-            )
-
-        async def execute(self, command):
-            self.session.pending.append(("domain", command.instance_id))
-            self.session.pending.append(("outbox", command.instance_id))
-            if command.instance_id == failing_environment:
-                raise RuntimeError("write failed")
-
-    monkeypatch.setattr(cleanup_persistence, "SQLAlchemyEnvironmentInstanceRepository", Repository)
-    monkeypatch.setattr(cleanup_persistence, "SQLAlchemyBuildRepository", Repository)
-    monkeypatch.setattr(cleanup_persistence, "SQLAlchemyResourceRepository", Repository)
-    monkeypatch.setattr(cleanup_persistence, "SQLAlchemyDeploymentRepository", Repository)
-    monkeypatch.setattr(cleanup_persistence, "WorkerTransactionalOutbox", Repository)
-    monkeypatch.setattr(cleanup_persistence, "DeleteEnvironmentInstanceHandler", DeletionHandler)
+            return self.session
 
     async def run() -> None:
-        execution = SQLAlchemyPreviewCleanupExecution(Sessions())
-        await execution.request_cleanup(project_id=uuid4(), environment_id=first_environment)
+        sessions = Sessions()
+        execution = SQLAlchemyPreviewCleanupExecution(sessions)
         try:
-            await execution.request_cleanup(project_id=uuid4(), environment_id=failing_environment)
+            await execution.request_cleanup(project_id=uuid4(), environment_id=uuid4())
         except RuntimeError as error:
-            assert str(error) == "write failed"
+            assert str(error) == "database failure"
         else:
-            raise AssertionError("Expected the failing cleanup transaction to roll back")
+            raise AssertionError("Expected database failure")
+        assert sessions.session.started
+        assert sessions.session.rolled_back
 
     asyncio.run(run())
-    assert len(sessions) == 2
-    assert committed == [
-        ("domain", first_environment),
-        ("outbox", first_environment),
-    ]
 
 
 def test_sweep_checks_provider_before_requesting_cleanup() -> None:

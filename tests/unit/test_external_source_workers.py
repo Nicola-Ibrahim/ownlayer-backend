@@ -4,20 +4,12 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import (
-    ConnectedRepositoryStore,
     GitHubRepository,
-    PrivateRepositoryCreationRepository,
     SourceArchiveContent,
     SourceArchiveFile,
     SourceArchiveInspection,
-    SourceControlConnectionRepository,
-    SourceImportRepository,
 )
-from hub.application.shared.errors import HubApplicationError
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
@@ -27,6 +19,8 @@ from hub.domain.source_control.source_import import SourceImport, SourceImportSt
 from migrations.metadata import registered_metadata
 from shared.application.interfaces.unit_of_work import UnitOfWork
 from shared.contracts.hub.source_control import PrivateRepositoryCreationRequested
+from worker.errors import WorkerFailure
+from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
 from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
 from worker.providers.github.contracts import GitHubRepositoryPublisher, GitHubWriteAuthorization
@@ -121,55 +115,47 @@ def _creation() -> PrivateRepositoryCreation:
 
 
 def _creation_worker(creation, provider, authorization, *, save_results=(True,)):
-    current = creation
-    creations = AsyncMock(spec=PrivateRepositoryCreationRepository)
-
-    async def get(creation_id):
-        return current if creation_id == creation.id else None
-
     save_iter = iter(save_results)
 
-    async def save(updated, *, expected):
-        nonlocal current
-        saved = next(save_iter)
-        if saved:
-            current = updated
-        return saved
+    class Execution:
+        current = creation
 
-    creations.get.side_effect = get
-    creations.save.side_effect = save
-    connections = AsyncMock(spec=SourceControlConnectionRepository)
-    connections.get_source_control_connection.return_value = _connection(creation)
-    repositories = AsyncMock(spec=ConnectedRepositoryStore)
-    outbox = AsyncMock(spec=TransactionalOutbox)
-    container = _ActionContainer(
-        {
-            PrivateRepositoryCreationRepository: creations,
-            SourceControlConnectionRepository: connections,
-            ConnectedRepositoryStore: repositories,
-            TransactionalOutbox: outbox,
-        }
-    )
-    worker = CreatePrivateRepositoryJob(container, provider, authorization)
-    return worker, creations, outbox, lambda: current
+        async def load_creation(self, creation_id):
+            if creation_id != self.current.id:
+                return None
+            from worker.jobs.source_control.contracts import PrivateRepositoryCreationContext
+
+            return PrivateRepositoryCreationContext(self.current, _connection(self.current))
+
+        async def complete_creation(self, *, expected, completed, candidate):
+            del candidate
+            if self.current != expected:
+                return False
+            saved = next(save_iter)
+            if saved:
+                self.current = completed
+            return saved
+
+        async def fail_creation(self, *, expected, failed):
+            if self.current != expected:
+                return False
+            self.current = failed
+            return True
+
+    execution = Execution()
+    outbox = AsyncMock(spec=OutboxRecovery)
+    worker = CreatePrivateRepositoryJob(execution, provider, authorization, outbox)
+    return worker, execution, outbox, lambda: execution.current
 
 
-def test_private_repository_worker_persists_provider_result_and_ignores_duplicate_delivery(
-    monkeypatch,
-):
+def test_private_repository_worker_persists_provider_result_and_ignores_duplicate_delivery():
     creation = _creation()
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.create_private_repository.return_value = _repository()
     authorization = AsyncMock(spec=GitHubWriteAuthorization)
     authorization.has_repository_write_access.return_value = True
 
-    async def associate(_connections, _repositories, candidate, **_kwargs):
-        return candidate
-
-    monkeypatch.setattr(
-        "worker.jobs.repositories.create_private_repository.associate_repository", associate
-    )
-    worker, creations, _outbox, current = _creation_worker(creation, provider, authorization)
+    worker, execution, _outbox, current = _creation_worker(creation, provider, authorization)
 
     assert asyncio.run(worker.execute(creation.id))
     assert current().status is RepositoryCreationStatus.SUCCEEDED
@@ -184,36 +170,24 @@ def test_private_repository_worker_persists_provider_result_and_ignores_duplicat
 
     assert not asyncio.run(worker.execute(creation.id))
     assert provider.create_private_repository.await_count == 1
-    assert creations.save.await_count == 1
+    assert execution.current.status is RepositoryCreationStatus.SUCCEEDED
 
 
-def test_private_repository_worker_rearms_provider_timeout_without_failing_operation(
-    monkeypatch,
-):
+def test_private_repository_worker_rearms_provider_timeout_without_failing_operation():
     creation = _creation()
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
-    provider.create_private_repository.side_effect = HubApplicationError(
+    provider.create_private_repository.side_effect = WorkerFailure(
         "provider_unavailable", "GitHub timed out", kind="upstream_failure"
     )
     authorization = AsyncMock(spec=GitHubWriteAuthorization)
-    worker, creations, outbox, current = _creation_worker(creation, provider, authorization)
-
-    class _Session:
-        pass
-
-    container = worker._container
-    container.providers[AsyncSession] = _Session()
-    monkeypatch.setattr(
-        "worker.jobs.source_control.common.database_now",
-        AsyncMock(return_value=NOW),
-    )
+    worker, execution, outbox, current = _creation_worker(creation, provider, authorization)
 
     assert not asyncio.run(worker.execute(creation.id))
     assert current().status is RepositoryCreationStatus.PENDING
     outbox.rearm.assert_awaited_once()
-    assert outbox.rearm.await_args.args[0] == PrivateRepositoryCreationRequested(creation.id)
-    assert outbox.rearm.await_args.kwargs == {"now": NOW, "cooldown": timedelta(seconds=30)}
-    creations.save.assert_not_awaited()
+    assert outbox.rearm.await_args.args[0] == (PrivateRepositoryCreationRequested(creation.id),)
+    assert outbox.rearm.await_args.kwargs == {"cooldown": timedelta(seconds=30)}
+    assert execution.current.status is RepositoryCreationStatus.PENDING
 
 
 def test_interrupted_private_repository_worker_leaves_operation_pending_for_recovery():
@@ -221,7 +195,7 @@ def test_interrupted_private_repository_worker_leaves_operation_pending_for_reco
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.create_private_repository.side_effect = asyncio.CancelledError
     authorization = AsyncMock(spec=GitHubWriteAuthorization)
-    worker, creations, _outbox, current = _creation_worker(creation, provider, authorization)
+    worker, execution, _outbox, current = _creation_worker(creation, provider, authorization)
 
     try:
         asyncio.run(worker.execute(creation.id))
@@ -231,25 +205,17 @@ def test_interrupted_private_repository_worker_leaves_operation_pending_for_reco
         raise AssertionError("Worker cancellation must propagate to TaskIQ")
 
     assert current().status is RepositoryCreationStatus.PENDING
-    creations.save.assert_not_awaited()
+    assert execution.current.status is RepositoryCreationStatus.PENDING
 
 
-def test_private_repository_worker_reconciles_provider_success_after_local_save_failure(
-    monkeypatch,
-):
+def test_private_repository_worker_reconciles_provider_success_after_local_save_failure():
     creation = _creation()
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.create_private_repository.return_value = _repository()
     authorization = AsyncMock(spec=GitHubWriteAuthorization)
     authorization.has_repository_write_access.return_value = True
 
-    async def associate(_connections, _repositories, candidate, **_kwargs):
-        return candidate
-
-    monkeypatch.setattr(
-        "worker.jobs.repositories.create_private_repository.associate_repository", associate
-    )
-    worker, _creations, _outbox, current = _creation_worker(
+    worker, _execution, _outbox, current = _creation_worker(
         creation, provider, authorization, save_results=(False, True)
     )
 
@@ -264,7 +230,7 @@ def test_private_repository_worker_reconciles_provider_success_after_local_save_
     assert operation_ids == {creation.id}
 
 
-def test_source_import_worker_reads_durable_archive_and_persists_actual_result(monkeypatch):
+def test_source_import_worker_reads_durable_archive_and_persists_actual_result():
     archive = b"durably-staged-source-archive"
     source_import = SourceImport(
         id=uuid4(),
@@ -297,60 +263,51 @@ def test_source_import_worker_reads_durable_archive_and_persists_actual_result(m
             assert paths == frozenset({"main.py"})
             return (SourceArchiveContent("main.py", b"safe"),)
 
-    imports = AsyncMock(spec=SourceImportRepository)
-    current = source_import
-    archive_value = archive
-
-    async def get_with_archive(import_id):
-        if import_id != source_import.id or archive_value is None:
-            return None
-        return current, archive_value
-
-    async def get(import_id):
-        return current if import_id == source_import.id else None
-
-    async def save(updated, *, expected):
-        nonlocal current, archive_value
-        current = updated
-        if updated.status is SourceImportStatus.SUCCEEDED:
-            archive_value = None
-        return True
-
-    imports.get_with_archive.side_effect = get_with_archive
-    imports.get.side_effect = get
-    imports.save.side_effect = save
-    connections = AsyncMock(spec=SourceControlConnectionRepository)
-    connections.get_source_control_connection.return_value = _connection(source_import)
-    repositories = AsyncMock(spec=ConnectedRepositoryStore)
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.import_private_repository.return_value = _repository()
     authorization = AsyncMock(spec=GitHubWriteAuthorization)
     authorization.has_repository_write_access.return_value = True
 
-    async def associate(_connections, _repositories, candidate, **_kwargs):
-        return candidate
+    from worker.jobs.source_control.contracts import SourceImportContext
 
-    monkeypatch.setattr(
-        "worker.jobs.source_control.publish_source_import.associate_repository", associate
-    )
-    container = _ActionContainer(
-        {
-            SourceImportRepository: imports,
-            SourceControlConnectionRepository: connections,
-            ConnectedRepositoryStore: repositories,
-        }
-    )
-    worker = PublishSourceImportJob(container, provider, authorization, _Inspector())
+    class Execution:
+        def __init__(self) -> None:
+            self.operation = source_import
+            self.archive = archive
+
+        async def load_import(self, import_id):
+            if import_id != self.operation.id or self.archive is None:
+                return None
+            return SourceImportContext(self.operation, self.archive, _connection(self.operation))
+
+        async def complete_import(self, *, expected, completed, candidate):
+            del candidate
+            if self.operation != expected:
+                return False
+            self.operation = completed
+            self.archive = None
+            return True
+
+        async def fail_import(self, *, expected, failed):
+            if self.operation != expected:
+                return False
+            self.operation = failed
+            self.archive = None
+            return True
+
+    execution = Execution()
+    recovery = AsyncMock(spec=OutboxRecovery)
+    worker = PublishSourceImportJob(execution, provider, authorization, _Inspector(), recovery)
 
     assert asyncio.run(worker.execute(source_import.id))
-    assert current.status is SourceImportStatus.SUCCEEDED
-    assert current.provider_repository_id == "1234"
-    assert current.repository_id is not None
+    assert execution.operation.status is SourceImportStatus.SUCCEEDED
+    assert execution.operation.provider_repository_id == "1234"
+    assert execution.operation.repository_id is not None
     provider.import_private_repository.assert_awaited_once()
     assert provider.import_private_repository.await_args.kwargs["import_id"] == source_import.id
     assert provider.import_private_repository.await_args.kwargs["archive_sha256"] == (
         source_import.archive_sha256
     )
-    assert archive_value is None
+    assert execution.archive is None
     assert not asyncio.run(worker.execute(source_import.id))
     assert provider.import_private_repository.await_count == 1

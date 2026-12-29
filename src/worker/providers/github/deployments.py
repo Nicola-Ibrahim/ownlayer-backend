@@ -7,7 +7,7 @@ from uuid import UUID
 
 from nacl.public import PublicKey, SealedBox
 
-from hub.application.shared.errors import HubApplicationError
+from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.client import GitHubClient
 from worker.providers.github.contracts import (
@@ -29,7 +29,7 @@ class GitHubDeployments:
         environment: GitHubDeploymentEnvironment,
     ) -> None:
         if not isinstance(environment, GitHubDeploymentEnvironment):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "deployment_environment_invalid",
                 "GitHub deployment environment configuration is invalid",
                 kind="invalid",
@@ -41,7 +41,7 @@ class GitHubDeployments:
             existing = self.client.response_object(
                 await self.client.request(credential, "GET", environment_path)
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             if error.code != "provider_resource_not_found":
                 raise
             existing = None
@@ -56,7 +56,7 @@ class GitHubDeployments:
         reviewer_ids = existing_user_ids | set(environment.required_reviewer_ids)
         prevent_self_review = self._environment_prevent_self_review(existing)
         if len(reviewer_ids) + sum(row.get("type") == "Team" for row in reviewer_rows) > 6:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "deployment_environment_reviewers_conflict",
                 "GitHub environment already has too many required reviewers",
                 kind="conflict",
@@ -92,7 +92,7 @@ class GitHubDeployments:
                 configured = self.client.response_object(
                     await self.client.request(credential, "GET", environment_path)
                 )
-            except HubApplicationError as error:
+            except WorkerFailure as error:
                 if error.code != "provider_resource_not_found":
                     raise
                 configured = None
@@ -106,7 +106,7 @@ class GitHubDeployments:
             if not set(environment.required_reviewer_ids).issubset(
                 configured_reviewer_ids
             ) or not self._environment_prevent_self_review(configured):
-                raise HubApplicationError(
+                raise WorkerFailure(
                     "deployment_environment_protection_unavailable",
                     "GitHub did not persist required production reviewer or self-review protection",
                     kind="conflict",
@@ -154,7 +154,7 @@ class GitHubDeployments:
             or not isinstance(secret_name, str)
             or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,99}", secret_name)
         ):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "deployment_secret_invalid",
                 "GitHub deployment secret identity is invalid",
                 kind="invalid",
@@ -169,7 +169,7 @@ class GitHubDeployments:
     @staticmethod
     def _repository_path(repository: str) -> tuple[str, str]:
         if not isinstance(repository, str):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_repository_invalid",
                 "GitHub repository identity is invalid",
                 kind="invalid",
@@ -178,7 +178,7 @@ class GitHubDeployments:
         if len(parts) != 2 or any(
             not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", part) for part in parts
         ):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_repository_invalid",
                 "GitHub repository identity is invalid",
                 kind="invalid",

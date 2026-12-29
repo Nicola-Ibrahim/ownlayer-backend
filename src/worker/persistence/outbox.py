@@ -4,13 +4,13 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hub.application.interfaces.outbox import TransactionalOutbox
 from shared.contracts.hub import HubMessage
 from shared.outbox.repository import enqueue_or_rearm_outbox_message, enqueue_outbox_message
+from worker.jobs.outbox_contracts import WorkerOutbox
 
 
-class WorkerTransactionalOutbox(TransactionalOutbox):
-    """Adapt Hub messages to shared outbox functions for worker transactions."""
+class WorkerTransactionalOutbox(WorkerOutbox):
+    """Persist worker-triggered messages inside the current transaction."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session

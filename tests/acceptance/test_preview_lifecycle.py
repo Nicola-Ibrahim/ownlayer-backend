@@ -33,10 +33,15 @@ from hub.application.resources.request_resource import AcceptedResourceRequest
 from hub.domain.delivery.build import Build, BuildRetryPolicy
 from hub.domain.delivery.deployment import (
     ApplicationEndpoint,
+    Deployment,
     DeploymentRetryPolicy,
     DeploymentStatus,
 )
-from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
+from hub.domain.environments.instance import (
+    EnvironmentDependency,
+    EnvironmentInstance,
+    EnvironmentInstanceStatus,
+)
 from hub.domain.projects.environment import EnvironmentName
 from hub.domain.projects.project import Project, ProjectName
 from hub.domain.resources.capacity import Capacity
@@ -65,6 +70,7 @@ from worker.jobs.deployments.contracts import (
     DeploymentClaimCandidate,
     DeploymentRuntimeEnvironment,
     DeploymentTransitionCandidate,
+    PreviewDeploymentScheduled,
 )
 from worker.jobs.deployments.deploy import DeployApplicationJob
 from worker.jobs.deployments.preview import (
@@ -407,6 +413,60 @@ class PreviewScenario:
         self.resource, self.resource_operation = resource, operation
 
 
+class PreviewExecutionFake:
+    def __init__(self, scenario: PreviewScenario) -> None:
+        self._scenario = scenario
+
+    async def schedule(self, *, project_id, environment_id, build_id, target):
+        scenario = self._scenario
+        environment = scenario.environment
+        build = scenario.build
+        if (
+            environment is None
+            or build is None
+            or (project_id, environment_id, build_id)
+            != (environment.project_id, environment.id, environment.build_id)
+            or environment.source_repository_id != build.repository_id
+            or environment.deployment_specification is None
+            or environment.source_revision != build.source_revision
+            or not environment.preview_deployment_is_ready
+        ):
+            return None
+        now = scenario.observed_at()
+        if now >= environment.expires_at:
+            return None
+        capacity = await scenario.lock_capacity(target_id=target.id, capacity=target.capacity)
+        capacity.require_available(environment.deployment_specification.resources)
+        deployment = Deployment.request(
+            deployment_id=uuid4(),
+            environment_id=environment.id,
+            environment_project_id=environment.project_id,
+            build=build,
+            target=target,
+            specification=environment.deployment_specification,
+            now=now,
+        )
+        scenario.environment = environment.include_deployment(
+            EnvironmentDependency(deployment.id, environment.project_id, environment.id), now=now
+        )
+        scenario.deployment = deployment
+        await scenario.schedule(
+            DeploymentExecutionRequested(
+                deployment.id, deployment.generation, deployment.execution_strategy
+            ),
+            available_at=now,
+        )
+        return PreviewDeploymentScheduled(
+            deployment_id=deployment.id,
+            environment_id=environment.id,
+            status=deployment.status,
+            generation=deployment.generation,
+        )
+
+    async def recoverable(self, *, now, limit):
+        return ()
+
+
 class SourceProviderFake:
     async def source_archive(self, build):
         return GitHubSourceArchive(build.source_revision, b"verified source archive")
@@ -563,13 +623,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     assert scenario.environment.build_ready
     assert scenario.environment.preview_deployment_is_ready
 
-    process_preview = DeployPreviewJob(
-        builds=scenario,
-        deployments=scenario,
-        environments=scenario,
-        outbox=scenario,
-        target=scenario.runtime_target,
-    )
+    process_preview = DeployPreviewJob(PreviewExecutionFake(scenario), scenario.runtime_target)
     scheduled = asyncio.run(
         process_preview.execute(
             project_id=scenario.project_id,

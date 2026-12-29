@@ -10,8 +10,8 @@ from zipfile import BadZipFile, ZipFile
 
 import httpx
 
-from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.source_revision import SourceRevision
+from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.client import GitHubClient
 from worker.providers.github.contracts import GitHubCommit, GitHubSourceArchive
@@ -33,9 +33,7 @@ class GitHubSource:
         self, credential: GitHubInstallation, repository: str, ref: str
     ) -> GitHubCommit:
         if not ref or len(ref) > 255:
-            raise HubApplicationError(
-                "source_ref_invalid", "Source reference is invalid", kind="invalid"
-            )
+            raise WorkerFailure("source_ref_invalid", "Source reference is invalid", kind="invalid")
         data = await self.client.request(
             credential,
             "GET",
@@ -55,7 +53,7 @@ class GitHubSource:
             or ".." in repository
             or not isinstance(revision, SourceRevision)
         ):
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "source_revision_invalid", "Source revision is invalid", kind="invalid"
             )
         encoded_repository = "/".join(quote(part, safe="") for part in repository.split("/"))
@@ -130,7 +128,7 @@ class GitHubSource:
                 else:
                     raise self.client.invalid_response()
         except (httpx.HTTPError, TimeoutError) as error:
-            raise HubApplicationError(
+            raise WorkerFailure(
                 "provider_unavailable", "GitHub is unavailable", kind="unavailable"
             ) from error
         content = b"".join(chunks)

@@ -7,7 +7,6 @@ from contextlib import AbstractAsyncContextManager
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from hub.application.interfaces.provisioning import ProviderFailure
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.operation import OperationRetryPolicy, ResourceOperation
@@ -20,6 +19,7 @@ from worker.jobs.resources.contracts import (
     DatabaseProvider,
     DatabaseProvisioningJob,
     DeletionObservation,
+    ProviderFailure,
     ProvisioningJob,
     ProvisioningQueue,
     ResourceProviderEndpoint,

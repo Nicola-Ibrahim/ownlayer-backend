@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from hub.application.interfaces.provisioning import DatabaseCredentials
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.resources.operation import OperationAction, ResourceOperation
 from hub.domain.resources.resource import Resource as DomainResource
@@ -16,6 +15,16 @@ from hub.domain.resources.specification import (
     ResourceSpecification,
     VirtualMachineSpecification,
 )
+from shared.contracts.credentials import DatabaseCredentials, ResourceCredentialCipher
+
+__all__ = ["DatabaseCredentials", "ResourceCredentialCipher"]
+
+
+class ProviderFailure(Exception):
+    def __init__(self, code: str = "provider_unavailable", uncertain: bool = True) -> None:
+        super().__init__(code)
+        self.code = code
+        self.uncertain = uncertain
 
 
 class ResourceProviderLifecycle(ABC):

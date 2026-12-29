@@ -1,41 +1,62 @@
-"""Short transaction adapters for environment cleanup execution."""
+"""Short transaction operations for preview and environment cleanup execution."""
 
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.environments.delete_instance import (
-    DeleteEnvironmentInstanceCommand,
-    DeleteEnvironmentInstanceHandler,
+from hub.domain.delivery.build import BuildStatus
+from hub.domain.delivery.deployment import DeploymentStatus
+from hub.domain.environments.instance import EnvironmentInstance
+from hub.domain.errors import TransitionViolation
+from hub.domain.resources.resource import ResourceStatus
+from hub.domain.source_control.connection import SourceControlProvider
+from shared.contracts.hub.delivery import DeploymentExecutionRequested
+from shared.contracts.hub.resources import ResourceOperationRequested
+from shared.db.database_time import database_now
+from shared.infra.persistence.hub.delivery.build_models import BuildRow
+from shared.infra.persistence.hub.delivery.deployment_models import DeploymentRow
+from shared.infra.persistence.hub.delivery.mapping import (
+    apply_build_lifecycle,
+    build_from_row,
+    deployment_from_row,
+    deployment_row_from_state,
 )
-from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.connections.connection_access import (
-    get_repository_provider_access,
+from shared.infra.persistence.hub.environments.mapping import (
+    apply_environment_instance_state,
+    environment_instance_associations,
+    reconstruct_environment_instance,
 )
-from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
-from hub.infra.persistence.environments.repository import (
-    SQLAlchemyEnvironmentInstanceRepository,
+from shared.infra.persistence.hub.environments.models import (
+    EnvironmentInstanceDeploymentRow,
+    EnvironmentInstanceResourceRow,
+    EnvironmentInstanceRow,
 )
-from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
-from hub.infra.persistence.source_control.connections import (
-    SQLAlchemySourceControlQueries,
+from shared.infra.persistence.hub.resources.mapping import (
+    apply_resource_operation,
+    apply_resource_state,
+    operation_row_from_state,
+    resource_from_row,
+    resource_operation_from_row,
 )
-from hub.infra.persistence.source_control.repositories import (
-    SQLAlchemyConnectedRepositoryStore,
+from shared.infra.persistence.hub.resources.models import ResourceOperationRow, ResourceRow
+from shared.infra.persistence.hub.source_control.models import (
+    RepositoryRow,
+    SourceControlConnectionRow,
 )
+from shared.outbox.repository import enqueue_outbox_message
+from worker.errors import WorkerFailure
 from worker.jobs.deployments.maintenance import (
     EnvironmentCleanupCandidate,
     PreviewCleanupCandidate,
     PreviewCleanupExecution,
 )
 from worker.jobs.source_control.contracts import GitHubInstallation
-from worker.persistence.outbox import WorkerTransactionalOutbox
 
 
 class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
-    """Load detached GitHub work and persist each cleanup request independently."""
+    """Load detached provider inputs and persist cleanup requests in short transactions."""
 
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
@@ -44,35 +65,53 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
         self, *, after: UUID | None, limit: int
     ) -> tuple[PreviewCleanupCandidate, ...]:
         async with self._sessions() as session:
-            previews = await SQLAlchemyEnvironmentInstanceRepository(session).preview_instances(
-                after=after,
-                limit=limit,
+            statement = select(EnvironmentInstanceRow).where(
+                EnvironmentInstanceRow.pull_request_number.is_not(None),
+                EnvironmentInstanceRow.status.in_(
+                    ("requested", "building", "preparing", "ready", "failed")
+                ),
+            )
+            if after is not None:
+                statement = statement.where(EnvironmentInstanceRow.id > after)
+            rows = await session.scalars(
+                statement.order_by(EnvironmentInstanceRow.id).limit(max(1, min(limit, 500)))
             )
             candidates: list[PreviewCleanupCandidate] = []
-            for instance in previews:
-                access = None
-                if instance.source_repository_id is not None and (
-                    instance.pull_request_number is not None
-                ):
-                    try:
-                        access = await get_repository_provider_access(
-                            SQLAlchemySourceControlQueries(session),
-                            project_id=instance.project_id,
-                            repository_id=instance.source_repository_id,
+            for instance_row in rows:
+                repository_row = None
+                connection_row = None
+                if instance_row.source_repository_id is not None:
+                    repository_row = await session.scalar(
+                        select(RepositoryRow).where(
+                            RepositoryRow.project_id == instance_row.project_id,
+                            RepositoryRow.id == instance_row.source_repository_id,
                         )
-                    except HubApplicationError:
-                        pass
+                    )
+                    if repository_row is not None:
+                        connection_row = await session.scalar(
+                            select(SourceControlConnectionRow).where(
+                                SourceControlConnectionRow.project_id == instance_row.project_id,
+                                SourceControlConnectionRow.id == repository_row.connector_id,
+                            )
+                        )
+                installation = None
+                slug = None
+                if (
+                    repository_row is not None
+                    and repository_row.provider == SourceControlProvider.GITHUB.value
+                    and connection_row is not None
+                    and connection_row.connected
+                    and connection_row.installation_id is not None
+                ):
+                    installation = GitHubInstallation(connection_row.installation_id)
+                    slug = repository_row.slug
                 candidates.append(
                     PreviewCleanupCandidate(
-                        environment_id=instance.id,
-                        project_id=instance.project_id,
-                        pull_request_number=instance.pull_request_number,
-                        installation=(
-                            None
-                            if access is None
-                            else GitHubInstallation(access.installation.installation_id)
-                        ),
-                        repository_slug=None if access is None else access.slug,
+                        environment_id=instance_row.id,
+                        project_id=instance_row.project_id,
+                        pull_request_number=instance_row.pull_request_number,
+                        installation=installation,
+                        repository_slug=slug,
                     )
                 )
             return tuple(candidates)
@@ -81,24 +120,43 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
         self, *, now: datetime | None, limit: int
     ) -> tuple[tuple[UUID, UUID], ...]:
         async with self._sessions() as session:
-            environments = SQLAlchemyEnvironmentInstanceRepository(session)
-            effective_now = now if now is not None else await environments.current_time()
-            return await environments.expired(now=effective_now, limit=limit)
+            effective_now = now if now is not None else await database_now(session, clock="wall")
+            rows = await session.execute(
+                select(EnvironmentInstanceRow.project_id, EnvironmentInstanceRow.id)
+                .where(
+                    EnvironmentInstanceRow.expires_at <= effective_now,
+                    EnvironmentInstanceRow.status.in_(
+                        ("requested", "building", "preparing", "ready", "failed")
+                    ),
+                )
+                .order_by(EnvironmentInstanceRow.expires_at, EnvironmentInstanceRow.id)
+                .limit(limit)
+            )
+            return tuple((row.project_id, row.id) for row in rows)
 
     async def pull_request_preview_instances(
         self, *, provider_repository_id: str, pull_request_number: int
     ) -> tuple[EnvironmentCleanupCandidate, ...]:
         async with self._sessions() as session:
-            repositories = await SQLAlchemyConnectedRepositoryStore(
-                session
-            ).find_repositories_by_provider_id(provider_repository_id=provider_repository_id)
-            environments = SQLAlchemyEnvironmentInstanceRepository(session)
+            repository_rows = await session.scalars(
+                select(RepositoryRow).where(
+                    RepositoryRow.provider == SourceControlProvider.GITHUB.value,
+                    RepositoryRow.provider_repository_id == provider_repository_id,
+                )
+            )
             candidates: list[EnvironmentCleanupCandidate] = []
-            for repository in repositories:
-                instances = await environments.preview_instances_for_pull_request(
-                    project_id=repository.project_id,
-                    repository_id=repository.id,
-                    pull_request_number=pull_request_number,
+            for repository in repository_rows:
+                instances = await session.scalars(
+                    select(EnvironmentInstanceRow)
+                    .where(
+                        EnvironmentInstanceRow.project_id == repository.project_id,
+                        EnvironmentInstanceRow.source_repository_id == repository.id,
+                        EnvironmentInstanceRow.pull_request_number == pull_request_number,
+                        EnvironmentInstanceRow.status.in_(
+                            ("requested", "building", "preparing", "ready", "failed")
+                        ),
+                    )
+                    .order_by(EnvironmentInstanceRow.id)
                 )
                 candidates.extend(
                     EnvironmentCleanupCandidate(
@@ -111,15 +169,234 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
 
     async def request_cleanup(self, *, project_id: UUID, environment_id: UUID) -> None:
         async with self._sessions() as session, session.begin():
-            await DeleteEnvironmentInstanceHandler(
-                environments=SQLAlchemyEnvironmentInstanceRepository(session),
-                builds=SQLAlchemyBuildRepository(session),
-                resources=SQLAlchemyResourceRepository(session),
-                deployments=SQLAlchemyDeploymentRepository(session),
-                outbox=WorkerTransactionalOutbox(session),
-            ).execute(
-                DeleteEnvironmentInstanceCommand(
-                    project_id=project_id,
-                    instance_id=environment_id,
+            row = await session.scalar(
+                select(EnvironmentInstanceRow)
+                .where(
+                    EnvironmentInstanceRow.project_id == project_id,
+                    EnvironmentInstanceRow.id == environment_id,
                 )
+                .with_for_update()
             )
+            if row is None:
+                raise WorkerFailure(
+                    "environment_instance_not_found",
+                    "Environment instance was not found",
+                    kind="not_found",
+                )
+            instance = await reconstruct_environment_instance(session, row)
+            if row.version != instance.version:
+                raise WorkerFailure(
+                    "environment_changed",
+                    "Environment state changed; retry the operation",
+                    kind="conflict",
+                )
+            if instance.build_id is not None:
+                if instance.source_repository_id is None:
+                    raise WorkerFailure(
+                        "environment_build_invalid",
+                        "Environment build source is unavailable",
+                        kind="conflict",
+                    )
+                build_row = await session.scalar(
+                    select(BuildRow)
+                    .where(
+                        BuildRow.project_id == project_id,
+                        BuildRow.repository_id == instance.source_repository_id,
+                        BuildRow.id == instance.build_id,
+                    )
+                    .with_for_update()
+                )
+                if build_row is None:
+                    raise WorkerFailure(
+                        "environment_build_not_found",
+                        "Environment build was not found",
+                        kind="not_found",
+                    )
+                build = build_from_row(build_row)
+                if (
+                    build.project_id != instance.project_id
+                    or build.repository_id != instance.source_repository_id
+                    or build.source_revision != instance.source_revision
+                ):
+                    raise WorkerFailure(
+                        "environment_build_not_found",
+                        "Environment build was not found",
+                        kind="not_found",
+                    )
+                if build.status in {BuildStatus.QUEUED, BuildStatus.RUNNING}:
+                    now = await database_now(session, clock="wall")
+                    cancelled = build.cancel(generation=build.generation, now=now)
+                    apply_build_lifecycle(build_row, cancelled)
+            now = await database_now(session, clock="wall")
+            try:
+                updated = instance.request_cleanup(now=now)
+            except TransitionViolation as error:
+                raise WorkerFailure(
+                    "environment_cleanup_conflict", error.message, kind="conflict"
+                ) from error
+
+            for resource_id in instance.resource_ids:
+                resource_row = await session.scalar(
+                    select(ResourceRow)
+                    .where(ResourceRow.project_id == project_id, ResourceRow.id == resource_id)
+                    .with_for_update()
+                )
+                if resource_row is None:
+                    raise WorkerFailure(
+                        "environment_instance_not_found",
+                        "Environment instance was not found",
+                        kind="not_found",
+                    )
+                resource = resource_from_row(resource_row)
+                if resource.environment_id != instance.definition_id:
+                    raise WorkerFailure(
+                        "environment_instance_not_found",
+                        "Environment instance was not found",
+                        kind="not_found",
+                    )
+                if resource.status is ResourceStatus.DELETED:
+                    updated = updated.confirm_resource_cleanup(
+                        generation=updated.generation,
+                        resource_id=resource_id,
+                        project_id=project_id,
+                        environment_id=instance.id,
+                        absent=True,
+                        now=now,
+                    )
+                    continue
+                operation_row = await session.scalar(
+                    select(ResourceOperationRow)
+                    .where(
+                        ResourceOperationRow.resource_id == resource_id,
+                        ResourceOperationRow.resource_generation == resource.deletion_generation,
+                        ResourceOperationRow.action == "delete",
+                    )
+                    .with_for_update()
+                )
+                operation = (
+                    None if operation_row is None else resource_operation_from_row(operation_row)
+                )
+                deleting_resource, operation, enqueue = resource.request_deletion_operation(
+                    operation,
+                    operation_id=uuid4(),
+                    now=now,
+                )
+                apply_resource_state(resource_row, deleting_resource)
+                if enqueue:
+                    if operation_row is None:
+                        session.add(
+                            operation_row_from_state(
+                                operation, created_at=operation.next_attempt_at
+                            )
+                        )
+                    else:
+                        apply_resource_operation(operation_row, operation)
+                    resource_message = ResourceOperationRequested(operation.id)
+                    await enqueue_outbox_message(
+                        session,
+                        resource_message.topic,
+                        resource_message.payload(),
+                        message_id=resource_message.message_id,
+                        available_at=operation.next_attempt_at,
+                    )
+
+            for deployment_id in instance.deployment_ids:
+                deployment_row = await session.scalar(
+                    select(DeploymentRow)
+                    .where(
+                        DeploymentRow.project_id == project_id,
+                        DeploymentRow.id == deployment_id,
+                    )
+                    .with_for_update()
+                )
+                if deployment_row is None:
+                    raise WorkerFailure(
+                        "environment_instance_not_found",
+                        "Environment instance was not found",
+                        kind="not_found",
+                    )
+                deployment = deployment_from_row(deployment_row)
+                if deployment.project_id != project_id or deployment.environment_id != instance.id:
+                    raise WorkerFailure(
+                        "environment_instance_not_found",
+                        "Environment instance was not found",
+                        kind="not_found",
+                    )
+                if deployment.status is DeploymentStatus.DELETED:
+                    updated = updated.confirm_deployment_cleanup(
+                        generation=updated.generation,
+                        deployment_id=deployment_id,
+                        project_id=project_id,
+                        environment_id=instance.id,
+                        absent=True,
+                        now=now,
+                    )
+                    continue
+                if deployment.status is not DeploymentStatus.DELETING:
+                    deleting = deployment.request_deletion(now=now)
+                    state = deployment_row_from_state(deleting)
+                    for field in (
+                        "status",
+                        "generation",
+                        "version",
+                        "deletion_requested_at",
+                        "claim_token",
+                        "claim_expires_at",
+                    ):
+                        setattr(deployment_row, field, getattr(state, field))
+                    deployment_message = DeploymentExecutionRequested(
+                        deleting.id, deleting.generation, deleting.execution_strategy
+                    )
+                    await enqueue_outbox_message(
+                        session,
+                        deployment_message.topic,
+                        deployment_message.payload(),
+                        message_id=deployment_message.message_id,
+                        available_at=now,
+                    )
+
+            if updated != instance:
+                apply_environment_instance_state(updated, row)
+                await self._sync_associations(session, updated)
+
+    @staticmethod
+    async def _sync_associations(session: AsyncSession, instance: EnvironmentInstance) -> None:
+        resources, deployments = environment_instance_associations(instance)
+        current_resources = tuple(
+            await session.scalars(
+                select(EnvironmentInstanceResourceRow)
+                .where(
+                    EnvironmentInstanceResourceRow.project_id == instance.project_id,
+                    EnvironmentInstanceResourceRow.environment_id == instance.id,
+                )
+                .with_for_update()
+            )
+        )
+        desired_resources = {item.resource_id: item for item in resources}
+        for item in current_resources:
+            replacement = desired_resources.pop(item.resource_id, None)
+            if replacement is None:
+                await session.delete(item)
+            else:
+                item.ready = replacement.ready
+                item.cleanup_pending = replacement.cleanup_pending
+        session.add_all(desired_resources.values())
+        current_deployments = tuple(
+            await session.scalars(
+                select(EnvironmentInstanceDeploymentRow)
+                .where(
+                    EnvironmentInstanceDeploymentRow.project_id == instance.project_id,
+                    EnvironmentInstanceDeploymentRow.environment_id == instance.id,
+                )
+                .with_for_update()
+            )
+        )
+        desired_deployments = {item.deployment_id: item for item in deployments}
+        for deployment_row in current_deployments:
+            deployment_replacement = desired_deployments.pop(deployment_row.deployment_id, None)
+            if deployment_replacement is None:
+                await session.delete(deployment_row)
+            else:
+                deployment_row.ready = deployment_replacement.ready
+                deployment_row.cleanup_pending = deployment_replacement.cleanup_pending
+        session.add_all(desired_deployments.values())

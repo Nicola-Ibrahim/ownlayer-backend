@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import pytest
 
-from hub.application.interfaces.provisioning import DatabaseCredentials, ProviderFailure
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -23,6 +22,7 @@ from hub.domain.resources.specification import (
     DatabaseSpecification,
     VirtualMachineSpecification,
 )
+from shared.contracts.credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import (
     ComputeProvider,
     ComputeProvisioningJob,
@@ -30,6 +30,7 @@ from worker.jobs.resources.contracts import (
     DatabaseProvisioningJob,
     DeletionObservation,
     ExpiredResourceCandidate,
+    ProviderFailure,
     ProvisioningJob,
     ResourceClaimCandidate,
     ResourceDeletionCandidate,

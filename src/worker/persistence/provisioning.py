@@ -7,7 +7,6 @@ from sqlalchemy import and_, delete, exists, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.interfaces.provisioning import DatabaseCredentials, ResourceCredentialCipher
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.resources.operation import OperationAction, ResourceOperation
 from hub.domain.resources.resource import Resource
@@ -39,10 +38,12 @@ from shared.infra.persistence.hub.resources.models import (
 )
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.resources.contracts import (
+    DatabaseCredentials,
     ExpiredResourceCandidate,
     ProvisioningJob,
     ProvisioningQueue,
     ResourceClaimCandidate,
+    ResourceCredentialCipher,
     ResourceDeletionCandidate,
     ResourceOperationCandidate,
     ResourceReconciliationCandidate,

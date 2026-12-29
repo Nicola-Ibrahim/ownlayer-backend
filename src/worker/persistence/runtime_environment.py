@@ -6,7 +6,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.application.interfaces.provisioning import ResourceCredentialCipher
 from hub.domain.delivery.deployment import Deployment
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.domain.errors import ResourceNotReady
@@ -25,6 +24,7 @@ from worker.jobs.deployments.contracts import (
     DeploymentRuntimeEnvironment,
     DeploymentRuntimeEnvironmentReader,
 )
+from worker.jobs.resources.contracts import ResourceCredentialCipher
 
 
 class SQLAlchemyDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentReader):

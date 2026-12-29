@@ -8,7 +8,6 @@ from dishka.integrations.taskiq import TaskiqProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend_settings import BackendSettings
-from hub.infra.credentials_provider import ResourceCredentialProvider
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
@@ -57,7 +56,6 @@ def make_worker_container(
     if selected_role is WorkerRole.APPLICATION:
         context[BackendSettings] = backend_settings or WorkerBackendSettings()  # type: ignore[call-arg]
         providers: list[Provider] = [
-            ResourceCredentialProvider(),
             ApplicationWorkerProvider(),
             WorkerExecutionProvider(),
         ]

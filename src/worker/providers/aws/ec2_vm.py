@@ -18,12 +18,12 @@ from botocore.exceptions import (  # type: ignore[import-untyped]
     NoRegionError,
 )
 
-from hub.application.interfaces.provisioning import ProviderFailure
 from hub.domain.resources.specification import VirtualMachineSpecification
 from worker.jobs.resources.contracts import (
     ComputeProvider,
     ComputeProvisioningJob,
     DeletionObservation,
+    ProviderFailure,
     ResourceProviderEndpoint,
 )
 

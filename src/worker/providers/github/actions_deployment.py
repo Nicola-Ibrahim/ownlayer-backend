@@ -3,34 +3,19 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
-from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.connections.connection_access import (
-    get_repository_provider_access,
-)
 from hub.domain.delivery.deployment import (
     ApplicationEndpoint,
     Deployment,
     DeploymentExecutionStrategy,
 )
-from hub.domain.hosting.onboarding import ProjectOnboardingStage
-from hub.domain.projects.environment import Environment, EnvironmentLifetime
-from hub.domain.source_control.connection import SourceControlProvider
-from hub.infra.persistence.onboarding.repository import SQLAlchemyProjectOnboardingRepository
-from hub.infra.persistence.projects.repository import SQLAlchemyProjectRepository
-from hub.infra.persistence.source_control.connections import (
-    SQLAlchemySourceControlQueries,
-)
-from hub.infra.persistence.source_control.repositories import (
-    SQLAlchemyConnectedRepositoryStore,
-)
+from hub.domain.projects.environment import Environment
+from worker.errors import WorkerFailure
 from worker.jobs.deployments.contracts import (
     CustomerWorkflowDeploymentProvider,
     ExternalDeploymentObservation,
     ExternalDeploymentProviderFailure,
 )
-from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.jobs.source_control.contracts import GitHubExecutionContextReader, GitHubInstallation
 from worker.providers.github.contracts import GitHubDeploymentProvider, GitHubWorkflowProvider
 
 _WORKFLOW_PATH = ".github/workflows/developers-hub-deploy.yml"
@@ -47,11 +32,11 @@ _NON_RETRYABLE_ACCESS_ERRORS = {
 class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
     def __init__(
         self,
-        sessions: async_sessionmaker[AsyncSession],
+        access: GitHubExecutionContextReader,
         github: GitHubWorkflowProvider,
         deployments: GitHubDeploymentProvider,
     ) -> None:
-        self._sessions = sessions
+        self._access = access
         self._github = github
         self._deployments = deployments
 
@@ -84,7 +69,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                     "environment_id": str(environment.id),
                 },
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             raise ExternalDeploymentProviderFailure(
                 "customer_deployment_dispatch_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure"},
@@ -197,7 +182,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                 ),
                 observed_at=observed_at,
             )
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             raise ExternalDeploymentProviderFailure(
                 "customer_deployment_observation_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure"},
@@ -206,70 +191,24 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
     async def _provider_access(
         self, deployment: Deployment
     ) -> tuple[str, str, GitHubInstallation, Environment, str]:
+        if deployment.project_environment_id is None:
+            raise ExternalDeploymentProviderFailure(
+                "deployment_environment_changed", retryable=False
+            )
         try:
-            async with self._sessions() as session, session.begin():
-                projects = SQLAlchemyProjectRepository(session)
-                project = await projects.get(deployment.project_id)
-                if project is None:
-                    raise ExternalDeploymentProviderFailure("project_not_found", retryable=False)
-                environment = next(
-                    (
-                        item
-                        for item in project.environments
-                        if item.id == deployment.project_environment_id
-                    ),
-                    None,
-                )
-                if (
-                    environment is None
-                    or environment.lifetime is not EnvironmentLifetime.PERSISTENT
-                    or environment.customer_server_id is None
-                    or environment.domain is None
-                ):
-                    raise ExternalDeploymentProviderFailure(
-                        "deployment_environment_changed", retryable=False
-                    )
-                onboardings = SQLAlchemyProjectOnboardingRepository(session)
-                onboarding = await onboardings.get(project_id=deployment.project_id)
-                if (
-                    onboarding is None
-                    or onboarding.stage is not ProjectOnboardingStage.DELIVERY_CONFIGURED
-                    or onboarding.configuration_head_commit_sha is None
-                ):
-                    raise ExternalDeploymentProviderFailure(
-                        "customer_delivery_not_configured", retryable=False
-                    )
-                if environment.name.value not in {"development", "production"}:
-                    raise ExternalDeploymentProviderFailure(
-                        "unsupported_deployment_environment", retryable=False
-                    )
-                integrations = SQLAlchemyConnectedRepositoryStore(session)
-                source_control_queries = SQLAlchemySourceControlQueries(session)
-                repository = await integrations.get_repository_state(
-                    project_id=deployment.project_id,
-                    repository_id=deployment.repository_id,
-                )
-                if repository is None or not repository.connected:
-                    raise ExternalDeploymentProviderFailure(
-                        "repository_disconnected", retryable=False
-                    )
-                if repository.provider is not SourceControlProvider.GITHUB:
-                    raise ExternalDeploymentProviderFailure(
-                        "github_repository_required", retryable=False
-                    )
-                access = await get_repository_provider_access(
-                    source_control_queries,
-                    project_id=deployment.project_id,
-                    repository_id=deployment.repository_id,
-                )
-                return (
-                    access.slug,
-                    repository.default_branch,
-                    GitHubInstallation(access.installation.installation_id),
-                    environment,
-                    onboarding.configuration_head_commit_sha,
-                )
-        except HubApplicationError as error:
+            access = await self._access.deployment(
+                project_id=deployment.project_id,
+                repository_id=deployment.repository_id,
+                environment_id=deployment.project_environment_id,
+            )
+            return (
+                access.slug,
+                access.default_branch,
+                GitHubInstallation(access.installation_id),
+                access.environment,
+                access.configuration_commit_sha,
+            )
+        except WorkerFailure as error:
             raise ExternalDeploymentProviderFailure(
                 error.code,
                 retryable=error.code not in _NON_RETRYABLE_ACCESS_ERRORS,
@@ -278,7 +217,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
     async def _workflow_id(self, credential: GitHubInstallation, repository_slug: str) -> str:
         try:
             workflows = await self._github.list_workflows(credential, repository_slug)
-        except HubApplicationError as error:
+        except WorkerFailure as error:
             raise ExternalDeploymentProviderFailure(
                 "customer_deployment_workflow_discovery_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure"},
