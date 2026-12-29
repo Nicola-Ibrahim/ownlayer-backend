@@ -111,22 +111,6 @@ These are separate processes, not bounded contexts or separate Worker images. Se
 composition](../../src/worker/composition.py), [relay](../../src/worker/relay.py), and
 [scheduler selection](../../src/worker/scheduler.py).
 
-## Execution topic rollout
-
-Hub producers write the versioned execution topics under `hub.messages`. Workers temporarily
-register aliases for previously published outbox topics and scheduled task names. Roll out topic
-changes in this order:
-
-1. Deploy Workers that recognize old and versioned execution names.
-2. Deploy compatible relays and schedulers.
-3. Deploy producers that emit versioned names.
-4. Verify old queued, delayed, and recoverable messages have completed or been deliberately retired.
-5. Remove aliases only after that verification.
-
-The compatibility aliases do not carry schedule metadata, so old scheduled task names remain
-executable without creating another recurring schedule. Do not rewrite outbox rows or reset Redis
-to perform this rollout.
-
 ## Progress streams
 
 ```mermaid

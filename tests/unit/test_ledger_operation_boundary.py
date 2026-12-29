@@ -6,8 +6,8 @@ from dishka import Scope
 from api.composition import make_api_container
 from backend_settings import BackendSettings
 from hub.application.resources.list_resources import ListResourcesHandler
-from hub.application.resources.request_resource import (  # noqa: E501
-    RequestResourceHandler,
+from hub.application.resources.request_resource_provisioning import (  # noqa: E501
+    RequestResourceProvisioningHandler,
 )
 from identity.contracts import AuthenticatedPrincipal
 from shared.db.settings import DatabaseSettings
@@ -34,7 +34,7 @@ def test_platform_di_binds_both_context_repositories_to_one_operation_session():
                         scope=Scope.ACTION,
                         context={AuthenticatedPrincipal: principal},
                     ) as action_scope:
-                        request = await action_scope.get(RequestResourceHandler)
+                        request = await action_scope.get(RequestResourceProvisioningHandler)
                         read = await action_scope.get(ListResourcesHandler)
                         unit = await action_scope.get(UnitOfWork)
                         assert request._operation.repository._session is read.repository._session

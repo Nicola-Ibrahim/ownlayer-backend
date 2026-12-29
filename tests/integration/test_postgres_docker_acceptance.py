@@ -30,13 +30,13 @@ from hub.infra.persistence.resources.models import (
 )
 from hub.infra.security.credentials import FernetResourceCredentialCipher
 from shared.db.settings import DatabaseSettings
-from worker.jobs.resources.expiration import ExpireResourceLeasesJob
-from worker.jobs.resources.provision import (
-    ProvisionResourceJob,
+from worker.jobs.resources.execute_operation import (
+    ExecuteResourceOperationJob,
 )
+from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
 from worker.persistence.effect_guards import PostgresResourceEffectGuard
-from worker.persistence.provisioning import SQLAlchemyProvisioningQueue
+from worker.persistence.resource_operations import SQLAlchemyResourceExecutionRepository
 from worker.providers.docker.postgres import (
     DockerPostgresProvider,
 )
@@ -92,7 +92,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
     cipher = FernetResourceCredentialCipher(key, "acceptance")
     provider = DockerPostgresProvider(socket, "postgres:16", "16")
     daemon = docker.DockerClient(base_url=socket)
-    queue = SQLAlchemyProvisioningQueue(
+    queue = SQLAlchemyResourceExecutionRepository(
         async_sessionmaker(database, expire_on_commit=False),
         installation,
         cipher,
@@ -174,7 +174,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 )
                 assert operation_count == 1
             # Simulate a worker process stopping after the effect but before its completion write.
-            initial_worker = ProvisionResourceJob(
+            initial_worker = ExecuteResourceOperationJob(
                 queue,
                 {"local": provider},
                 PostgresResourceEffectGuard(database),
@@ -188,13 +188,13 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 session.get(ResourceOperationRow, operation_id).claim_expires_at = datetime.now(
                     UTC
                 ) - timedelta(seconds=1)
-            restarted_queue = SQLAlchemyProvisioningQueue(
+            restarted_queue = SQLAlchemyResourceExecutionRepository(
                 async_sessionmaker(database, expire_on_commit=False),
                 installation,
                 cipher,
                 "acceptance",
             )
-            restarted = ProvisionResourceJob(
+            restarted = ExecuteResourceOperationJob(
                 restarted_queue,
                 {"local": provider},
                 PostgresResourceEffectGuard(database),

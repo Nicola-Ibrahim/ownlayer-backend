@@ -26,7 +26,6 @@ from shared.runtime import RuntimeContext
 from worker.brokers import application_broker, infrastructure_broker
 from worker.settings import TaskiqSettings
 from worker.tasks import load_task_modules
-from worker.tasks.compatibility import canonical_topic
 
 _LOGGER = logging.getLogger(__name__)
 _INFRASTRUCTURE_TOPICS = frozenset(
@@ -41,11 +40,10 @@ _INFRASTRUCTURE_TOPICS = frozenset(
 
 def find_execution_task(topic: str) -> Any | None:
     """Resolve one task from its owning local registry, without global fallback."""
-    canonical = canonical_topic(topic)
-    owner = infrastructure_broker if canonical in _INFRASTRUCTURE_TOPICS else application_broker
+    owner = infrastructure_broker if topic in _INFRASTRUCTURE_TOPICS else application_broker
     other = application_broker if owner is infrastructure_broker else infrastructure_broker
-    task = owner.local_task_registry.get(canonical)
-    if canonical in other.local_task_registry:
+    task = owner.local_task_registry.get(topic)
+    if topic in other.local_task_registry:
         raise ValueError("Ambiguous outbox task topic registration")
     return task
 

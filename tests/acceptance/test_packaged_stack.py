@@ -487,7 +487,7 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 from worker.jobs.resources.contracts import (
     DatabaseCredentials,
-    DatabaseProvisioningJob,
+    DatabaseExecutionClaim,
 )
 from worker.providers.docker.postgres import (
     DockerPostgresProvider,
@@ -509,7 +509,7 @@ async def probe():
         database_settings.database_connect_timeout,
     )
     try:
-        job = DatabaseProvisioningJob(
+        job = DatabaseExecutionClaim(
             uuid4(),
             uuid4(),
             backend_settings.installation_id,

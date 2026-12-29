@@ -19,15 +19,15 @@ from hub.application.interfaces.source_control import (
     SourceArchiveFile,
     SourceArchiveInspection,
 )
-from hub.application.source_control.repositories.create_private_repository import (
-    CreatePrivateRepositoryCommand,
-    CreatePrivateRepositoryHandler,
+from hub.application.source_control.repositories.request_private_repository_creation import (
     GetPrivateRepositoryCreationQuery,
+    RequestPrivateRepositoryCreationCommand,
+    RequestPrivateRepositoryCreationHandler,
 )
-from hub.application.source_control.source.publish_source_import import (
+from hub.application.source_control.source.request_source_import import (
     GetSourceImportQuery,
-    PublishSourceImportCommand,
-    PublishSourceImportHandler,
+    RequestSourceImportCommand,
+    RequestSourceImportHandler,
 )
 from hub.domain.source_control.repository_creation import RepositoryCreationStatus
 from hub.domain.source_control.source_preparation import SourcePreparation
@@ -67,7 +67,7 @@ from identity.infra.persistence.models.user import UserRow
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.outbox.model import OutboxMessage
 from worker.persistence.source_operations import SQLAlchemyExternalSourceOperationExecution
-from worker.persistence.source_preparation import SQLAlchemySourcePreparationExecutionQueue
+from worker.persistence.source_preparation import SQLAlchemySourcePreparationExecutionRepository
 
 pytestmark = pytest.mark.postgres
 
@@ -189,13 +189,13 @@ def test_private_repository_acceptance_commits_operation_and_outbox_together(pos
 
     async def accept_and_read():
         async with AsyncSession(database) as session:
-            handler = CreatePrivateRepositoryHandler(
+            handler = RequestPrivateRepositoryCreationHandler(
                 SQLAlchemySourceControlConnectionRepository(session),
                 SQLAlchemyPrivateRepositoryCreationRepository(session),
                 SQLAlchemyTransactionalOutbox(session),
                 AuthenticatedPrincipal(user_id, uuid4()),
             )
-            command = CreatePrivateRepositoryCommand(
+            command = RequestPrivateRepositoryCreationCommand(
                 project_id=project_id,
                 connector_id=connector_id,
                 name="durable-sample",
@@ -260,14 +260,14 @@ def test_source_import_archive_operation_and_outbox_roll_back_together(postgres_
                     await outbox.schedule(message)
                     raise RuntimeError("reject after enqueue")
 
-            handler = PublishSourceImportHandler(
+            handler = RequestSourceImportHandler(
                 SQLAlchemySourceControlConnectionRepository(session),
                 SQLAlchemySourceImportRepository(session),
                 RejectingOutbox(),
                 Inspector(),
                 AuthenticatedPrincipal(user_id, uuid4()),
             )
-            command = PublishSourceImportCommand(
+            command = RequestSourceImportCommand(
                 project_id=project_id,
                 connector_id=connector_id,
                 archive_sha256=digest,
@@ -327,14 +327,14 @@ def test_source_import_acceptance_commits_archive_and_outbox(postgres_engine):
 
     async def accept_and_read():
         async with AsyncSession(database) as session:
-            handler = PublishSourceImportHandler(
+            handler = RequestSourceImportHandler(
                 SQLAlchemySourceControlConnectionRepository(session),
                 SQLAlchemySourceImportRepository(session),
                 SQLAlchemyTransactionalOutbox(session),
                 Inspector(),
                 AuthenticatedPrincipal(user_id, uuid4()),
             )
-            command = PublishSourceImportCommand(
+            command = RequestSourceImportCommand(
                 project_id=project_id,
                 connector_id=connector_id,
                 archive_sha256=digest,
@@ -377,7 +377,7 @@ def test_worker_completes_private_repository_creation_atomically(postgres_engine
 
     async def execute_and_read():
         async with AsyncSession(database) as session:
-            handler = CreatePrivateRepositoryHandler(
+            handler = RequestPrivateRepositoryCreationHandler(
                 SQLAlchemySourceControlConnectionRepository(session),
                 SQLAlchemyPrivateRepositoryCreationRepository(session),
                 SQLAlchemyTransactionalOutbox(session),
@@ -385,7 +385,7 @@ def test_worker_completes_private_repository_creation_atomically(postgres_engine
             )
             accepted = await SQLAlchemyUnitOfWork(session).run(
                 lambda: handler.execute(
-                    CreatePrivateRepositoryCommand(
+                    RequestPrivateRepositoryCreationCommand(
                         project_id=project_id,
                         connector_id=connector_id,
                         name="worker-created-repository",
@@ -458,7 +458,7 @@ def test_worker_completes_source_import_and_removes_archive_atomically(postgres_
 
     async def execute_and_read():
         async with AsyncSession(database) as session:
-            handler = PublishSourceImportHandler(
+            handler = RequestSourceImportHandler(
                 SQLAlchemySourceControlConnectionRepository(session),
                 SQLAlchemySourceImportRepository(session),
                 SQLAlchemyTransactionalOutbox(session),
@@ -467,7 +467,7 @@ def test_worker_completes_source_import_and_removes_archive_atomically(postgres_
             )
             accepted = await SQLAlchemyUnitOfWork(session).run(
                 lambda: handler.execute(
-                    PublishSourceImportCommand(
+                    RequestSourceImportCommand(
                         project_id=project_id,
                         connector_id=connector_id,
                         archive_sha256=digest,
@@ -556,7 +556,7 @@ def test_worker_source_preparation_recovery_excludes_terminal_expired_rows(postg
         )
 
     async def recover():
-        queue = SQLAlchemySourcePreparationExecutionQueue(
+        queue = SQLAlchemySourcePreparationExecutionRepository(
             async_sessionmaker(database, expire_on_commit=False)
         )
         return await queue.recoverable()

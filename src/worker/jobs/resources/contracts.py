@@ -45,24 +45,24 @@ class ResourceProviderLifecycle(ABC):
 
 class DatabaseProvider(ResourceProviderLifecycle):
     @abstractmethod
-    async def provision(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint: ...
+    async def provision(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint: ...
 
     @abstractmethod
-    async def delete(self, job: DatabaseProvisioningJob) -> DeletionObservation: ...
+    async def delete(self, claim: DatabaseExecutionClaim) -> DeletionObservation: ...
 
     @abstractmethod
-    async def inspect(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint | None: ...
+    async def inspect(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint | None: ...
 
 
 class ComputeProvider(ResourceProviderLifecycle):
     @abstractmethod
-    async def provision(self, job: ComputeProvisioningJob) -> ResourceProviderEndpoint: ...
+    async def provision(self, claim: ComputeExecutionClaim) -> ResourceProviderEndpoint: ...
 
     @abstractmethod
-    async def delete(self, job: ComputeProvisioningJob) -> DeletionObservation: ...
+    async def delete(self, claim: ComputeExecutionClaim) -> DeletionObservation: ...
 
     @abstractmethod
-    async def inspect(self, job: ComputeProvisioningJob) -> ResourceProviderEndpoint | None: ...
+    async def inspect(self, claim: ComputeExecutionClaim) -> ResourceProviderEndpoint | None: ...
 
 
 class DatabaseCredentialGenerator(ABC):
@@ -71,7 +71,7 @@ class DatabaseCredentialGenerator(ABC):
 
 
 @dataclass(frozen=True, slots=True)
-class ProvisioningJob:
+class ResourceExecutionClaim:
     operation_id: UUID
     resource_id: UUID
     installation_id: UUID
@@ -108,58 +108,60 @@ class ProvisioningJob:
                 and self.credentials is not None
             )
         ):
-            raise ValueError("Provisioning job is invalid.")
+            raise ValueError("Resource execution claim is invalid.")
 
 
 @dataclass(frozen=True, slots=True)
-class DatabaseProvisioningJob(ProvisioningJob):
+class DatabaseExecutionClaim(ResourceExecutionClaim):
     specification: DatabaseSpecification
 
     def __post_init__(self) -> None:
-        ProvisioningJob.__post_init__(self)
+        ResourceExecutionClaim.__post_init__(self)
         if not isinstance(self.specification, DatabaseSpecification):
-            raise ValueError("Database provisioning job requires a database specification.")
+            raise ValueError("Database execution claim requires a database specification.")
 
     @classmethod
-    def from_resource_job(cls, job: ProvisioningJob) -> DatabaseProvisioningJob:
-        if not isinstance(job.specification, DatabaseSpecification):
-            raise ValueError("Resource job does not contain a database specification.")
+    def from_execution_claim(cls, claim: ResourceExecutionClaim) -> DatabaseExecutionClaim:
+        if not isinstance(claim.specification, DatabaseSpecification):
+            raise ValueError("Resource execution claim does not contain a database specification.")
         return cls(
-            operation_id=job.operation_id,
-            resource_id=job.resource_id,
-            installation_id=job.installation_id,
-            generation=job.generation,
-            claim_token=job.claim_token,
-            action=job.action,
-            target_id=job.target_id,
-            specification=job.specification,
-            credentials=job.credentials,
+            operation_id=claim.operation_id,
+            resource_id=claim.resource_id,
+            installation_id=claim.installation_id,
+            generation=claim.generation,
+            claim_token=claim.claim_token,
+            action=claim.action,
+            target_id=claim.target_id,
+            specification=claim.specification,
+            credentials=claim.credentials,
         )
 
 
 @dataclass(frozen=True, slots=True)
-class ComputeProvisioningJob(ProvisioningJob):
+class ComputeExecutionClaim(ResourceExecutionClaim):
     specification: VirtualMachineSpecification
 
     def __post_init__(self) -> None:
-        ProvisioningJob.__post_init__(self)
+        ResourceExecutionClaim.__post_init__(self)
         if not isinstance(self.specification, VirtualMachineSpecification):
-            raise ValueError("Compute provisioning job requires a virtual-machine specification.")
+            raise ValueError("Compute execution claim requires a virtual-machine specification.")
 
     @classmethod
-    def from_resource_job(cls, job: ProvisioningJob) -> ComputeProvisioningJob:
-        if not isinstance(job.specification, VirtualMachineSpecification):
-            raise ValueError("Resource job does not contain a virtual-machine specification.")
+    def from_execution_claim(cls, claim: ResourceExecutionClaim) -> ComputeExecutionClaim:
+        if not isinstance(claim.specification, VirtualMachineSpecification):
+            raise ValueError(
+                "Resource execution claim does not contain a virtual-machine specification."
+            )
         return cls(
-            operation_id=job.operation_id,
-            resource_id=job.resource_id,
-            installation_id=job.installation_id,
-            generation=job.generation,
-            claim_token=job.claim_token,
-            action=job.action,
-            target_id=job.target_id,
-            specification=job.specification,
-            credentials=job.credentials,
+            operation_id=claim.operation_id,
+            resource_id=claim.resource_id,
+            installation_id=claim.installation_id,
+            generation=claim.generation,
+            claim_token=claim.claim_token,
+            action=claim.action,
+            target_id=claim.target_id,
+            specification=claim.specification,
+            credentials=claim.credentials,
         )
 
 
@@ -239,7 +241,7 @@ class ResourceReconciliationCandidate:
     observed_at: datetime
 
 
-class ProvisioningQueue(ABC):
+class ResourceExecutionRepository(ABC):
     @abstractmethod
     async def claim_candidate(
         self,
@@ -278,14 +280,14 @@ class ProvisioningQueue(ABC):
 
     @abstractmethod
     async def operation_candidate(
-        self, job: ProvisioningJob
+        self, claim: ResourceExecutionClaim
     ) -> ResourceOperationCandidate | None: ...
 
     @abstractmethod
     async def persist_heartbeat(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
     ) -> bool: ...
@@ -299,7 +301,7 @@ class ProvisioningQueue(ABC):
     async def persist_failure(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
         resource: DomainResource,
@@ -312,7 +314,7 @@ class ProvisioningQueue(ABC):
     async def persist_cancellation(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
         resource: DomainResource,
@@ -324,7 +326,7 @@ class ProvisioningQueue(ABC):
     async def persist_ready(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
         resource: DomainResource,
@@ -335,14 +337,14 @@ class ProvisioningQueue(ABC):
 
     @abstractmethod
     async def deletion_candidate(
-        self, job: ProvisioningJob
+        self, claim: ResourceExecutionClaim
     ) -> ResourceDeletionCandidate | None: ...
 
     @abstractmethod
     async def persist_deletion(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceDeletionCandidate,
         operation: ResourceOperation,
         resource: DomainResource,

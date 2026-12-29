@@ -19,13 +19,13 @@ from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
     CustomerWorkflowImageBuildProvider,
     ImageBuilder,
-    ImageBuildExecutionQueue,
+    ImageBuildExecutionRepository,
     ImageBuildSourceProvider,
 )
 from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
 from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
 from worker.jobs.deployments.contracts import (
-    ApplicationDeploymentExecutionQueue,
+    ApplicationDeploymentExecutionRepository,
     ContainerDeploymentProvider,
     CustomerWorkflowDeploymentProvider,
     DeploymentEffectGuard,
@@ -58,13 +58,13 @@ from worker.jobs.resources.contracts import (
     ComputeProvider,
     DatabaseCredentialGenerator,
     DatabaseProvider,
-    ProvisioningQueue,
     ResourceCredentialCipher,
+    ResourceExecutionRepository,
+)
+from worker.jobs.resources.execute_operation import (
+    ExecuteResourceOperationJob,
 )
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
-from worker.jobs.resources.provision import (
-    ProvisionResourceJob,
-)
 from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 from worker.jobs.servers.configure import (
@@ -82,7 +82,7 @@ from worker.jobs.source_control.contracts import (
     ExternalSourceOperationExecution,
     GitHubExecutionContextReader,
     SourceArchiveInspector,
-    SourcePreparationExecutionQueue,
+    SourcePreparationExecutionRepository,
 )
 from worker.jobs.source_control.prepare_source import PrepareSourceJob
 from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
@@ -93,7 +93,7 @@ from worker.jobs.source_control.recover_preparations import RecoverSourcePrepara
 from worker.jobs.terraform.contracts import TerraformExecutor
 from worker.jobs.terraform.execute import ExecuteTerraformJob
 from worker.persistence.application_deployments import (
-    SQLAlchemyApplicationDeploymentExecutionQueue,
+    SQLAlchemyApplicationDeploymentExecutionRepository,
 )
 from worker.persistence.effect_guards import (
     PostgresDeploymentEffectGuard,
@@ -102,7 +102,7 @@ from worker.persistence.effect_guards import (
 from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
 from worker.persistence.github_access import SQLAlchemyGitHubExecutionReader
 from worker.persistence.hosting import SQLAlchemyHostingDeliveryExecution
-from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionQueue
+from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionRepository
 from worker.persistence.infrastructure import (
     SQLAlchemyServerConfigurationExecution,
     SQLAlchemyServerVerificationExecution,
@@ -110,15 +110,15 @@ from worker.persistence.infrastructure import (
 )
 from worker.persistence.outbox import WorkerTransactionalOutbox
 from worker.persistence.outbox_recovery import SQLAlchemyOutboxRecovery
-from worker.persistence.provisioning import (
-    SQLAlchemyProvisioningQueue,
+from worker.persistence.resource_operations import (
+    SQLAlchemyResourceExecutionRepository,
 )
 from worker.persistence.runtime_environment import (
     SQLAlchemyDeploymentRuntimeEnvironmentReader,
 )
 from worker.persistence.source_operations import SQLAlchemyExternalSourceOperationExecution
 from worker.persistence.source_preparation import (
-    SQLAlchemySourcePreparationExecutionQueue,
+    SQLAlchemySourcePreparationExecutionRepository,
 )
 from worker.providers.ansible.configurator import AnsibleCustomerVpsConfigurator
 from worker.providers.ansible.openssh import OpenSshVpsVerifier
@@ -234,12 +234,12 @@ class ApplicationWorkerProvider(Provider):
         )
 
     @provide(scope=Scope.APP)
-    def provisioning_queue(
+    def resource_execution_repository(
         self,
         sessions: async_sessionmaker[AsyncSession],
         settings: BackendSettings,
         cipher: ResourceCredentialCipher | None,
-    ) -> ProvisioningQueue | None:
+    ) -> ResourceExecutionRepository | None:
         provider_enabled = (
             settings.local_provider_enabled
             or settings.ec2_vm_provider_enabled
@@ -251,7 +251,7 @@ class ApplicationWorkerProvider(Provider):
             raise RuntimeError("Enabled resource provisioning requires a platform installation ID")
         if (settings.local_provider_enabled or settings.rds_provider_enabled) and cipher is None:
             raise RuntimeError("PostgreSQL provisioning requires resource encryption")
-        return SQLAlchemyProvisioningQueue(
+        return SQLAlchemyResourceExecutionRepository(
             sessions,
             settings.installation_id,
             cipher,
@@ -270,25 +270,25 @@ class ApplicationWorkerProvider(Provider):
     def deployment_retry_policy(self) -> ApplicationDeploymentRetryPolicy:
         return ApplicationDeploymentRetryPolicy()
 
-    build_execution_queue = provide(
-        SQLAlchemyImageBuildExecutionQueue,
-        provides=ImageBuildExecutionQueue,
+    image_build_execution_repository = provide(
+        SQLAlchemyImageBuildExecutionRepository,
+        provides=ImageBuildExecutionRepository,
         scope=Scope.APP,
     )
 
-    deployment_execution_queue = provide(
-        SQLAlchemyApplicationDeploymentExecutionQueue,
-        provides=ApplicationDeploymentExecutionQueue,
+    application_deployment_execution_repository = provide(
+        SQLAlchemyApplicationDeploymentExecutionRepository,
+        provides=ApplicationDeploymentExecutionRepository,
         scope=Scope.APP,
     )
     preview_deployment_execution = alias(
-        ApplicationDeploymentExecutionQueue,
+        ApplicationDeploymentExecutionRepository,
         provides=PreviewApplicationDeploymentExecution,
     )
 
-    source_preparation_execution_queue = provide(
-        SQLAlchemySourcePreparationExecutionQueue,
-        provides=SourcePreparationExecutionQueue,
+    source_preparation_execution_repository = provide(
+        SQLAlchemySourcePreparationExecutionRepository,
+        provides=SourcePreparationExecutionRepository,
         scope=Scope.APP,
     )
 
@@ -429,16 +429,16 @@ class ApplicationWorkerProvider(Provider):
     )
 
     @provide(scope=Scope.REQUEST)
-    def build_worker_handler(
+    def image_build_job(
         self,
-        queue: ImageBuildExecutionQueue,
+        repository: ImageBuildExecutionRepository,
         source: ImageBuildSourceProvider,
         builder: ImageBuilder | None,
         retry_policy: ImageBuildRetryPolicy,
         settings: BackendSettings,
     ) -> BuildImageJob:
         return BuildImageJob(
-            queue,
+            repository,
             source,
             builder,
             retry_policy,
@@ -448,16 +448,16 @@ class ApplicationWorkerProvider(Provider):
     customer_workflow_build_worker = provide(CustomerWorkflowImageBuildJob, scope=Scope.REQUEST)
 
     @provide(scope=Scope.REQUEST)
-    def deployment_worker_handler(
+    def application_deployment_job(
         self,
-        queue: ApplicationDeploymentExecutionQueue,
+        repository: ApplicationDeploymentExecutionRepository,
         provider: ContainerDeploymentProvider | None,
         effect_guard: DeploymentEffectGuard,
         retry_policy: ApplicationDeploymentRetryPolicy,
         runtime_environment: DeploymentRuntimeEnvironmentReader,
     ) -> DeployApplicationJob:
         return DeployApplicationJob(
-            queue, provider, retry_policy, effect_guard, runtime_environment
+            repository, provider, retry_policy, effect_guard, runtime_environment
         )
 
     customer_workflow_deployment_worker = provide(
@@ -626,18 +626,18 @@ class ApplicationWorkerProvider(Provider):
                 provider.close()
 
     @provide(scope=Scope.REQUEST)
-    def resource_worker_handler(
+    def resource_operation_job(
         self,
-        queue: ProvisioningQueue | None,
+        repository: ResourceExecutionRepository | None,
         providers: dict[str, DatabaseProvider | ComputeProvider],
         engine: AsyncEngine,
         retry_policy: OperationRetryPolicy,
         credential_generator: DatabaseCredentialGenerator,
-    ) -> ProvisionResourceJob | None:
-        if queue is None or not providers:
+    ) -> ExecuteResourceOperationJob | None:
+        if repository is None or not providers:
             return None
-        return ProvisionResourceJob(
-            queue,
+        return ExecuteResourceOperationJob(
+            repository,
             providers,
             PostgresResourceEffectGuard(engine),
             retry_policy,
@@ -645,31 +645,31 @@ class ApplicationWorkerProvider(Provider):
         )
 
     @provide(scope=Scope.REQUEST)
-    def resource_reconciliation_handler(
+    def resource_reconciliation_job(
         self,
-        queue: ProvisioningQueue | None,
+        repository: ResourceExecutionRepository | None,
         providers: dict[str, DatabaseProvider | ComputeProvider],
         settings: BackendSettings,
     ) -> ReconcileResourceProvidersJob | None:
-        if queue is None or not providers:
+        if repository is None or not providers:
             return None
         if settings.installation_id is None:
             raise RuntimeError("Enabled resource provisioning requires a platform installation ID")
         return ReconcileResourceProvidersJob(
-            queue,
+            repository,
             providers,
             settings.installation_id,
         )
 
     @provide(scope=Scope.REQUEST)
-    def resource_expiration_handler(
+    def resource_expiration_job(
         self,
-        queue: ProvisioningQueue | None,
+        repository: ResourceExecutionRepository | None,
         providers: dict[str, DatabaseProvider | ComputeProvider],
     ) -> ExpireResourceLeasesJob | None:
-        if queue is None or not providers:
+        if repository is None or not providers:
             return None
-        return ExpireResourceLeasesJob(queue)
+        return ExpireResourceLeasesJob(repository)
 
 
 class WorkerExecutionProvider(Provider):
@@ -774,18 +774,14 @@ class WorkerExecutionProvider(Provider):
         provides=PreviewCleanupExecution,
         scope=Scope.APP,
     )
-    expire_environment_instances_handler = provide(
-        ExpireEnvironmentInstancesJob, scope=Scope.REQUEST
-    )
-    cleanup_pull_request_previews_handler = provide(
-        CleanupPullRequestPreviewsJob, scope=Scope.REQUEST
-    )
-    sweep_closed_pull_request_previews_handler = provide(
+    expire_environment_instances_job = provide(ExpireEnvironmentInstancesJob, scope=Scope.REQUEST)
+    cleanup_pull_request_previews_job = provide(CleanupPullRequestPreviewsJob, scope=Scope.REQUEST)
+    sweep_closed_pull_request_previews_job = provide(
         SweepClosedPullRequestPreviewsJob, scope=Scope.REQUEST
     )
 
     @provide(scope=Scope.REQUEST)
-    def preview_deployment_handler(
+    def preview_deployment_job(
         self,
         execution: PreviewApplicationDeploymentExecution,
         target: InfrastructureTarget,
@@ -793,7 +789,7 @@ class WorkerExecutionProvider(Provider):
         return DeployPreviewJob(execution=execution, target=target)
 
     @provide(scope=Scope.REQUEST)
-    def recover_preview_deployments_handler(
+    def recover_preview_deployments_job(
         self,
         execution: PreviewApplicationDeploymentExecution,
         recovery: OutboxRecovery,
@@ -824,7 +820,7 @@ class InfrastructureWorkerProvider(Provider):
         return OpenSshVpsVerifier()
 
     @provide(scope=Scope.REQUEST)
-    def verification_handler(
+    def server_verification_job(
         self,
         sessions: async_sessionmaker[AsyncSession],
         settings: InfrastructureWorkerSettings,
@@ -846,7 +842,7 @@ class InfrastructureWorkerProvider(Provider):
         return AnsibleCustomerVpsConfigurator(settings.customer_vps_playbook_path)
 
     @provide(scope=Scope.REQUEST)
-    def configuration_handler(
+    def server_configuration_job(
         self,
         sessions: async_sessionmaker[AsyncSession],
         settings: InfrastructureWorkerSettings,
@@ -871,7 +867,7 @@ class InfrastructureWorkerProvider(Provider):
         )
 
     @provide(scope=Scope.REQUEST)
-    def terraform_handler(
+    def terraform_execution_job(
         self,
         sessions: async_sessionmaker[AsyncSession],
         executor: TerraformExecutor,

@@ -29,7 +29,7 @@ from hub.application.interfaces.source_control import (
     RepositoryProviderContext,
 )
 from hub.application.resources.catalog import ApprovedResourceCatalog, PostgresOption
-from hub.application.resources.request_resource import AcceptedResourceRequest
+from hub.application.resources.request_resource_provisioning import AcceptedResourceRequest
 from hub.domain.delivery.application_deployment import (
     ApplicationDeployment,
     ApplicationDeploymentExecutionStrategy,

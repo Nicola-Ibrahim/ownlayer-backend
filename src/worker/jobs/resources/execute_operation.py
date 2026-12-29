@@ -1,4 +1,4 @@
-"""Durable worker orchestration through queue/provider/guard interfaces."""
+"""Durable worker orchestration through repository/provider/guard interfaces."""
 
 import asyncio
 import re
@@ -13,69 +13,71 @@ from hub.domain.resources.operation import OperationRetryPolicy, ResourceOperati
 from hub.domain.resources.resource import DeletionReason, ResourceEndpoint, ResourceStatus
 from hub.domain.resources.specification import DatabaseSpecification, VirtualMachineSpecification
 from worker.jobs.resources.contracts import (
+    ComputeExecutionClaim,
     ComputeProvider,
-    ComputeProvisioningJob,
     DatabaseCredentialGenerator,
+    DatabaseExecutionClaim,
     DatabaseProvider,
-    DatabaseProvisioningJob,
     DeletionObservation,
     ProviderFailure,
-    ProvisioningJob,
-    ProvisioningQueue,
+    ResourceExecutionClaim,
+    ResourceExecutionRepository,
     ResourceProviderEndpoint,
 )
 
 
-class ProvisionResourceJob:
+class ExecuteResourceOperationJob:
     def __init__(
         self,
-        queue: ProvisioningQueue,
+        repository: ResourceExecutionRepository,
         providers: Mapping[str, DatabaseProvider | ComputeProvider],
         guard: Callable[[UUID], AbstractAsyncContextManager[bool]],
         retry_policy: OperationRetryPolicy,
         credential_generator: DatabaseCredentialGenerator,
     ) -> None:
-        self.queue = queue
+        self.repository = repository
         self.providers = providers
         self.guard = guard
         self.retry_policy = retry_policy
         self.credential_generator = credential_generator
 
-    async def _heartbeat(self, job: ProvisioningJob) -> None:
+    async def _heartbeat(self, claim: ResourceExecutionClaim) -> None:
         while True:
             await asyncio.sleep(5)
-            candidate = await self.queue.operation_candidate(job)
+            candidate = await self.repository.operation_candidate(claim)
             if candidate is None:
                 return
             try:
                 operation = candidate.operation.heartbeat(
-                    token=job.claim_token,
+                    token=claim.claim_token,
                     now=candidate.observed_at,
                     duration=timedelta(seconds=30),
                 )
             except TransitionViolation:
                 return
-            if not await self.queue.persist_heartbeat(
-                job=job,
+            if not await self.repository.persist_heartbeat(
+                claim=claim,
                 expected=candidate,
                 operation=operation,
             ):
                 return
 
-    async def _claim_operation(self, operation_id: UUID | None = None) -> ProvisioningJob | None:
+    async def _claim_operation(
+        self, operation_id: UUID | None = None
+    ) -> ResourceExecutionClaim | None:
         for _ in range(3):
             if operation_id is None:
-                candidate = await self.queue.claim_candidate(
+                candidate = await self.repository.claim_candidate(
                     operation_id=None,
                     action="delete",
                 )
                 if candidate is None:
-                    candidate = await self.queue.claim_candidate(
+                    candidate = await self.repository.claim_candidate(
                         operation_id=None,
                         action=None,
                     )
             else:
-                candidate = await self.queue.claim_candidate(operation_id=operation_id)
+                candidate = await self.repository.claim_candidate(operation_id=operation_id)
             if candidate is None:
                 return None
             now = candidate.observed_at
@@ -86,7 +88,7 @@ class ProvisionResourceJob:
                     return None
                 if operation.action != "delete":
                     continue
-                candidate = await self.queue.claim_candidate(operation_id=None, action=None)
+                candidate = await self.repository.claim_candidate(operation_id=None, action=None)
                 if candidate is None:
                     return None
                 now = candidate.observed_at
@@ -110,7 +112,7 @@ class ProvisionResourceJob:
                     now=now,
                     reason=reason,
                 )
-                if await self.queue.persist_claim_transition(
+                if await self.repository.persist_claim_transition(
                     expected=candidate,
                     operation=cancelled,
                     resource=resource,
@@ -146,7 +148,7 @@ class ProvisionResourceJob:
                         )
                         if enqueue:
                             deletion_enqueue_at = deletion_update.next_attempt_at
-                if await self.queue.persist_claim_transition(
+                if await self.repository.persist_claim_transition(
                     expected=candidate,
                     operation=expired,
                     resource=updated_resource,
@@ -163,7 +165,7 @@ class ProvisionResourceJob:
             credentials_to_store = None
             needs_database_credentials = isinstance(resource.specification, DatabaseSpecification)
             if operation.action != "delete" and needs_database_credentials:
-                credentials = await self.queue.get_resource_credentials(resource.id)
+                credentials = await self.repository.get_resource_credentials(resource.id)
             if operation.action != "delete" and needs_database_credentials and credentials is None:
                 if operation.action == "provision" and operation.can_initialize_credentials(
                     resource_status=resource.status.value
@@ -194,7 +196,7 @@ class ProvisionResourceJob:
                             )
                             if enqueue:
                                 deletion_enqueue_at = compensating_deletion.next_attempt_at
-                    if await self.queue.persist_claim_transition(
+                    if await self.repository.persist_claim_transition(
                         expected=candidate,
                         operation=rejected,
                         resource=failed_resource,
@@ -219,7 +221,7 @@ class ProvisionResourceJob:
                         retry_policy=self.retry_policy,
                     )
                     retry_at = failed.next_attempt_at if failed.status == "pending" else None
-                    if await self.queue.persist_claim_transition(
+                    if await self.repository.persist_claim_transition(
                         expected=candidate,
                         operation=failed,
                         resource=resource,
@@ -239,14 +241,14 @@ class ProvisionResourceJob:
             updated_resource = (
                 resource.start_provisioning() if operation.action == "provision" else resource
             )
-            if not await self.queue.persist_claim(
+            if not await self.repository.persist_claim(
                 expected=candidate,
                 operation=claimed,
                 resource=updated_resource,
                 credentials_to_store=credentials_to_store,
             ):
                 continue
-            return ProvisioningJob(
+            return ResourceExecutionClaim(
                 operation.id,
                 resource.id,
                 resource.installation_id,
@@ -260,61 +262,63 @@ class ProvisionResourceJob:
         return None
 
     async def execute(self, operation_id: UUID | None = None) -> bool:
-        job = await self._claim_operation(operation_id)
-        if job is None:
+        claim = await self._claim_operation(operation_id)
+        if claim is None:
             return False
-        provider = self.providers.get(job.target_id)
-        pulse = asyncio.create_task(self._heartbeat(job))
+        provider = self.providers.get(claim.target_id)
+        pulse = asyncio.create_task(self._heartbeat(claim))
         try:
-            async with self.guard(job.resource_id) as acquired:
+            async with self.guard(claim.resource_id) as acquired:
                 if not acquired:
                     raise ProviderFailure("resource_busy", True)
-                if not await self._should_execute(job):
+                if not await self._should_execute(claim):
                     return True
                 if provider is None:
                     raise ProviderFailure("target_unavailable", False)
-                if isinstance(job.specification, DatabaseSpecification):
+                if isinstance(claim.specification, DatabaseSpecification):
                     if not isinstance(provider, DatabaseProvider):
                         raise ProviderFailure("resource_provider_capability_mismatch", False)
-                    database_job = DatabaseProvisioningJob.from_resource_job(job)
-                    if job.action == "delete":
-                        observation = await provider.delete(database_job)
-                        await self._record_deleted(job, observation)
+                    database_claim = DatabaseExecutionClaim.from_execution_claim(claim)
+                    if claim.action == "delete":
+                        observation = await provider.delete(database_claim)
+                        await self._record_deleted(claim, observation)
                     else:
                         # The database provider's idempotent ensure path also
                         # migrates legacy owned containers to the isolated
                         # resource network when reconciliation finds them.
-                        endpoint = await provider.provision(database_job)
-                        await self._record_ready(job, endpoint)
-                elif isinstance(job.specification, VirtualMachineSpecification):
+                        endpoint = await provider.provision(database_claim)
+                        await self._record_ready(claim, endpoint)
+                elif isinstance(claim.specification, VirtualMachineSpecification):
                     if not isinstance(provider, ComputeProvider):
                         raise ProviderFailure("resource_provider_capability_mismatch", False)
-                    compute_job = ComputeProvisioningJob.from_resource_job(job)
-                    if job.action == "delete":
-                        observation = await provider.delete(compute_job)
-                        await self._record_deleted(job, observation)
-                    elif job.action == "reconcile":
-                        observed_endpoint = await provider.inspect(compute_job)
+                    compute_claim = ComputeExecutionClaim.from_execution_claim(claim)
+                    if claim.action == "delete":
+                        observation = await provider.delete(compute_claim)
+                        await self._record_deleted(claim, observation)
+                    elif claim.action == "reconcile":
+                        observed_endpoint = await provider.inspect(compute_claim)
                         if observed_endpoint is None:
                             raise ProviderFailure("resource_missing", False)
-                        await self._record_ready(job, observed_endpoint)
+                        await self._record_ready(claim, observed_endpoint)
                     else:
-                        endpoint = await provider.provision(compute_job)
-                        await self._record_ready(job, endpoint)
+                        endpoint = await provider.provision(compute_claim)
+                        await self._record_ready(claim, endpoint)
                 else:
                     raise ProviderFailure("resource_specification_unsupported", False)
         except ProviderFailure as error:
             pulse.cancel()
             await asyncio.gather(pulse, return_exceptions=True)
-            await self._record_failure(job, error)
+            await self._record_failure(claim, error)
         finally:
             pulse.cancel()
             await asyncio.gather(pulse, return_exceptions=True)
         return True
 
-    async def _record_failure(self, job: ProvisioningJob, failure: ProviderFailure) -> None:
+    async def _record_failure(
+        self, claim: ResourceExecutionClaim, failure: ProviderFailure
+    ) -> None:
         for _ in range(3):
-            candidate = await self.queue.operation_candidate(job)
+            candidate = await self.repository.operation_candidate(claim)
             if candidate is None:
                 return
             now = candidate.observed_at
@@ -323,7 +327,7 @@ class ProvisionResourceJob:
             deletion_update = None
             deletion_enqueue_at = None
 
-            if resource.generation != job.generation:
+            if resource.generation != claim.generation:
                 updated_operation = operation.cancel(now)
             else:
                 code = (
@@ -332,7 +336,7 @@ class ProvisionResourceJob:
                     else "provider_failure"
                 )
                 updated_operation = operation.fail(
-                    token=job.claim_token,
+                    token=claim.claim_token,
                     now=now,
                     error_code=code,
                     uncertain=failure.uncertain,
@@ -353,8 +357,8 @@ class ProvisionResourceJob:
             retry_at = (
                 updated_operation.next_attempt_at if updated_operation.status == "pending" else None
             )
-            if await self.queue.persist_failure(
-                job=job,
+            if await self.repository.persist_failure(
+                claim=claim,
                 expected=candidate,
                 operation=updated_operation,
                 resource=resource,
@@ -364,17 +368,17 @@ class ProvisionResourceJob:
             ):
                 return
 
-    async def _should_execute(self, job: ProvisioningJob) -> bool:
+    async def _should_execute(self, claim: ResourceExecutionClaim) -> bool:
         for _ in range(3):
-            candidate = await self.queue.operation_candidate(job)
+            candidate = await self.repository.operation_candidate(claim)
             if candidate is None:
                 return False
             resource = candidate.resource
             reason = resource.operation_cancellation_reason(
-                operation_generation=job.generation,
+                operation_generation=claim.generation,
                 now=candidate.observed_at,
             )
-            if job.action != "delete" and reason is not None:
+            if claim.action != "delete" and reason is not None:
                 cancelled = candidate.operation.cancel(
                     candidate.observed_at,
                     provider_outcome_uncertain=False,
@@ -385,8 +389,8 @@ class ProvisionResourceJob:
                     now=candidate.observed_at,
                     reason=reason,
                 )
-                if await self.queue.persist_cancellation(
-                    job=job,
+                if await self.repository.persist_cancellation(
+                    claim=claim,
                     expected=candidate,
                     operation=cancelled,
                     resource=deleting,
@@ -395,20 +399,22 @@ class ProvisionResourceJob:
                 ):
                     return False
                 continue
-            if resource.generation == job.generation:
+            if resource.generation == claim.generation:
                 return True
             return False
         return False
 
-    async def _record_ready(self, job: ProvisioningJob, endpoint: ResourceProviderEndpoint) -> None:
+    async def _record_ready(
+        self, claim: ResourceExecutionClaim, endpoint: ResourceProviderEndpoint
+    ) -> None:
         for _ in range(3):
-            candidate = await self.queue.operation_candidate(job)
+            candidate = await self.repository.operation_candidate(claim)
             if candidate is None:
                 return
             resource = candidate.resource
             now = candidate.observed_at
             reason = resource.operation_cancellation_reason(
-                operation_generation=job.generation,
+                operation_generation=claim.generation,
                 now=now,
             )
             if reason is not None:
@@ -422,8 +428,8 @@ class ProvisionResourceJob:
                     now=now,
                     reason=reason,
                 )
-                if await self.queue.persist_cancellation(
-                    job=job,
+                if await self.repository.persist_cancellation(
+                    claim=claim,
                     expected=candidate,
                     operation=cancelled,
                     resource=deleting,
@@ -434,7 +440,7 @@ class ProvisionResourceJob:
                 continue
 
             observed = ResourceEndpoint(endpoint.host, endpoint.port)
-            if job.action == "reconcile":
+            if claim.action == "reconcile":
                 updated_resource = resource.record_reconciliation(
                     observed, provider_id=endpoint.provider_id
                 )
@@ -442,8 +448,8 @@ class ProvisionResourceJob:
                 updated_resource = resource.confirm_provisioning(
                     observed, provider_id=endpoint.provider_id
                 )
-            completed = candidate.operation.complete(token=job.claim_token, now=now)
-            expected_environments = await self.queue.environment_readiness_candidates(resource)
+            completed = candidate.operation.complete(token=claim.claim_token, now=now)
+            expected_environments = await self.repository.environment_readiness_candidates(resource)
             environments = tuple(
                 environment.confirm_resource_ready(
                     generation=environment.generation,
@@ -466,8 +472,8 @@ class ProvisionResourceJob:
                 for environment in environments
                 if environment.preview_deployment_is_ready and environment.build_id is not None
             )
-            if await self.queue.persist_ready(
-                job=job,
+            if await self.repository.persist_ready(
+                claim=claim,
                 expected=candidate,
                 operation=completed,
                 resource=updated_resource,
@@ -477,10 +483,12 @@ class ProvisionResourceJob:
             ):
                 return
 
-    async def _record_deleted(self, job: ProvisioningJob, observation: DeletionObservation) -> None:
+    async def _record_deleted(
+        self, claim: ResourceExecutionClaim, observation: DeletionObservation
+    ) -> None:
         for _ in range(3):
-            candidate = await self.queue.deletion_candidate(job)
-            if candidate is None or candidate.resource.generation != job.generation:
+            candidate = await self.repository.deletion_candidate(claim)
+            if candidate is None or candidate.resource.generation != claim.generation:
                 return
             now = candidate.observed_at
             cancelled = tuple(
@@ -508,7 +516,7 @@ class ProvisionResourceJob:
                 for operation in candidate.provisioning_operations
             )
             resolution = candidate.operation.resolve_deletion(
-                token=job.claim_token,
+                token=claim.claim_token,
                 now=now,
                 provider_absent=observation.absent,
                 outstanding_provider_operation=uncertain,
@@ -541,8 +549,8 @@ class ProvisionResourceJob:
                 release_reservation = False
                 delete_resource_credentials = False
                 environments = ()
-            if await self.queue.persist_deletion(
-                job=job,
+            if await self.repository.persist_deletion(
+                claim=claim,
                 expected=candidate,
                 operation=resolution.operation,
                 resource=resource,

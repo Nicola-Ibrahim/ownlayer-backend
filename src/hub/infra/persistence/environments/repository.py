@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hub.application.environments.queries import EnvironmentInstanceResult
+from hub.application.environments.get_environment_instance import EnvironmentInstanceResult
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.infra.persistence.environments.mapping import (

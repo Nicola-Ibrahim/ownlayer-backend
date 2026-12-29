@@ -23,11 +23,11 @@ from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.source_control.contracts import (
     GitHubInstallation,
     SourcePreparationClaim,
-    SourcePreparationExecutionQueue,
+    SourcePreparationExecutionRepository,
 )
 
 
-class SQLAlchemySourcePreparationExecutionQueue(SourcePreparationExecutionQueue):
+class SQLAlchemySourcePreparationExecutionRepository(SourcePreparationExecutionRepository):
     _CLAIM_DURATION = timedelta(minutes=10)
 
     def __init__(

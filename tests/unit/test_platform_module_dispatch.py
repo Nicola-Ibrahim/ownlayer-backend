@@ -21,7 +21,9 @@ from hub.application.projects.bootstrap_project_admin import BootstrapProjectAdm
 from hub.application.resources.get_database_connection import GetDatabaseConnectionHandler
 from hub.application.resources.list_resources import ListResourcesHandler
 from hub.application.resources.renew_resource_lease import RenewResourceLeaseHandler
-from hub.application.resources.request_resource import RequestResourceHandler
+from hub.application.resources.request_resource_provisioning import (
+    RequestResourceProvisioningHandler,
+)
 from hub.contracts import GitHubWebhookProcessor, HubFacade
 from identity.contracts import AuthenticatedPrincipal
 from shared.db.settings import DatabaseSettings
@@ -73,7 +75,7 @@ def test_every_platform_handler_resolves_in_operation_scope_without_database_io(
                     assert await scope.get(repository) is not None
 
                 resources = await scope.get(ResourceRepository)
-                request_resource = await scope.get(RequestResourceHandler)
+                request_resource = await scope.get(RequestResourceProvisioningHandler)
                 assert request_resource._operation.repository is resources
                 assert (await scope.get(RenewResourceLeaseHandler)).repository is resources
                 assert (await scope.get(GetDatabaseConnectionHandler)).reader is resources

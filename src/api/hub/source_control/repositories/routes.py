@@ -32,11 +32,6 @@ from api.hub.source_control.repositories.schemas import (
     SourceRevisionView,
 )
 from hub.application.source_control.repositories.connect_repository import ConnectRepositoryCommand
-from hub.application.source_control.repositories.create_private_repository import (
-    CreatePrivateRepositoryCommand,
-    CreatePrivateRepositoryResult,
-    GetPrivateRepositoryCreationQuery,
-)
 from hub.application.source_control.repositories.disconnect_repository import (
     DisconnectRepositoryCommand,
 )
@@ -53,6 +48,11 @@ from hub.application.source_control.repositories.list_pull_requests import ListP
 from hub.application.source_control.repositories.list_repositories import ListRepositoriesQuery
 from hub.application.source_control.repositories.list_repository_members import (
     ListRepositoryMembersQuery,
+)
+from hub.application.source_control.repositories.request_private_repository_creation import (
+    CreatePrivateRepositoryResult,
+    GetPrivateRepositoryCreationQuery,
+    RequestPrivateRepositoryCreationCommand,
 )
 from hub.application.source_control.repositories.revoke_repository_access import (
     RevokeRepositoryAccessCommand,
@@ -147,7 +147,7 @@ async def create_private_repository(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> CreatePrivateRepositoryResult:
-    command = CreatePrivateRepositoryCommand(
+    command = RequestPrivateRepositoryCreationCommand(
         project_id=project_id,
         connector_id=body.connector_id,
         name=body.name,

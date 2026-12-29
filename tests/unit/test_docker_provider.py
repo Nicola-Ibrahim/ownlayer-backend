@@ -16,7 +16,7 @@ import worker.providers.docker.postgres as docker_provider
 from hub.domain.resources.specification import DatabaseSpecification
 from shared.database_credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import (
-    DatabaseProvisioningJob,
+    DatabaseExecutionClaim,
     ProviderFailure,
     ResourceProviderEndpoint,
 )
@@ -301,8 +301,8 @@ def _container_attrs(image_id: str, kwargs: dict[str, object]) -> dict[str, obje
     }
 
 
-def _job() -> DatabaseProvisioningJob:
-    return DatabaseProvisioningJob(
+def _job() -> DatabaseExecutionClaim:
+    return DatabaseExecutionClaim(
         operation_id=uuid4(),
         resource_id=UUID("2a5ebd3b-7505-49b7-ae67-09b16ef6e256"),
         installation_id=UUID("ca8253f3-2a6a-4f0e-a9b4-e79e9040d91c"),
@@ -323,7 +323,7 @@ def _job() -> DatabaseProvisioningJob:
 
 
 def _owned_objects(
-    job: DatabaseProvisioningJob, *, memory: int | None = None
+    job: DatabaseExecutionClaim, *, memory: int | None = None
 ) -> tuple[FakeClient, FakeContainer, dict[str, str]]:
     client = FakeClient()
     provider = DockerPostgresProvider.__new__(DockerPostgresProvider)
@@ -453,7 +453,7 @@ def test_provider_rejects_resource_version_different_from_operator_approved_vers
     client = FakeClient()
     provider = _provider(monkeypatch, client)
     job = _job()
-    wrong_version = DatabaseProvisioningJob(
+    wrong_version = DatabaseExecutionClaim(
         operation_id=job.operation_id,
         resource_id=job.resource_id,
         installation_id=job.installation_id,
@@ -468,7 +468,7 @@ def test_provider_rejects_resource_version_different_from_operator_approved_vers
     )
 
     with pytest.raises(ProviderFailure, match="database_version_unsupported"):
-        provider._validate_job(wrong_version)
+        provider._validate_claim(wrong_version)
 
     assert client.containers.created == []
     assert client.images.pulls == 0

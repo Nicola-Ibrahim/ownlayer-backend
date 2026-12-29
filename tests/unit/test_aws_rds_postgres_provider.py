@@ -7,7 +7,7 @@ from botocore.exceptions import ClientError
 
 from hub.domain.resources.specification import DatabaseSpecification
 from shared.database_credentials import DatabaseCredentials
-from worker.jobs.resources.contracts import DatabaseProvisioningJob, ProviderFailure
+from worker.jobs.resources.contracts import DatabaseExecutionClaim, ProviderFailure
 from worker.providers.aws import rds_postgres as aws_rds_postgres
 from worker.providers.aws.rds_postgres import AwsRdsPostgresProvider
 
@@ -24,8 +24,8 @@ CREDENTIALS = DatabaseCredentials(
 )
 
 
-def database_job(action: str = "provision") -> DatabaseProvisioningJob:
-    return DatabaseProvisioningJob(
+def database_job(action: str = "provision") -> DatabaseExecutionClaim:
+    return DatabaseExecutionClaim(
         operation_id=uuid4(),
         resource_id=RESOURCE_ID,
         installation_id=INSTALLATION_ID,
@@ -40,7 +40,7 @@ def database_job(action: str = "provision") -> DatabaseProvisioningJob:
     )
 
 
-def owned_instance(job: DatabaseProvisioningJob, status: str = "available") -> dict:
+def owned_instance(job: DatabaseExecutionClaim, status: str = "available") -> dict:
     return {
         "DBInstanceIdentifier": rds_identifier(job),
         "DBInstanceArn": "arn:aws:rds:eu-central-1:123456789012:db/example",
@@ -60,7 +60,7 @@ def owned_instance(job: DatabaseProvisioningJob, status: str = "available") -> d
     }
 
 
-def rds_identifier(job: DatabaseProvisioningJob) -> str:
+def rds_identifier(job: DatabaseExecutionClaim) -> str:
     ownership_key = f"{job.installation_id}:{job.target_id}:{job.resource_id}".encode("ascii")
     return f"dh-{hashlib.sha256(ownership_key).hexdigest()[:60]}"
 

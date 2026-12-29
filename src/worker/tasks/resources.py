@@ -7,8 +7,8 @@ from dishka.integrations.taskiq import FromDishka, inject
 
 from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC
 from worker.brokers import application_broker as broker
+from worker.jobs.resources.execute_operation import ExecuteResourceOperationJob
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
-from worker.jobs.resources.provision import ProvisionResourceJob
 from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 from worker.settings import TaskiqSettings
@@ -22,7 +22,7 @@ EXPIRED_RESOURCE_SWEEP_TASK = "resource.expire.v1"
 @inject(patch_module=True)
 async def process_resource_operation(
     operation_id: UUID,
-    worker: FromDishka[ProvisionResourceJob | None],
+    worker: FromDishka[ExecuteResourceOperationJob | None],
 ) -> None:
     if worker is None:
         raise RuntimeError("Resource operation processing is not configured")

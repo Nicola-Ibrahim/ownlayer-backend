@@ -5,9 +5,9 @@ from uuid import UUID, uuid4
 import pytest
 from cryptography.fernet import Fernet
 
-from hub.application.infrastructure.servers.configure_server import (
-    ConfigureServerCommand,
-    ConfigureServerHandler,
+from hub.application.infrastructure.servers.request_server_configuration import (
+    RequestServerConfigurationCommand,
+    RequestServerConfigurationHandler,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
@@ -153,13 +153,15 @@ def test_configure_server_handler_requires_verified_target_and_schedules_operati
     scheduler = Scheduler()
     servers = Servers()
     cipher = FernetServerCredentialCipher(Fernet.generate_key().decode(), "key-1")
-    handler = ConfigureServerHandler(
+    handler = RequestServerConfigurationHandler(
         servers, configurations, scheduler, cipher, Ed25519DeploymentKeyGenerator()
     )
 
     result = asyncio.run(
         handler.execute(
-            ConfigureServerCommand(organization_id=server.organization_id, server_id=server.id)
+            RequestServerConfigurationCommand(
+                organization_id=server.organization_id, server_id=server.id
+            )
         )
     )
 
@@ -183,7 +185,7 @@ def test_configure_server_rejects_disabled_capability_before_loading_server() ->
         def __getattr__(self, _name):
             raise AssertionError("disabled server execution must not access persistence")
 
-    handler = ConfigureServerHandler(
+    handler = RequestServerConfigurationHandler(
         UnavailableRepository(),  # type: ignore[arg-type]
         UnavailableRepository(),  # type: ignore[arg-type]
         UnavailableRepository(),  # type: ignore[arg-type]
@@ -193,7 +195,9 @@ def test_configure_server_rejects_disabled_capability_before_loading_server() ->
 
     with pytest.raises(HubApplicationError, match="not enabled"):
         asyncio.run(
-            handler.execute(ConfigureServerCommand(organization_id=uuid4(), server_id=uuid4()))
+            handler.execute(
+                RequestServerConfigurationCommand(organization_id=uuid4(), server_id=uuid4())
+            )
         )
 
 
@@ -244,7 +248,7 @@ def test_configure_server_is_idempotent_after_a_successful_runtime_install() -> 
         async def schedule(self, message, *, available_at=None):
             raise AssertionError("Successful runtime configuration must not be rescheduled")
 
-    handler = ConfigureServerHandler(
+    handler = RequestServerConfigurationHandler(
         Servers(),
         Configurations(),
         Scheduler(),
@@ -254,7 +258,7 @@ def test_configure_server_is_idempotent_after_a_successful_runtime_install() -> 
 
     result = asyncio.run(
         handler.execute(
-            ConfigureServerCommand(
+            RequestServerConfigurationCommand(
                 organization_id=verified_server.organization_id,
                 server_id=verified_server.id,
             )
@@ -289,7 +293,7 @@ def test_configure_server_handler_rejects_unverified_vps_without_scheduling() ->
         async def schedule(self, message, *, available_at=None):
             raise AssertionError("Unverified VPS must not schedule work")
 
-    handler = ConfigureServerHandler(
+    handler = RequestServerConfigurationHandler(
         Servers(),
         Configurations(),
         Scheduler(),
@@ -299,7 +303,7 @@ def test_configure_server_handler_rejects_unverified_vps_without_scheduling() ->
     with pytest.raises(HubApplicationError, match="Verify the server"):
         asyncio.run(
             handler.execute(
-                ConfigureServerCommand(
+                RequestServerConfigurationCommand(
                     organization_id=server.organization_id,
                     server_id=server.id,
                 )

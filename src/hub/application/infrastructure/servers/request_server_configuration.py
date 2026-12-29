@@ -37,7 +37,7 @@ class ServerConfigurationResult(BaseModel):
     error_code: str | None
 
 
-class ConfigureServerCommand(BaseModel, Command[ServerConfigurationResult]):
+class RequestServerConfigurationCommand(BaseModel, Command[ServerConfigurationResult]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="infrastructure.servers.configure", resource="customer_vps"
     )
@@ -47,8 +47,8 @@ class ConfigureServerCommand(BaseModel, Command[ServerConfigurationResult]):
     server_id: UUID
 
 
-@command_handler(ConfigureServerCommand)
-class ConfigureServerHandler:
+@command_handler(RequestServerConfigurationCommand)
+class RequestServerConfigurationHandler:
     def __init__(
         self,
         servers: CustomerVpsRepository,
@@ -63,7 +63,9 @@ class ConfigureServerHandler:
         self._server_cipher = server_cipher
         self._deployment_key_generator = deployment_key_generator
 
-    async def execute(self, command: ConfigureServerCommand) -> ServerConfigurationResult:
+    async def execute(
+        self, command: RequestServerConfigurationCommand
+    ) -> ServerConfigurationResult:
         if self._server_cipher is None:
             raise HubApplicationError(
                 "server_execution_disabled",

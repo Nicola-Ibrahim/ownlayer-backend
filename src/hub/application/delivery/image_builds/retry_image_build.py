@@ -72,7 +72,12 @@ class RetryImageBuildHandler:
             key=command.idempotency_key,
         )
         if existing is not None:
-            return self._accepted_replay(command.build_id, existing.generation)
+            return ImageBuildRetried(
+                build_id=command.build_id,
+                status=ImageBuildStatus.QUEUED,
+                generation=existing.generation,
+                replayed=True,
+            )
         if build.execution_strategy is ImageBuildExecutionStrategy.HUB_MANAGED:
             target = self._catalog.require_target(build.target_id)
             capacity = await self._repository.lock_build_capacity(
@@ -116,7 +121,12 @@ class RetryImageBuildHandler:
                 "build_changed", "Build state changed; retry the operation", kind="conflict"
             )
         if retry_attempt.replayed:
-            return self._accepted_replay(command.build_id, retry_attempt.generation)
+            return ImageBuildRetried(
+                build_id=command.build_id,
+                status=ImageBuildStatus.QUEUED,
+                generation=retry_attempt.generation,
+                replayed=True,
+            )
         if retry_environment is not None and not await self._environments.save(retry_environment):
             raise HubApplicationError(
                 "environment_changed",
@@ -136,13 +146,4 @@ class RetryImageBuildHandler:
             status=retried.status,
             generation=retried.generation,
             replayed=False,
-        )
-
-    @staticmethod
-    def _accepted_replay(build_id: UUID, generation: int) -> ImageBuildRetried:
-        return ImageBuildRetried(
-            build_id=build_id,
-            status=ImageBuildStatus.QUEUED,
-            generation=generation,
-            replayed=True,
         )

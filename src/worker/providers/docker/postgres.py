@@ -23,8 +23,8 @@ from psycopg import sql
 
 from hub.domain.resources.specification import DatabaseSpecification
 from worker.jobs.resources.contracts import (
+    DatabaseExecutionClaim,
     DatabaseProvider,
-    DatabaseProvisioningJob,
     DeletionObservation,
     ProviderFailure,
     ResourceProviderEndpoint,
@@ -160,14 +160,14 @@ class DockerPostgresProvider(DatabaseProvider):
             if self._tls_directory is not None:
                 self._tls_directory.cleanup()
 
-    async def provision(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint:
-        return await self._threaded(self._provision, job)
+    async def provision(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint:
+        return await self._threaded(self._provision, claim)
 
-    async def delete(self, job: DatabaseProvisioningJob) -> DeletionObservation:
-        return await self._threaded(self._delete, job)
+    async def delete(self, claim: DatabaseExecutionClaim) -> DeletionObservation:
+        return await self._threaded(self._delete, claim)
 
-    async def inspect(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint | None:
-        return await self._threaded(self._inspect, job)
+    async def inspect(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint | None:
+        return await self._threaded(self._inspect, claim)
 
     async def discover(self, installation_id: UUID) -> tuple[UUID, ...]:
         return await self._threaded(self._discover, installation_id)
@@ -199,48 +199,48 @@ class DockerPostgresProvider(DatabaseProvider):
             raise ProviderFailure("provider_unavailable", True) from None
 
     @staticmethod
-    def _labels(job: DatabaseProvisioningJob) -> dict[str, str]:
+    def _labels(claim: DatabaseExecutionClaim) -> dict[str, str]:
         return {
             _MANAGED: "true",
-            _INSTALLATION: str(job.installation_id),
-            _RESOURCE: str(job.resource_id),
-            _GENERATION: str(job.generation),
+            _INSTALLATION: str(claim.installation_id),
+            _RESOURCE: str(claim.resource_id),
+            _GENERATION: str(claim.generation),
         }
 
     @staticmethod
-    def _root_name(job: DatabaseProvisioningJob) -> str:
-        return f"dh-{job.installation_id.hex[:8]}-{job.resource_id.hex}"
+    def _root_name(claim: DatabaseExecutionClaim) -> str:
+        return f"dh-{claim.installation_id.hex[:8]}-{claim.resource_id.hex}"
 
     @classmethod
-    def _resource_network_name(cls, job: DatabaseProvisioningJob) -> str:
-        return f"{cls._root_name(job)}-network"
+    def _resource_network_name(cls, claim: DatabaseExecutionClaim) -> str:
+        return f"{cls._root_name(claim)}-network"
 
     @classmethod
-    def _network_migration_name(cls, job: DatabaseProvisioningJob) -> str:
-        return f"{cls._root_name(job)}-network-migration"
+    def _network_migration_name(cls, claim: DatabaseExecutionClaim) -> str:
+        return f"{cls._root_name(claim)}-network-migration"
 
     def _network_migration_marker(
-        self, job: DatabaseProvisioningJob, *, allow_previous_generation: bool = False
+        self, claim: DatabaseExecutionClaim, *, allow_previous_generation: bool = False
     ) -> Any | None:
-        name = self._network_migration_name(job)
+        name = self._network_migration_name(claim)
         try:
             marker = self._client.volumes.get(name)
         except NotFound:
             return None
-        expected = {**self._labels(job), _NETWORK_MIGRATION: "true"}
+        expected = {**self._labels(claim), _NETWORK_MIGRATION: "true"}
         labels = self._object_labels(marker)
-        generation_is_owned = labels.get(_GENERATION) == str(job.generation)
+        generation_is_owned = labels.get(_GENERATION) == str(claim.generation)
         if allow_previous_generation:
             try:
                 marker_generation = int(labels.get(_GENERATION, ""))
             except ValueError:
                 marker_generation = 0
-            generation_is_owned = 1 <= marker_generation <= job.generation
+            generation_is_owned = 1 <= marker_generation <= claim.generation
         if (
             getattr(marker, "name", None) != name
             or labels.get(_MANAGED) != "true"
-            or labels.get(_INSTALLATION) != str(job.installation_id)
-            or labels.get(_RESOURCE) != str(job.resource_id)
+            or labels.get(_INSTALLATION) != str(claim.installation_id)
+            or labels.get(_RESOURCE) != str(claim.resource_id)
             or labels.get(_NETWORK_MIGRATION) != "true"
             or not generation_is_owned
             or (not allow_previous_generation and labels != expected)
@@ -248,21 +248,21 @@ class DockerPostgresProvider(DatabaseProvider):
             raise ProviderFailure("ownership_conflict", False)
         return marker
 
-    def _ensure_network_migration_marker(self, job: DatabaseProvisioningJob) -> Any:
-        marker = self._network_migration_marker(job)
+    def _ensure_network_migration_marker(self, claim: DatabaseExecutionClaim) -> Any:
+        marker = self._network_migration_marker(claim)
         if marker is not None:
             return marker
-        name = self._network_migration_name(job)
-        labels = {**self._labels(job), _NETWORK_MIGRATION: "true"}
+        name = self._network_migration_name(claim)
+        labels = {**self._labels(claim), _NETWORK_MIGRATION: "true"}
         marker = self._client.volumes.create(name=name, labels=labels)
         self._require_labels(marker, labels)
         if getattr(marker, "name", None) != name or self._object_labels(marker) != labels:
             raise ProviderFailure("ownership_conflict", False)
         return marker
 
-    def _ensure_resource_network(self, job: DatabaseProvisioningJob) -> Any:
-        name = self._resource_network_name(job)
-        labels = {**self._labels(job), _RESOURCE_NETWORK: name}
+    def _ensure_resource_network(self, claim: DatabaseExecutionClaim) -> Any:
+        name = self._resource_network_name(claim)
+        labels = {**self._labels(claim), _RESOURCE_NETWORK: name}
         try:
             network = self._client.networks.get(name)
         except NotFound:
@@ -299,9 +299,9 @@ class DockerPostgresProvider(DatabaseProvider):
         return attributes.get("Internal") is True and not options
 
     def _resource_network_is_owned(
-        self, attributes: dict[str, Any], job: DatabaseProvisioningJob
+        self, attributes: dict[str, Any], claim: DatabaseExecutionClaim
     ) -> bool:
-        name = self._resource_network_name(job)
+        name = self._resource_network_name(claim)
         labels = attributes.get("Labels") or {}
         try:
             generation = int(labels.get(_GENERATION, ""))
@@ -310,16 +310,16 @@ class DockerPostgresProvider(DatabaseProvider):
         return (
             attributes.get("Name") == name
             and labels.get(_MANAGED) == "true"
-            and labels.get(_INSTALLATION) == str(job.installation_id)
-            and labels.get(_RESOURCE) == str(job.resource_id)
+            and labels.get(_INSTALLATION) == str(claim.installation_id)
+            and labels.get(_RESOURCE) == str(claim.resource_id)
             and labels.get(_RESOURCE_NETWORK) == name
-            and 1 <= generation <= job.generation
+            and 1 <= generation <= claim.generation
         )
 
     def _require_resource_network(
-        self, job: DatabaseProvisioningJob, *, allow_legacy: bool = False
+        self, claim: DatabaseExecutionClaim, *, allow_legacy: bool = False
     ) -> Any:
-        name = self._resource_network_name(job)
+        name = self._resource_network_name(claim)
         try:
             network = self._client.networks.get(name)
         except NotFound:
@@ -328,7 +328,7 @@ class DockerPostgresProvider(DatabaseProvider):
         attributes = network.attrs or {}
         if (
             attributes.get("Name") != name
-            or attributes.get("Labels") != {**self._labels(job), _RESOURCE_NETWORK: name}
+            or attributes.get("Labels") != {**self._labels(claim), _RESOURCE_NETWORK: name}
             or not (
                 self._resource_network_egress_is_blocked(attributes)
                 or (allow_legacy and self._resource_network_is_legacy_internal(attributes))
@@ -339,13 +339,13 @@ class DockerPostgresProvider(DatabaseProvider):
 
     def _migrate_legacy_resource_network(
         self,
-        job: DatabaseProvisioningJob,
+        claim: DatabaseExecutionClaim,
         image_id: str,
         labels: dict[str, str],
         data_name: str,
         config_name: str,
     ) -> None:
-        network_name = self._resource_network_name(job)
+        network_name = self._resource_network_name(claim)
         try:
             network = self._client.networks.get(network_name)
         except NotFound:
@@ -360,7 +360,7 @@ class DockerPostgresProvider(DatabaseProvider):
         if not self._resource_network_is_legacy_internal(attributes):
             raise ProviderFailure("ownership_conflict", False)
 
-        root = self._root_name(job)
+        root = self._root_name(claim)
         attached = tuple(
             item.get("Name")
             for item in (attributes.get("Containers") or {}).values()
@@ -377,7 +377,7 @@ class DockerPostgresProvider(DatabaseProvider):
             self._required_volume(config_name, labels)
             self._verify_container(
                 container,
-                job,
+                claim,
                 labels,
                 image_id,
                 data_name,
@@ -385,14 +385,14 @@ class DockerPostgresProvider(DatabaseProvider):
                 allow_legacy_network=True,
                 verify_port=False,
             )
-            self._ensure_network_migration_marker(job)
+            self._ensure_network_migration_marker(claim)
             container.remove(force=True)
         elif data_volume is not None or config_volume is not None:
             if data_volume is None or config_volume is None:
                 raise ProviderFailure("provider_drift", False)
             self._required_volume(data_name, labels)
             self._required_volume(config_name, labels)
-            self._ensure_network_migration_marker(job)
+            self._ensure_network_migration_marker(claim)
 
         network.reload()
         if (network.attrs or {}).get("Containers"):
@@ -414,18 +414,18 @@ class DockerPostgresProvider(DatabaseProvider):
         if any(labels.get(key) != value for key, value in expected.items()):
             raise ProviderFailure("ownership_conflict", False)
 
-    def _validate_job(self, job: DatabaseProvisioningJob) -> None:
-        if not isinstance(job.specification, DatabaseSpecification):
+    def _validate_claim(self, claim: DatabaseExecutionClaim) -> None:
+        if not isinstance(claim.specification, DatabaseSpecification):
             raise ProviderFailure("resource_type_unsupported", False)
-        if job.specification.version != self._postgres_version:
+        if claim.specification.version != self._postgres_version:
             raise ProviderFailure("database_version_unsupported", False)
         if (
-            job.generation < 1
-            or job.specification.cpu_millis < 1
-            or job.specification.memory_bytes < 1
+            claim.generation < 1
+            or claim.specification.cpu_millis < 1
+            or claim.specification.memory_bytes < 1
         ):
             raise ProviderFailure("resource_limits_invalid", False)
-        credentials = job.credentials
+        credentials = claim.credentials
         if credentials is None:
             raise ProviderFailure("credentials_invalid", False)
         if not credentials.user or not credentials.database or not credentials.password:
@@ -487,8 +487,8 @@ class DockerPostgresProvider(DatabaseProvider):
         return statement.encode("utf-8")
 
     @staticmethod
-    def _configuration_archive(job: DatabaseProvisioningJob) -> bytes:
-        credentials = job.credentials
+    def _configuration_archive(claim: DatabaseExecutionClaim) -> bytes:
+        credentials = claim.credentials
         if credentials is None:
             raise ProviderFailure("credentials_invalid", False)
         contents = (
@@ -516,16 +516,16 @@ class DockerPostgresProvider(DatabaseProvider):
     def _run_helper(
         self,
         *,
-        job: DatabaseProvisioningJob,
+        claim: DatabaseExecutionClaim,
         image_id: str,
         config_volume: str,
         labels: dict[str, str],
         seed: bool,
     ) -> None:
-        helper_name = f"{self._root_name(job)}-init"
+        helper_name = f"{self._root_name(claim)}-init"
         previous = self._container(helper_name)
         if previous is not None:
-            self._verify_helper(previous, job, image_id, config_volume, labels)
+            self._verify_helper(previous, claim, image_id, config_volume, labels)
             previous.remove(force=True)
 
         helper = self._client.containers.run(
@@ -540,10 +540,10 @@ class DockerPostgresProvider(DatabaseProvider):
             tmpfs={"/var/lib/postgresql/data": "rw,noexec,nosuid,size=1m"},
             auto_remove=False,
         )
-        self._verify_helper(helper, job, image_id, config_volume, labels)
+        self._verify_helper(helper, claim, image_id, config_volume, labels)
         try:
             if seed:
-                accepted = helper.put_archive("/config", self._configuration_archive(job))
+                accepted = helper.put_archive("/config", self._configuration_archive(claim))
                 if not accepted:
                     raise ProviderFailure("configuration_write_failed", True)
             else:
@@ -556,7 +556,7 @@ class DockerPostgresProvider(DatabaseProvider):
     def _verify_helper(
         self,
         helper: Container,
-        job: DatabaseProvisioningJob,
+        claim: DatabaseExecutionClaim,
         image_id: str,
         config_volume: str,
         labels: dict[str, str],
@@ -610,7 +610,7 @@ class DockerPostgresProvider(DatabaseProvider):
     def _verify_container(
         self,
         container: Container,
-        job: DatabaseProvisioningJob,
+        claim: DatabaseExecutionClaim,
         labels: dict[str, str],
         image_id: str,
         data_volume: str,
@@ -625,7 +625,7 @@ class DockerPostgresProvider(DatabaseProvider):
         if attrs.get("Image") != image_id:
             raise ProviderFailure("provider_drift", False)
         host = attrs.get("HostConfig", {})
-        network_name = self._resource_network_name(job)
+        network_name = self._resource_network_name(claim)
         networks = attrs.get("NetworkSettings", {}).get("Networks") or {}
         if host.get("NetworkMode") == "none":
             if not allow_legacy_network or set(networks) not in (set(), {"none"}):
@@ -633,15 +633,15 @@ class DockerPostgresProvider(DatabaseProvider):
         else:
             if host.get("NetworkMode") != network_name or network_name not in networks:
                 raise ProviderFailure("provider_drift", False)
-            self._require_resource_network(job, allow_legacy=allow_legacy_network)
+            self._require_resource_network(claim, allow_legacy=allow_legacy_network)
             for attached_network_name in networks:
                 if attached_network_name == network_name:
                     continue
-                self._require_deployment_network(job, attached_network_name)
+                self._require_deployment_network(claim, attached_network_name)
         config = attrs.get("Config", {})
-        if host.get("NanoCpus") != job.specification.cpu_millis * 1_000_000:
+        if host.get("NanoCpus") != claim.specification.cpu_millis * 1_000_000:
             raise ProviderFailure("provider_drift", False)
-        if host.get("Memory") != job.specification.memory_bytes:
+        if host.get("Memory") != claim.specification.memory_bytes:
             raise ProviderFailure("provider_drift", False)
         if (host.get("RestartPolicy") or {}).get("Name") != "unless-stopped":
             raise ProviderFailure("provider_drift", False)
@@ -680,7 +680,7 @@ class DockerPostgresProvider(DatabaseProvider):
             raise ProviderFailure("provider_drift", False)
         return self._port(container) if verify_port else 0
 
-    def _require_deployment_network(self, job: DatabaseProvisioningJob, network_name: str) -> None:
+    def _require_deployment_network(self, claim: DatabaseExecutionClaim, network_name: str) -> None:
         try:
             network = self._client.networks.get(network_name)
         except NotFound:
@@ -692,14 +692,14 @@ class DockerPostgresProvider(DatabaseProvider):
             attributes.get("Internal") is not True
             or labels.get("devhub.managed") != "application-deployment"
             or labels.get("devhub.network") != network_name
-            or labels.get("devhub.target") != job.target_id
+            or labels.get("devhub.target") != claim.target_id
             or not re.fullmatch(r"devhub-deploy-[0-9a-f]{32}-[1-9][0-9]*", network_name)
         ):
             raise ProviderFailure("provider_drift", False)
 
     def _seed_and_start(
         self,
-        job: DatabaseProvisioningJob,
+        claim: DatabaseExecutionClaim,
         image: Image,
         labels: dict[str, str],
         data_name: str,
@@ -712,18 +712,18 @@ class DockerPostgresProvider(DatabaseProvider):
         if existing_config is not None:
             self._require_labels(existing_config, labels)
         if existing_data is not None:
-            if self._data_directory_initialized(job, image.id, data_name, labels):
+            if self._data_directory_initialized(claim, image.id, data_name, labels):
                 raise ProviderFailure("provider_drift", False)
         self._ensure_volume(data_name, labels)
         self._ensure_volume(config_name, labels)
         self._run_helper(
-            job=job, image_id=image.id, config_volume=config_name, labels=labels, seed=True
+            claim=claim, image_id=image.id, config_volume=config_name, labels=labels, seed=True
         )
-        return self._start_container(job, image, labels, data_name, config_name)
+        return self._start_container(claim, image, labels, data_name, config_name)
 
     def _start_existing_data(
         self,
-        job: DatabaseProvisioningJob,
+        claim: DatabaseExecutionClaim,
         image: Image,
         labels: dict[str, str],
         data_name: str,
@@ -731,16 +731,16 @@ class DockerPostgresProvider(DatabaseProvider):
     ) -> Container:
         self._required_volume(data_name, labels)
         self._required_volume(config_name, labels)
-        if not self._data_directory_initialized(job, image.id, data_name, labels):
+        if not self._data_directory_initialized(claim, image.id, data_name, labels):
             raise ProviderFailure("provider_drift", False)
         self._run_helper(
-            job=job, image_id=image.id, config_volume=config_name, labels=labels, seed=False
+            claim=claim, image_id=image.id, config_volume=config_name, labels=labels, seed=False
         )
-        return self._start_container(job, image, labels, data_name, config_name)
+        return self._start_container(claim, image, labels, data_name, config_name)
 
     def _start_container(
         self,
-        job: DatabaseProvisioningJob,
+        claim: DatabaseExecutionClaim,
         image: Image,
         labels: dict[str, str],
         data_name: str,
@@ -748,10 +748,10 @@ class DockerPostgresProvider(DatabaseProvider):
     ) -> Container:
         container = self._client.containers.run(
             image.id,
-            name=self._root_name(job),
+            name=self._root_name(claim),
             detach=True,
             labels=labels,
-            network=self._resource_network_name(job),
+            network=self._resource_network_name(claim),
             environment={
                 "POSTGRES_PASSWORD_FILE": "/docker-entrypoint-initdb.d/admin_password",
                 "POSTGRES_HOST_AUTH_METHOD": "scram-sha-256",
@@ -761,8 +761,8 @@ class DockerPostgresProvider(DatabaseProvider):
                 data_name: {"bind": "/var/lib/postgresql/data", "mode": "rw"},
                 config_name: {"bind": "/docker-entrypoint-initdb.d", "mode": "ro"},
             },
-            nano_cpus=job.specification.cpu_millis * 1_000_000,
-            mem_limit=job.specification.memory_bytes,
+            nano_cpus=claim.specification.cpu_millis * 1_000_000,
+            mem_limit=claim.specification.memory_bytes,
             restart_policy={"Name": "unless-stopped"},
             auto_remove=False,
         )
@@ -770,18 +770,18 @@ class DockerPostgresProvider(DatabaseProvider):
 
     def _data_directory_initialized(
         self,
-        job: DatabaseProvisioningJob,
+        claim: DatabaseExecutionClaim,
         image_id: str,
         data_volume: str,
         labels: dict[str, str],
     ) -> bool:
-        helper_name = f"{self._root_name(job)}-init"
+        helper_name = f"{self._root_name(claim)}-init"
         previous = self._container(helper_name)
         if previous is not None:
             self._require_labels(previous, labels)
             try:
                 self._verify_helper(
-                    previous, job, image_id, f"{self._root_name(job)}-config", labels
+                    previous, claim, image_id, f"{self._root_name(claim)}-config", labels
                 )
             except ProviderFailure:
                 self._verify_data_probe_helper(previous, image_id, data_volume, labels)
@@ -843,8 +843,8 @@ class DockerPostgresProvider(DatabaseProvider):
             raise ProviderFailure("provider_drift", False)
 
     @staticmethod
-    def _ready(container: Container, job: DatabaseProvisioningJob) -> bool:
-        credentials = job.credentials
+    def _ready(container: Container, claim: DatabaseExecutionClaim) -> bool:
+        credentials = claim.credentials
         if credentials is None:
             raise ProviderFailure("credentials_invalid", False)
         result = container.exec_run(
@@ -863,7 +863,7 @@ class DockerPostgresProvider(DatabaseProvider):
         )
         return result.exit_code == 0 and bytes(result.output).strip() == b"1"
 
-    def _wait_until_ready(self, container: Container, job: DatabaseProvisioningJob) -> None:
+    def _wait_until_ready(self, container: Container, claim: DatabaseExecutionClaim) -> None:
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             container.reload()
@@ -871,7 +871,7 @@ class DockerPostgresProvider(DatabaseProvider):
                 raise ProviderFailure("provider_drift", False)
             if container.status == "running":
                 try:
-                    if self._ready(container, job):
+                    if self._ready(container, claim):
                         return
                 except ProviderFailure:
                     raise
@@ -882,28 +882,28 @@ class DockerPostgresProvider(DatabaseProvider):
             time.sleep(0.25)
         raise ProviderFailure("readiness_timeout", True)
 
-    def _provision(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint:
-        self._validate_job(job)
-        labels = self._labels(job)
-        root = self._root_name(job)
+    def _provision(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint:
+        self._validate_claim(claim)
+        labels = self._labels(claim)
+        root = self._root_name(claim)
         data_name = f"{root}-data"
         config_name = f"{root}-config"
         image = self._resolve_image()
-        self._migrate_legacy_resource_network(job, image.id, labels, data_name, config_name)
-        self._ensure_resource_network(job)
+        self._migrate_legacy_resource_network(claim, image.id, labels, data_name, config_name)
+        self._ensure_resource_network(claim)
         container = self._container(root)
         if container is None:
-            marker = self._network_migration_marker(job)
+            marker = self._network_migration_marker(claim)
             if marker is None:
-                container = self._seed_and_start(job, image, labels, data_name, config_name)
+                container = self._seed_and_start(claim, image, labels, data_name, config_name)
             else:
-                container = self._start_existing_data(job, image, labels, data_name, config_name)
+                container = self._start_existing_data(claim, image, labels, data_name, config_name)
         else:
             self._required_volume(data_name, labels)
             self._required_volume(config_name, labels)
             self._verify_container(
                 container,
-                job,
+                claim,
                 labels,
                 image.id,
                 data_name,
@@ -914,42 +914,42 @@ class DockerPostgresProvider(DatabaseProvider):
             if container.status == "dead":
                 raise ProviderFailure("provider_drift", False)
             if container.attrs.get("HostConfig", {}).get("NetworkMode") == "none":
-                self._ensure_network_migration_marker(job)
+                self._ensure_network_migration_marker(claim)
                 container.remove(force=True)
-                container = self._start_existing_data(job, image, labels, data_name, config_name)
+                container = self._start_existing_data(claim, image, labels, data_name, config_name)
             elif container.status == "paused":
                 container.unpause()
             elif container.status != "running":
                 container.start()
 
-        port = self._verify_container(container, job, labels, image.id, data_name, config_name)
-        self._wait_until_ready(container, job)
+        port = self._verify_container(container, claim, labels, image.id, data_name, config_name)
+        self._wait_until_ready(container, claim)
         self._run_helper(
-            job=job, image_id=image.id, config_volume=config_name, labels=labels, seed=False
+            claim=claim, image_id=image.id, config_volume=config_name, labels=labels, seed=False
         )
-        marker = self._network_migration_marker(job)
+        marker = self._network_migration_marker(claim)
         if marker is not None:
             self._remove_if_present(marker, force=True)
         return ResourceProviderEndpoint(self._advertised_host, port, provider_id=root)
 
-    def _inspect(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint | None:
-        self._validate_job(job)
-        labels = self._labels(job)
-        root = self._root_name(job)
+    def _inspect(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint | None:
+        self._validate_claim(claim)
+        labels = self._labels(claim)
+        root = self._root_name(claim)
         container = self._container(root)
         if container is None:
             return None
-        self._require_resource_network(job)
+        self._require_resource_network(claim)
         data_name = f"{root}-data"
         config_name = f"{root}-config"
         self._required_volume(data_name, labels)
         self._required_volume(config_name, labels)
         image = self._local_image()
-        port = self._verify_container(container, job, labels, image.id, data_name, config_name)
+        port = self._verify_container(container, claim, labels, image.id, data_name, config_name)
         if container.status != "running":
             return None
         try:
-            if not self._ready(container, job):
+            if not self._ready(container, claim):
                 return None
         except ProviderFailure:
             raise
@@ -957,32 +957,32 @@ class DockerPostgresProvider(DatabaseProvider):
             raise ProviderFailure("provider_unavailable", True) from None
         return ResourceProviderEndpoint(self._advertised_host, port, provider_id=root)
 
-    def _delete(self, job: DatabaseProvisioningJob) -> DeletionObservation:
-        root = self._root_name(job)
+    def _delete(self, claim: DatabaseExecutionClaim) -> DeletionObservation:
+        root = self._root_name(claim)
         objects: list[tuple[str, Any]] = []
         for name in (root, f"{root}-init"):
             item = self._container(name)
             if item is not None:
-                self._require_delete_labels(item, job)
+                self._require_delete_labels(item, claim)
                 objects.append(("container", item))
         for name in (f"{root}-data", f"{root}-config"):
             item = self._volume(name)
             if item is not None:
-                self._require_delete_labels(item, job)
+                self._require_delete_labels(item, claim)
                 objects.append(("volume", item))
-        marker = self._network_migration_marker(job, allow_previous_generation=True)
+        marker = self._network_migration_marker(claim, allow_previous_generation=True)
         if marker is not None:
             objects.append(("volume", marker))
-        network_name = self._resource_network_name(job)
+        network_name = self._resource_network_name(claim)
         try:
             network = self._client.networks.get(network_name)
         except NotFound:
             network = None
         if network is not None:
-            self._require_delete_labels(network, job)
+            self._require_delete_labels(network, claim)
             network.reload()
             attributes = network.attrs or {}
-            if not self._resource_network_is_owned(attributes, job) or not (
+            if not self._resource_network_is_owned(attributes, claim) or not (
                 self._resource_network_egress_is_blocked(attributes)
                 or self._resource_network_is_legacy_internal(attributes)
             ):
@@ -1015,19 +1015,19 @@ class DockerPostgresProvider(DatabaseProvider):
             return
 
     @classmethod
-    def _require_delete_labels(cls, item: Any, job: DatabaseProvisioningJob) -> None:
+    def _require_delete_labels(cls, item: Any, claim: DatabaseExecutionClaim) -> None:
         labels = cls._object_labels(item)
         if (
             labels.get(_MANAGED) != "true"
-            or labels.get(_INSTALLATION) != str(job.installation_id)
-            or labels.get(_RESOURCE) != str(job.resource_id)
+            or labels.get(_INSTALLATION) != str(claim.installation_id)
+            or labels.get(_RESOURCE) != str(claim.resource_id)
         ):
             raise ProviderFailure("ownership_conflict", False)
         try:
             generation = int(labels.get(_GENERATION, ""))
         except ValueError:
             raise ProviderFailure("ownership_conflict", False) from None
-        if generation < 1 or generation > job.generation:
+        if generation < 1 or generation > claim.generation:
             raise ProviderFailure("ownership_conflict", False)
 
     @staticmethod

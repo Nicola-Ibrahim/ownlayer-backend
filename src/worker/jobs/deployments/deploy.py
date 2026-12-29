@@ -14,7 +14,7 @@ from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.errors import TransitionViolation
 from worker.jobs.deployments.contracts import (
     ApplicationDeploymentClaim,
-    ApplicationDeploymentExecutionQueue,
+    ApplicationDeploymentExecutionRepository,
     ApplicationDeploymentTransitionCandidate,
     ContainerDeploymentProvider,
     DeploymentEffectGuard,
@@ -39,13 +39,13 @@ _URL_CREDENTIAL = re.compile(r"(?i)(://[^:/@\s]+:)[^/@\s]+(@)")
 class DeployApplicationJob:
     def __init__(
         self,
-        queue: ApplicationDeploymentExecutionQueue,
+        repository: ApplicationDeploymentExecutionRepository,
         provider: ContainerDeploymentProvider | None,
         retry_policy: ApplicationDeploymentRetryPolicy,
         effect_guard: DeploymentEffectGuard,
         runtime_environment: DeploymentRuntimeEnvironmentReader,
     ) -> None:
-        self._queue = queue
+        self._repository = repository
         self._provider = provider
         self._retry_policy = retry_policy
         self._effect_guard = effect_guard
@@ -296,7 +296,7 @@ class DeployApplicationJob:
         self, *, deployment_id: UUID, generation: int
     ) -> ApplicationDeploymentClaim | None:
         for _ in range(3):
-            candidate = await self._queue.claim_candidate(
+            candidate = await self._repository.claim_candidate(
                 deployment_id=deployment_id, generation=generation
             )
             if candidate is None:
@@ -329,7 +329,9 @@ class DeployApplicationJob:
                     )
             except TransitionViolation:
                 continue
-            claim = await self._queue.persist_claim(expected=candidate, deployment=transitioned)
+            claim = await self._repository.persist_claim(
+                expected=candidate, deployment=transitioned
+            )
             if claim is not None:
                 return claim
         return None
@@ -337,7 +339,7 @@ class DeployApplicationJob:
     async def _candidate(
         self, claim: ApplicationDeploymentClaim
     ) -> ApplicationDeploymentTransitionCandidate | None:
-        return await self._queue.transition_candidate(claim)
+        return await self._repository.transition_candidate(claim)
 
     async def _persist(
         self,
@@ -349,7 +351,7 @@ class DeployApplicationJob:
         environment: EnvironmentInstance | None = None,
         log_content: str | None = None,
     ) -> bool:
-        return await self._queue.persist_transition(
+        return await self._repository.persist_transition(
             claim=claim,
             expected=candidate,
             deployment=deployment,

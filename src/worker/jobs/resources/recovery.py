@@ -4,18 +4,20 @@ from datetime import timedelta
 
 from hub.messages.infrastructure import resource_operation
 from worker.jobs.outbox_contracts import OutboxRecovery
-from worker.jobs.resources.contracts import ProvisioningQueue
+from worker.jobs.resources.contracts import ResourceExecutionRepository
 
 
 class RecoverResourceOperationsJob:
-    def __init__(self, queue: ProvisioningQueue | None, outbox: OutboxRecovery) -> None:
-        self._queue = queue
+    def __init__(
+        self, repository: ResourceExecutionRepository | None, outbox: OutboxRecovery
+    ) -> None:
+        self._repository = repository
         self._outbox = outbox
 
     async def execute(self, *, cooldown: timedelta) -> int:
-        if self._queue is None:
+        if self._repository is None:
             return 0
-        recoverable = await self._queue.recoverable_operation_ids()
+        recoverable = await self._repository.recoverable_operation_ids()
         messages = tuple(
             resource_operation(operation_id, attempt) for operation_id, attempt in recoverable
         )

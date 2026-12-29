@@ -47,11 +47,11 @@ from worker.composition import (
 )
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
-    ImageBuildExecutionQueue,
+    ImageBuildExecutionRepository,
     ImageBuildSourceProvider,
 )
 from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
-from worker.jobs.deployments.contracts import ApplicationDeploymentExecutionQueue
+from worker.jobs.deployments.contracts import ApplicationDeploymentExecutionRepository
 from worker.jobs.deployments.deploy import DeployApplicationJob
 from worker.jobs.deployments.maintenance import (
     CleanupPullRequestPreviewsJob,
@@ -60,9 +60,9 @@ from worker.jobs.deployments.maintenance import (
     SweepClosedPullRequestPreviewsJob,
 )
 from worker.jobs.deployments.preview import RecoverPreviewApplicationDeploymentsJob
-from worker.jobs.resources.contracts import ProvisioningQueue
+from worker.jobs.resources.contracts import ResourceExecutionRepository
+from worker.jobs.resources.execute_operation import ExecuteResourceOperationJob
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
-from worker.jobs.resources.provision import ProvisionResourceJob
 from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 from worker.relay import TaskiqOutboxPublisher, find_execution_task
@@ -292,10 +292,12 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
         )
         await start_worker(container)
         assert isinstance(await container.get(AsyncEngine), AsyncEngine)
-        assert isinstance(await container.get(ImageBuildExecutionQueue), ImageBuildExecutionQueue)
         assert isinstance(
-            await container.get(ApplicationDeploymentExecutionQueue),
-            ApplicationDeploymentExecutionQueue,
+            await container.get(ImageBuildExecutionRepository), ImageBuildExecutionRepository
+        )
+        assert isinstance(
+            await container.get(ApplicationDeploymentExecutionRepository),
+            ApplicationDeploymentExecutionRepository,
         )
         assert isinstance(await container.get(ImageBuildSourceProvider), ImageBuildSourceProvider)
         async with container(scope=Scope.REQUEST) as request_container:
@@ -331,10 +333,10 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
                 await request_container.get(RecoverPreviewApplicationDeploymentsJob),
                 RecoverPreviewApplicationDeploymentsJob,
             )
-            assert await request_container.get(ProvisionResourceJob | None) is None
+            assert await request_container.get(ExecuteResourceOperationJob | None) is None
             assert await request_container.get(ReconcileResourceProvidersJob | None) is None
             assert await request_container.get(ExpireResourceLeasesJob | None) is None
-        assert await container.get(ProvisioningQueue | None) is None
+        assert await container.get(ResourceExecutionRepository | None) is None
         await close_worker(container)
 
     asyncio.run(cycle())
@@ -570,6 +572,7 @@ def test_execution_task_routing_uses_exact_local_broker_ownership() -> None:
         find_execution_task(SERVER_VERIFY_TOPIC)
         is infrastructure_broker.local_task_registry[SERVER_VERIFY_TOPIC]
     )
+    assert find_execution_task("developers_hub.delivery.process_build") is None
     assert find_execution_task("unregistered.execution.v1") is None
 
     infrastructure_broker.local_task_registry[IMAGE_BUILD_TOPIC] = broker.local_task_registry[
@@ -580,56 +583,6 @@ def test_execution_task_routing_uses_exact_local_broker_ownership() -> None:
             find_execution_task(IMAGE_BUILD_TOPIC)
     finally:
         infrastructure_broker.local_task_registry.pop(IMAGE_BUILD_TOPIC)
-
-
-@pytest.mark.parametrize("worker_role", (WorkerRole.APPLICATION, WorkerRole.PROVISIONING))
-def test_legacy_task_alias_registrations_preserve_execution_labels_and_pool_isolation(
-    worker_role: WorkerRole,
-) -> None:
-    script = """
-import importlib, sys
-sys.path.insert(0, sys.argv[1])
-from worker.settings import WorkerRole
-from worker.brokers import application_broker, infrastructure_broker
-from worker.tasks.compatibility import (
-    LEGACY_EXECUTION_TOPICS, LEGACY_SCHEDULED_TASKS, register_legacy_task_aliases,
-)
-role = WorkerRole(sys.argv[2])
-module_names = (
-    ('worker.tasks.builds', 'worker.tasks.deployments', 'worker.tasks.environments',
-     'worker.tasks.resources', 'worker.tasks.source_control', 'worker.tasks.hosting')
-    if role is WorkerRole.APPLICATION else ('worker.tasks.infrastructure',)
-)
-for module_name in module_names:
-    importlib.import_module(module_name)
-owner = application_broker if role is WorkerRole.APPLICATION else infrastructure_broker
-other = infrastructure_broker if role is WorkerRole.APPLICATION else application_broker
-canonical_before = dict(owner.local_task_registry)
-labels_before = {name: dict(task.labels) for name, task in canonical_before.items()}
-aliases = {**LEGACY_EXECUTION_TOPICS, **LEGACY_SCHEDULED_TASKS}
-register_legacy_task_aliases(role)
-assert all(owner.local_task_registry[name] is task for name, task in canonical_before.items())
-expected_alias_names = set()
-for legacy_name, canonical_name in aliases.items():
-    canonical = canonical_before.get(canonical_name)
-    alias = owner.local_task_registry.get(legacy_name)
-    if canonical is None:
-        assert alias is None
-        continue
-    expected_alias_names.add(legacy_name)
-    assert alias is not None
-    assert alias.original_func is canonical.original_func
-    expected_labels = {
-        key: value for key, value in labels_before[canonical_name].items()
-        if key != 'schedule'
-    }
-    assert alias.labels == expected_labels
-    assert 'schedule' not in alias.labels
-    assert canonical.labels == labels_before[canonical_name]
-assert set(owner.local_task_registry) == set(canonical_before) | expected_alias_names
-assert not other.local_task_registry
-"""
-    _run_isolated_script(script, worker_role.value, worker_role=worker_role)
 
 
 def test_resource_operation_task_retries_when_required_worker_is_unavailable() -> None:
@@ -645,7 +598,7 @@ def test_resource_operation_task_retries_when_required_worker_is_unavailable() -
             return None
 
         async def get(self, dependency, component=None):
-            assert dependency == ProvisionResourceJob | None
+            assert dependency == ExecuteResourceOperationJob | None
             return None
 
     async def run() -> None:

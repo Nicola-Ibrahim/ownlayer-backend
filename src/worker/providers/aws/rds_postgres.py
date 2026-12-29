@@ -24,8 +24,8 @@ from psycopg import sql
 from hub.domain.resources.specification import DatabaseSpecification
 from worker.jobs.resources.contracts import (
     DatabaseCredentials,
+    DatabaseExecutionClaim,
     DatabaseProvider,
-    DatabaseProvisioningJob,
     DeletionObservation,
     ProviderFailure,
     ResourceProviderEndpoint,
@@ -137,14 +137,14 @@ class AwsRdsPostgresProvider(DatabaseProvider):
         finally:
             self._certificate_directory.cleanup()
 
-    async def provision(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint:
-        return await self._threaded(self._provision, job)
+    async def provision(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint:
+        return await self._threaded(self._provision, claim)
 
-    async def delete(self, job: DatabaseProvisioningJob) -> DeletionObservation:
-        return await self._threaded(self._delete, job)
+    async def delete(self, claim: DatabaseExecutionClaim) -> DeletionObservation:
+        return await self._threaded(self._delete, claim)
 
-    async def inspect(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint | None:
-        return await self._threaded(self._inspect, job)
+    async def inspect(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint | None:
+        return await self._threaded(self._inspect, claim)
 
     async def discover(self, installation_id: UUID) -> tuple[UUID, ...]:
         return await self._threaded(self._discover, installation_id)
@@ -195,18 +195,20 @@ class AwsRdsPostgresProvider(DatabaseProvider):
             raise ProviderFailure("aws_rds_provider_unavailable", uncertain=True) from None
 
     @staticmethod
-    def _identifier(job: DatabaseProvisioningJob) -> str:
-        ownership_key = f"{job.installation_id}:{job.target_id}:{job.resource_id}".encode("ascii")
+    def _identifier(claim: DatabaseExecutionClaim) -> str:
+        ownership_key = f"{claim.installation_id}:{claim.target_id}:{claim.resource_id}".encode(
+            "ascii"
+        )
         return f"dh-{hashlib.sha256(ownership_key).hexdigest()[:60]}"
 
     @staticmethod
-    def _tags(job: DatabaseProvisioningJob) -> list[dict[str, str]]:
+    def _tags(claim: DatabaseExecutionClaim) -> list[dict[str, str]]:
         return [
             {"Key": _TAG_MANAGED, "Value": "developers-hub"},
-            {"Key": _TAG_INSTALLATION, "Value": str(job.installation_id)},
-            {"Key": _TAG_RESOURCE, "Value": str(job.resource_id)},
-            {"Key": _TAG_TARGET, "Value": job.target_id},
-            {"Key": _TAG_GENERATION, "Value": str(job.generation)},
+            {"Key": _TAG_INSTALLATION, "Value": str(claim.installation_id)},
+            {"Key": _TAG_RESOURCE, "Value": str(claim.resource_id)},
+            {"Key": _TAG_TARGET, "Value": claim.target_id},
+            {"Key": _TAG_GENERATION, "Value": str(claim.generation)},
         ]
 
     @staticmethod
@@ -231,7 +233,7 @@ class AwsRdsPostgresProvider(DatabaseProvider):
     def _require_owned(
         self,
         instance: dict[str, Any],
-        job: DatabaseProvisioningJob,
+        claim: DatabaseExecutionClaim,
         *,
         require_current_network: bool = True,
     ) -> None:
@@ -242,7 +244,7 @@ class AwsRdsPostgresProvider(DatabaseProvider):
         tags = {
             item.get("Key"): item.get("Value") for item in tag_list or () if isinstance(item, dict)
         }
-        expected = {item["Key"]: item["Value"] for item in self._tags(job)}
+        expected = {item["Key"]: item["Value"] for item in self._tags(claim)}
         groups = {
             item.get("VpcSecurityGroupId")
             for item in instance.get("VpcSecurityGroups", ())
@@ -250,9 +252,9 @@ class AwsRdsPostgresProvider(DatabaseProvider):
         }
         ownership_mismatch = any(tags.get(key) != value for key, value in expected.items())
         configuration_mismatch = require_current_network and (
-            instance.get("EngineVersion") != job.specification.version
-            or instance.get("DBInstanceClass") != job.specification.size_id
-            or instance.get("AllocatedStorage") != job.specification.storage_bytes // _GIB
+            instance.get("EngineVersion") != claim.specification.version
+            or instance.get("DBInstanceClass") != claim.specification.size_id
+            or instance.get("AllocatedStorage") != claim.specification.storage_bytes // _GIB
             or instance.get("StorageType") != "gp3"
             or instance.get("DBPortNumber") != 5432
             or instance.get("StorageEncrypted") is not True
@@ -264,47 +266,48 @@ class AwsRdsPostgresProvider(DatabaseProvider):
         if ownership_mismatch or instance.get("Engine") != "postgres" or configuration_mismatch:
             raise ProviderFailure("aws_rds_ownership_unconfirmed", uncertain=False)
 
-    def _validate_job(self, job: DatabaseProvisioningJob) -> DatabaseCredentials | None:
+    def _validate_claim(self, claim: DatabaseExecutionClaim) -> DatabaseCredentials | None:
         if (
-            job.action not in {"provision", "delete", "reconcile"}
-            or job.target_id != self._target_id
-            or not isinstance(job.specification, DatabaseSpecification)
-            or job.specification.template_id != "postgres"
+            claim.action not in {"provision", "delete", "reconcile"}
+            or claim.target_id != self._target_id
+            or not isinstance(claim.specification, DatabaseSpecification)
+            or claim.specification.template_id != "postgres"
             or (
-                job.action != "delete"
+                claim.action != "delete"
                 and (
-                    job.specification.version != self._postgres_version
-                    or job.specification.size_id != self._instance_class
-                    or job.specification.storage_bytes != self._storage_gib * _GIB
+                    claim.specification.version != self._postgres_version
+                    or claim.specification.size_id != self._instance_class
+                    or claim.specification.storage_bytes != self._storage_gib * _GIB
                 )
             )
             or (
-                job.credentials is not None and not isinstance(job.credentials, DatabaseCredentials)
+                claim.credentials is not None
+                and not isinstance(claim.credentials, DatabaseCredentials)
             )
-            or (job.action in {"provision", "reconcile"} and job.credentials is None)
+            or (claim.action in {"provision", "reconcile"} and claim.credentials is None)
         ):
             raise ProviderFailure("resource_specification_mismatch", uncertain=False)
-        if job.credentials is not None and (
-            not re.fullmatch(r"u_[a-f0-9]{20}", job.credentials.user)
-            or not re.fullmatch(r"db_[a-f0-9]{20}", job.credentials.database)
-            or not job.credentials.password
-            or not job.credentials.administrator_password
+        if claim.credentials is not None and (
+            not re.fullmatch(r"u_[a-f0-9]{20}", claim.credentials.user)
+            or not re.fullmatch(r"db_[a-f0-9]{20}", claim.credentials.database)
+            or not claim.credentials.password
+            or not claim.credentials.administrator_password
         ):
             raise ProviderFailure("database_credentials_invalid", uncertain=False)
-        return job.credentials
+        return claim.credentials
 
-    def _provision(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint:
-        credentials = self._validate_job(job)
+    def _provision(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint:
+        credentials = self._validate_claim(claim)
         if credentials is None:
             raise ProviderFailure("database_credentials_unavailable", uncertain=False)
-        identifier = self._identifier(job)
+        identifier = self._identifier(claim)
         instance = self._describe(identifier)
         if instance is None:
             self._client.create_db_instance(
                 DBInstanceIdentifier=identifier,
                 DBInstanceClass=self._instance_class,
                 Engine="postgres",
-                EngineVersion=job.specification.version,
+                EngineVersion=claim.specification.version,
                 AllocatedStorage=self._storage_gib,
                 StorageType="gp3",
                 StorageEncrypted=True,
@@ -319,7 +322,7 @@ class AwsRdsPostgresProvider(DatabaseProvider):
                 DeletionProtection=False,
                 AutoMinorVersionUpgrade=False,
                 CopyTagsToSnapshot=False,
-                Tags=self._tags(job),
+                Tags=self._tags(claim),
             )
             self._client.get_waiter("db_instance_available").wait(
                 DBInstanceIdentifier=identifier,
@@ -328,7 +331,7 @@ class AwsRdsPostgresProvider(DatabaseProvider):
             instance = self._describe(identifier)
             if instance is None:
                 raise ProviderFailure("aws_rds_instance_missing", uncertain=True)
-        self._require_owned(instance, job)
+        self._require_owned(instance, claim)
         if instance.get("DBInstanceStatus") != "available":
             self._client.get_waiter("db_instance_available").wait(
                 DBInstanceIdentifier=identifier,
@@ -337,7 +340,7 @@ class AwsRdsPostgresProvider(DatabaseProvider):
             instance = self._describe(identifier)
             if instance is None:
                 raise ProviderFailure("aws_rds_instance_missing", uncertain=True)
-            self._require_owned(instance, job)
+            self._require_owned(instance, claim)
         if instance.get("DBInstanceStatus") != "available":
             raise ProviderFailure("aws_rds_instance_not_ready", uncertain=True)
         endpoint = instance.get("Endpoint")
@@ -394,12 +397,12 @@ class AwsRdsPostgresProvider(DatabaseProvider):
                     )
                 )
 
-    def _inspect(self, job: DatabaseProvisioningJob) -> ResourceProviderEndpoint | None:
-        self._validate_job(job)
-        instance = self._describe(self._identifier(job))
+    def _inspect(self, claim: DatabaseExecutionClaim) -> ResourceProviderEndpoint | None:
+        self._validate_claim(claim)
+        instance = self._describe(self._identifier(claim))
         if instance is None:
             return None
-        self._require_owned(instance, job)
+        self._require_owned(instance, claim)
         if instance.get("DBInstanceStatus") != "available":
             raise ProviderFailure("aws_rds_instance_not_ready", uncertain=True)
         endpoint = instance.get("Endpoint")
@@ -411,16 +414,16 @@ class AwsRdsPostgresProvider(DatabaseProvider):
         ):
             raise ProviderFailure("aws_rds_endpoint_invalid", uncertain=True)
         return ResourceProviderEndpoint(
-            endpoint["Address"], 5432, provider_id=self._identifier(job)
+            endpoint["Address"], 5432, provider_id=self._identifier(claim)
         )
 
-    def _delete(self, job: DatabaseProvisioningJob) -> DeletionObservation:
-        self._validate_job(job)
-        identifier = self._identifier(job)
+    def _delete(self, claim: DatabaseExecutionClaim) -> DeletionObservation:
+        self._validate_claim(claim)
+        identifier = self._identifier(claim)
         instance = self._describe(identifier)
         if instance is None:
             return DeletionObservation(absent=True, observed_owned_object=False)
-        self._require_owned(instance, job, require_current_network=False)
+        self._require_owned(instance, claim, require_current_network=False)
         if instance.get("DBInstanceStatus") != "deleting":
             self._client.delete_db_instance(
                 DBInstanceIdentifier=identifier,

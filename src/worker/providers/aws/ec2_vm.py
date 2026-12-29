@@ -20,8 +20,8 @@ from botocore.exceptions import (  # type: ignore[import-untyped]
 
 from hub.domain.resources.specification import VirtualMachineSpecification
 from worker.jobs.resources.contracts import (
+    ComputeExecutionClaim,
     ComputeProvider,
-    ComputeProvisioningJob,
     DeletionObservation,
     ProviderFailure,
     ResourceProviderEndpoint,
@@ -167,14 +167,14 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
     def close(self) -> None:
         self._client.close()
 
-    async def provision(self, job: ComputeProvisioningJob) -> ResourceProviderEndpoint:
-        return await self._threaded(self._provision, job)
+    async def provision(self, claim: ComputeExecutionClaim) -> ResourceProviderEndpoint:
+        return await self._threaded(self._provision, claim)
 
-    async def delete(self, job: ComputeProvisioningJob) -> DeletionObservation:
-        return await self._threaded(self._delete, job)
+    async def delete(self, claim: ComputeExecutionClaim) -> DeletionObservation:
+        return await self._threaded(self._delete, claim)
 
-    async def inspect(self, job: ComputeProvisioningJob) -> ResourceProviderEndpoint | None:
-        return await self._threaded(self._inspect, job)
+    async def inspect(self, claim: ComputeExecutionClaim) -> ResourceProviderEndpoint | None:
+        return await self._threaded(self._inspect, claim)
 
     async def discover(self, installation_id: UUID) -> tuple[UUID, ...]:
         return await self._threaded(self._discover, installation_id)
@@ -219,34 +219,34 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
             code = "aws_request_invalid" if not uncertainty else "aws_provider_unavailable"
             raise ProviderFailure(code, uncertain=uncertainty) from None
 
-    def _validate_job(self, job: ComputeProvisioningJob) -> None:
+    def _validate_claim(self, claim: ComputeExecutionClaim) -> None:
         if (
-            job.action not in {"provision", "delete", "reconcile"}
-            or job.target_id != self._target_id
-            or not isinstance(job.specification, VirtualMachineSpecification)
-            or job.specification.template_id != "virtual-machine"
-            or job.specification.target_id != self._target_id
-            or job.credentials is not None
+            claim.action not in {"provision", "delete", "reconcile"}
+            or claim.target_id != self._target_id
+            or not isinstance(claim.specification, VirtualMachineSpecification)
+            or claim.specification.template_id != "virtual-machine"
+            or claim.specification.target_id != self._target_id
+            or claim.credentials is not None
         ):
             raise ProviderFailure("resource_specification_mismatch", uncertain=False)
-        if job.action != "delete" and (
-            job.specification.version != self._image_version
-            or job.specification.size_id != self._instance_type
-            or job.specification.storage_bytes != self._root_volume_gib * _GIB
-            or job.specification.image_id != self._image_id
-            or job.specification.image_owner_id != self._image_owner_id
-            or job.specification.network_profile_id != self._network_profile_id
+        if claim.action != "delete" and (
+            claim.specification.version != self._image_version
+            or claim.specification.size_id != self._instance_type
+            or claim.specification.storage_bytes != self._root_volume_gib * _GIB
+            or claim.specification.image_id != self._image_id
+            or claim.specification.image_owner_id != self._image_owner_id
+            or claim.specification.network_profile_id != self._network_profile_id
         ):
             raise ProviderFailure("resource_specification_mismatch", uncertain=False)
 
     @staticmethod
-    def _tags(job: ComputeProvisioningJob) -> list[dict[str, str]]:
+    def _tags(claim: ComputeExecutionClaim) -> list[dict[str, str]]:
         return [
             {"Key": _TAG_MANAGED, "Value": "developers-hub"},
-            {"Key": _TAG_INSTALLATION, "Value": str(job.installation_id)},
-            {"Key": _TAG_RESOURCE, "Value": str(job.resource_id)},
-            {"Key": _TAG_TARGET, "Value": job.target_id},
-            {"Key": _TAG_GENERATION, "Value": str(job.generation)},
+            {"Key": _TAG_INSTALLATION, "Value": str(claim.installation_id)},
+            {"Key": _TAG_RESOURCE, "Value": str(claim.resource_id)},
+            {"Key": _TAG_TARGET, "Value": claim.target_id},
+            {"Key": _TAG_GENERATION, "Value": str(claim.generation)},
         ]
 
     @classmethod
@@ -262,19 +262,19 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
             and isinstance(item.get("Value"), str)
         }
 
-    def _filters(self, job: ComputeProvisioningJob) -> list[dict[str, Any]]:
+    def _filters(self, claim: ComputeExecutionClaim) -> list[dict[str, Any]]:
         return [
             {"Name": f"tag:{_TAG_MANAGED}", "Values": ["developers-hub"]},
-            {"Name": f"tag:{_TAG_INSTALLATION}", "Values": [str(job.installation_id)]},
-            {"Name": f"tag:{_TAG_RESOURCE}", "Values": [str(job.resource_id)]},
-            {"Name": f"tag:{_TAG_TARGET}", "Values": [job.target_id]},
-            {"Name": f"tag:{_TAG_GENERATION}", "Values": [str(job.generation)]},
+            {"Name": f"tag:{_TAG_INSTALLATION}", "Values": [str(claim.installation_id)]},
+            {"Name": f"tag:{_TAG_RESOURCE}", "Values": [str(claim.resource_id)]},
+            {"Name": f"tag:{_TAG_TARGET}", "Values": [claim.target_id]},
+            {"Name": f"tag:{_TAG_GENERATION}", "Values": [str(claim.generation)]},
         ]
 
-    def _find_job_instances(
-        self, job: ComputeProvisioningJob, *, include_older_generations: bool = False
+    def _find_claim_instances(
+        self, claim: ComputeExecutionClaim, *, include_older_generations: bool = False
     ) -> list[dict[str, Any]]:
-        filters = self._filters(job)
+        filters = self._filters(claim)
         if include_older_generations:
             filters = [item for item in filters if item["Name"] != f"tag:{_TAG_GENERATION}"]
         paginator = self._client.get_paginator("describe_instances")
@@ -291,7 +291,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
             )
         if len(instances) > 1 and not include_older_generations:
             raise ProviderFailure("ownership_conflict", uncertain=False)
-        expected = {item["Key"]: item["Value"] for item in self._tags(job)}
+        expected = {item["Key"]: item["Value"] for item in self._tags(claim)}
         if include_older_generations:
             expected_without_generation = {
                 key: value for key, value in expected.items() if key != _TAG_GENERATION
@@ -307,7 +307,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
                     {key: value for key, value in observed.items() if key != _TAG_GENERATION}
                     != expected_without_generation
                     or str(generation) != generation_value
-                    or not 1 <= generation <= job.generation
+                    or not 1 <= generation <= claim.generation
                 ):
                     raise ProviderFailure("ownership_conflict", uncertain=False)
             instances.sort(key=lambda instance: instance["InstanceId"])
@@ -325,7 +325,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
         return None
 
     def _endpoint(
-        self, instance: dict[str, Any], job: ComputeProvisioningJob
+        self, instance: dict[str, Any], claim: ComputeExecutionClaim
     ) -> ResourceProviderEndpoint:
         instance_id = instance.get("InstanceId")
         private_ip = instance.get("PrivateIpAddress")
@@ -474,24 +474,24 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
             raise ProviderFailure("instance_not_running", uncertain=True)
         return instance
 
-    def _provision(self, job: ComputeProvisioningJob) -> ResourceProviderEndpoint:
-        self._validate_job(job)
+    def _provision(self, claim: ComputeExecutionClaim) -> ResourceProviderEndpoint:
+        self._validate_claim(claim)
         self._validate_target_configuration()
-        instances = self._find_job_instances(job)
+        instances = self._find_claim_instances(claim)
         if instances:
             instance = instances[0]
             state = instance.get("State", {}).get("Name")
             if state == "running":
-                return self._endpoint(instance, job)
+                return self._endpoint(instance, claim)
             if state not in {"pending"}:
                 raise ProviderFailure("instance_not_running", uncertain=True)
             instance_id = instance.get("InstanceId")
             if not isinstance(instance_id, str) or not _PROVIDER_ID.fullmatch(instance_id):
                 raise ProviderFailure("instance_identity_invalid", uncertain=False)
-            return self._endpoint(self._wait_until_running(instance_id), job)
+            return self._endpoint(self._wait_until_running(instance_id), claim)
 
         token = hashlib.sha256(
-            f"{job.installation_id}:{job.resource_id}:{job.generation}".encode("ascii")
+            f"{claim.installation_id}:{claim.resource_id}:{claim.generation}".encode("ascii")
         ).hexdigest()
         response = self._client.run_instances(
             ImageId=self._image_id,
@@ -530,7 +530,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
             Monitoring={"Enabled": False},
             InstanceInitiatedShutdownBehavior="terminate",
             TagSpecifications=[
-                {"ResourceType": kind, "Tags": self._tags(job)}
+                {"ResourceType": kind, "Tags": self._tags(claim)}
                 for kind in ("instance", "volume", "network-interface")
             ],
         )
@@ -540,33 +540,33 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
         instance = instances[0]
         if not isinstance(instance, dict):
             raise ProviderFailure("launch_response_invalid", uncertain=True)
-        expected_tags = {item["Key"]: item["Value"] for item in self._tags(job)}
+        expected_tags = {item["Key"]: item["Value"] for item in self._tags(claim)}
         if self._tag_map(instance) != expected_tags:
             raise ProviderFailure("launch_ownership_unconfirmed", uncertain=True)
         instance_id = instance.get("InstanceId")
         if not isinstance(instance_id, str) or not _PROVIDER_ID.fullmatch(instance_id):
             raise ProviderFailure("launch_response_invalid", uncertain=True)
-        return self._endpoint(self._wait_until_running(instance_id), job)
+        return self._endpoint(self._wait_until_running(instance_id), claim)
 
-    def _inspect(self, job: ComputeProvisioningJob) -> ResourceProviderEndpoint | None:
-        self._validate_job(job)
+    def _inspect(self, claim: ComputeExecutionClaim) -> ResourceProviderEndpoint | None:
+        self._validate_claim(claim)
         # An endpoint is only safe to publish while the operator-approved network
         # profile is still in effect. Security groups can be edited after launch.
         self._validate_target_configuration()
-        instances = self._find_job_instances(job)
+        instances = self._find_claim_instances(claim)
         if not instances:
             return None
         instance = instances[0]
         if instance.get("State", {}).get("Name") != "running":
             return None
-        return self._endpoint(instance, job)
+        return self._endpoint(instance, claim)
 
-    def _delete(self, job: ComputeProvisioningJob) -> DeletionObservation:
-        self._validate_job(job)
+    def _delete(self, claim: ComputeExecutionClaim) -> DeletionObservation:
+        self._validate_claim(claim)
         # A delete request advances the domain generation to fence stale workers.
         # SourceControlProvider objects carry the generation on which they were provisioned,
         # so cleanup must find every older owned generation for this resource.
-        instances = self._find_job_instances(job, include_older_generations=True)
+        instances = self._find_claim_instances(claim, include_older_generations=True)
         if not instances:
             observed_instance = False
         else:
@@ -596,7 +596,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
                 and confirmed_instance.get("State", {}).get("Name") != "terminated"
             ):
                 return DeletionObservation(absent=False, observed_owned_object=True)
-        volumes = self._find_job_volumes(job)
+        volumes = self._find_claim_volumes(claim)
         for volume in volumes:
             volume_id = volume["VolumeId"]
             state = volume.get("State")
@@ -615,13 +615,15 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
             observed_owned_object=observed_instance or bool(volumes),
         )
 
-    def _find_job_volumes(self, job: ComputeProvisioningJob) -> list[dict[str, Any]]:
-        filters = [item for item in self._filters(job) if item["Name"] != f"tag:{_TAG_GENERATION}"]
+    def _find_claim_volumes(self, claim: ComputeExecutionClaim) -> list[dict[str, Any]]:
+        filters = [
+            item for item in self._filters(claim) if item["Name"] != f"tag:{_TAG_GENERATION}"
+        ]
         response = self._client.describe_volumes(Filters=filters)
         volumes = response.get("Volumes", [])
         if not isinstance(volumes, list):
             raise ProviderFailure("volume_response_invalid", uncertain=True)
-        expected = {item["Key"]: item["Value"] for item in self._tags(job)}
+        expected = {item["Key"]: item["Value"] for item in self._tags(claim)}
         expected_without_generation = {
             key: value for key, value in expected.items() if key != _TAG_GENERATION
         }
@@ -642,7 +644,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
                 or {key: value for key, value in observed_tags.items() if key != _TAG_GENERATION}
                 != expected_without_generation
                 or str(generation) != generation_value
-                or not 1 <= generation <= job.generation
+                or not 1 <= generation <= claim.generation
                 or volume.get("State")
                 not in {"creating", "available", "in-use", "deleting", "deleted", "error"}
             ):

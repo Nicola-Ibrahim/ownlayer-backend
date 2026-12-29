@@ -9,8 +9,6 @@ from pydantic import BaseModel, ConfigDict
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.source_control.source_preparation import (
-    SourceInspection,
-    SourcePreparation,
     SourcePreparationStatus,
 )
 from shared.mediator import AuthorizationMetadata, Query, query_handler
@@ -76,41 +74,39 @@ class GetSourcePreparationHandler:
             raise HubApplicationError(
                 "source_preparation_not_found", "Source preparation was not found", kind="not_found"
             )
-        return _result(preparation)
-
-
-def _result(preparation: SourcePreparation) -> GetSourcePreparationResult:
-    return GetSourcePreparationResult(
-        preparation_id=preparation.id,
-        project_id=preparation.project_id,
-        repository_id=preparation.repository_id,
-        requested_ref=preparation.requested_ref,
-        status=preparation.status,
-        generation=preparation.generation,
-        attempts=preparation.attempts,
-        created_at=preparation.created_at,
-        completed_at=preparation.completed_at,
-        failure_code=preparation.failure_code,
-        inspection=(None if preparation.result is None else _inspection_result(preparation.result)),
-        application_module=preparation.application_module,
-        dependency_manifest_path=preparation.dependency_manifest_path,
-    )
-
-
-def _inspection_result(inspection: SourceInspection) -> SourceInspectionResult:
-    return SourceInspectionResult(
-        commit_sha=inspection.source_revision.commit_sha,
-        archive_sha256=inspection.archive_sha256,
-        expanded_size_bytes=inspection.expanded_size_bytes,
-        application_type=inspection.application_type,
-        detected_frameworks=inspection.detected_frameworks,
-        dockerfile_paths=inspection.dockerfile_paths,
-        dependency_manifest_paths=inspection.dependency_manifest_paths,
-        ci_workflow_paths=inspection.ci_workflow_paths,
-        deployment_configuration_paths=inspection.deployment_configuration_paths,
-        warnings=inspection.warnings,
-        path_lists_truncated=inspection.path_lists_truncated,
-        manifest_scan_limited=inspection.manifest_scan_limited,
-        application_module=inspection.application_module,
-        dependency_manifest_path=inspection.dependency_manifest_path,
-    )
+        return GetSourcePreparationResult(
+            preparation_id=preparation.id,
+            project_id=preparation.project_id,
+            repository_id=preparation.repository_id,
+            requested_ref=preparation.requested_ref,
+            status=preparation.status,
+            generation=preparation.generation,
+            attempts=preparation.attempts,
+            created_at=preparation.created_at,
+            completed_at=preparation.completed_at,
+            failure_code=preparation.failure_code,
+            inspection=(
+                None
+                if preparation.result is None
+                else SourceInspectionResult(
+                    commit_sha=preparation.result.source_revision.commit_sha,
+                    archive_sha256=preparation.result.archive_sha256,
+                    expanded_size_bytes=preparation.result.expanded_size_bytes,
+                    application_type=preparation.result.application_type,
+                    detected_frameworks=preparation.result.detected_frameworks,
+                    dockerfile_paths=preparation.result.dockerfile_paths,
+                    dependency_manifest_paths=preparation.result.dependency_manifest_paths,
+                    ci_workflow_paths=preparation.result.ci_workflow_paths,
+                    deployment_configuration_paths=(
+                        preparation.result.deployment_configuration_paths
+                    ),
+                    warnings=preparation.result.warnings,
+                    path_lists_truncated=preparation.result.path_lists_truncated,
+                    manifest_scan_limited=preparation.result.manifest_scan_limited,
+                    application_module=preparation.result.application_module,
+                    dependency_manifest_path=preparation.result.dependency_manifest_path,
+                )
+            ),
+            application_module=preparation.application_module,
+            dependency_manifest_path=preparation.dependency_manifest_path,
+        )

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.messages.delivery import PREVIEW_CLEANUP_TOPIC, cleanup_pull_request_preview
-from hub.messages.infrastructure import resource_operation
+from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC, resource_operation
 from shared.outbox.model import OutboxMessage, OutboxStatus
 from shared.outbox.repository import enqueue_or_rearm_outbox_message, enqueue_outbox_message
 from worker.persistence import outbox as worker_outbox
@@ -119,7 +119,7 @@ class _RearmSession:
 def _message() -> OutboxMessage:
     return OutboxMessage(
         id=uuid4(),
-        topic="devops_platform.resources.process_operation",
+        topic=RESOURCE_OPERATION_TOPIC,
         payload={"operation_id": str(uuid4())},
         status=OutboxStatus.PENDING,
     )
@@ -131,7 +131,7 @@ def test_enqueue_uses_conflict_safe_deterministic_message_id() -> None:
         message_id = uuid4()
         result = await enqueue_outbox_message(
             cast(AsyncSession, session),
-            "devops_platform.resources.process_operation",
+            RESOURCE_OPERATION_TOPIC,
             {"operation_id": str(uuid4())},
             message_id=message_id,
         )
@@ -251,7 +251,7 @@ def test_enqueue_or_rearm_uses_published_age_guard(
 
         result = await enqueue_or_rearm_outbox_message(
             cast(AsyncSession, session),
-            "devops_platform.resources.process_operation",
+            RESOURCE_OPERATION_TOPIC,
             {"operation_id": str(uuid4())},
             message_id,
             now=now,

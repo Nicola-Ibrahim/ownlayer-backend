@@ -24,29 +24,29 @@ from hub.domain.resources.specification import (
 )
 from shared.database_credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import (
+    ComputeExecutionClaim,
     ComputeProvider,
-    ComputeProvisioningJob,
+    DatabaseExecutionClaim,
     DatabaseProvider,
-    DatabaseProvisioningJob,
     DeletionObservation,
     ExpiredResourceCandidate,
     ProviderFailure,
-    ProvisioningJob,
     ResourceClaimCandidate,
     ResourceDeletionCandidate,
+    ResourceExecutionClaim,
     ResourceOperationCandidate,
     ResourceProviderEndpoint,
     ResourceReconciliationCandidate,
 )
-from worker.jobs.resources.expiration import ExpireResourceLeasesJob
-from worker.jobs.resources.provision import (
-    ProvisionResourceJob,
+from worker.jobs.resources.execute_operation import (
+    ExecuteResourceOperationJob,
 )
+from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
 
 
-def job(action: str = "provision", target_id: str = "local") -> ProvisioningJob:
-    return ProvisioningJob(
+def job(action: str = "provision", target_id: str = "local") -> ResourceExecutionClaim:
+    return ResourceExecutionClaim(
         operation_id=uuid4(),
         resource_id=uuid4(),
         installation_id=uuid4(),
@@ -65,9 +65,9 @@ def job(action: str = "provision", target_id: str = "local") -> ProvisioningJob:
     )
 
 
-def test_provisioning_job_target_must_match_typed_resource_specification():
-    with pytest.raises(ValueError, match="Provisioning job is invalid"):
-        ProvisioningJob(
+def test_resource_execution_claim_target_matches_typed_resource_specification():
+    with pytest.raises(ValueError, match="Resource execution claim is invalid"):
+        ResourceExecutionClaim(
             operation_id=uuid4(),
             resource_id=uuid4(),
             installation_id=uuid4(),
@@ -82,8 +82,8 @@ def test_provisioning_job_target_must_match_typed_resource_specification():
         )
 
 
-def test_provisioning_job_rejects_unknown_provider_action():
-    with pytest.raises(ValueError, match="Provisioning job is invalid"):
+def test_resource_execution_claim_rejects_unknown_provider_action():
+    with pytest.raises(ValueError, match="Resource execution claim is invalid"):
         job("restart")
 
 
@@ -130,18 +130,18 @@ def test_provider_jobs_reject_a_specification_for_the_wrong_capability():
         credentials=None,
     )
 
-    database_provider_job = DatabaseProvisioningJob.from_resource_job(database_job)
-    compute_provider_job = ComputeProvisioningJob.from_resource_job(virtual_machine_job)
+    database_provider_job = DatabaseExecutionClaim.from_execution_claim(database_job)
+    compute_provider_job = ComputeExecutionClaim.from_execution_claim(virtual_machine_job)
     assert database_provider_job.specification is database_job.specification
     assert compute_provider_job.specification is virtual_machine_job.specification
     with pytest.raises(ValueError, match="database specification"):
-        DatabaseProvisioningJob.from_resource_job(virtual_machine_job)
+        DatabaseExecutionClaim.from_execution_claim(virtual_machine_job)
     with pytest.raises(ValueError, match="virtual-machine specification"):
-        ComputeProvisioningJob.from_resource_job(database_job)
+        ComputeExecutionClaim.from_execution_claim(database_job)
 
 
 def make_worker(queue, provider, guard):
-    return ProvisionResourceJob(
+    return ExecuteResourceOperationJob(
         queue,
         {"local": provider},
         guard,
@@ -159,7 +159,7 @@ class CredentialGenerator:
 
 
 class Queue:
-    def __init__(self, claimed: ProvisioningJob | None) -> None:
+    def __init__(self, claimed: ResourceExecutionClaim | None) -> None:
         self.claimed = claimed
         self.calls: list[tuple] = []
         self.claim_candidate_value: ResourceClaimCandidate | None = None
@@ -245,7 +245,7 @@ class Queue:
         self.calls.append(("persist_heartbeat", kwargs))
         return False
 
-    async def operation_candidate(self, claimed: ProvisioningJob):
+    async def operation_candidate(self, claimed: ResourceExecutionClaim):
         self.calls.append(("operation_candidate", claimed))
         if self.operation_candidate_value is not None:
             return self.operation_candidate_value
@@ -316,7 +316,7 @@ class Queue:
             )
         return self.environment_candidates
 
-    async def deletion_candidate(self, claimed: ProvisioningJob):
+    async def deletion_candidate(self, claimed: ResourceExecutionClaim):
         candidate = await self.operation_candidate(claimed)
         return ResourceDeletionCandidate(
             candidate.resource,
@@ -357,17 +357,17 @@ class SourceControlProvider(DatabaseProvider, ComputeProvider):
         self.error: ProviderFailure | None = None
         self.discovered: tuple = ()
 
-    async def provision(self, claimed: ProvisioningJob) -> ResourceProviderEndpoint:
+    async def provision(self, claimed: ResourceExecutionClaim) -> ResourceProviderEndpoint:
         self.calls.append(("provision", claimed))
         if self.error:
             raise self.error
         return self.endpoint
 
-    async def inspect(self, claimed: ProvisioningJob) -> ResourceProviderEndpoint | None:
+    async def inspect(self, claimed: ResourceExecutionClaim) -> ResourceProviderEndpoint | None:
         self.calls.append(("inspect", claimed))
         return self.endpoint
 
-    async def delete(self, claimed: ProvisioningJob) -> DeletionObservation:
+    async def delete(self, claimed: ResourceExecutionClaim) -> DeletionObservation:
         self.calls.append(("delete", claimed))
         return self.observation
 
@@ -406,7 +406,7 @@ def test_virtual_machine_claim_does_not_generate_database_credentials():
         credentials=None,
     )
     credential_generator = CredentialGenerator()
-    worker = ProvisionResourceJob(
+    worker = ExecuteResourceOperationJob(
         Queue(virtual_machine_job),
         {"aws-vm": SourceControlProvider()},
         allow_guard(),
@@ -453,7 +453,7 @@ def test_worker_heartbeat_uses_operation_domain_transition(monkeypatch: pytest.M
     async def no_wait(_duration: int) -> None:
         return
 
-    monkeypatch.setattr("worker.jobs.resources.provision.asyncio.sleep", no_wait)
+    monkeypatch.setattr("worker.jobs.resources.execute_operation.asyncio.sleep", no_wait)
     worker = make_worker(queue, SourceControlProvider(), allow_guard())
 
     asyncio.run(worker._heartbeat(claimed))
@@ -506,7 +506,7 @@ def test_worker_selects_the_operator_configured_target_provider():
     claimed = job(target_id="region_eu_1")
     queue = Queue(claimed)
     provider = SourceControlProvider()
-    worker = ProvisionResourceJob(
+    worker = ExecuteResourceOperationJob(
         queue,
         {"region_eu_1": provider},
         allow_guard(),

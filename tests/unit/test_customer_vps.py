@@ -11,7 +11,7 @@ import pytest
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
-from hub.application.infrastructure.servers.queries import (
+from hub.application.infrastructure.servers.get_server_verification import (
     GetServerVerificationHandler,
     GetServerVerificationQuery,
 )
@@ -19,10 +19,10 @@ from hub.application.infrastructure.servers.register_server import (
     RegisterServerCommand,
     RegisterServerHandler,
 )
-from hub.application.infrastructure.servers.verify_server import (
+from hub.application.infrastructure.servers.request_server_verification import (
+    RequestServerVerificationCommand,
+    RequestServerVerificationHandler,
     ServerVerificationResult,
-    VerifyServerCommand,
-    VerifyServerHandler,
 )
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
@@ -300,8 +300,10 @@ def test_server_verification_is_persisted_and_scheduled_durably():
     repository.key_id = cipher.key_id
     verifications = FakeServerVerificationRepository()
     scheduler = FakeServerVerificationScheduler()
-    handler = VerifyServerHandler(repository, verifications, scheduler, cipher)
-    command = VerifyServerCommand(organization_id=server.organization_id, server_id=server.id)
+    handler = RequestServerVerificationHandler(repository, verifications, scheduler, cipher)
+    command = RequestServerVerificationCommand(
+        organization_id=server.organization_id, server_id=server.id
+    )
 
     result = asyncio.run(handler.execute(command))
 
@@ -322,11 +324,13 @@ def test_server_verification_rejects_disabled_capability_before_persisting_work(
     repository = FakeCustomerVpsRepository()
     verifications = FakeServerVerificationRepository()
     scheduler = FakeServerVerificationScheduler()
-    handler = VerifyServerHandler(repository, verifications, scheduler, None)
+    handler = RequestServerVerificationHandler(repository, verifications, scheduler, None)
 
     with pytest.raises(HubApplicationError, match="not enabled"):
         asyncio.run(
-            handler.execute(VerifyServerCommand(organization_id=uuid4(), server_id=uuid4()))
+            handler.execute(
+                RequestServerVerificationCommand(organization_id=uuid4(), server_id=uuid4())
+            )
         )
 
     assert verifications.operations == {}

@@ -48,7 +48,7 @@ class PublishSourceImportResult(BaseModel):
     error_code: str | None = None
 
 
-class PublishSourceImportCommand(BaseModel, Command[PublishSourceImportResult]):
+class RequestSourceImportCommand(BaseModel, Command[PublishSourceImportResult]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="source_control.source_import.publish", resource="source_control"
@@ -74,8 +74,8 @@ class GetSourceImportQuery(BaseModel, Query[PublishSourceImportResult]):
     import_id: UUID
 
 
-@command_handler(PublishSourceImportCommand)
-class PublishSourceImportHandler:
+@command_handler(RequestSourceImportCommand)
+class RequestSourceImportHandler:
     def __init__(
         self,
         connections: SourceControlConnectionRepository,
@@ -90,7 +90,7 @@ class PublishSourceImportHandler:
         self._inspector = inspector
         self._principal = principal
 
-    async def execute(self, command: PublishSourceImportCommand) -> PublishSourceImportResult:
+    async def execute(self, command: RequestSourceImportCommand) -> PublishSourceImportResult:
         connection = await self._connections.get_source_control_connection(
             project_id=command.project_id, connector_id=command.connector_id, for_update=True
         )
@@ -147,7 +147,19 @@ class PublishSourceImportHandler:
                 "source_import_conflict", "Source import could not be staged", kind="conflict"
             )
         await self._outbox.schedule(import_source(source_import.id))
-        return _result(source_import)
+        return PublishSourceImportResult(
+            import_id=source_import.id,
+            project_id=source_import.project_id,
+            connector_id=source_import.connector_id,
+            repository_name=source_import.repository_name,
+            status=source_import.status,
+            repository_id=source_import.repository_id,
+            provider_repository_id=source_import.provider_repository_id,
+            slug=source_import.slug,
+            web_url=source_import.web_url,
+            default_branch=source_import.default_branch,
+            error_code=source_import.error_code,
+        )
 
 
 @query_handler(GetSourceImportQuery)
@@ -161,20 +173,16 @@ class GetSourceImportHandler:
             raise HubApplicationError(
                 "source_import_not_found", "Source import was not found", kind="not_found"
             )
-        return _result(source_import)
-
-
-def _result(source_import: SourceImport) -> PublishSourceImportResult:
-    return PublishSourceImportResult(
-        import_id=source_import.id,
-        project_id=source_import.project_id,
-        connector_id=source_import.connector_id,
-        repository_name=source_import.repository_name,
-        status=source_import.status,
-        repository_id=source_import.repository_id,
-        provider_repository_id=source_import.provider_repository_id,
-        slug=source_import.slug,
-        web_url=source_import.web_url,
-        default_branch=source_import.default_branch,
-        error_code=source_import.error_code,
-    )
+        return PublishSourceImportResult(
+            import_id=source_import.id,
+            project_id=source_import.project_id,
+            connector_id=source_import.connector_id,
+            repository_name=source_import.repository_name,
+            status=source_import.status,
+            repository_id=source_import.repository_id,
+            provider_repository_id=source_import.provider_repository_id,
+            slug=source_import.slug,
+            web_url=source_import.web_url,
+            default_branch=source_import.default_branch,
+            error_code=source_import.error_code,
+        )

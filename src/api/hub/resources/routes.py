@@ -47,8 +47,8 @@ from hub.application.resources.list_resources import (
 from hub.application.resources.renew_resource_lease import (
     RenewResourceLeaseCommand,
 )
-from hub.application.resources.request_resource import (  # noqa: E501
-    RequestResourceCommand,
+from hub.application.resources.request_resource_provisioning import (  # noqa: E501
+    RequestResourceProvisioningCommand,
     ResourceRequestInput,
 )
 from hub.contracts import HubFacade
@@ -89,7 +89,7 @@ async def request_resource(
         ),
     ],
 ) -> AcceptedResourceOperation:
-    command = RequestResourceCommand(
+    command = RequestResourceProvisioningCommand(
         project_id=project_id,
         request=ResourceRequestInput(**body.model_dump()),
         idempotency_key=idempotency_key,

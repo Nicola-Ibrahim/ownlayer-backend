@@ -39,7 +39,7 @@ from worker.jobs.builds.contracts import (
     ImageBuildTransitionCandidate,
     PublishedImage,
 )
-from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionQueue
+from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionRepository
 from worker.providers.github.contracts import GitHubSourceArchive
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
@@ -87,7 +87,7 @@ class _BuildQueueSessions:
 
 def test_hub_managed_worker_claim_query_excludes_customer_workflow_builds():
     session = _BuildQueueSession()
-    queue = SQLAlchemyImageBuildExecutionQueue(_BuildQueueSessions(session))
+    queue = SQLAlchemyImageBuildExecutionRepository(_BuildQueueSessions(session))
 
     candidate = asyncio.run(queue.claim_candidate(build_id=uuid4(), generation=1))
 
@@ -100,7 +100,7 @@ def test_hub_managed_worker_claim_query_excludes_customer_workflow_builds():
 
 def test_hub_managed_worker_recovery_query_excludes_customer_workflow_builds():
     session = _BuildQueueSession()
-    queue = SQLAlchemyImageBuildExecutionQueue(_BuildQueueSessions(session))
+    queue = SQLAlchemyImageBuildExecutionRepository(_BuildQueueSessions(session))
 
     recoverable = asyncio.run(queue.recoverable_builds())
 

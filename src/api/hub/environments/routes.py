@@ -25,10 +25,8 @@ from api.hub.environments.schemas import (
     PreviewEnvironmentRequest,
 )
 from hub.application.environments.delete_instance import DeleteEnvironmentInstanceCommand
-from hub.application.environments.queries import (
-    GetEnvironmentInstanceQuery,
-    ListEnvironmentInstancesQuery,
-)
+from hub.application.environments.get_environment_instance import GetEnvironmentInstanceQuery
+from hub.application.environments.list_environment_instances import ListEnvironmentInstancesQuery
 from hub.application.environments.request_preview_environment import (
     RequestPreviewEnvironmentCommand,
 )

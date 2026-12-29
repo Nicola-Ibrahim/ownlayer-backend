@@ -34,9 +34,9 @@ from hub.application.hosting.select_hosting_blueprint import (
     SelectHostingBlueprintCommand,
     SelectHostingBlueprintHandler,
 )
-from hub.application.infrastructure.servers.configure_server import (
-    ConfigureServerCommand,
-    ConfigureServerHandler,
+from hub.application.infrastructure.servers.request_server_configuration import (
+    RequestServerConfigurationCommand,
+    RequestServerConfigurationHandler,
 )
 from hub.application.interfaces.delivery import (
     ApplicationDeploymentRequestAttempt,
@@ -966,7 +966,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         configurations = ServerConfigurationStore(scenario)
         runtime_provider = CustomerRuntimeProviderFake(scenario)
         for server_id in (scenario.development_server_id, scenario.production_server_id):
-            configure_server = ConfigureServerHandler(
+            configure_server = RequestServerConfigurationHandler(
                 servers,
                 configurations,
                 ServerConfigurationScheduler(scenario),
@@ -974,7 +974,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
                 DeploymentKeyGenerator(),
             )
             scheduled = await configure_server.execute(
-                ConfigureServerCommand(
+                RequestServerConfigurationCommand(
                     organization_id=scenario.organization_id,
                     server_id=server_id,
                 )

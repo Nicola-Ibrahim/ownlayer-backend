@@ -47,15 +47,15 @@ from worker.errors import WorkerFailure
 from worker.jobs.deployments.contracts import (
     ApplicationDeploymentClaim,
     ApplicationDeploymentClaimCandidate,
-    ApplicationDeploymentExecutionQueue,
+    ApplicationDeploymentExecutionRepository,
     ApplicationDeploymentTransitionCandidate,
     PreviewApplicationDeploymentExecution,
     PreviewApplicationDeploymentScheduled,
 )
 
 
-class SQLAlchemyApplicationDeploymentExecutionQueue(
-    ApplicationDeploymentExecutionQueue, PreviewApplicationDeploymentExecution
+class SQLAlchemyApplicationDeploymentExecutionRepository(
+    ApplicationDeploymentExecutionRepository, PreviewApplicationDeploymentExecution
 ):
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions

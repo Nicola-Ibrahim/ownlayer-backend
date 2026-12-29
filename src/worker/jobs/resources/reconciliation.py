@@ -8,26 +8,26 @@ from hub.domain.resources.resource import DeletionReason
 from worker.jobs.resources.contracts import (
     ComputeProvider,
     DatabaseProvider,
-    ProvisioningQueue,
+    ResourceExecutionRepository,
 )
 
 
 class ReconcileResourceProvidersJob:
     def __init__(
         self,
-        queue: ProvisioningQueue,
+        repository: ResourceExecutionRepository,
         providers: Mapping[str, DatabaseProvider | ComputeProvider],
         installation_id: UUID,
     ) -> None:
-        self._queue = queue
+        self._repository = repository
         self._providers = providers
         self._installation_id = installation_id
 
     async def execute(self) -> None:
         for target_id, provider in self._providers.items():
             provider_resource_ids = await provider.discover(self._installation_id)
-            await self._queue.record_provider_orphans(provider_resource_ids)
-            for candidate in await self._queue.reconciliation_candidates(
+            await self._repository.record_provider_orphans(provider_resource_ids)
+            for candidate in await self._repository.reconciliation_candidates(
                 target_id=target_id,
                 resource_ids=provider_resource_ids,
             ):
@@ -60,7 +60,7 @@ class ReconcileResourceProvidersJob:
                     reconciliation_enqueue = reconciliation_update is not None
                 if resource == candidate.resource and reconciliation_update is None:
                     continue
-                await self._queue.persist_reconciliation(
+                await self._repository.persist_reconciliation(
                     expected=candidate,
                     resource=resource,
                     deletion_operation_update=deletion_update,

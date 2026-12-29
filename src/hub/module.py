@@ -52,7 +52,7 @@ from hub.application.interfaces.source_control import (
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.resources.get_resource_operation import OperationProgressReader
-from hub.application.resources.request_resource import ResourceRequestOperation
+from hub.application.resources.request_resource_provisioning import ResourceRequestOperation
 from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.image_build import ImageBuildRetryPolicy

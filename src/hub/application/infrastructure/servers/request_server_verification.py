@@ -34,7 +34,7 @@ class ServerVerificationResult(BaseModel):
     error_code: str | None
 
 
-class VerifyServerCommand(BaseModel, Command[ServerVerificationResult]):
+class RequestServerVerificationCommand(BaseModel, Command[ServerVerificationResult]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="infrastructure.servers.verify", resource="customer_vps"
     )
@@ -44,8 +44,8 @@ class VerifyServerCommand(BaseModel, Command[ServerVerificationResult]):
     server_id: UUID
 
 
-@command_handler(VerifyServerCommand)
-class VerifyServerHandler:
+@command_handler(RequestServerVerificationCommand)
+class RequestServerVerificationHandler:
     def __init__(
         self,
         servers: CustomerVpsRepository,
@@ -58,7 +58,7 @@ class VerifyServerHandler:
         self._outbox = outbox
         self._server_cipher = server_cipher
 
-    async def execute(self, command: VerifyServerCommand) -> ServerVerificationResult:
+    async def execute(self, command: RequestServerVerificationCommand) -> ServerVerificationResult:
         if self._server_cipher is None:
             raise HubApplicationError(
                 "server_execution_disabled",

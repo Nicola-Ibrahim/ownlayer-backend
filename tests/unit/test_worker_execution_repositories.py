@@ -7,8 +7,8 @@ from uuid import uuid4
 from sqlalchemy.dialects import postgresql
 
 from hub.messages.delivery import preview_deploy
-from worker.persistence import provisioning as worker_queue
-from worker.persistence import source_preparation as source_preparation_queue
+from worker.persistence import resource_operations as resource_repository
+from worker.persistence import source_preparation as source_preparation_repository
 
 
 class _Transaction:
@@ -45,15 +45,17 @@ def test_expired_resource_scan_excludes_persistent_environment_resources(monkeyp
             return []
 
     session = CapturingSession(([],))
-    queue = worker_queue.SQLAlchemyProvisioningQueue(
+    repository = resource_repository.SQLAlchemyResourceExecutionRepository(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
         key_id="test",
     )
-    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
+    monkeypatch.setattr(
+        resource_repository, "database_now", AsyncMock(return_value=datetime.now(UTC))
+    )
 
-    asyncio.run(queue.find_expired_resources())
+    asyncio.run(repository.find_expired_resources())
 
     assert len(statements) == 2
     compiled = str(
@@ -67,15 +69,17 @@ def test_provider_orphans_are_upserted_in_one_scoped_statement(monkeypatch):
     session = _Session(())
     session.scalars = AsyncMock(return_value=(known_id,))
     session.execute = AsyncMock()
-    queue = worker_queue.SQLAlchemyProvisioningQueue(
+    repository = resource_repository.SQLAlchemyResourceExecutionRepository(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
         key_id="test",
     )
-    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
+    monkeypatch.setattr(
+        resource_repository, "database_now", AsyncMock(return_value=datetime.now(UTC))
+    )
 
-    asyncio.run(queue.record_provider_orphans((known_id, orphan_id, orphan_id)))
+    asyncio.run(repository.record_provider_orphans((known_id, orphan_id, orphan_id)))
 
     session.execute.assert_awaited_once()
     statement = session.execute.await_args.args[0]
@@ -90,13 +94,13 @@ def test_provider_orphans_are_upserted_in_one_scoped_statement(monkeypatch):
 def test_source_preparation_recovery_only_rearms_active_deadline_expirations(monkeypatch):
     session = _Session(())
     session.execute = AsyncMock(return_value=[])
-    queue = source_preparation_queue.SQLAlchemySourcePreparationExecutionQueue(
+    repository = source_preparation_repository.SQLAlchemySourcePreparationExecutionRepository(
         sessions=lambda: session
     )
     now = datetime.now(UTC)
-    monkeypatch.setattr(source_preparation_queue, "database_now", AsyncMock(return_value=now))
+    monkeypatch.setattr(source_preparation_repository, "database_now", AsyncMock(return_value=now))
 
-    asyncio.run(queue.recoverable())
+    asyncio.run(repository.recoverable())
 
     statement = session.execute.await_args.args[0]
     compiled = str(
@@ -126,25 +130,27 @@ def test_stale_environment_candidate_is_rejected_before_any_persistence_mutation
         id=environment_id, project_id=project_id, definition_id=definition_id
     )
     session = _Session(([environment_row], [], []))
-    queue = worker_queue.SQLAlchemyProvisioningQueue(
+    repository = resource_repository.SQLAlchemyResourceExecutionRepository(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
         key_id="test",
     )
     monkeypatch.setattr(
-        queue,
+        repository,
         "_locked",
         AsyncMock(return_value=(resource_row, operation_row)),
     )
-    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
     monkeypatch.setattr(
-        worker_queue,
+        resource_repository, "database_now", AsyncMock(return_value=datetime.now(UTC))
+    )
+    monkeypatch.setattr(
+        resource_repository,
         "resource_operation_from_row",
         Mock(return_value=expected_operation),
     )
     monkeypatch.setattr(
-        worker_queue,
+        resource_repository,
         "reconstruct_environment_instances",
         AsyncMock(return_value=(current_environment,)),
     )
@@ -152,14 +158,16 @@ def test_stale_environment_candidate_is_rejected_before_any_persistence_mutation
     apply_resource_operation = Mock()
     apply_environment_state = Mock()
     enqueue_preview = AsyncMock()
-    monkeypatch.setattr(worker_queue, "apply_resource_state", apply_resource_state)
-    monkeypatch.setattr(worker_queue, "apply_resource_operation", apply_resource_operation)
-    monkeypatch.setattr(worker_queue, "apply_environment_instance_state", apply_environment_state)
-    monkeypatch.setattr(worker_queue, "enqueue_outbox_message", enqueue_preview)
+    monkeypatch.setattr(resource_repository, "apply_resource_state", apply_resource_state)
+    monkeypatch.setattr(resource_repository, "apply_resource_operation", apply_resource_operation)
+    monkeypatch.setattr(
+        resource_repository, "apply_environment_instance_state", apply_environment_state
+    )
+    monkeypatch.setattr(resource_repository, "enqueue_outbox_message", enqueue_preview)
 
     accepted = asyncio.run(
-        queue.persist_ready(
-            job=SimpleNamespace(),
+        repository.persist_ready(
+            claim=SimpleNamespace(),
             expected=expected,
             operation=SimpleNamespace(),
             resource=SimpleNamespace(id=resource_id, project_id=project_id),
@@ -209,7 +217,7 @@ def test_ready_preview_environment_is_enqueued_from_domain_state(monkeypatch):
     )
     session = _Session(([environment_row], [association], []))
     expected_operation = object()
-    queue = worker_queue.SQLAlchemyProvisioningQueue(
+    repository = resource_repository.SQLAlchemyResourceExecutionRepository(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
@@ -217,28 +225,28 @@ def test_ready_preview_environment_is_enqueued_from_domain_state(monkeypatch):
     )
     now = datetime.now(UTC)
     monkeypatch.setattr(
-        queue, "_locked", AsyncMock(return_value=(resource_row, expected_operation))
+        repository, "_locked", AsyncMock(return_value=(resource_row, expected_operation))
     )
-    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=now))
+    monkeypatch.setattr(resource_repository, "database_now", AsyncMock(return_value=now))
     monkeypatch.setattr(
-        worker_queue,
+        resource_repository,
         "resource_operation_from_row",
         Mock(return_value=expected_operation),
     )
     monkeypatch.setattr(
-        worker_queue,
+        resource_repository,
         "reconstruct_environment_instances",
         AsyncMock(return_value=(expected_environment,)),
     )
-    monkeypatch.setattr(worker_queue, "apply_resource_state", Mock())
-    monkeypatch.setattr(worker_queue, "apply_resource_operation", Mock())
-    monkeypatch.setattr(worker_queue, "apply_environment_instance_state", Mock())
+    monkeypatch.setattr(resource_repository, "apply_resource_state", Mock())
+    monkeypatch.setattr(resource_repository, "apply_resource_operation", Mock())
+    monkeypatch.setattr(resource_repository, "apply_environment_instance_state", Mock())
     enqueue_preview = AsyncMock()
-    monkeypatch.setattr(worker_queue, "enqueue_outbox_message", enqueue_preview)
+    monkeypatch.setattr(resource_repository, "enqueue_outbox_message", enqueue_preview)
 
     accepted = asyncio.run(
-        queue.persist_ready(
-            job=SimpleNamespace(),
+        repository.persist_ready(
+            claim=SimpleNamespace(),
             expected=SimpleNamespace(
                 resource=SimpleNamespace(id=resource_id, project_id=project_id, revision=4),
                 operation=expected_operation,
@@ -285,25 +293,27 @@ def test_invalid_environment_version_is_rejected_before_persistence_mutation(mon
         id=environment_id, project_id=project_id, definition_id=definition_id
     )
     session = _Session(([environment_row], [association], []))
-    queue = worker_queue.SQLAlchemyProvisioningQueue(
+    repository = resource_repository.SQLAlchemyResourceExecutionRepository(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
         key_id="test",
     )
     monkeypatch.setattr(
-        queue,
+        repository,
         "_locked",
         AsyncMock(return_value=(resource_row, operation_row)),
     )
-    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
     monkeypatch.setattr(
-        worker_queue,
+        resource_repository, "database_now", AsyncMock(return_value=datetime.now(UTC))
+    )
+    monkeypatch.setattr(
+        resource_repository,
         "resource_operation_from_row",
         Mock(return_value=SimpleNamespace()),
     )
     monkeypatch.setattr(
-        worker_queue,
+        resource_repository,
         "reconstruct_environment_instances",
         AsyncMock(return_value=(environment,)),
     )
@@ -311,14 +321,16 @@ def test_invalid_environment_version_is_rejected_before_persistence_mutation(mon
     apply_resource_operation = Mock()
     apply_environment_state = Mock()
     enqueue_preview = AsyncMock()
-    monkeypatch.setattr(worker_queue, "apply_resource_state", apply_resource_state)
-    monkeypatch.setattr(worker_queue, "apply_resource_operation", apply_resource_operation)
-    monkeypatch.setattr(worker_queue, "apply_environment_instance_state", apply_environment_state)
-    monkeypatch.setattr(worker_queue, "enqueue_outbox_message", enqueue_preview)
+    monkeypatch.setattr(resource_repository, "apply_resource_state", apply_resource_state)
+    monkeypatch.setattr(resource_repository, "apply_resource_operation", apply_resource_operation)
+    monkeypatch.setattr(
+        resource_repository, "apply_environment_instance_state", apply_environment_state
+    )
+    monkeypatch.setattr(resource_repository, "enqueue_outbox_message", enqueue_preview)
 
     accepted = asyncio.run(
-        queue.persist_ready(
-            job=SimpleNamespace(),
+        repository.persist_ready(
+            claim=SimpleNamespace(),
             expected=SimpleNamespace(
                 resource=SimpleNamespace(id=resource_id, project_id=project_id, revision=4),
                 operation=SimpleNamespace(),
@@ -373,25 +385,27 @@ def test_resource_readiness_rejects_environment_from_another_definition(monkeypa
         definition_id=instance_definition_id,
     )
     session = _Session(([environment_row], [], []))
-    queue = worker_queue.SQLAlchemyProvisioningQueue(
+    repository = resource_repository.SQLAlchemyResourceExecutionRepository(
         sessions=lambda: session,
         installation_id=uuid4(),
         cipher=None,
         key_id="test",
     )
     monkeypatch.setattr(
-        queue,
+        repository,
         "_locked",
         AsyncMock(return_value=(resource_row, operation_row)),
     )
-    monkeypatch.setattr(worker_queue, "database_now", AsyncMock(return_value=datetime.now(UTC)))
     monkeypatch.setattr(
-        worker_queue,
+        resource_repository, "database_now", AsyncMock(return_value=datetime.now(UTC))
+    )
+    monkeypatch.setattr(
+        resource_repository,
         "resource_operation_from_row",
         Mock(return_value=expected_operation),
     )
     monkeypatch.setattr(
-        worker_queue,
+        resource_repository,
         "reconstruct_environment_instances",
         AsyncMock(return_value=(expected_environment,)),
     )
@@ -399,14 +413,16 @@ def test_resource_readiness_rejects_environment_from_another_definition(monkeypa
     apply_resource_operation = Mock()
     apply_environment_state = Mock()
     enqueue_preview = AsyncMock()
-    monkeypatch.setattr(worker_queue, "apply_resource_state", apply_resource_state)
-    monkeypatch.setattr(worker_queue, "apply_resource_operation", apply_resource_operation)
-    monkeypatch.setattr(worker_queue, "apply_environment_instance_state", apply_environment_state)
-    monkeypatch.setattr(worker_queue, "enqueue_outbox_message", enqueue_preview)
+    monkeypatch.setattr(resource_repository, "apply_resource_state", apply_resource_state)
+    monkeypatch.setattr(resource_repository, "apply_resource_operation", apply_resource_operation)
+    monkeypatch.setattr(
+        resource_repository, "apply_environment_instance_state", apply_environment_state
+    )
+    monkeypatch.setattr(resource_repository, "enqueue_outbox_message", enqueue_preview)
 
     accepted = asyncio.run(
-        queue.persist_ready(
-            job=SimpleNamespace(),
+        repository.persist_ready(
+            claim=SimpleNamespace(),
             expected=expected,
             operation=SimpleNamespace(),
             resource=SimpleNamespace(id=resource_id, project_id=project_id),

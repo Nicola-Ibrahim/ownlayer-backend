@@ -14,7 +14,7 @@ from worker.jobs.builds.contracts import (
     ImageBuilder,
     ImageBuildExecutionCancelled,
     ImageBuildExecutionOutput,
-    ImageBuildExecutionQueue,
+    ImageBuildExecutionRepository,
     ImageBuildFailure,
     ImageBuildSourceFailure,
     ImageBuildSourceProvider,
@@ -26,7 +26,7 @@ _CLAIM_DURATION = timedelta(seconds=45)
 class BuildImageJob:
     def __init__(
         self,
-        queue: ImageBuildExecutionQueue,
+        repository: ImageBuildExecutionRepository,
         source: ImageBuildSourceProvider,
         builder: ImageBuilder | None,
         retry_policy: ImageBuildRetryPolicy,
@@ -39,7 +39,7 @@ class BuildImageJob:
             or execution_timeout_seconds < 1
         ):
             raise ValueError("Build execution timeout must be a positive number of seconds.")
-        self.queue = queue
+        self.repository = repository
         self.source = source
         self.builder = builder
         self.retry_policy = retry_policy
@@ -110,7 +110,7 @@ class BuildImageJob:
     async def _claim(self, *, build_id: UUID, generation: int) -> ImageBuildClaim | None:
         provider_reference = f"docker-build:{build_id}:{generation}"
         for _ in range(3):
-            candidate = await self.queue.claim_candidate(
+            candidate = await self.repository.claim_candidate(
                 build_id=build_id,
                 generation=generation,
             )
@@ -148,7 +148,7 @@ class BuildImageJob:
                 environment = (
                     updated_environment if updated_environment != candidate.environment else None
                 )
-            claim = await self.queue.persist_claim(
+            claim = await self.repository.persist_claim(
                 expected=candidate,
                 build=build,
                 environment=environment,
@@ -171,7 +171,7 @@ class BuildImageJob:
                 return
 
     async def _renew_claim(self, claim: ImageBuildClaim) -> bool:
-        candidate = await self.queue.transition_candidate(claim)
+        candidate = await self.repository.transition_candidate(claim)
         if candidate is None:
             return False
         try:
@@ -183,7 +183,7 @@ class BuildImageJob:
             )
         except TransitionViolation:
             return False
-        return await self.queue.persist_transition(
+        return await self.repository.persist_transition(
             claim=claim,
             expected=candidate,
             build=build,
@@ -193,7 +193,7 @@ class BuildImageJob:
     async def _record_success(
         self, claim: ImageBuildClaim, output: ImageBuildExecutionOutput
     ) -> bool:
-        candidate = await self.queue.transition_candidate(claim)
+        candidate = await self.repository.transition_candidate(claim)
         if candidate is None:
             return False
         build = candidate.build
@@ -237,7 +237,7 @@ class BuildImageJob:
             and environment is not None
             and environment.preview_deployment_is_ready
         )
-        return await self.queue.persist_transition(
+        return await self.repository.persist_transition(
             claim=claim,
             expected=candidate,
             build=completed,
@@ -255,7 +255,7 @@ class BuildImageJob:
         retryable: bool = False,
         build_log: str | None = None,
     ) -> bool:
-        candidate = await self.queue.transition_candidate(claim)
+        candidate = await self.repository.transition_candidate(claim)
         if candidate is None:
             return False
         safe_code = (
@@ -307,7 +307,7 @@ class BuildImageJob:
                 environment = None
         else:
             environment = None
-        return await self.queue.persist_transition(
+        return await self.repository.persist_transition(
             claim=claim,
             expected=candidate,
             build=build,

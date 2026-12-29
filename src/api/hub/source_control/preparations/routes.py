@@ -20,10 +20,10 @@ from api.hub.source_control.preparations.schemas import (
 from hub.application.interfaces.source_control import MAX_SOURCE_ARCHIVE_BYTES
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.source.get_source_preparation import GetSourcePreparationQuery
-from hub.application.source_control.source.publish_source_import import (
+from hub.application.source_control.source.request_source_import import (
     GetSourceImportQuery,
-    PublishSourceImportCommand,
     PublishSourceImportResult,
+    RequestSourceImportCommand,
 )
 from hub.application.source_control.source.request_source_preparation import (
     RequestSourcePreparationCommand,
@@ -226,7 +226,7 @@ async def publish_source_import(
                 )
             )
         archive.extend(chunk)
-    command = PublishSourceImportCommand(
+    command = RequestSourceImportCommand(
         project_id=project_id,
         connector_id=connector_id,
         archive_sha256=archive_sha256,

@@ -9,7 +9,7 @@ from hub.domain.resources.specification import (
     VirtualMachineSpecification,
 )
 from shared.database_credentials import DatabaseCredentials
-from worker.jobs.resources.contracts import ComputeProvisioningJob, ProviderFailure
+from worker.jobs.resources.contracts import ComputeExecutionClaim, ProviderFailure
 from worker.providers.aws.ec2_vm import AwsEc2VirtualMachineProvider
 
 GIB = 1024**3
@@ -18,8 +18,8 @@ INSTALLATION_ID = uuid4()
 RESOURCE_ID = uuid4()
 
 
-def machine_job(action: str = "provision") -> ComputeProvisioningJob:
-    return ComputeProvisioningJob(
+def machine_job(action: str = "provision") -> ComputeExecutionClaim:
+    return ComputeExecutionClaim(
         operation_id=uuid4(),
         resource_id=RESOURCE_ID,
         installation_id=INSTALLATION_ID,
@@ -43,7 +43,7 @@ def machine_job(action: str = "provision") -> ComputeProvisioningJob:
     )
 
 
-def tags(job: ComputeProvisioningJob) -> list[dict[str, str]]:
+def tags(job: ComputeExecutionClaim) -> list[dict[str, str]]:
     return [
         {"Key": "devhub:managed-by", "Value": "developers-hub"},
         {"Key": "devhub:installation-id", "Value": str(job.installation_id)},
@@ -53,7 +53,7 @@ def tags(job: ComputeProvisioningJob) -> list[dict[str, str]]:
     ]
 
 
-def instance(job: ComputeProvisioningJob, state: str = "running") -> dict:
+def instance(job: ComputeExecutionClaim, state: str = "running") -> dict:
     return {
         "InstanceId": "i-0123456789abcdef0",
         "State": {"Name": state},

@@ -9,7 +9,7 @@ from hub.domain.errors import TransitionViolation
 from worker.jobs.builds.contracts import (
     CustomerWorkflowImageBuildProvider,
     ExternalImageBuildProviderFailure,
-    ImageBuildExecutionQueue,
+    ImageBuildExecutionRepository,
     ImageBuildTransitionCandidate,
 )
 
@@ -20,14 +20,14 @@ _RUN_VISIBILITY_TIMEOUT = timedelta(minutes=10)
 class CustomerWorkflowImageBuildJob:
     def __init__(
         self,
-        queue: ImageBuildExecutionQueue,
+        repository: ImageBuildExecutionRepository,
         provider: CustomerWorkflowImageBuildProvider,
     ) -> None:
-        self._queue = queue
+        self._repository = repository
         self._provider = provider
 
     async def execute(self, *, build_id: UUID, generation: int, version: int | None = None) -> bool:
-        candidate = await self._queue.external_candidate(
+        candidate = await self._repository.external_candidate(
             build_id=build_id,
             generation=generation,
         )
@@ -43,7 +43,7 @@ class CustomerWorkflowImageBuildJob:
                 started = build.start_external(generation=generation, now=now)
             except TransitionViolation:
                 return False
-            if not await self._queue.persist_external_transition(
+            if not await self._repository.persist_external_transition(
                 expected=candidate,
                 build=started,
                 next_observation_at=now + _POLL_INTERVAL,
@@ -77,7 +77,7 @@ class CustomerWorkflowImageBuildJob:
                         now=now,
                     )
                 )
-                await self._queue.persist_external_transition(
+                await self._repository.persist_external_transition(
                     expected=candidate,
                     build=failed,
                     next_observation_at=None,
@@ -95,13 +95,13 @@ class CustomerWorkflowImageBuildJob:
                         now=now,
                     )
                 )
-                await self._queue.persist_external_transition(
+                await self._repository.persist_external_transition(
                     expected=candidate,
                     build=failed,
                     next_observation_at=None,
                 )
                 return True
-            await self._queue.persist_external_transition(
+            await self._repository.persist_external_transition(
                 expected=candidate,
                 build=build.continue_external_observation(),
                 next_observation_at=now + _POLL_INTERVAL,
@@ -165,7 +165,7 @@ class CustomerWorkflowImageBuildJob:
                 updated = updated.continue_external_observation()
             next_observation_at = now + _POLL_INTERVAL
 
-        await self._queue.persist_external_transition(
+        await self._repository.persist_external_transition(
             expected=candidate,
             build=updated,
             next_observation_at=next_observation_at,
@@ -173,7 +173,7 @@ class CustomerWorkflowImageBuildJob:
         return True
 
     async def cancel(self, *, build_id: UUID, generation: int) -> bool:
-        candidate = await self._queue.external_cancellation_candidate(
+        candidate = await self._repository.external_cancellation_candidate(
             build_id=build_id,
             generation=generation,
         )
@@ -182,7 +182,7 @@ class CustomerWorkflowImageBuildJob:
         if not await self._provider.cancel(candidate.build):
             return True
         confirmed = candidate.build.confirm_external_cancellation(now=candidate.observed_at)
-        return await self._queue.persist_external_cancellation(
+        return await self._repository.persist_external_cancellation(
             expected=candidate,
             build=confirmed,
         )
@@ -194,7 +194,7 @@ class CustomerWorkflowImageBuildJob:
         candidate: ImageBuildTransitionCandidate | None = None,
     ) -> None:
         if candidate is None:
-            candidate = await self._queue.external_candidate(
+            candidate = await self._repository.external_candidate(
                 build_id=build.id,
                 generation=build.generation,
             )
@@ -204,20 +204,22 @@ class CustomerWorkflowImageBuildJob:
             failure_code=failure_code,
             now=candidate.observed_at,
         )
-        await self._queue.persist_external_transition(
+        await self._repository.persist_external_transition(
             expected=candidate,
             build=failed,
             next_observation_at=None,
         )
 
     async def _record_dispatched_run(self, *, build_id: UUID, generation: int, run_id: str) -> None:
-        candidate = await self._queue.external_candidate(build_id=build_id, generation=generation)
+        candidate = await self._repository.external_candidate(
+            build_id=build_id, generation=generation
+        )
         if candidate is None or candidate.build.external_workflow_run_id is not None:
             return
         updated = candidate.build.record_external_workflow_run(run_id=run_id)
         if updated == candidate.build:
             return
-        await self._queue.persist_external_transition(
+        await self._repository.persist_external_transition(
             expected=candidate,
             build=updated,
             next_observation_at=candidate.observed_at + _POLL_INTERVAL,

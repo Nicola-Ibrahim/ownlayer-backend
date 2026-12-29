@@ -11,7 +11,7 @@ from hub.domain.errors import DomainError, TransitionViolation
 from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.services.active_release import ActiveServiceRelease
 from worker.jobs.deployments.contracts import (
-    ApplicationDeploymentExecutionQueue,
+    ApplicationDeploymentExecutionRepository,
     ApplicationDeploymentTransitionCandidate,
     CustomerWorkflowDeploymentProvider,
     ExternalDeploymentProviderFailure,
@@ -24,16 +24,16 @@ _RUN_VISIBILITY_TIMEOUT = timedelta(minutes=10)
 class CustomerWorkflowApplicationDeploymentJob:
     def __init__(
         self,
-        queue: ApplicationDeploymentExecutionQueue,
+        repository: ApplicationDeploymentExecutionRepository,
         provider: CustomerWorkflowDeploymentProvider,
     ) -> None:
-        self._queue = queue
+        self._repository = repository
         self._provider = provider
 
     async def execute(
         self, *, deployment_id: UUID, generation: int, version: int | None = None
     ) -> bool:
-        candidate = await self._queue.external_candidate(
+        candidate = await self._repository.external_candidate(
             deployment_id=deployment_id, generation=generation
         )
         if candidate is None:
@@ -51,7 +51,7 @@ class CustomerWorkflowApplicationDeploymentJob:
                 )
             except TransitionViolation:
                 return False
-            if not await self._queue.persist_external_transition(
+            if not await self._repository.persist_external_transition(
                 expected=candidate,
                 deployment=started,
                 next_observation_at=started.next_observation_at,
@@ -144,7 +144,7 @@ class CustomerWorkflowApplicationDeploymentJob:
                 )
             next_observation_at = observed_at + _POLL_INTERVAL
 
-        return await self._queue.persist_external_transition(
+        return await self._repository.persist_external_transition(
             expected=candidate,
             deployment=updated,
             next_observation_at=next_observation_at,
@@ -155,7 +155,7 @@ class CustomerWorkflowApplicationDeploymentJob:
     async def _record_dispatched_run(
         self, *, deployment_id: UUID, generation: int, run_id: str
     ) -> None:
-        candidate = await self._queue.external_candidate(
+        candidate = await self._repository.external_candidate(
             deployment_id=deployment_id, generation=generation
         )
         if candidate is None or candidate.deployment.external_workflow_run_id is not None:
@@ -163,7 +163,7 @@ class CustomerWorkflowApplicationDeploymentJob:
         updated = candidate.deployment.record_external_workflow_run(run_id=run_id)
         if updated == candidate.deployment:
             return
-        await self._queue.persist_external_transition(
+        await self._repository.persist_external_transition(
             expected=candidate,
             deployment=updated,
             next_observation_at=candidate.observed_at + _POLL_INTERVAL,
@@ -175,7 +175,7 @@ class CustomerWorkflowApplicationDeploymentJob:
         deployment = candidate.deployment.continue_external_observation(
             next_observation_at=next_observation_at
         )
-        return await self._queue.persist_external_transition(
+        return await self._repository.persist_external_transition(
             expected=candidate,
             deployment=deployment,
             next_observation_at=next_observation_at,
@@ -188,14 +188,14 @@ class CustomerWorkflowApplicationDeploymentJob:
             failure_code=failure_code,
             now=candidate.observed_at,
         )
-        return await self._queue.persist_external_transition(
+        return await self._repository.persist_external_transition(
             expected=candidate,
             deployment=deployment,
             next_observation_at=None,
         )
 
     async def _fail_current(self, deployment: ApplicationDeployment, failure_code: str) -> bool:
-        candidate = await self._queue.external_candidate(
+        candidate = await self._repository.external_candidate(
             deployment_id=deployment.id,
             generation=deployment.generation,
         )

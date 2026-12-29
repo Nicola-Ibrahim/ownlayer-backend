@@ -12,7 +12,6 @@ from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.source_control.source_preparation import (
-    SourceInspection,
     SourcePreparation,
     SourcePreparationStatus,
 )
@@ -127,7 +126,42 @@ class RequestSourcePreparationHandler:
         if active is not None:
             if not _matches(active, command):
                 raise _preparation_in_progress()
-            return _result(active)
+            return RequestSourcePreparationResult(
+                preparation_id=active.id,
+                project_id=active.project_id,
+                repository_id=active.repository_id,
+                requested_ref=active.requested_ref,
+                status=active.status,
+                generation=active.generation,
+                attempts=active.attempts,
+                created_at=active.created_at,
+                completed_at=active.completed_at,
+                failure_code=active.failure_code,
+                inspection=(
+                    None
+                    if active.result is None
+                    else SourceInspectionResult(
+                        commit_sha=active.result.source_revision.commit_sha,
+                        archive_sha256=active.result.archive_sha256,
+                        expanded_size_bytes=active.result.expanded_size_bytes,
+                        application_type=active.result.application_type,
+                        detected_frameworks=active.result.detected_frameworks,
+                        dockerfile_paths=active.result.dockerfile_paths,
+                        dependency_manifest_paths=active.result.dependency_manifest_paths,
+                        ci_workflow_paths=active.result.ci_workflow_paths,
+                        deployment_configuration_paths=(
+                            active.result.deployment_configuration_paths
+                        ),
+                        warnings=active.result.warnings,
+                        path_lists_truncated=active.result.path_lists_truncated,
+                        manifest_scan_limited=active.result.manifest_scan_limited,
+                        application_module=active.result.application_module,
+                        dependency_manifest_path=active.result.dependency_manifest_path,
+                    )
+                ),
+                application_module=active.application_module,
+                dependency_manifest_path=active.dependency_manifest_path,
+            )
 
         preparation = SourcePreparation.request(
             preparation_id=uuid4(),
@@ -144,12 +178,82 @@ class RequestSourcePreparationHandler:
             )
             if active is None or not _matches(active, command):
                 raise _preparation_in_progress()
-            return _result(active)
+            return RequestSourcePreparationResult(
+                preparation_id=active.id,
+                project_id=active.project_id,
+                repository_id=active.repository_id,
+                requested_ref=active.requested_ref,
+                status=active.status,
+                generation=active.generation,
+                attempts=active.attempts,
+                created_at=active.created_at,
+                completed_at=active.completed_at,
+                failure_code=active.failure_code,
+                inspection=(
+                    None
+                    if active.result is None
+                    else SourceInspectionResult(
+                        commit_sha=active.result.source_revision.commit_sha,
+                        archive_sha256=active.result.archive_sha256,
+                        expanded_size_bytes=active.result.expanded_size_bytes,
+                        application_type=active.result.application_type,
+                        detected_frameworks=active.result.detected_frameworks,
+                        dockerfile_paths=active.result.dockerfile_paths,
+                        dependency_manifest_paths=active.result.dependency_manifest_paths,
+                        ci_workflow_paths=active.result.ci_workflow_paths,
+                        deployment_configuration_paths=(
+                            active.result.deployment_configuration_paths
+                        ),
+                        warnings=active.result.warnings,
+                        path_lists_truncated=active.result.path_lists_truncated,
+                        manifest_scan_limited=active.result.manifest_scan_limited,
+                        application_module=active.result.application_module,
+                        dependency_manifest_path=active.result.dependency_manifest_path,
+                    )
+                ),
+                application_module=active.application_module,
+                dependency_manifest_path=active.dependency_manifest_path,
+            )
         await self._outbox.schedule(
             prepare_source(preparation.id, preparation.generation),
             available_at=preparation.next_attempt_at,
         )
-        return _result(preparation)
+        return RequestSourcePreparationResult(
+            preparation_id=preparation.id,
+            project_id=preparation.project_id,
+            repository_id=preparation.repository_id,
+            requested_ref=preparation.requested_ref,
+            status=preparation.status,
+            generation=preparation.generation,
+            attempts=preparation.attempts,
+            created_at=preparation.created_at,
+            completed_at=preparation.completed_at,
+            failure_code=preparation.failure_code,
+            inspection=(
+                None
+                if preparation.result is None
+                else SourceInspectionResult(
+                    commit_sha=preparation.result.source_revision.commit_sha,
+                    archive_sha256=preparation.result.archive_sha256,
+                    expanded_size_bytes=preparation.result.expanded_size_bytes,
+                    application_type=preparation.result.application_type,
+                    detected_frameworks=preparation.result.detected_frameworks,
+                    dockerfile_paths=preparation.result.dockerfile_paths,
+                    dependency_manifest_paths=preparation.result.dependency_manifest_paths,
+                    ci_workflow_paths=preparation.result.ci_workflow_paths,
+                    deployment_configuration_paths=(
+                        preparation.result.deployment_configuration_paths
+                    ),
+                    warnings=preparation.result.warnings,
+                    path_lists_truncated=preparation.result.path_lists_truncated,
+                    manifest_scan_limited=preparation.result.manifest_scan_limited,
+                    application_module=preparation.result.application_module,
+                    dependency_manifest_path=preparation.result.dependency_manifest_path,
+                )
+            ),
+            application_module=preparation.application_module,
+            dependency_manifest_path=preparation.dependency_manifest_path,
+        )
 
 
 def _matches(preparation: SourcePreparation, command: RequestSourcePreparationCommand) -> bool:
@@ -165,41 +269,4 @@ def _preparation_in_progress() -> HubApplicationError:
         "source_preparation_in_progress",
         "A different source revision is already being prepared",
         kind="conflict",
-    )
-
-
-def _result(preparation: SourcePreparation) -> RequestSourcePreparationResult:
-    return RequestSourcePreparationResult(
-        preparation_id=preparation.id,
-        project_id=preparation.project_id,
-        repository_id=preparation.repository_id,
-        requested_ref=preparation.requested_ref,
-        status=preparation.status,
-        generation=preparation.generation,
-        attempts=preparation.attempts,
-        created_at=preparation.created_at,
-        completed_at=preparation.completed_at,
-        failure_code=preparation.failure_code,
-        inspection=(None if preparation.result is None else _inspection_result(preparation.result)),
-        application_module=preparation.application_module,
-        dependency_manifest_path=preparation.dependency_manifest_path,
-    )
-
-
-def _inspection_result(inspection: SourceInspection) -> SourceInspectionResult:
-    return SourceInspectionResult(
-        commit_sha=inspection.source_revision.commit_sha,
-        archive_sha256=inspection.archive_sha256,
-        expanded_size_bytes=inspection.expanded_size_bytes,
-        application_type=inspection.application_type,
-        detected_frameworks=inspection.detected_frameworks,
-        dockerfile_paths=inspection.dockerfile_paths,
-        dependency_manifest_paths=inspection.dependency_manifest_paths,
-        ci_workflow_paths=inspection.ci_workflow_paths,
-        deployment_configuration_paths=inspection.deployment_configuration_paths,
-        warnings=inspection.warnings,
-        path_lists_truncated=inspection.path_lists_truncated,
-        manifest_scan_limited=inspection.manifest_scan_limited,
-        application_module=inspection.application_module,
-        dependency_manifest_path=inspection.dependency_manifest_path,
     )

@@ -19,8 +19,8 @@ from hub.application.interfaces.source_control import (
     SourceControlQueries,
 )
 from hub.application.resources.catalog import ApprovedResourceCatalog
-from hub.application.resources.request_resource import (
-    RequestResourceCommand,
+from hub.application.resources.request_resource_provisioning import (
+    RequestResourceProvisioningCommand,
     ResourceRequestInput,
     ResourceRequestOperation,
 )
@@ -278,7 +278,16 @@ class PreviewEnvironmentAcceptance:
                     "This preview identity already has different deployment inputs",
                     kind="conflict",
                 )
-            return self._accepted(existing_instance, existing_build, command.pull_request_number)
+            return PreviewEnvironmentAccepted(
+                environment_id=existing_instance.id,
+                build_id=existing_build.id,
+                pull_request_number=command.pull_request_number,
+                source_commit_sha=existing_build.source_revision.commit_sha,
+                build_status=existing_build.status,
+                build_generation=existing_build.generation,
+                status=existing_instance.status,
+                expires_at=existing_instance.expires_at,
+            )
 
         if provider_result.state != "open":
             raise HubApplicationError(
@@ -310,7 +319,7 @@ class PreviewEnvironmentAcceptance:
                 option.max_lifetime_seconds,
             )
             database = await self._resource_request.execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=command.project_id,
                     request=ResourceRequestInput(
                         environment_id=definition.id,
@@ -375,7 +384,16 @@ class PreviewEnvironmentAcceptance:
             ),
             available_at=now,
         )
-        return self._accepted(instance, build, command.pull_request_number)
+        return PreviewEnvironmentAccepted(
+            environment_id=instance.id,
+            build_id=build.id,
+            pull_request_number=command.pull_request_number,
+            source_commit_sha=build.source_revision.commit_sha,
+            build_status=build.status,
+            build_generation=build.generation,
+            status=instance.status,
+            expires_at=instance.expires_at,
+        )
 
     @staticmethod
     def _environment_id(
@@ -451,19 +469,4 @@ class PreviewEnvironmentAcceptance:
             preview_enabled=True,
             preview_lifetime_hours=min(720, lifetime_hours),
             target_id=target.id,
-        )
-
-    @staticmethod
-    def _accepted(
-        instance: EnvironmentInstance, build: ImageBuild, pull_request_number: int
-    ) -> PreviewEnvironmentAccepted:
-        return PreviewEnvironmentAccepted(
-            environment_id=instance.id,
-            build_id=build.id,
-            pull_request_number=pull_request_number,
-            source_commit_sha=build.source_revision.commit_sha,
-            build_status=build.status,
-            build_generation=build.generation,
-            status=instance.status,
-            expires_at=instance.expires_at,
         )

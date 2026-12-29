@@ -56,7 +56,7 @@ class ResourceRequestInput:
     ttl_seconds: int
 
 
-class RequestResourceCommand(BaseModel, Command[AcceptedResourceRequest]):
+class RequestResourceProvisioningCommand(BaseModel, Command[AcceptedResourceRequest]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="resources.request", resource="resource"
     )
@@ -86,7 +86,7 @@ class ResourceRequestOperation:
         self.installation_id = installation_id
 
     async def execute(
-        self, command: RequestResourceCommand, *, actor_id: UUID
+        self, command: RequestResourceProvisioningCommand, *, actor_id: UUID
     ) -> AcceptedResourceRequest:
         idempotency_key = IdempotencyKey(command.idempotency_key)
         request = command.request
@@ -97,7 +97,13 @@ class ResourceRequestOperation:
             key=idempotency_key,
         )
         if replay is not None:
-            return self._accepted_replay(replay, request)
+            resource, operation = self._validated_replay(replay, request)
+            return AcceptedResourceRequest(
+                resource_id=resource.id,
+                operation_id=operation.id,
+                status=operation.status,
+                replayed=True,
+            )
         option = self.catalog.require_option(
             template_id=request.template_id,
             version=request.version,
@@ -191,7 +197,13 @@ class ResourceRequestOperation:
             key=idempotency_key,
         )
         if replay is not None:
-            return self._accepted_replay(replay, request)
+            resource, operation = self._validated_replay(replay, request)
+            return AcceptedResourceRequest(
+                resource_id=resource.id,
+                operation_id=operation.id,
+                status=operation.status,
+                replayed=True,
+            )
         try:
             resource = admission.require_admissible(resource)
         except ResourceScopeMismatch as error:
@@ -245,9 +257,9 @@ class ResourceRequestOperation:
         )
 
     @staticmethod
-    def _accepted_replay(
+    def _validated_replay(
         replay: ResourceRequestReplay, request: ResourceRequestInput
-    ) -> AcceptedResourceRequest:
+    ) -> tuple[Resource, ResourceOperation]:
         resource = replay.resource
         if resource is None:
             raise resource_not_found()
@@ -276,16 +288,11 @@ class ResourceRequestOperation:
         operation = replay.operation
         if operation is None or operation.resource_id != resource.id:
             raise resource_not_found()
-        return AcceptedResourceRequest(
-            resource_id=resource.id,
-            operation_id=operation.id,
-            status=operation.status,
-            replayed=True,
-        )
+        return resource, operation
 
 
-@command_handler(RequestResourceCommand)
-class RequestResourceHandler:
+@command_handler(RequestResourceProvisioningCommand)
+class RequestResourceProvisioningHandler:
     def __init__(
         self,
         operation: ResourceRequestOperation,
@@ -294,5 +301,5 @@ class RequestResourceHandler:
         self._principal = principal
         self._operation = operation
 
-    async def execute(self, command: RequestResourceCommand) -> AcceptedResourceRequest:
+    async def execute(self, command: RequestResourceProvisioningCommand) -> AcceptedResourceRequest:
         return await self._operation.execute(command, actor_id=self._principal.user_id)

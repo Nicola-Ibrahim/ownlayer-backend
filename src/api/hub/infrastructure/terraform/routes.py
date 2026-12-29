@@ -39,10 +39,10 @@ from hub.application.infrastructure.terraform.create_terraform_stack import (
 from hub.application.infrastructure.terraform.disconnect_terraform_stack import (
     DisconnectTerraformStackCommand,
 )
-from hub.application.infrastructure.terraform.queries import (
-    GetTerraformRunQuery,
-    GetTerraformStackQuery,
-    ListTerraformRunsQuery,
+from hub.application.infrastructure.terraform.get_terraform_run import GetTerraformRunQuery
+from hub.application.infrastructure.terraform.get_terraform_stack import GetTerraformStackQuery
+from hub.application.infrastructure.terraform.list_terraform_runs import ListTerraformRunsQuery
+from hub.application.infrastructure.terraform.list_terraform_stacks import (
     ListTerraformStacksQuery,
 )
 from hub.application.infrastructure.terraform.request_terraform_plan import (

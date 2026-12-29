@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_foundation_postgres import async_engine_for
 
+from hub.messages.delivery import IMAGE_BUILD_TOPIC
 from shared.outbox.model import OutboxMessage, OutboxStatus
 from worker.relay import OutboxRelay
 
@@ -39,7 +40,7 @@ def test_relay_retries_broker_failure_and_recovers_expired_claim(postgres_engine
             session.add(
                 OutboxMessage(
                     id=message_id,
-                    topic="developers_hub.delivery.process_build",
+                    topic=IMAGE_BUILD_TOPIC,
                     payload={"build_id": str(uuid4()), "generation": 3},
                     status=OutboxStatus.PENDING,
                     available_at=now - timedelta(seconds=1),
@@ -119,7 +120,7 @@ def test_relay_does_not_publish_unavailable_messages(postgres_engine) -> None:
             session.add(
                 OutboxMessage(
                     id=message_id,
-                    topic="developers_hub.delivery.process_build",
+                    topic=IMAGE_BUILD_TOPIC,
                     payload={"build_id": str(uuid4()), "generation": 1},
                     status=OutboxStatus.PENDING,
                     available_at=datetime.now(UTC) + timedelta(minutes=5),

@@ -45,10 +45,10 @@ from hub.application.resources.list_resources import (
     ListResourcesQuery,
     ListResourcesResult,
 )
-from hub.application.resources.request_resource import (  # noqa: E501  # noqa: E501
+from hub.application.resources.request_resource_provisioning import (  # noqa: E501  # noqa: E501
     AcceptedResourceRequest,
-    RequestResourceCommand,
-    RequestResourceHandler,
+    RequestResourceProvisioningCommand,
+    RequestResourceProvisioningHandler,
     ResourceRequestInput,
     ResourceRequestOperation,
 )
@@ -285,7 +285,7 @@ def _request_handler(
         catalog,
         INSTALLATION_ID,
     )
-    return RequestResourceHandler(operation, PRINCIPAL)
+    return RequestResourceProvisioningHandler(operation, PRINCIPAL)
 
 
 def _command(**overrides) -> ResourceRequestInput:
@@ -540,7 +540,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HubApplicationError) as caught:
             await service.execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=PROJECT_ID,
                     request=_command(),
                     idempotency_key="request-key",
@@ -567,7 +567,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HubApplicationError) as caught:
             await service.execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=PROJECT_ID,
                     request=_command(),
                     idempotency_key="persistent-resource",
@@ -592,7 +592,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         result = await service.execute(
-            RequestResourceCommand(
+            RequestResourceProvisioningCommand(
                 project_id=PROJECT_ID,
                 request=_command(ttl_seconds=3600),
                 idempotency_key="key-1",
@@ -641,7 +641,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         await service.execute(
-            RequestResourceCommand(
+            RequestResourceProvisioningCommand(
                 project_id=PROJECT_ID,
                 request=_command(),
                 idempotency_key="long-provision-key",
@@ -667,7 +667,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HubApplicationError) as caught:
             await service.execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=PROJECT_ID,
                     request=_command(ttl_seconds=3600),
                     idempotency_key="too-long-for-environment",
@@ -683,7 +683,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
             repository, ApprovedResourceCatalog((option,), targets=(available_local_target(),))
         )
         await service.execute(
-            RequestResourceCommand(
+            RequestResourceProvisioningCommand(
                 project_id=PROJECT_ID,
                 request=_command(ttl_seconds=900),
                 idempotency_key="within-environment-policy",
@@ -719,7 +719,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         await service.execute(
-            RequestResourceCommand(
+            RequestResourceProvisioningCommand(
                 project_id=PROJECT_ID,
                 request=_command(
                     template_id="virtual-machine",
@@ -772,7 +772,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HubApplicationError) as error:
             await service.execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=PROJECT_ID,
                     request=_command(),
                     idempotency_key="missing-quota",
@@ -793,7 +793,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HubApplicationError) as caught:
             await service.execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=PROJECT_ID,
                     request=_command(version="99"),
                     idempotency_key="key-1",
@@ -816,7 +816,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         service = _request_handler(repository, ApprovedResourceCatalog())
 
         result = await service.execute(
-            RequestResourceCommand(
+            RequestResourceProvisioningCommand(
                 project_id=PROJECT_ID,
                 request=_command(),
                 idempotency_key="key-1",
@@ -846,7 +846,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         service = _request_handler(
             repository, ApprovedResourceCatalog((option,), targets=(available_local_target(),))
         )
-        command = RequestResourceCommand(
+        command = RequestResourceProvisioningCommand(
             project_id=PROJECT_ID, request=_command(ttl_seconds=1800), idempotency_key="same-key"
         )
 
@@ -879,7 +879,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
             repository, ApprovedResourceCatalog((option,), targets=(available_local_target(),))
         )
         await service.execute(
-            RequestResourceCommand(
+            RequestResourceProvisioningCommand(
                 project_id=PROJECT_ID,
                 request=_command(ttl_seconds=1800),
                 idempotency_key="same-key",
@@ -895,7 +895,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HubApplicationError) as error:
             await service.execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=PROJECT_ID,
                     request=_command(ttl_seconds=1200),
                     idempotency_key="same-key",
@@ -916,7 +916,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HubApplicationError) as error:
             await _request_handler(repository, ApprovedResourceCatalog()).execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=PROJECT_ID, request=_command(), idempotency_key="legacy-key"
                 )
             )
@@ -952,7 +952,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         result = await service.execute(
-            RequestResourceCommand(
+            RequestResourceProvisioningCommand(
                 project_id=PROJECT_ID,
                 request=_command(),
                 idempotency_key="key-1",
@@ -979,7 +979,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HubApplicationError) as caught:
             await service.execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=PROJECT_ID,
                     request=_command(),
                     idempotency_key="key-1",
@@ -1003,7 +1003,7 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HubApplicationError) as error:
             await service.execute(
-                RequestResourceCommand(
+                RequestResourceProvisioningCommand(
                     project_id=PROJECT_ID,
                     request=_command(),
                     idempotency_key="key-1",

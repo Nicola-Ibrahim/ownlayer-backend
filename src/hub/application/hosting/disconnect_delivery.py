@@ -14,7 +14,7 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
+from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.messages.delivery import disconnect_hosting_delivery
 from shared.mediator import AuthorizationMetadata, Command, command_handler
@@ -62,12 +62,20 @@ class DisconnectDeliveryHandler:
                 "project_onboarding_not_found", "Project onboarding was not found", kind="not_found"
             )
         if onboarding.stage is ProjectOnboardingStage.CONFIGURATION_ACCEPTED:
-            return _result(onboarding)
+            return DisconnectDeliveryResult(
+                project_id=onboarding.project_id,
+                stage=onboarding.stage,
+                onboarding_revision=onboarding.revision,
+            )
         if onboarding.stage is ProjectOnboardingStage.DELIVERY_DISCONNECTING:
             await self._outbox.schedule(
                 disconnect_hosting_delivery(command.project_id, onboarding.revision)
             )
-            return _result(onboarding)
+            return DisconnectDeliveryResult(
+                project_id=onboarding.project_id,
+                stage=onboarding.stage,
+                onboarding_revision=onboarding.revision,
+            )
         if (
             onboarding.stage
             not in {
@@ -126,12 +134,8 @@ class DisconnectDeliveryHandler:
         await self._outbox.schedule(
             disconnect_hosting_delivery(command.project_id, disconnecting.revision)
         )
-        return _result(disconnecting)
-
-
-def _result(onboarding: ProjectOnboarding) -> DisconnectDeliveryResult:
-    return DisconnectDeliveryResult(
-        project_id=onboarding.project_id,
-        stage=onboarding.stage,
-        onboarding_revision=onboarding.revision,
-    )
+        return DisconnectDeliveryResult(
+            project_id=disconnecting.project_id,
+            stage=disconnecting.stage,
+            onboarding_revision=disconnecting.revision,
+        )

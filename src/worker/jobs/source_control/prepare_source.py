@@ -10,7 +10,7 @@ from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import (
     SourceArchiveInspector,
     SourcePreparationClaim,
-    SourcePreparationExecutionQueue,
+    SourcePreparationExecutionRepository,
 )
 from worker.jobs.source_control.inspection import inspect_source_archive
 from worker.providers.github.contracts import GitHubSourceProvider
@@ -21,16 +21,16 @@ _FAILURE_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
 class PrepareSourceJob:
     def __init__(
         self,
-        queue: SourcePreparationExecutionQueue,
+        repository: SourcePreparationExecutionRepository,
         github: GitHubSourceProvider,
         inspector: SourceArchiveInspector,
     ) -> None:
-        self._queue = queue
+        self._repository = repository
         self._github = github
         self._inspector = inspector
 
     async def execute(self, *, preparation_id: UUID, generation: int) -> bool:
-        claim = await self._queue.claim_candidate(
+        claim = await self._repository.claim_candidate(
             preparation_id=preparation_id, generation=generation
         )
         if claim is None:
@@ -62,7 +62,7 @@ class PrepareSourceJob:
                 now=datetime.now(UTC),
                 result=inspection,
             )
-            return await self._queue.persist_transition(
+            return await self._repository.persist_transition(
                 expected=claim, updated=updated, available_at=None
             )
         except WorkerFailure as error:
@@ -88,7 +88,7 @@ class PrepareSourceJob:
             )
         except DomainError:
             return False
-        return await self._queue.persist_transition(
+        return await self._repository.persist_transition(
             expected=claim,
             updated=updated,
             available_at=(updated.next_attempt_at if updated.status.value == "pending" else None),

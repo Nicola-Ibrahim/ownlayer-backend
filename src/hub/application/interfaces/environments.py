@@ -10,7 +10,7 @@ from uuid import UUID
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 
 if TYPE_CHECKING:
-    from hub.application.environments.queries import EnvironmentInstanceResult
+    from hub.application.environments.get_environment_instance import EnvironmentInstanceResult
 
 
 class EnvironmentInstanceRepository(ABC):

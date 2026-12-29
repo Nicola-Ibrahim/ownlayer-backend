@@ -4,16 +4,18 @@ from datetime import timedelta
 
 from hub.messages.source_control import prepare_source
 from worker.jobs.outbox_contracts import OutboxRecovery
-from worker.jobs.source_control.contracts import SourcePreparationExecutionQueue
+from worker.jobs.source_control.contracts import SourcePreparationExecutionRepository
 
 
 class RecoverSourcePreparationsJob:
-    def __init__(self, queue: SourcePreparationExecutionQueue, outbox: OutboxRecovery) -> None:
-        self._queue = queue
+    def __init__(
+        self, repository: SourcePreparationExecutionRepository, outbox: OutboxRecovery
+    ) -> None:
+        self._repository = repository
         self._outbox = outbox
 
     async def execute(self, *, cooldown: timedelta) -> int:
-        recoverable = await self._queue.recoverable()
+        recoverable = await self._repository.recoverable()
         messages = tuple(
             prepare_source(preparation_id, generation) for preparation_id, generation in recoverable
         )

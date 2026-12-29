@@ -108,7 +108,7 @@ class ApplicationDeploymentTransitionCandidate:
     active_release: ActiveServiceRelease | None = None
 
 
-class ApplicationDeploymentExecutionQueue(ABC):
+class ApplicationDeploymentExecutionRepository(ABC):
     """Durable worker claims with database fencing and short transactions."""
 
     @abstractmethod

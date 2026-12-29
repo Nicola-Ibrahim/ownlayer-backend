@@ -14,11 +14,11 @@ from hub.application.interfaces.source_control import (
     SourceImportRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.source.publish_source_import import (
+from hub.application.source_control.source.request_source_import import (
     GetSourceImportHandler,
     GetSourceImportQuery,
-    PublishSourceImportCommand,
-    PublishSourceImportHandler,
+    RequestSourceImportCommand,
+    RequestSourceImportHandler,
 )
 from hub.application.source_control.source.review_source_import import ReviewSourceImportHandler
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
@@ -62,7 +62,7 @@ def _handler(integration):
     imports = AsyncMock(spec=SourceImportRepository)
     imports.add.return_value = True
     outbox = AsyncMock(spec=TransactionalOutbox)
-    handler = PublishSourceImportHandler(
+    handler = RequestSourceImportHandler(
         connections,
         imports,
         outbox,
@@ -73,7 +73,7 @@ def _handler(integration):
 
 
 def _command(project_id, connector_id, archive, **decisions):
-    return PublishSourceImportCommand(
+    return RequestSourceImportCommand(
         project_id=project_id,
         connector_id=connector_id,
         archive_sha256=hashlib.sha256(archive).hexdigest(),

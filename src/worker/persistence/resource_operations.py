@@ -40,11 +40,11 @@ from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.resources.contracts import (
     DatabaseCredentials,
     ExpiredResourceCandidate,
-    ProvisioningJob,
-    ProvisioningQueue,
     ResourceClaimCandidate,
     ResourceCredentialCipher,
     ResourceDeletionCandidate,
+    ResourceExecutionClaim,
+    ResourceExecutionRepository,
     ResourceOperationCandidate,
     ResourceReconciliationCandidate,
 )
@@ -65,7 +65,7 @@ def _save_operation(
     return row
 
 
-class SQLAlchemyProvisioningQueue(ProvisioningQueue):
+class SQLAlchemyResourceExecutionRepository(ResourceExecutionRepository):
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
@@ -325,26 +325,26 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             return tuple((operation_id, int(attempts)) for operation_id, attempts in rows)
 
     async def _locked(
-        self, session: AsyncSession, job: ProvisioningJob
+        self, session: AsyncSession, claim: ResourceExecutionClaim
     ) -> tuple[ResourceRow | None, ResourceOperationRow | None]:
         resource = await session.scalar(
             select(ResourceRow)
             .where(
-                ResourceRow.id == job.resource_id,
+                ResourceRow.id == claim.resource_id,
                 ResourceRow.installation_id == self.installation_id,
             )
             .with_for_update()
         )
         operation = await session.scalar(
             select(ResourceOperationRow)
-            .where(ResourceOperationRow.id == job.operation_id)
+            .where(ResourceOperationRow.id == claim.operation_id)
             .with_for_update()
         )
         if (
             resource is None
             or operation is None
-            or operation.resource_id != job.resource_id
-            or operation.claim_token != job.claim_token
+            or operation.resource_id != claim.resource_id
+            or operation.claim_token != claim.claim_token
             or operation.status != "running"
         ):
             return None, None
@@ -356,7 +356,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
     async def persist_ready(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
         resource: Resource,
@@ -365,7 +365,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         preview_handoffs: tuple[tuple[UUID, UUID], ...],
     ) -> bool:
         async with self.sessions() as session, session.begin():
-            resource_row, operation_row = await self._locked(session, job)
+            resource_row, operation_row = await self._locked(session, claim)
             if resource_row is None or operation_row is None:
                 return False
             if (
@@ -489,9 +489,11 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 )
             return True
 
-    async def deletion_candidate(self, job: ProvisioningJob) -> ResourceDeletionCandidate | None:
+    async def deletion_candidate(
+        self, claim: ResourceExecutionClaim
+    ) -> ResourceDeletionCandidate | None:
         async with self.sessions() as session, session.begin():
-            resource, operation = await self._locked(session, job)
+            resource, operation = await self._locked(session, claim)
             if resource is None:
                 return None
             assert operation is not None
@@ -542,7 +544,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
     async def persist_deletion(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceDeletionCandidate,
         operation: ResourceOperation,
         resource: Resource,
@@ -553,7 +555,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         environments: tuple[EnvironmentInstance, ...] = (),
     ) -> bool:
         async with self.sessions() as session, session.begin():
-            resource_row, operation_row = await self._locked(session, job)
+            resource_row, operation_row = await self._locked(session, claim)
             if resource_row is None or operation_row is None:
                 return False
             if (
@@ -673,9 +675,11 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 )
             return True
 
-    async def operation_candidate(self, job: ProvisioningJob) -> ResourceOperationCandidate | None:
+    async def operation_candidate(
+        self, claim: ResourceExecutionClaim
+    ) -> ResourceOperationCandidate | None:
         async with self.sessions() as session, session.begin():
-            resource, operation = await self._locked(session, job)
+            resource, operation = await self._locked(session, claim)
             if resource is None:
                 return None
             assert operation is not None
@@ -700,21 +704,21 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
     async def persist_heartbeat(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
     ) -> bool:
         async with self.sessions() as session, session.begin():
-            resource_row, operation_row = await self._locked(session, job)
+            resource_row, operation_row = await self._locked(session, claim)
             if (
                 resource_row is None
                 or operation_row is None
                 or resource_row.revision != expected.resource.revision
                 or resource_operation_from_row(operation_row) != expected.operation
-                or operation.id != job.operation_id
-                or operation.resource_id != job.resource_id
-                or operation.resource_generation != job.generation
-                or operation.claim_token != job.claim_token
+                or operation.id != claim.operation_id
+                or operation.resource_id != claim.resource_id
+                or operation.resource_generation != claim.generation
+                or operation.claim_token != claim.claim_token
                 or operation.status != "running"
                 or operation.claim_expires_at is None
             ):
@@ -755,7 +759,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
     async def persist_failure(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
         resource: Resource,
@@ -764,7 +768,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         deletion_enqueue_at: datetime | None,
     ) -> bool:
         async with self.sessions() as session, session.begin():
-            resource_row, operation_row = await self._locked(session, job)
+            resource_row, operation_row = await self._locked(session, claim)
             if resource_row is None or operation_row is None:
                 return False
             if (
@@ -825,7 +829,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
     async def persist_cancellation(
         self,
         *,
-        job: ProvisioningJob,
+        claim: ResourceExecutionClaim,
         expected: ResourceOperationCandidate,
         operation: ResourceOperation,
         resource: Resource,
@@ -833,7 +837,7 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
         enqueue_at: datetime | None,
     ) -> bool:
         async with self.sessions() as session, session.begin():
-            resource_row, operation_row = await self._locked(session, job)
+            resource_row, operation_row = await self._locked(session, claim)
             if resource_row is None or operation_row is None:
                 return False
             if (

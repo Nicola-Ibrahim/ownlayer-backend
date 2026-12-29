@@ -10,11 +10,11 @@ from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.application.source_control.repositories.create_private_repository import (
-    CreatePrivateRepositoryCommand,
-    CreatePrivateRepositoryHandler,
+from hub.application.source_control.repositories.request_private_repository_creation import (
     GetPrivateRepositoryCreationHandler,
     GetPrivateRepositoryCreationQuery,
+    RequestPrivateRepositoryCreationCommand,
+    RequestPrivateRepositoryCreationHandler,
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository_creation import (
@@ -47,7 +47,7 @@ def _handler(connection: SourceControlConnection, latest=None):
     creations.get_latest.return_value = latest
     creations.add.return_value = True
     outbox = AsyncMock(spec=TransactionalOutbox)
-    handler = CreatePrivateRepositoryHandler(
+    handler = RequestPrivateRepositoryCreationHandler(
         connections,
         creations,
         outbox,
@@ -59,7 +59,7 @@ def _handler(connection: SourceControlConnection, latest=None):
 def test_private_repository_acceptance_persists_request_and_schedules_worker():
     connection = _connection()
     handler, connections, creations, outbox = _handler(connection)
-    command = CreatePrivateRepositoryCommand(
+    command = RequestPrivateRepositoryCreationCommand(
         project_id=connection.project_id,
         connector_id=connection.id,
         name="api",
@@ -103,7 +103,7 @@ def test_repeated_pending_creation_rearms_same_operation():
 
     result = asyncio.run(
         handler.execute(
-            CreatePrivateRepositoryCommand(
+            RequestPrivateRepositoryCreationCommand(
                 project_id=connection.project_id, connector_id=connection.id, name="api"
             )
         )
@@ -122,7 +122,7 @@ def test_private_repository_acceptance_rejects_disconnected_connector():
     with pytest.raises(HubApplicationError) as failure:
         asyncio.run(
             handler.execute(
-                CreatePrivateRepositoryCommand(
+                RequestPrivateRepositoryCreationCommand(
                     project_id=connection.project_id,
                     connector_id=connection.id,
                     name="api",

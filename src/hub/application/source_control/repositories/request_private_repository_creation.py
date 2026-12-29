@@ -36,7 +36,7 @@ class CreatePrivateRepositoryResult(BaseModel):
     error_code: str | None = None
 
 
-class CreatePrivateRepositoryCommand(BaseModel, Command[CreatePrivateRepositoryResult]):
+class RequestPrivateRepositoryCreationCommand(BaseModel, Command[CreatePrivateRepositoryResult]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="source_control.repositories.create", resource="source_control"
@@ -58,8 +58,8 @@ class GetPrivateRepositoryCreationQuery(BaseModel, Query[CreatePrivateRepository
     creation_id: UUID
 
 
-@command_handler(CreatePrivateRepositoryCommand)
-class CreatePrivateRepositoryHandler:
+@command_handler(RequestPrivateRepositoryCreationCommand)
+class RequestPrivateRepositoryCreationHandler:
     def __init__(
         self,
         connections: SourceControlConnectionRepository,
@@ -73,7 +73,7 @@ class CreatePrivateRepositoryHandler:
         self._principal = principal
 
     async def execute(
-        self, command: CreatePrivateRepositoryCommand
+        self, command: RequestPrivateRepositoryCreationCommand
     ) -> CreatePrivateRepositoryResult:
         connection = await self._connections.get_source_control_connection(
             project_id=command.project_id, connector_id=command.connector_id, for_update=True
@@ -102,7 +102,18 @@ class CreatePrivateRepositoryHandler:
         if existing is not None and existing.status is not RepositoryCreationStatus.FAILED:
             if existing.status is RepositoryCreationStatus.PENDING:
                 await self._outbox.schedule(create_private_repository(existing.id))
-            return _result(existing)
+            return CreatePrivateRepositoryResult(
+                creation_id=existing.id,
+                project_id=existing.project_id,
+                connector_id=existing.connector_id,
+                name=existing.name,
+                status=existing.status,
+                provider_repository_id=existing.provider_repository_id,
+                slug=existing.slug,
+                web_url=existing.web_url,
+                default_branch=existing.default_branch,
+                error_code=existing.error_code,
+            )
         creation = PrivateRepositoryCreation(
             id=uuid4(),
             project_id=command.project_id,
@@ -129,7 +140,18 @@ class CreatePrivateRepositoryHandler:
                 )
             creation = existing
         await self._outbox.schedule(create_private_repository(creation.id))
-        return _result(creation)
+        return CreatePrivateRepositoryResult(
+            creation_id=creation.id,
+            project_id=creation.project_id,
+            connector_id=creation.connector_id,
+            name=creation.name,
+            status=creation.status,
+            provider_repository_id=creation.provider_repository_id,
+            slug=creation.slug,
+            web_url=creation.web_url,
+            default_branch=creation.default_branch,
+            error_code=creation.error_code,
+        )
 
 
 @query_handler(GetPrivateRepositoryCreationQuery)
@@ -147,19 +169,15 @@ class GetPrivateRepositoryCreationHandler:
                 "Repository creation was not found",
                 kind="not_found",
             )
-        return _result(creation)
-
-
-def _result(creation: PrivateRepositoryCreation) -> CreatePrivateRepositoryResult:
-    return CreatePrivateRepositoryResult(
-        creation_id=creation.id,
-        project_id=creation.project_id,
-        connector_id=creation.connector_id,
-        name=creation.name,
-        status=creation.status,
-        provider_repository_id=creation.provider_repository_id,
-        slug=creation.slug,
-        web_url=creation.web_url,
-        default_branch=creation.default_branch,
-        error_code=creation.error_code,
-    )
+        return CreatePrivateRepositoryResult(
+            creation_id=creation.id,
+            project_id=creation.project_id,
+            connector_id=creation.connector_id,
+            name=creation.name,
+            status=creation.status,
+            provider_repository_id=creation.provider_repository_id,
+            slug=creation.slug,
+            web_url=creation.web_url,
+            default_branch=creation.default_branch,
+            error_code=creation.error_code,
+        )

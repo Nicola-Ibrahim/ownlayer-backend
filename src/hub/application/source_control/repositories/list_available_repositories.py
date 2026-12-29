@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
-    GitHubRepository,
     GitHubRepositoryProvider,
     SourceControlConnectionRepository,
 )
@@ -79,17 +78,16 @@ class ListAvailableRepositoriesHandler:
             limit=query.limit,
         )
         return ListAvailableRepositoriesResult(
-            items=tuple(self._result(repository) for repository in page.repositories),
+            items=tuple(
+                AvailableRepositoryResult(
+                    provider_repository_id=repository.provider_repository_id,
+                    slug=repository.slug,
+                    web_url=repository.web_url,
+                    default_branch=repository.default_branch,
+                    private=repository.private,
+                )
+                for repository in page.repositories
+            ),
             has_more=page.has_more,
             next_offset=page.next_offset,
-        )
-
-    @staticmethod
-    def _result(repository: GitHubRepository) -> AvailableRepositoryResult:
-        return AvailableRepositoryResult(
-            provider_repository_id=repository.provider_repository_id,
-            slug=repository.slug,
-            web_url=repository.web_url,
-            default_branch=repository.default_branch,
-            private=repository.private,
         )

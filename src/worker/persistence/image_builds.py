@@ -30,12 +30,12 @@ from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.builds.contracts import (
     ImageBuildClaim,
     ImageBuildClaimCandidate,
-    ImageBuildExecutionQueue,
+    ImageBuildExecutionRepository,
     ImageBuildTransitionCandidate,
 )
 
 
-class SQLAlchemyImageBuildExecutionQueue(ImageBuildExecutionQueue):
+class SQLAlchemyImageBuildExecutionRepository(ImageBuildExecutionRepository):
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],

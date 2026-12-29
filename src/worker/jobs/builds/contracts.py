@@ -123,7 +123,7 @@ class ImageBuildClaimCandidate:
     environment: EnvironmentInstance | None = None
 
 
-class ImageBuildExecutionQueue(ABC):
+class ImageBuildExecutionRepository(ABC):
     """Durable worker claims with database-backed fencing and short transactions."""
 
     @abstractmethod

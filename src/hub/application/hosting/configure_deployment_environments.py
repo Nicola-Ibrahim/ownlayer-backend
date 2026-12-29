@@ -90,9 +90,17 @@ class ConfigureDeploymentEnvironmentsHandler:
             await self._outbox.schedule(
                 configure_hosting_delivery(command.project_id, onboarding.revision)
             )
-            return _result(onboarding.project_id, onboarding.stage, onboarding.revision)
+            return ConfigureDeploymentEnvironmentsResult(
+                project_id=onboarding.project_id,
+                stage=onboarding.stage,
+                onboarding_revision=onboarding.revision,
+            )
         if onboarding.stage is ProjectOnboardingStage.DELIVERY_CONFIGURED:
-            return _result(onboarding.project_id, onboarding.stage, onboarding.revision)
+            return ConfigureDeploymentEnvironmentsResult(
+                project_id=onboarding.project_id,
+                stage=onboarding.stage,
+                onboarding_revision=onboarding.revision,
+            )
         if (
             onboarding.stage
             not in {
@@ -196,15 +204,11 @@ class ConfigureDeploymentEnvironmentsHandler:
         await self._outbox.schedule(
             configure_hosting_delivery(command.project_id, configuring.revision)
         )
-        return _result(configuring.project_id, configuring.stage, configuring.revision)
-
-
-def _result(
-    project_id: UUID, stage: ProjectOnboardingStage, revision: int
-) -> ConfigureDeploymentEnvironmentsResult:
-    return ConfigureDeploymentEnvironmentsResult(
-        project_id=project_id, stage=stage, onboarding_revision=revision
-    )
+        return ConfigureDeploymentEnvironmentsResult(
+            project_id=configuring.project_id,
+            stage=configuring.stage,
+            onboarding_revision=configuring.revision,
+        )
 
 
 def _conflict(message: str) -> HubApplicationError:

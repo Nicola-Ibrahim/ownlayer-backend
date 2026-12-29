@@ -13,7 +13,7 @@ from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.interfaces.source_preparation import SourcePreparationRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
-from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
+from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.source_preparation import SourcePreparationStatus
 from hub.messages.delivery import publish_hosting_configuration
@@ -68,12 +68,28 @@ class ProposeHostingConfigurationHandler:
                 "project_onboarding_not_found", "Project onboarding was not found", kind="not_found"
             )
         if onboarding.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED:
-            return _result(onboarding)
+            return ProposeHostingConfigurationResult(
+                project_id=onboarding.project_id,
+                stage=onboarding.stage,
+                revision=onboarding.revision,
+                pull_request_number=onboarding.configuration_pull_request_number,
+                branch=onboarding.configuration_branch,
+                pull_request_url=onboarding.configuration_pull_request_url,
+                head_commit_sha=onboarding.configuration_head_commit_sha,
+            )
         if onboarding.stage is ProjectOnboardingStage.CONFIGURATION_PUBLISHING:
             await self._outbox.schedule(
                 publish_hosting_configuration(command.project_id, onboarding.revision)
             )
-            return _result(onboarding)
+            return ProposeHostingConfigurationResult(
+                project_id=onboarding.project_id,
+                stage=onboarding.stage,
+                revision=onboarding.revision,
+                pull_request_number=onboarding.configuration_pull_request_number,
+                branch=onboarding.configuration_branch,
+                pull_request_url=onboarding.configuration_pull_request_url,
+                head_commit_sha=onboarding.configuration_head_commit_sha,
+            )
         if onboarding.parameters is None or onboarding.blueprint is None:
             raise HubApplicationError(
                 "hosting_blueprint_required",
@@ -156,16 +172,12 @@ class ProposeHostingConfigurationHandler:
         await self._outbox.schedule(
             publish_hosting_configuration(command.project_id, publishing.revision)
         )
-        return _result(publishing)
-
-
-def _result(onboarding: ProjectOnboarding) -> ProposeHostingConfigurationResult:
-    return ProposeHostingConfigurationResult(
-        project_id=onboarding.project_id,
-        stage=onboarding.stage,
-        revision=onboarding.revision,
-        pull_request_number=onboarding.configuration_pull_request_number,
-        branch=onboarding.configuration_branch,
-        pull_request_url=onboarding.configuration_pull_request_url,
-        head_commit_sha=onboarding.configuration_head_commit_sha,
-    )
+        return ProposeHostingConfigurationResult(
+            project_id=publishing.project_id,
+            stage=publishing.stage,
+            revision=publishing.revision,
+            pull_request_number=publishing.configuration_pull_request_number,
+            branch=publishing.configuration_branch,
+            pull_request_url=publishing.configuration_pull_request_url,
+            head_commit_sha=publishing.configuration_head_commit_sha,
+        )

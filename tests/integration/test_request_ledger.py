@@ -21,7 +21,7 @@ from hub.application.resources.catalog import (
     PostgresOption,
     ResourceSize,
 )
-from hub.application.resources.request_resource import (  # noqa: E501
+from hub.application.resources.request_resource_provisioning import (  # noqa: E501
     RESOURCE_REQUEST_ROUTE,
     ResourceRequestInput,
 )

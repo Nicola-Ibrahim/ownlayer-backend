@@ -18,7 +18,6 @@ from hub.domain.hosting.blueprint import (
     HostingBlueprintParameters,
 )
 from hub.domain.hosting.onboarding import (
-    ProjectOnboarding,
     ProjectOnboardingStage,
 )
 from hub.domain.infrastructure.server import CustomerServerStatus
@@ -270,40 +269,36 @@ class SelectHostingBlueprintHandler:
             raise HubApplicationError(
                 "project_changed", "Project changed while hosting was selected", kind="conflict"
             )
-        if updated == onboarding:
-            return _result(onboarding)
-        if not await self._onboardings.save(updated, expected_revision=onboarding.revision):
-            raise HubApplicationError(
-                "project_onboarding_conflict",
-                "Project onboarding changed concurrently",
-                kind="conflict",
-            )
-        return _result(updated)
-
-
-def _result(onboarding: ProjectOnboarding) -> SelectHostingBlueprintResult:
-    assert (
-        onboarding.blueprint is not None
-        and onboarding.parameters is not None
-        and onboarding.source_preparation_id is not None
-        and onboarding.source_commit_sha is not None
-    )
-    parameters = onboarding.parameters
-    return SelectHostingBlueprintResult(
-        project_id=onboarding.project_id,
-        stage=onboarding.stage,
-        revision=onboarding.revision,
-        source_preparation_id=onboarding.source_preparation_id,
-        source_commit_sha=onboarding.source_commit_sha,
-        blueprint_id=onboarding.blueprint.id,
-        blueprint_version=onboarding.blueprint.version,
-        service_id=parameters.service_id,
-        development_environment_id=parameters.development_environment_id,
-        production_environment_id=parameters.production_environment_id,
-        development_server_id=parameters.development_server_id,
-        production_server_id=parameters.production_server_id,
-        development_domain=parameters.development_domain,
-        production_domain=parameters.production_domain,
-        development_host_key_fingerprint=parameters.development_host_key_fingerprint,
-        production_host_key_fingerprint=parameters.production_host_key_fingerprint,
-    )
+        if updated != onboarding:
+            if not await self._onboardings.save(updated, expected_revision=onboarding.revision):
+                raise HubApplicationError(
+                    "project_onboarding_conflict",
+                    "Project onboarding changed concurrently",
+                    kind="conflict",
+                )
+            onboarding = updated
+        assert (
+            onboarding.blueprint is not None
+            and onboarding.parameters is not None
+            and onboarding.source_preparation_id is not None
+            and onboarding.source_commit_sha is not None
+        )
+        parameters = onboarding.parameters
+        return SelectHostingBlueprintResult(
+            project_id=onboarding.project_id,
+            stage=onboarding.stage,
+            revision=onboarding.revision,
+            source_preparation_id=onboarding.source_preparation_id,
+            source_commit_sha=onboarding.source_commit_sha,
+            blueprint_id=onboarding.blueprint.id,
+            blueprint_version=onboarding.blueprint.version,
+            service_id=parameters.service_id,
+            development_environment_id=parameters.development_environment_id,
+            production_environment_id=parameters.production_environment_id,
+            development_server_id=parameters.development_server_id,
+            production_server_id=parameters.production_server_id,
+            development_domain=parameters.development_domain,
+            production_domain=parameters.production_domain,
+            development_host_key_fingerprint=parameters.development_host_key_fingerprint,
+            production_host_key_fingerprint=parameters.production_host_key_fingerprint,
+        )

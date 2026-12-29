@@ -33,7 +33,7 @@ from hub.domain.resources.target import (
 from worker.jobs.deployments.contracts import (
     ApplicationDeploymentClaim,
     ApplicationDeploymentClaimCandidate,
-    ApplicationDeploymentExecutionQueue,
+    ApplicationDeploymentExecutionRepository,
     ApplicationDeploymentTransitionCandidate,
     ContainerDeploymentProvider,
     DeploymentProviderFailure,
@@ -175,7 +175,7 @@ def test_worker_deploys_then_persists_health_verified_state():
         endpoint=endpoint,
         now=NOW + timedelta(seconds=6),
     )
-    queue = AsyncMock(spec=ApplicationDeploymentExecutionQueue)
+    queue = AsyncMock(spec=ApplicationDeploymentExecutionRepository)
     queue.claim_candidate.return_value = ApplicationDeploymentClaimCandidate(
         deployment, NOW + timedelta(seconds=5)
     )
@@ -231,7 +231,7 @@ def test_worker_releases_health_claim_and_schedules_retry_until_deadline():
         endpoint=ApplicationEndpoint("https://preview.example.test", "route-123"),
         now=NOW + timedelta(seconds=6),
     )
-    queue = AsyncMock(spec=ApplicationDeploymentExecutionQueue)
+    queue = AsyncMock(spec=ApplicationDeploymentExecutionRepository)
     queue.claim_candidate.return_value = ApplicationDeploymentClaimCandidate(
         verifying, NOW + timedelta(seconds=8)
     )
@@ -277,7 +277,7 @@ def test_deployment_logs_are_bounded_and_redact_runtime_credentials():
         '{"DB_PASSWORD":"json-secret","session_cookie":"cookie-secret"}\n' + "x" * 70_000
     )
     handler = DeployApplicationJob(
-        AsyncMock(spec=ApplicationDeploymentExecutionQueue),
+        AsyncMock(spec=ApplicationDeploymentExecutionRepository),
         provider,
         ApplicationDeploymentRetryPolicy(),
         AllowDeploymentEffect(),
@@ -311,7 +311,7 @@ def test_confirmed_deployment_deletion_completes_its_environment_cleanup():
         claim_expires_at=NOW + timedelta(minutes=1),
         now=NOW + timedelta(seconds=7),
     )
-    queue = AsyncMock(spec=ApplicationDeploymentExecutionQueue)
+    queue = AsyncMock(spec=ApplicationDeploymentExecutionRepository)
     queue.claim_candidate.return_value = ApplicationDeploymentClaimCandidate(
         deployment, NOW + timedelta(seconds=7)
     )
@@ -354,7 +354,7 @@ def test_worker_persists_retry_generation_and_outbox_time_after_provider_failure
         NOW + timedelta(seconds=6),
         preparing_environment(deployment),
     )
-    queue = AsyncMock(spec=ApplicationDeploymentExecutionQueue)
+    queue = AsyncMock(spec=ApplicationDeploymentExecutionRepository)
     queue.claim_candidate.return_value = ApplicationDeploymentClaimCandidate(
         deployment, NOW + timedelta(seconds=5)
     )

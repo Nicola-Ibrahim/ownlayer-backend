@@ -85,7 +85,18 @@ class RequestImageBuildHandler:
         )
         if existing is not None:
             self._require_matching_request(existing.build, command)
-            return self._accepted(existing.build, replayed=True)
+            return AcceptedImageBuild(
+                build_id=existing.build.id,
+                project_id=existing.build.project_id,
+                repository_id=existing.build.repository_id,
+                source_commit_sha=existing.build.source_revision.commit_sha,
+                status=existing.build.status,
+                execution_strategy=existing.build.execution_strategy,
+                generation=existing.build.generation,
+                service_id=existing.build.service_id,
+                service_configuration_revision=existing.build.service_configuration_revision,
+                replayed=True,
+            )
 
         target = None
         if command.service_id is None:
@@ -133,7 +144,18 @@ class RequestImageBuildHandler:
             )
             if existing is not None:
                 self._require_matching_request(existing.build, command)
-                return self._accepted(existing.build, replayed=True)
+                return AcceptedImageBuild(
+                    build_id=existing.build.id,
+                    project_id=existing.build.project_id,
+                    repository_id=existing.build.repository_id,
+                    source_commit_sha=existing.build.source_revision.commit_sha,
+                    status=existing.build.status,
+                    execution_strategy=existing.build.execution_strategy,
+                    generation=existing.build.generation,
+                    service_id=existing.build.service_id,
+                    service_configuration_revision=existing.build.service_configuration_revision,
+                    replayed=True,
+                )
             capacity.require_available()
         now = await self.repository.current_time()
         if target is None:
@@ -177,7 +199,18 @@ class RequestImageBuildHandler:
         )
         if persisted.replayed:
             self._require_matching_request(persisted.build, command)
-            return self._accepted(persisted.build, replayed=True)
+            return AcceptedImageBuild(
+                build_id=persisted.build.id,
+                project_id=persisted.build.project_id,
+                repository_id=persisted.build.repository_id,
+                source_commit_sha=persisted.build.source_revision.commit_sha,
+                status=persisted.build.status,
+                execution_strategy=persisted.build.execution_strategy,
+                generation=persisted.build.generation,
+                service_id=persisted.build.service_id,
+                service_configuration_revision=persisted.build.service_configuration_revision,
+                replayed=True,
+            )
         await self.outbox.schedule(
             (
                 workflow_image_build(persisted.build.id, persisted.build.generation, version=None)
@@ -187,7 +220,18 @@ class RequestImageBuildHandler:
             ),
             available_at=now,
         )
-        return self._accepted(persisted.build, replayed=False)
+        return AcceptedImageBuild(
+            build_id=persisted.build.id,
+            project_id=persisted.build.project_id,
+            repository_id=persisted.build.repository_id,
+            source_commit_sha=persisted.build.source_revision.commit_sha,
+            status=persisted.build.status,
+            execution_strategy=persisted.build.execution_strategy,
+            generation=persisted.build.generation,
+            service_id=persisted.build.service_id,
+            service_configuration_revision=persisted.build.service_configuration_revision,
+            replayed=False,
+        )
 
     @staticmethod
     def _require_matching_request(build: ImageBuild, command: RequestImageBuildCommand) -> None:
@@ -210,18 +254,3 @@ class RequestImageBuildHandler:
                 "Idempotency key was already used for a different build request",
                 kind="conflict",
             )
-
-    @staticmethod
-    def _accepted(build: ImageBuild, *, replayed: bool) -> AcceptedImageBuild:
-        return AcceptedImageBuild(
-            build_id=build.id,
-            project_id=build.project_id,
-            repository_id=build.repository_id,
-            source_commit_sha=build.source_revision.commit_sha,
-            status=build.status,
-            execution_strategy=build.execution_strategy,
-            generation=build.generation,
-            service_id=build.service_id,
-            service_configuration_revision=build.service_configuration_revision,
-            replayed=replayed,
-        )

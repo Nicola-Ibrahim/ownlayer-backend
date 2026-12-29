@@ -48,7 +48,7 @@ def test_resource_worker_adapters_remain_inactive_until_a_provider_is_enabled() 
     settings = BackendSettings(**values())
     providers = ApplicationWorkerProvider()
 
-    assert providers.provisioning_queue(None, settings, None) is None
+    assert providers.resource_execution_repository(None, settings, None) is None
     assert list(providers.resource_providers(settings)) == [{}]
 
 

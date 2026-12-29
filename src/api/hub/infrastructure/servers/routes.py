@@ -17,24 +17,26 @@ from api.hub.infrastructure.servers.schemas import (
     ServerConfigurationAcceptedView,
     ServerVerificationAcceptedView,
 )
-from hub.application.infrastructure.servers.configure_server import (
-    ConfigureServerCommand,
-    ServerConfigurationResult,
-)
 from hub.application.infrastructure.servers.disconnect_server import DisconnectServerCommand
-from hub.application.infrastructure.servers.queries import (
+from hub.application.infrastructure.servers.get_server import GetServerQuery
+from hub.application.infrastructure.servers.get_server_configuration import (
     GetServerConfigurationQuery,
-    GetServerQuery,
-    GetServerVerificationQuery,
-    ListServersQuery,
 )
+from hub.application.infrastructure.servers.get_server_verification import (
+    GetServerVerificationQuery,
+)
+from hub.application.infrastructure.servers.list_servers import ListServersQuery
 from hub.application.infrastructure.servers.register_server import (
     CustomerVpsResult,
     RegisterServerCommand,
 )
-from hub.application.infrastructure.servers.verify_server import (
+from hub.application.infrastructure.servers.request_server_configuration import (
+    RequestServerConfigurationCommand,
+    ServerConfigurationResult,
+)
+from hub.application.infrastructure.servers.request_server_verification import (
+    RequestServerVerificationCommand,
     ServerVerificationResult,
-    VerifyServerCommand,
 )
 from hub.contracts import HubFacade
 
@@ -134,7 +136,7 @@ async def verify_server(
     module: FromDishka[HubFacade],
 ) -> ServerVerificationAcceptedView:
     result = await module.execute(
-        VerifyServerCommand(organization_id=organization_id, server_id=server_id)
+        RequestServerVerificationCommand(organization_id=organization_id, server_id=server_id)
     )
     operation = result.on_match(lambda value: value, raise_application_error)
     status_url, events_url = progress_urls(
@@ -255,7 +257,7 @@ async def configure_server(
     module: FromDishka[HubFacade],
 ) -> ServerConfigurationAcceptedView:
     result = await module.execute(
-        ConfigureServerCommand(organization_id=organization_id, server_id=server_id)
+        RequestServerConfigurationCommand(organization_id=organization_id, server_id=server_id)
     )
     operation = result.on_match(lambda value: value, raise_application_error)
     status_url, events_url = progress_urls(

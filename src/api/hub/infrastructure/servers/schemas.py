@@ -2,9 +2,13 @@
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from hub.application.infrastructure.servers.configure_server import ServerConfigurationResult
 from hub.application.infrastructure.servers.register_server import CustomerVpsResult
-from hub.application.infrastructure.servers.verify_server import ServerVerificationResult
+from hub.application.infrastructure.servers.request_server_configuration import (
+    ServerConfigurationResult,
+)
+from hub.application.infrastructure.servers.request_server_verification import (
+    ServerVerificationResult,
+)
 from hub.application.interfaces.infrastructure import MAX_SSH_PRIVATE_KEY_LENGTH
 
 

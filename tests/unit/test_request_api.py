@@ -52,9 +52,9 @@ from hub.application.resources.get_virtual_machine_endpoint import (
     VirtualMachineEndpointResult,
 )
 from hub.application.resources.list_resources import ListResourcesQuery, ListResourcesResult
-from hub.application.resources.request_resource import (  # noqa: E501
+from hub.application.resources.request_resource_provisioning import (  # noqa: E501
     AcceptedResourceRequest,
-    RequestResourceCommand,
+    RequestResourceProvisioningCommand,
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.contracts import HubFacade
@@ -254,7 +254,7 @@ class FakePlatformQueries:
                     maximum_lifetime_seconds=command.maximum_lifetime_seconds,
                 )
             )
-        assert isinstance(command, RequestResourceCommand)
+        assert isinstance(command, RequestResourceProvisioningCommand)
         result = await self.request_resource(
             OWNER_ID, command.project_id, command.request, command.idempotency_key
         )

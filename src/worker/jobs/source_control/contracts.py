@@ -152,7 +152,7 @@ class SourcePreparationClaim:
     unavailable_code: str | None = None
 
 
-class SourcePreparationExecutionQueue(ABC):
+class SourcePreparationExecutionRepository(ABC):
     @abstractmethod
     async def claim_candidate(
         self, *, preparation_id: UUID, generation: int
