@@ -69,6 +69,12 @@ def migration_config(connection):
     return config
 
 
+def worker_migration_config(connection):
+    config = Config(str(Path(__file__).parents[1] / "worker-alembic.ini"))
+    config.attributes["connection"] = connection
+    return config
+
+
 def add_test_organization(session, owner_id, organization_id=None):
     """Seed one customer and its owner for direct persistence integration tests."""
     from uuid import uuid4

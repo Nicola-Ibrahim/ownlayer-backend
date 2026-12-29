@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "boto3>=1.35,<2",
+    "alembic>=1.16,<2",
     "cryptography>=44,<52",
     "dishka>=1.6,<2",
     "httpx>=0.28,<1",
@@ -13,11 +14,12 @@ dependencies = [
     "pydantic>=2.7,<3",
     "pydantic-settings>=2.8,<3",
     "sqlalchemy[asyncio]>=2.0,<2.1",
+    "taskiq>=0.12,<1",
+    "taskiq-redis>=1.2.4,<2",
 ]
 
 [project.optional-dependencies]
 api = [
-    "alembic>=1.16,<2",
     "argon2-cffi>=23.1,<26",
     "fastapi[standard-no-fastapi-cloud-cli]>=0.135,<1",
     "pyjwt>=2.10,<3",
@@ -27,8 +29,6 @@ worker = [
     "ansible-core>=2.18,<2.19",
     "docker>=7,<8",
     "pynacl>=1.5,<2",
-    "taskiq>=0.12,<1",
-    "taskiq-redis>=1.2.4,<2",
 ]
 
 [dependency-groups]

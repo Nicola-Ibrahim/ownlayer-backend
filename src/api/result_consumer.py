@@ -11,7 +11,6 @@ from taskiq import TaskiqEvents, TaskiqState
 from taskiq_redis import RedisStreamBroker
 
 from api.composition import make_api_container
-from api.settings.config import get_api_settings
 from backend_settings import BackendSettings
 from hub.messages.infrastructure import (
     SERVER_VERIFY_RESULT_TOPIC,
@@ -76,11 +75,10 @@ async def apply_server_verification_result(
 
 
 backend = BackendSettings()  # type: ignore[call-arg]
-api_settings = get_api_settings()
 container = make_api_container(
     backend,
     DatabaseSettings(),  # type: ignore[call-arg]
-    api_settings=api_settings,
+    include_api_settings=False,
     include_taskiq=True,
 )
 setup_dishka(container=container, broker=broker)

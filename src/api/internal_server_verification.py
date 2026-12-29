@@ -5,7 +5,7 @@ from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from hub.server_verification_contracts import (
@@ -20,7 +20,14 @@ class WorkerContextSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="BACKEND_", env_ignore_empty=True, hide_input_in_errors=True, frozen=True
     )
-    worker_execution_token: SecretStr = Field(min_length=32, repr=False)
+    server_verification_execution_enabled: bool = False
+    worker_execution_token: SecretStr | None = Field(default=None, min_length=32, repr=False)
+
+    @model_validator(mode="after")
+    def enabled_boundary_has_service_token(self) -> "WorkerContextSettings":
+        if self.server_verification_execution_enabled and self.worker_execution_token is None:
+            raise ValueError("Enabled server verification requires its Worker service token")
+        return self
 
 
 class ServerVerificationContextRequest(BaseModel):
@@ -37,7 +44,12 @@ async def server_verification_context(
     execution: FromDishka[ServerVerificationExecution],
     authorization: str | None = Header(default=None),
 ) -> ServerVerificationContext:
-    expected = f"Bearer {WorkerContextSettings().worker_execution_token.get_secret_value()}"  # type: ignore[call-arg]
+    settings = WorkerContextSettings()
+    if not settings.server_verification_execution_enabled:
+        raise HTTPException(status_code=503, detail="Server verification is disabled")
+    if settings.worker_execution_token is None:
+        raise HTTPException(status_code=503, detail="Service authentication is unavailable")
+    expected = f"Bearer {settings.worker_execution_token.get_secret_value()}"
     if authorization is None or not hmac.compare_digest(authorization, expected):
         raise HTTPException(status_code=401, detail="Service authentication failed")
     result = await execution.get_server_verification_context(

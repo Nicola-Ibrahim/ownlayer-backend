@@ -120,3 +120,47 @@ test_customer_terraform_stack_disconnect_is_admin_only_and_target_scoped if {
 	member := decision with input as object.union(base, {"subject": {"id": "member-id", "type": "user", "organization_role": "member"}})
 	member.allow == false
 }
+
+test_internal_server_verification_context_allows_only_trusted_system if {
+	trusted := decision with input as {
+		"subject": {"id": "00000000-0000-0000-0000-000000000000", "type": "system"},
+		"action": "infrastructure.servers.verify.context",
+		"resource": {"kind": "system"},
+	}
+	trusted.allow == true
+	wrong_system := decision with input as {
+		"subject": {"id": "other-system", "type": "system"},
+		"action": "infrastructure.servers.verify.context",
+		"resource": {"kind": "system"},
+	}
+	wrong_system.allow == false
+	browser_user := decision with input as {
+		"subject": {"id": "user-id", "type": "user", "organization_role": "owner"},
+		"action": "infrastructure.servers.verify.context",
+		"organization_id": "org-id",
+		"resource": {"kind": "system", "organization_id": "org-id", "exists": true},
+	}
+	browser_user.allow == false
+}
+
+test_internal_server_verification_result_allows_only_trusted_system if {
+	trusted := decision with input as {
+		"subject": {"id": "00000000-0000-0000-0000-000000000000", "type": "system"},
+		"action": "infrastructure.servers.verify.result",
+		"resource": {"kind": "system"},
+	}
+	trusted.allow == true
+	wrong_system := decision with input as {
+		"subject": {"id": "other-system", "type": "system"},
+		"action": "infrastructure.servers.verify.result",
+		"resource": {"kind": "system"},
+	}
+	wrong_system.allow == false
+	browser_user := decision with input as {
+		"subject": {"id": "user-id", "type": "user", "organization_role": "owner"},
+		"action": "infrastructure.servers.verify.result",
+		"organization_id": "org-id",
+		"resource": {"kind": "system", "organization_id": "org-id", "exists": true},
+	}
+	browser_user.allow == false
+}

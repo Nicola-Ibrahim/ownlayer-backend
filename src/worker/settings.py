@@ -5,7 +5,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import AliasChoices, Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from backend_settings import BackendSettings
@@ -126,6 +126,28 @@ class ServerVerificationWorkerSettings(BaseSettings):
         ):
             raise ValueError("Non-development server verification context must use HTTPS")
         return self
+
+
+class WorkerDatabaseSettings(BaseSettings):
+    """Minimal settings for Worker-owned database-only processes such as the result relay."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="",
+        env_ignore_empty=True,
+        case_sensitive=False,
+        extra="ignore",
+        hide_input_in_errors=True,
+        frozen=True,
+    )
+
+    database_url: SecretStr = Field(validation_alias="WORKER_DATABASE_URL", repr=False)
+
+    @field_validator("database_url")
+    @classmethod
+    def require_postgres_driver(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().startswith("postgresql+psycopg://"):
+            raise ValueError("Worker database URL must use postgresql+psycopg")
+        return value
 
 
 class WorkerBackendSettings(BackendSettings):

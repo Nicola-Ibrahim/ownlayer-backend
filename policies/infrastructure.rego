@@ -44,6 +44,19 @@ target_not_found_actions := {
 	"infrastructure.terraform.run.read",
 }
 
+internal_server_verification_actions := {
+	"infrastructure.servers.verify.context",
+	"infrastructure.servers.verify.result",
+}
+
+trusted_internal_system_id := "00000000-0000-0000-0000-000000000000"
+
+allow if {
+	input.action in internal_server_verification_actions
+	input.subject.type == "system"
+	input.subject.id == trusted_internal_system_id
+}
+
 valid_server_target if {
 	input.action in server_id_actions
 	is_string(input.resource.id)

@@ -52,14 +52,16 @@ class RequestServerVerificationHandler:
         verifications: ServerVerificationRepository,
         outbox: TransactionalOutbox,
         server_cipher: ServerCredentialCipher | None,
+        server_verification_execution_enabled: bool,
     ) -> None:
         self._servers = servers
         self._verifications = verifications
         self._outbox = outbox
         self._server_cipher = server_cipher
+        self._server_verification_execution_enabled = server_verification_execution_enabled
 
     async def execute(self, command: RequestServerVerificationCommand) -> ServerVerificationResult:
-        if self._server_cipher is None:
+        if self._server_cipher is None or not self._server_verification_execution_enabled:
             raise HubApplicationError(
                 "server_execution_disabled",
                 "Customer server execution is not enabled",

@@ -13,7 +13,7 @@ from taskiq.kicker import AsyncKicker
 from shared.db.engine import create_async_database_engine
 from worker.brokers import server_verification_result_broker
 from worker.relay import OutboxRelay
-from worker.settings import ServerVerificationWorkerSettings, TaskiqSettings
+from worker.settings import TaskiqSettings, WorkerDatabaseSettings
 
 
 class ResultPublisher:
@@ -25,10 +25,8 @@ class ResultPublisher:
 
 
 async def run() -> None:
-    database = ServerVerificationWorkerSettings()
+    database = WorkerDatabaseSettings()  # type: ignore[call-arg]
     queue = TaskiqSettings()  # type: ignore[call-arg]
-    if not database.enabled or database.database_url is None:
-        raise RuntimeError("Worker server verification is disabled")
     engine = create_async_database_engine(database.database_url.get_secret_value())
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     relay = OutboxRelay(

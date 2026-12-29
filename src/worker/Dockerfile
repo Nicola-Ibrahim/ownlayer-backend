@@ -43,6 +43,8 @@ RUN set -eu; \
     chmod 0755 /usr/local/bin/terraform; \
     rm /tmp/terraform.zip
 COPY --from=build /app/.venv /app/.venv
+COPY worker-alembic.ini /app/worker-alembic.ini
+COPY worker_migrations /app/worker_migrations
 COPY --chown=10001:10001 src/worker/templates/ /app/worker/templates/
 COPY --chmod=0755 scripts/docker/process-healthcheck.py /usr/local/bin/ownlayer-process-healthcheck
 COPY --chmod=0755 scripts/docker/worker-start.sh /usr/local/bin/ownlayer-worker-start

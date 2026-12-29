@@ -190,6 +190,10 @@ class HubModule(Provider):
             settings.customer_server_credential_key_id,
         )
 
+    @provide(scope=Scope.APP)
+    def server_verification_execution_enabled(self, settings: BackendSettings) -> bool:
+        return settings.server_verification_execution_enabled
+
     server_deployment_key_generator = provide(
         Ed25519DeploymentKeyGenerator,
         provides=SshDeploymentKeyGenerator,

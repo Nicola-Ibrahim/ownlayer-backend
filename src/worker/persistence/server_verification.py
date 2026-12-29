@@ -1,16 +1,38 @@
 """Worker-owned technical state for server verification."""
 
 from datetime import datetime
+from typing import cast
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, Index, Integer, String, Uuid, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Uuid,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from shared.db.base import Base
+from shared.outbox.model import OutboxMessage
 
 
-class ServerVerificationExecutionRow(Base):
+class WorkerBase(DeclarativeBase):
+    """Worker-owned declarative metadata, isolated from Backend business tables."""
+
+    metadata = MetaData(naming_convention=Base.metadata.naming_convention)
+
+
+cast(Table, OutboxMessage.__table__).to_metadata(WorkerBase.metadata)
+
+
+class ServerVerificationExecutionRow(WorkerBase):
     __tablename__ = "server_verification_executions"
     __table_args__ = (
         CheckConstraint("generation >= 0", name="generation_nonnegative"),

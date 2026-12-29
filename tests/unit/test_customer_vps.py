@@ -300,7 +300,13 @@ def test_server_verification_is_persisted_and_scheduled_durably():
     repository.key_id = cipher.key_id
     verifications = FakeServerVerificationRepository()
     scheduler = FakeServerVerificationScheduler()
-    handler = RequestServerVerificationHandler(repository, verifications, scheduler, cipher)
+    handler = RequestServerVerificationHandler(
+        repository,
+        verifications,
+        scheduler,
+        cipher,
+        True,
+    )
     command = RequestServerVerificationCommand(
         organization_id=server.organization_id, server_id=server.id
     )
@@ -324,7 +330,14 @@ def test_server_verification_rejects_disabled_capability_before_persisting_work(
     repository = FakeCustomerVpsRepository()
     verifications = FakeServerVerificationRepository()
     scheduler = FakeServerVerificationScheduler()
-    handler = RequestServerVerificationHandler(repository, verifications, scheduler, None)
+    cipher = FernetServerCredentialCipher(Fernet.generate_key().decode(), "key-1")
+    handler = RequestServerVerificationHandler(
+        repository,
+        verifications,
+        scheduler,
+        cipher,
+        False,
+    )
 
     with pytest.raises(HubApplicationError, match="not enabled"):
         asyncio.run(

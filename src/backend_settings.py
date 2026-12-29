@@ -27,6 +27,7 @@ class BackendSettings(BaseSettings):
     customer_server_credential_key: SecretStr | None = None
     customer_server_credential_key_id: str | None = None
     customer_server_execution_enabled: bool = False
+    server_verification_execution_enabled: bool = False
     aws_connection_access_key_id: SecretStr | None = None
     aws_connection_secret_access_key: SecretStr | None = None
     aws_connection_session_token: SecretStr | None = None
@@ -345,6 +346,12 @@ class BackendSettings(BaseSettings):
         ):
             raise ValueError(
                 "Enabled customer server execution requires the credential key and key ID"
+            )
+        if self.server_verification_execution_enabled and not (
+            self.customer_server_execution_enabled
+        ):
+            raise ValueError(
+                "Enabled server verification requires customer server execution credentials"
             )
         if (self.aws_connection_access_key_id is None) != (
             self.aws_connection_secret_access_key is None

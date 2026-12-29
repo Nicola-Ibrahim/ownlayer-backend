@@ -9,14 +9,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from api.composition import make_api_container
 from api.internal_server_verification import WorkerContextSettings, router
-from api.settings.config import get_api_settings
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
 
 backend = BackendSettings()  # type: ignore[call-arg]
-api_settings = get_api_settings()
-container = make_api_container(backend, DatabaseSettings(), api_settings=api_settings)  # type: ignore[call-arg]
-_worker_context_settings = WorkerContextSettings()  # type: ignore[call-arg]
+container = make_api_container(
+    backend,
+    DatabaseSettings(),  # type: ignore[call-arg]
+    include_api_settings=False,
+    include_fastapi=True,
+)
+_worker_context_settings = WorkerContextSettings()
 
 
 @asynccontextmanager

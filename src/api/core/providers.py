@@ -16,10 +16,6 @@ class APISettingsProvider(Provider):
 
 
 class APIProvider(Provider):
-    @provide(scope=Scope.REQUEST)
-    def request_credentials(self) -> RequestCredentials:
-        return RequestCredentials()
-
     operational_metrics = provide(
         DatabaseOperationalMetrics,
         provides=OperationalMetrics,
@@ -32,3 +28,9 @@ class APIProvider(Provider):
             secure=settings.cookie_secure,
             allowed_origins=settings.allowed_origins,
         )
+
+
+class RequestCredentialsProvider(Provider):
+    @provide(scope=Scope.REQUEST)
+    def request_credentials(self) -> RequestCredentials:
+        return RequestCredentials()

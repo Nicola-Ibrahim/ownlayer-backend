@@ -7,7 +7,7 @@ from dishka import AsyncContainer, Provider, Scope, make_async_container, provid
 from dishka.integrations.fastapi import FastapiProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from api.core.providers import APIProvider, APISettingsProvider
+from api.core.providers import APIProvider, APISettingsProvider, RequestCredentialsProvider
 from api.health.readiness import ReadinessProvider
 from api.settings.config import APISettings, get_api_settings
 from backend_settings import BackendSettings
@@ -50,14 +50,20 @@ def make_api_container(
     engine: AsyncEngine | None = None,
     overrides: Sequence[Provider] = (),
     include_taskiq: bool = False,
+    include_fastapi: bool = False,
+    include_api_settings: bool = True,
 ) -> AsyncContainer:
     """Build API dependencies and discover each context's handlers once."""
+    resolved_api_settings = api_settings
+    if resolved_api_settings is None and include_api_settings:
+        resolved_api_settings = get_api_settings()
     context: dict[type[object], object] = {
         BackendSettings: backend_settings,
         DatabaseSettings: database_settings,
         ExternalDatabase: ExternalDatabase(engine),
-        APISettings: api_settings or get_api_settings(),
     }
+    if resolved_api_settings is not None:
+        context[APISettings] = resolved_api_settings
     identity_registry = HandlerDiscovery.discover(identity_application)
     hub_registry = HandlerDiscovery.discover(hub_application)
     providers: list[Provider] = [
@@ -66,13 +72,15 @@ def make_api_container(
         ReadinessProvider(),
         AuthorizationProvider(),
         ResourceCredentialProvider(),
+        RequestCredentialsProvider(),
         HubModule(hub_registry),
         IdentityModule(identity_registry),
         IdentityHubIntegrationProvider(),
-        APISettingsProvider(),
-        APIProvider(),
-        FastapiProvider(),
     ]
+    if resolved_api_settings is not None:
+        providers.extend((APISettingsProvider(), APIProvider()))
+    if resolved_api_settings is not None or include_fastapi:
+        providers.append(FastapiProvider())
     if include_taskiq:
         from dishka.integrations.taskiq import TaskiqProvider
 

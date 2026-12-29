@@ -740,6 +740,7 @@ def test_internal_context_endpoint_authenticates_worker_and_hides_credentials(
 
     service_token = "test-service-token-with-more-than-32-chars"
     monkeypatch.setenv("BACKEND_WORKER_EXECUTION_TOKEN", service_token)
+    monkeypatch.setenv("BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED", "true")
     boundary = _Boundary()
     container = make_async_container(_BoundaryProvider(boundary))
     app = FastAPI()

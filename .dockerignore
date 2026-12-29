@@ -4,6 +4,9 @@
 !uv.lock
 !README.md
 !alembic.ini
+!worker-alembic.ini
+!worker_migrations/
+!worker_migrations/**
 !src/
 !src/**
 !migrations/

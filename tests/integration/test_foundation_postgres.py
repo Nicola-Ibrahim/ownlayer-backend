@@ -8,7 +8,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from conftest import migration_config
+from conftest import migration_config, worker_migration_config
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -85,6 +85,44 @@ def test_migrations_roundtrip_and_metadata_match(postgres_engine):
         table_names = set(inspect(connection).get_table_names())
         assert "api_tokens" not in table_names
         assert not {"audit_events", "identity_activity", "resource_activity"} & table_names
+
+
+def test_worker_migrations_roundtrip_and_metadata_match(postgres_engine):
+    from shared.db.base import Base
+    from worker.persistence.server_verification import WorkerBase
+
+    backend_metadata_tables = set(registered_metadata().tables)
+    worker_metadata_tables = set(WorkerBase.metadata.tables)
+    assert "server_verification_executions" not in backend_metadata_tables
+    assert backend_metadata_tables == set(Base.metadata.tables)
+    assert worker_metadata_tables == {"outbox_messages", "server_verification_executions"}
+
+    schema = None
+    with postgres_engine.begin() as connection:
+        original_schema = connection.scalar(text("SELECT current_schema()"))
+        assert isinstance(original_schema, str)
+        schema = f"{original_schema}_worker"
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+        connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+        config = worker_migration_config(connection)
+        try:
+            command.upgrade(config, "head")
+            assert (
+                connection.scalar(text("SELECT version_num FROM alembic_version"))
+                == ScriptDirectory.from_config(config).get_current_head()
+            )
+            assert (
+                compare_metadata(MigrationContext.configure(connection), WorkerBase.metadata) == []
+            )
+            command.downgrade(config, "base")
+            assert set(inspect(connection).get_table_names()) == {"alembic_version"}
+            command.upgrade(config, "head")
+            assert (
+                compare_metadata(MigrationContext.configure(connection), WorkerBase.metadata) == []
+            )
+        finally:
+            connection.execute(text(f'SET LOCAL search_path TO "{original_schema}"'))
+            connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
 
 
 def test_database_readiness_requires_current_migration(postgres_engine):
