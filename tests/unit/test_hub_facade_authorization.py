@@ -25,17 +25,19 @@ from identity.contracts import (
     IdentityServiceUnavailable,
     IdentitySessionAuthority,
 )
-from shared.application.interfaces.unit_of_work import UnitOfWork
-from shared.authorization.credentials import RequestCredentials, SessionCredentials
-from shared.authorization.interfaces import (
+from shared.authorization.contracts import (
     AuthenticationRequired,
+    AuthorizationDecision,
     AuthorizationDecisionPort,
+    AuthorizationRequest,
     AuthorizationUnavailable,
+    RequestCredentials,
+    SessionCredentials,
 )
-from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
 from shared.mediator import HandlerRegistration, HandlerRegistry
 from shared.result import Result
+from shared.unit_of_work import UnitOfWork
 
 
 class _Identity:

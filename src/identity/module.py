@@ -27,7 +27,7 @@ from identity.infra.persistence.repositories.users import SQLAlchemyUserReposito
 from identity.infra.security.jwt import JwtSessionTokens
 from identity.infra.security.opaque_secrets import PepperedTokenHasher, SecureTokenGenerator
 from identity.infra.security.passwords import Argon2idPasswordHasher
-from shared.authorization.credentials import RequestCredentials
+from shared.authorization.contracts import RequestCredentials
 from shared.mediator import HandlerRegistry
 
 

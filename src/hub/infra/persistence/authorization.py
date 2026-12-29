@@ -37,7 +37,7 @@ from hub.infra.persistence.source_control.operation_models import (
 )
 from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
 from identity.contracts import IdentityUserDirectory
-from shared.authorization.models import AuthorizationRequest
+from shared.authorization.contracts import AuthorizationRequest
 from shared.mediator.messages import Command, Query
 
 type ProjectRole = Literal["developer", "admin"]

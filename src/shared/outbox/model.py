@@ -9,7 +9,7 @@ from sqlalchemy import DateTime, Index, Integer, String, Uuid, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from shared.infra.persistence.base import Base
+from shared.db.base import Base
 
 
 class OutboxStatus(StrEnum):

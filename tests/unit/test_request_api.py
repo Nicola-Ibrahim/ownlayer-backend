@@ -59,7 +59,7 @@ from hub.application.resources.request_resource import (  # noqa: E501
 from hub.application.shared.errors import HubApplicationError
 from hub.contracts import HubFacade
 from identity.domain.errors import AuthenticationRejected
-from shared.authorization.credentials import RequestCredentials
+from shared.authorization.contracts import RequestCredentials
 from shared.result import Result
 
 PROJECT_ID = UUID("11111111-1111-4111-8111-111111111111")

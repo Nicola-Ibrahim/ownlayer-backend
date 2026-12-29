@@ -126,13 +126,8 @@ def context_name(module):
 
 def violation(module, target):
     if target in {
-        "shared.contracts.credentials",
-        "shared.contracts.credentials.DatabaseCredentials",
-        "shared.contracts.source_archive",
-        "shared.contracts.source_archive.SourceArchiveContent",
-        "shared.contracts.source_archive.SourceArchiveFile",
-        "shared.contracts.source_archive.SourceArchiveInspection",
-        "shared.contracts.source_archive.SourceArchiveWarning",
+        "shared.database_credentials",
+        "shared.database_credentials.DatabaseCredentials",
     }:
         return False
     if target in PROJECT_MEMBERSHIP_IMPORTS.get(module, ()):
@@ -217,10 +212,8 @@ def violation(module, target):
         if module_context == "worker" and target.startswith("hub.messages"):
             return False  # Worker consumes Hub's public execution message contract.
         if target in {
-            "shared.application.interfaces.unit_of_work",
-            "shared.application.interfaces.unit_of_work.UnitOfWork",
-            "shared.application.interfaces.readiness",
-            "shared.application.interfaces.readiness.ReadinessProbe",
+            "shared.unit_of_work",
+            "shared.unit_of_work.UnitOfWork",
         }:
             return False
         if target == "shared.mediator" or target.startswith("shared.mediator."):
@@ -278,11 +271,6 @@ def violation(module, target):
     if root == "api":
         if module == "api.composition":
             return other == "worker"
-        if target in {
-            "shared.application.interfaces.readiness",
-            "shared.application.interfaces.readiness.ReadinessProbe",
-        }:
-            return False
         if target == "shared.mediator" or target.startswith("shared.mediator."):
             return False
         if target == "shared.result" or target.startswith("shared.result."):
@@ -292,6 +280,7 @@ def violation(module, target):
             "api.composition",
             "api.core.providers",
             "api.health.metrics_adapter",
+            "api.health.readiness",
         }
         if module in api_adapters:
             is_context_infrastructure = target_context is not None and "infra" in target_parts
@@ -315,7 +304,11 @@ def violation(module, target):
                 return False
             if module == "api.app" and other == "backend":
                 return False
-            if module == "api.health.metrics_adapter" and other in {"dishka", "sqlalchemy"}:
+            if module in {"api.health.metrics_adapter", "api.health.readiness"} and other in {
+                "alembic",
+                "dishka",
+                "sqlalchemy",
+            }:
                 return False
         if module == "api.core.errors" and target in {
             "shared.db.errors",
@@ -346,6 +339,7 @@ def violation(module, target):
             "api.core.providers",
             "api.health.metrics",
             "api.health.metrics_adapter",
+            "api.health.readiness",
             "api.settings.config",
         )
         return other in {"containers", "entrypoints"} or (

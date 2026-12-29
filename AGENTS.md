@@ -37,6 +37,14 @@
 - Execute infrastructure provisioning through workers and provider adapters.
 - Prefer existing components over new abstractions.
 
+## Shared Packages and Messaging
+
+- Keep `shared` limited to justified technical infrastructure and stable cross-runtime persisted formats. Keep business contracts with their owning bounded context.
+- Hub owns public execution message names and payloads. Worker consumes them and registers Taskiq tasks; producers atomically write domain state and outbox messages, while the relay publishes and schedulers enqueue due work.
+- Keep stable message names and payload compatibility through the documented migration window. Do not retain Python import aliases as a substitute for wire compatibility.
+- Permit API and Worker to share database technical infrastructure and explicit Hub message contracts; shared code must not import component implementations.
+- Insert outbox rows in the same database transaction as the business state change. Keep relay and scheduler lifecycle in their owning runtime.
+
 ## Commands
 
 **Development**

@@ -3,7 +3,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from shared.contracts.credentials import DatabaseCredentials
+from shared.database_credentials import DatabaseCredentials
 
 __all__ = ["DatabaseCredentials", "ResourceCredentialCipher", "ProviderFailure"]
 

@@ -22,10 +22,10 @@ from hub.infra.persistence.source_control import operation_models as _source_ope
 from hub.infra.persistence.source_control import preparation_models as _source_preparation
 from identity.infra.persistence.models import session as _identity_sessions
 from identity.infra.persistence.models import user as _identity_users
-from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
 from shared.outbox import model as _outbox_models
+from shared.runtime import RuntimeContext
 from worker.dependencies import (
     ApplicationWorkerProvider,
     InfrastructureWorkerProvider,

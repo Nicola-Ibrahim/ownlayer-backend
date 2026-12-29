@@ -6,12 +6,11 @@ from uuid import UUID
 
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.messages.delivery import publish_hosting_configuration
-from shared.contracts.source_archive import SourceArchiveContent
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _error_code, _operation_error
 from worker.jobs.hosting.contracts import HostingConfigurationRenderer, HostingDeliveryExecution
 from worker.jobs.outbox_contracts import OutboxRecovery
-from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.jobs.source_control.contracts import GitHubInstallation, SourceArchiveContent
 from worker.providers.github.contracts import GitHubConfigurationPublisher
 
 

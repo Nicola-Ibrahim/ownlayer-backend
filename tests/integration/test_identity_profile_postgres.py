@@ -37,7 +37,7 @@ from identity.infra.persistence.models.user import BetaInvitationRow, PasswordSe
 from identity.infra.persistence.repositories.sessions import SQLAlchemySessionRepository
 from identity.infra.persistence.repositories.users import SQLAlchemyUserRepository
 from identity.infra.security.opaque_secrets import PepperedTokenHasher
-from shared.authorization.credentials import RequestCredentials, SessionCredentials
+from shared.authorization.contracts import RequestCredentials, SessionCredentials
 from shared.db.settings import DatabaseSettings
 
 pytestmark = pytest.mark.postgres

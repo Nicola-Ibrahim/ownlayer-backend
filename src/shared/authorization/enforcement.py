@@ -4,8 +4,12 @@ from collections.abc import Callable
 from dataclasses import replace
 from uuid import UUID
 
-from shared.authorization.interfaces import AuthorizationDecisionPort, AuthorizationUnavailable
-from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
+from shared.authorization.contracts import (
+    AuthorizationDecision,
+    AuthorizationDecisionPort,
+    AuthorizationRequest,
+    AuthorizationUnavailable,
+)
 from shared.mediator.messages import Command, Query
 
 

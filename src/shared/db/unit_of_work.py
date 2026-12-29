@@ -1,13 +1,14 @@
-"""SQLAlchemy transaction execution behind the shared UnitOfWork contract."""
+"""SQLAlchemy transaction and Dishka ACTION-scope execution."""
 
-from collections.abc import Awaitable, Callable
-from typing import TypeVar
+from collections.abc import Awaitable, Callable, Mapping
+from typing import TypeVar, cast
 
+from dishka import AsyncContainer, Scope
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.application.interfaces.unit_of_work import UnitOfWork
 from shared.db.errors import translate_database_error
+from shared.unit_of_work import UnitOfWork
 
 T = TypeVar("T")
 
@@ -41,3 +42,16 @@ class SQLAlchemyUnitOfWork(UnitOfWork):
             if primary is not error:
                 raise primary from error
             raise
+
+
+async def execute_in_action[ResponseT](
+    container: AsyncContainer,
+    action: Callable[[AsyncContainer], Awaitable[ResponseT]],
+    context: Mapping[type[object], object] | None = None,
+) -> ResponseT:
+    """Run one callback in a fresh ACTION scope and its UnitOfWork."""
+    async with container(
+        scope=Scope.ACTION, context=None if context is None else dict(context)
+    ) as action_container:
+        unit = cast(UnitOfWork, await action_container.get(UnitOfWork))
+        return await unit.run(lambda: action(action_container))

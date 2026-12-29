@@ -42,8 +42,8 @@ from hub.infra.persistence.source_control.models import (
     SourceControlConnectionRow,
 )
 from identity.contracts import AuthenticatedPrincipal
-from shared.application.interfaces.unit_of_work import UnitOfWork
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
+from shared.unit_of_work import UnitOfWork
 
 
 class SQLAlchemySourceControlConnectionRepository(SourceControlConnectionRepository):

@@ -18,7 +18,7 @@ from identity.contracts import (
 )
 from identity.domain.errors import SessionAuthenticationRejected
 from identity.infra.persistence.models.user import UserRow
-from shared.authorization.models import AuthorizationRequest
+from shared.authorization.contracts import AuthorizationRequest
 from shared.mediator import Command, Query
 
 

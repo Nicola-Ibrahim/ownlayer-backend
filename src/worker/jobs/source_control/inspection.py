@@ -13,13 +13,13 @@ from hub.domain.source_control.source_import_review import (
     select_source_import_paths as _select_source_import_paths,
 )
 from hub.domain.source_control.source_preparation import SourceInspection
-from shared.contracts.source_archive import (
+from worker.errors import WorkerFailure
+from worker.jobs.source_control.contracts import (
     SourceArchiveContent,
     SourceArchiveFile,
     SourceArchiveInspection,
+    SourceArchiveInspector,
 )
-from worker.errors import WorkerFailure
-from worker.jobs.source_control.contracts import SourceArchiveInspector
 
 _MAX_REPORTED_PATHS = 50
 _MAX_MANIFEST_BYTES = 256_000

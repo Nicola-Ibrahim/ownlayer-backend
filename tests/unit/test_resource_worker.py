@@ -22,7 +22,7 @@ from hub.domain.resources.specification import (
     DatabaseSpecification,
     VirtualMachineSpecification,
 )
-from shared.contracts.credentials import DatabaseCredentials
+from shared.database_credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import (
     ComputeProvider,
     ComputeProvisioningJob,

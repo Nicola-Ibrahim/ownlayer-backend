@@ -158,11 +158,21 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 headers=headers,
             )
             assert replay.status_code == 202, replay.text
-            assert replay.json() == accepted
+            replayed = replay.json()
+            assert accepted["replayed"] is False
+            assert replayed["replayed"] is True
+            assert replayed["resource_id"] == accepted["resource_id"]
+            assert replayed["operation_id"] == accepted["operation_id"]
+            assert {**replayed, "replayed": False} == accepted
             resource_id, operation_id = (
                 UUID(accepted["resource_id"]),
                 UUID(accepted["operation_id"]),
             )
+            with Session(postgres_engine) as session:
+                operation_count = (
+                    session.query(ResourceOperationRow).filter_by(resource_id=resource_id).count()
+                )
+                assert operation_count == 1
             # Simulate a worker process stopping after the effect but before its completion write.
             initial_worker = ProvisionResourceJob(
                 queue,
@@ -171,7 +181,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 OperationRetryPolicy(),
                 SecureDatabaseCredentialGenerator(),
             )
-            job = asyncio.run(initial_worker.claim_operation())
+            job = asyncio.run(initial_worker._claim_operation())
             assert job is not None and job.resource_id == resource_id
             endpoint = asyncio.run(provider.provision(job))
             with Session(postgres_engine) as session, session.begin():
@@ -300,13 +310,18 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
                 f"/api/v1/projects/{project['project_id']}/resources/{resource_id}", headers=headers
             )
             assert deletion.status_code == 202
-            assert (
-                client.delete(
-                    f"/api/v1/projects/{project['project_id']}/resources/{resource_id}",
-                    headers=headers,
-                ).json()
-                == deletion.json()
+            deleted = deletion.json()
+            deletion_replay = client.delete(
+                f"/api/v1/projects/{project['project_id']}/resources/{resource_id}",
+                headers=headers,
             )
+            assert deletion_replay.status_code == 202, deletion_replay.text
+            replayed_delete = deletion_replay.json()
+            assert deleted["replayed"] is (cleanup_reason == "expiry")
+            assert replayed_delete["replayed"] is True
+            assert replayed_delete["resource_id"] == deleted["resource_id"]
+            assert replayed_delete["operation_id"] == deleted["operation_id"]
+            assert {**replayed_delete, "replayed": deleted["replayed"]} == deleted
             if cleanup_reason == "explicit":
                 assert asyncio.run(restarted.execute())
             resource_response = client.get(
@@ -328,6 +343,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             assert replay.status_code == 202, replay.text
             assert replay.json()["resource_id"] == accepted["resource_id"]
             assert replay.json()["operation_id"] == accepted["operation_id"]
+            assert replay.json()["replayed"] is True
             assert replay.json()["status"] == "succeeded"
     finally:
         if job is not None:

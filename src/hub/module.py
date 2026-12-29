@@ -116,7 +116,7 @@ from hub.infra.security.server_credentials import (
 )
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from identity.contracts import IdentityFacade as IdentityFacadeContract
-from shared.authorization.credentials import RequestCredentials
+from shared.authorization.contracts import RequestCredentials
 from shared.mediator import HandlerRegistry
 
 

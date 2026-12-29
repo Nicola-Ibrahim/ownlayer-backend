@@ -10,8 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.domain.delivery.source_revision import SourceRevision
-from shared.contracts.source_archive import SourceArchiveContent
-from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.jobs.source_control.contracts import GitHubInstallation, SourceArchiveContent
 
 MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000
 

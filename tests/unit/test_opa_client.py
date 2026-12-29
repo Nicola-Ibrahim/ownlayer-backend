@@ -4,9 +4,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from shared.authorization.interfaces import AuthorizationUnavailable
-from shared.authorization.models import AuthorizationRequest
-from shared.infra.authorization.opa_client import OpaAuthorizationClient
+from shared.authorization.contracts import AuthorizationRequest, AuthorizationUnavailable
+from shared.authorization.opa import OpaAuthorizationClient
 
 
 @pytest.mark.parametrize("target_exists", [None, False, True])

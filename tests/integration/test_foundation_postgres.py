@@ -17,7 +17,7 @@ from sqlalchemy.pool import NullPool
 from api.app import create_app
 from backend_settings import BackendSettings
 from migrations.metadata import registered_metadata
-from shared.authorization.credentials import SessionCredentials
+from shared.authorization.contracts import SessionCredentials
 from shared.db.settings import DatabaseSettings
 
 pytestmark = pytest.mark.postgres

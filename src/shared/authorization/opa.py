@@ -1,13 +1,20 @@
 """HTTP adapter for the OPA decision API."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from typing import Literal, cast
 from urllib.parse import urlsplit
 
 import httpx
+from dishka import Provider, Scope, provide
 
-from shared.authorization.interfaces import AuthorizationDecisionPort, AuthorizationUnavailable
-from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
+from backend_settings import BackendSettings
+from shared.authorization.contracts import (
+    AuthorizationDecision,
+    AuthorizationDecisionPort,
+    AuthorizationRequest,
+    AuthorizationUnavailable,
+)
 
 
 class OpaAuthorizationClient(AuthorizationDecisionPort):
@@ -78,3 +85,13 @@ class OpaAuthorizationClient(AuthorizationDecisionPort):
             raise
         except (httpx.HTTPError, TimeoutError, ValueError, TypeError) as exc:
             raise AuthorizationUnavailable("OPA decision is unavailable") from exc
+
+
+class AuthorizationProvider(Provider):
+    def __init__(self) -> None:
+        super().__init__(scope=Scope.APP)
+
+    @provide(provides=AuthorizationDecisionPort)
+    async def opa_client(self, settings: BackendSettings) -> AsyncIterator[OpaAuthorizationClient]:
+        async with httpx.AsyncClient(trust_env=False) as client:
+            yield OpaAuthorizationClient(settings.opa_url, client)

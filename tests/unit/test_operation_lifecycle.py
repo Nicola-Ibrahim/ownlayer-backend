@@ -443,7 +443,7 @@ def test_container_scopes_bind_fresh_sessions_and_ready_identity_query(scope_kin
             module = await scope.get(IdentityFacade)
             assert callable(module.query)
             async with scope(scope=Scope.ACTION) as action:
-                from shared.application.interfaces.unit_of_work import UnitOfWork
+                from shared.unit_of_work import UnitOfWork
 
                 unit = await action.get(UnitOfWork)
                 repository = await action.get(SessionRepository)

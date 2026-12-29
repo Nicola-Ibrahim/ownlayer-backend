@@ -19,10 +19,10 @@ from hub.messages.infrastructure import (
     TERRAFORM_APPLY_TOPIC,
     TERRAFORM_PLAN_TOPIC,
 )
-from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
 from shared.outbox.model import OutboxMessage, OutboxStatus
+from shared.runtime import RuntimeContext
 from worker.brokers import application_broker, infrastructure_broker
 from worker.settings import TaskiqSettings
 from worker.tasks import load_task_modules

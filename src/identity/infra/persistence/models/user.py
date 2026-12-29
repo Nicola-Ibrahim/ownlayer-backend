@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from shared.infra.persistence.base import Base, utc_now
+from shared.db.base import Base, utc_now
 
 __all__ = ["BetaInvitationRow", "PasswordSetupRow", "UserRow"]
 

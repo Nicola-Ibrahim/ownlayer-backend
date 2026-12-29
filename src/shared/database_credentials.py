@@ -1,4 +1,4 @@
-"""Credential values and encryption ports used across Hub and Worker runtimes."""
+"""Field shape serialized into encrypted persisted credentials shared by Hub and Worker."""
 
 from __future__ import annotations
 

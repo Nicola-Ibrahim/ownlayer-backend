@@ -4,12 +4,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from hub.application.interfaces.source_control import (
-    GitHubRepository,
-    SourceArchiveContent,
-    SourceArchiveFile,
-    SourceArchiveInspection,
-)
+from hub.application.interfaces.source_control import GitHubRepository
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
@@ -18,10 +13,15 @@ from hub.domain.source_control.repository_creation import (
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
 from hub.messages.source_control import create_private_repository
 from migrations.metadata import registered_metadata
-from shared.application.interfaces.unit_of_work import UnitOfWork
+from shared.unit_of_work import UnitOfWork
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
+from worker.jobs.source_control.contracts import (
+    SourceArchiveContent,
+    SourceArchiveFile,
+    SourceArchiveInspection,
+)
 from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
 from worker.providers.github.contracts import GitHubRepositoryPublisher, GitHubWriteAuthorization
 

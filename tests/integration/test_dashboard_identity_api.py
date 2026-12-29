@@ -22,9 +22,12 @@ from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectR
 from identity.application.profile.update_profile import UpdateProfileCommand
 from identity.infra.persistence.models.user import UserRow
 from identity.infra.security.passwords import Argon2idPasswordHasher
+from shared.authorization.contracts import (
+    AuthorizationDecision,
+    AuthorizationDecisionPort,
+    AuthorizationUnavailable,
+)
 from shared.authorization.enforcement import authorization_action_for
-from shared.authorization.interfaces import AuthorizationDecisionPort, AuthorizationUnavailable
-from shared.authorization.models import AuthorizationDecision
 from shared.db.settings import DatabaseSettings
 
 pytestmark = pytest.mark.postgres

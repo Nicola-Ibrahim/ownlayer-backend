@@ -16,7 +16,7 @@ from hub.domain.resources.specification import (
     ResourceSpecification,
     VirtualMachineSpecification,
 )
-from shared.contracts.credentials import DatabaseCredentials
+from shared.database_credentials import DatabaseCredentials
 
 __all__ = ["DatabaseCredentials", "ResourceCredentialCipher"]
 

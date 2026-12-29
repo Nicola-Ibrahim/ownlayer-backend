@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any, TypeVar
 from uuid import UUID
 
-from shared.authorization.models import AuthorizationRequest
+from shared.authorization.contracts import AuthorizationRequest
 from shared.mediator import Command, Query
 from shared.result import Result
 

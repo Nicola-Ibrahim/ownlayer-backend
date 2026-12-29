@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 from uuid import UUID
 
-from shared.authorization.models import AuthorizationRequest
+from shared.authorization.contracts import AuthorizationRequest
 from shared.mediator.messages import Command, Query
 
 

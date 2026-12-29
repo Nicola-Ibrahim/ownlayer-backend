@@ -5,9 +5,8 @@ import re
 from base64 import b64decode, b64encode
 from urllib.parse import quote
 
-from shared.contracts.source_archive import SourceArchiveContent
 from worker.errors import WorkerFailure
-from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.jobs.source_control.contracts import GitHubInstallation, SourceArchiveContent
 from worker.providers.github.client import GitHubClient
 from worker.providers.github.contracts import GitHubPullRequest
 

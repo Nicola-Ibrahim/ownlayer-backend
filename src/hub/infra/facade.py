@@ -24,16 +24,17 @@ from identity.contracts import (
     IdentitySessionAuthority,
 )
 from identity.contracts import IdentityFacade as IdentityFacadeContract
-from shared.authorization.credentials import RequestCredentials, SessionCredentials
-from shared.authorization.enforcement import require_internal_authorized
-from shared.authorization.interfaces import (
+from shared.authorization.contracts import (
     AuthenticationRequired,
     AuthorizationDecisionPort,
     AuthorizationDenied,
     AuthorizationUnavailable,
+    RequestCredentials,
+    SessionCredentials,
 )
+from shared.authorization.enforcement import require_internal_authorized
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.infra.action import execute_in_action
+from shared.db.unit_of_work import execute_in_action
 from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.result import Result
 

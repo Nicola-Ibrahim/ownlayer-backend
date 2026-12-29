@@ -10,7 +10,7 @@ from hub.application.shared.errors import HubApplicationError, HubFailureKind
 from hub.domain.errors import DomainError
 from identity.contracts import IdentityAuthenticationRejected, IdentityServiceUnavailable
 from identity.domain.errors import AuthenticationRejected, IdentityValidationError
-from shared.authorization.interfaces import (
+from shared.authorization.contracts import (
     AuthenticationRequired,
     AuthorizationDenied,
     AuthorizationUnavailable,

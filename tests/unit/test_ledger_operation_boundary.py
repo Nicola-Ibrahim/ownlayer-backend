@@ -10,8 +10,8 @@ from hub.application.resources.request_resource import (  # noqa: E501
     RequestResourceHandler,
 )
 from identity.contracts import AuthenticatedPrincipal
-from shared.application.interfaces.unit_of_work import UnitOfWork
 from shared.db.settings import DatabaseSettings
+from shared.unit_of_work import UnitOfWork
 
 
 def test_platform_di_binds_both_context_repositories_to_one_operation_session():

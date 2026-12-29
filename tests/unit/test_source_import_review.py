@@ -2,8 +2,13 @@ import pytest
 
 from hub.domain.errors import DomainError
 from hub.domain.source_control.source_import_review import select_source_import_paths
-from shared.contracts.source_archive import SourceArchiveFile, SourceArchiveInspection
 from worker.errors import WorkerFailure
+from worker.jobs.source_control.contracts import (
+    SourceArchiveFile as WorkerSourceArchiveFile,
+)
+from worker.jobs.source_control.contracts import (
+    SourceArchiveInspection as WorkerSourceArchiveInspection,
+)
 from worker.jobs.source_control.inspection import (
     select_source_import_paths as worker_select_source_import_paths,
 )
@@ -53,11 +58,11 @@ def test_source_import_requires_repository_metadata_to_be_excluded():
 
 
 def test_worker_preserves_domain_review_failure_code():
-    inspection = SourceArchiveInspection(
+    inspection = WorkerSourceArchiveInspection(
         sha256="a" * 64,
         expanded_size_bytes=1,
         files=(
-            SourceArchiveFile(
+            WorkerSourceArchiveFile(
                 path=".git/config",
                 size_bytes=1,
                 sha256="b" * 64,

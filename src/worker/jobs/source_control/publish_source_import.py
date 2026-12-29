@@ -6,13 +6,13 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
 from hub.messages.source_control import import_source
-from shared.contracts.source_archive import SourceArchiveContent
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.common import safe_error_code, same_connection
 from worker.jobs.source_control.contracts import (
     ExternalSourceOperationExecution,
     GitHubInstallation,
+    SourceArchiveContent,
     SourceArchiveInspector,
 )
 from worker.jobs.source_control.inspection import select_source_import_paths

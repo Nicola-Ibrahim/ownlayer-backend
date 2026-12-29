@@ -5,7 +5,7 @@ from dishka import Provider, Scope, from_context, provide
 from api.health.metrics import OperationalMetrics
 from api.health.metrics_adapter import DatabaseOperationalMetrics
 from api.settings.config import APISettings, BrowserCookiePolicy
-from shared.authorization.credentials import RequestCredentials
+from shared.authorization.contracts import RequestCredentials
 
 
 class APISettingsProvider(Provider):

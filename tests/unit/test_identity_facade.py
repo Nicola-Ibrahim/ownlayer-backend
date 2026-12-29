@@ -30,9 +30,12 @@ from identity.application.sessions.revoke_session import RevokeSessionCommand
 from identity.application.users.create_user import CreateUserCommand
 from identity.contracts import AuthenticatedPrincipal, IdentityServiceUnavailable
 from identity.infra.facade import IdentityFacade
-from shared.authorization.credentials import RequestCredentials, SessionCredentials
+from shared.authorization.contracts import (
+    AuthorizationDenied,
+    RequestCredentials,
+    SessionCredentials,
+)
 from shared.authorization.enforcement import authorization_action_for
-from shared.authorization.interfaces import AuthorizationDenied
 from shared.db.errors import DatabaseUnavailable
 from shared.db.settings import DatabaseSettings
 from shared.mediator import HandlerDiscovery, Query
@@ -155,7 +158,7 @@ def test_identity_authentication_keeps_invalid_session_as_authentication_failure
 def test_committed_rejected_login_outcome_maps_to_authentication_failure() -> None:
     from identity.application.authentication.login import LoginHandler
     from identity.domain.errors import SessionAuthenticationRejected
-    from shared.application.interfaces.unit_of_work import UnitOfWork
+    from shared.unit_of_work import UnitOfWork
 
     class RejectedLoginHandler:
         async def execute(self, _command):

@@ -6,7 +6,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from hub.domain.resources.specification import DatabaseSpecification
-from shared.contracts.credentials import DatabaseCredentials
+from shared.database_credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import DatabaseProvisioningJob, ProviderFailure
 from worker.providers.aws import rds_postgres as aws_rds_postgres
 from worker.providers.aws.rds_postgres import AwsRdsPostgresProvider

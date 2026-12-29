@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from api.app import create_app
+from api.health.readiness import ReadinessProbe
 from api.hub.resources.schemas import RenewRequest, ResourceRequest, ResourceView
 from api.settings.config import APISettings, BrowserCookiePolicy, get_api_settings
 from backend_settings import BackendSettings
@@ -23,10 +24,11 @@ from hub.contracts import HubFacade
 from identity.application.profile.get_profile import GetProfileQuery, GetProfileResult
 from identity.contracts import AuthenticatedPrincipal, IdentityFacade
 from identity.infra.security.opaque_secrets import token_digest
-from shared.application.interfaces.readiness import ReadinessProbe
-from shared.authorization.credentials import RequestCredentials
-from shared.authorization.interfaces import AuthorizationDecisionPort
-from shared.authorization.models import AuthorizationDecision
+from shared.authorization.contracts import (
+    AuthorizationDecision,
+    AuthorizationDecisionPort,
+    RequestCredentials,
+)
 from shared.db.settings import DatabaseSettings
 from shared.result import Result
 

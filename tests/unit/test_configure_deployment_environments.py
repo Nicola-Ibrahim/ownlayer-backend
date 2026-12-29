@@ -44,7 +44,7 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.messages.delivery import configure_hosting_delivery, disconnect_hosting_delivery
-from shared.application.interfaces.unit_of_work import UnitOfWork
+from shared.unit_of_work import UnitOfWork
 from worker.jobs.hosting.contracts import HostingDeliveryContext, HostingDeliveryExecution
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.outbox_contracts import OutboxRecovery

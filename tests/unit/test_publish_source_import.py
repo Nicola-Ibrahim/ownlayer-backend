@@ -26,7 +26,7 @@ from hub.domain.source_control.source_import import SourceImportStatus
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from hub.messages.source_control import import_source
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator.decorators import HANDLER_METADATA
+from shared.mediator.registry import HANDLER_METADATA
 
 
 def test_source_import_review_is_not_classified_as_external_io() -> None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
@@ -18,12 +18,39 @@ from hub.domain.source_control.repository_creation import (
     RepositoryCreationStatus,
 )
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
-from shared.contracts.source_archive import (
-    SourceArchiveContent,
-    SourceArchiveFile,
-    SourceArchiveInspection,
-    SourceArchiveWarning,
-)
+
+SourceArchiveWarning = Literal[
+    "environment_file",
+    "private_key_or_certificate",
+    "database_or_dump_file",
+    "credential_named_file",
+    "local_development_artifact",
+    "repository_metadata",
+    "ci_workflow",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class SourceArchiveFile:
+    path: str
+    size_bytes: int
+    sha256: str
+    warnings: tuple[SourceArchiveWarning, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SourceArchiveContent:
+    path: str
+    content: bytes = field(repr=False)
+    executable: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SourceArchiveInspection:
+    sha256: str
+    expanded_size_bytes: int
+    files: tuple[SourceArchiveFile, ...]
+
 
 __all__ = [
     "SourceArchiveContent",

@@ -5,13 +5,13 @@ from fastapi import APIRouter, Request, Response
 
 from api.core.errors import APIError, error_responses
 from api.health.metrics import OperationalMetrics
+from api.health.readiness import ReadinessProbe
 from api.health.schemas import LivenessResponse, ReadinessResponse
-from shared.application.interfaces.readiness import ReadinessProbe
-from shared.authorization.interfaces import (
+from shared.authorization.contracts import (
     AuthorizationDecisionPort,
+    AuthorizationRequest,
     AuthorizationUnavailable,
 )
-from shared.authorization.models import AuthorizationRequest
 
 router = APIRouter()
 

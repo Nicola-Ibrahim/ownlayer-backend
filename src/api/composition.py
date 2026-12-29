@@ -8,6 +8,7 @@ from dishka.integrations.fastapi import FastapiProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from api.core.providers import APIProvider, APISettingsProvider
+from api.health.readiness import ReadinessProvider
 from api.settings.config import APISettings, get_api_settings
 from backend_settings import BackendSettings
 from hub import application as hub_application
@@ -19,11 +20,11 @@ from hub.infra.credentials_provider import ResourceCredentialProvider
 from hub.module import HubModule
 from identity import application as identity_application
 from identity.module import IdentityModule
-from shared.backend.providers import RuntimeContext
+from shared.authorization.opa import AuthorizationProvider
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
-from shared.infra.authorization.provider import AuthorizationProvider
 from shared.mediator import HandlerDiscovery
+from shared.runtime import RuntimeContext
 
 
 class IdentityHubIntegrationProvider(Provider):
@@ -61,6 +62,7 @@ def make_api_container(
     return make_async_container(
         RuntimeContext(),
         DatabaseProvider(),
+        ReadinessProvider(),
         AuthorizationProvider(),
         ResourceCredentialProvider(),
         HubModule(hub_registry),

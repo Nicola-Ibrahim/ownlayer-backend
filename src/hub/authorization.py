@@ -6,9 +6,13 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from hub.application.shared.errors import HubApplicationError
+from shared.authorization.contracts import (
+    AuthorizationDecision,
+    AuthorizationDecisionPort,
+    AuthorizationDenied,
+    AuthorizationRequest,
+)
 from shared.authorization.enforcement import require_authorized
-from shared.authorization.interfaces import AuthorizationDecisionPort, AuthorizationDenied
-from shared.authorization.models import AuthorizationDecision, AuthorizationRequest
 from shared.mediator.messages import Command, Query
 
 

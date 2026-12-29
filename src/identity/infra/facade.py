@@ -32,15 +32,16 @@ from identity.domain.errors import (
     IdentityValidationError,
     SessionAuthenticationRejected,
 )
-from shared.authorization.credentials import RequestCredentials, SessionCredentials
-from shared.authorization.enforcement import require_authorized, require_internal_authorized
-from shared.authorization.interfaces import (
+from shared.authorization.contracts import (
     AuthorizationDecisionPort,
     AuthorizationDenied,
     AuthorizationUnavailable,
+    RequestCredentials,
+    SessionCredentials,
 )
+from shared.authorization.enforcement import require_authorized, require_internal_authorized
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.infra.action import execute_in_action
+from shared.db.unit_of_work import execute_in_action
 from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.result import Result
 

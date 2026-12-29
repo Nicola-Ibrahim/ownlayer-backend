@@ -1,9 +1,9 @@
 """Durable worker execution contract for accepted source preparations."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 from hub.domain.projects.environment import Environment
@@ -12,10 +12,38 @@ from hub.domain.source_control.repository import ConnectedRepository, Repository
 from hub.domain.source_control.repository_creation import PrivateRepositoryCreation
 from hub.domain.source_control.source_import import SourceImport
 from hub.domain.source_control.source_preparation import SourcePreparation
-from shared.contracts.source_archive import (
-    SourceArchiveContent,
-    SourceArchiveInspection,
-)
+
+SourceArchiveWarning = Literal[
+    "environment_file",
+    "private_key_or_certificate",
+    "database_or_dump_file",
+    "credential_named_file",
+    "local_development_artifact",
+    "repository_metadata",
+    "ci_workflow",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class SourceArchiveFile:
+    path: str
+    size_bytes: int
+    sha256: str
+    warnings: tuple[SourceArchiveWarning, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SourceArchiveContent:
+    path: str
+    content: bytes = field(repr=False)
+    executable: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SourceArchiveInspection:
+    sha256: str
+    expanded_size_bytes: int
+    files: tuple[SourceArchiveFile, ...]
 
 
 class SourceArchiveInspector(Protocol):

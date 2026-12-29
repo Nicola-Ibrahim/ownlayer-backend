@@ -7,9 +7,8 @@ from typing import Literal, cast
 from urllib.parse import quote
 from uuid import UUID
 
-from shared.contracts.source_archive import SourceArchiveContent
 from worker.errors import WorkerFailure
-from worker.jobs.source_control.contracts import GitHubInstallation
+from worker.jobs.source_control.contracts import GitHubInstallation, SourceArchiveContent
 from worker.providers.github.client import GitHubClient
 from worker.providers.github.contracts import (
     MAX_SOURCE_IMPORT_CONTENT_BYTES,

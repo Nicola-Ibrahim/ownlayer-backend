@@ -18,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from shared.infra.persistence.base import Base, utc_now
+from shared.db.base import Base, utc_now
 
 
 class BuildRow(Base):
