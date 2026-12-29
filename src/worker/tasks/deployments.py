@@ -5,13 +5,11 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from shared.contracts.hub.delivery import (
-    CUSTOMER_DEPLOYMENT_EXECUTION,
-    DEPLOYMENT_EXECUTION,
-    DEPLOYMENT_RECOVERY,
-    PREVIEW_DEPLOYMENT_RECOVERY,
+from hub.messages.delivery import (
+    APPLICATION_DEPLOY_TOPIC,
+    APPLICATION_DEPLOY_WORKFLOW_TOPIC,
+    PREVIEW_DEPLOY_TOPIC,
 )
-from shared.contracts.hub.environments import PREVIEW_DEPLOYMENT
 from worker.brokers import application_broker as broker
 from worker.jobs.deployments.customer_workflow import (
     CustomerWorkflowDeploymentJob,
@@ -24,8 +22,11 @@ from worker.jobs.deployments.preview import (
 from worker.jobs.deployments.recovery import RecoverDeploymentExecutionsJob
 from worker.settings import TaskiqSettings
 
+DEPLOYMENT_RECOVERY_TASK = "application.deploy.recover.v1"
+PREVIEW_DEPLOYMENT_RECOVERY_TASK = "preview.deploy.recover.v1"
 
-@broker.task(task_name=DEPLOYMENT_EXECUTION, retry_on_error=True, max_retries=5, delay=5)
+
+@broker.task(task_name=APPLICATION_DEPLOY_TOPIC, retry_on_error=True, max_retries=5, delay=5)
 @inject(patch_module=True)
 async def process_deployment(
     deployment_id: UUID,
@@ -36,7 +37,7 @@ async def process_deployment(
 
 
 @broker.task(
-    task_name=CUSTOMER_DEPLOYMENT_EXECUTION,
+    task_name=APPLICATION_DEPLOY_WORKFLOW_TOPIC,
     retry_on_error=True,
     max_retries=5,
     delay=5,
@@ -52,7 +53,7 @@ async def process_customer_deployment(
 
 
 @broker.task(
-    task_name=DEPLOYMENT_RECOVERY,
+    task_name=DEPLOYMENT_RECOVERY_TASK,
     schedule=[{"interval": 30}],
     retry_on_error=True,
     max_retries=5,
@@ -66,7 +67,7 @@ async def recover_deployments(
     return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))
 
 
-@broker.task(task_name=PREVIEW_DEPLOYMENT, retry_on_error=True, max_retries=5, delay=5)
+@broker.task(task_name=PREVIEW_DEPLOY_TOPIC, retry_on_error=True, max_retries=5, delay=5)
 @inject(patch_module=True)
 async def deploy_preview(
     project_id: UUID,
@@ -82,7 +83,7 @@ async def deploy_preview(
 
 
 @broker.task(
-    task_name=PREVIEW_DEPLOYMENT_RECOVERY,
+    task_name=PREVIEW_DEPLOYMENT_RECOVERY_TASK,
     schedule=[{"interval": 30}],
     retry_on_error=True,
     max_retries=5,

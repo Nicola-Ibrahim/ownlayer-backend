@@ -18,7 +18,7 @@ from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
     TerraformRunStatus,
 )
-from shared.contracts.hub.infrastructure import TerraformExecutionStage, TerraformRunRequested
+from hub.messages.infrastructure import plan_customer_terraform
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -83,9 +83,7 @@ class RequestTerraformPlanHandler:
         if active is not None:
             if active.status is TerraformRunStatus.PENDING:
                 await self._outbox.schedule(
-                    TerraformRunRequested(
-                        active.id, TerraformExecutionStage.PLAN, active.dispatch_generation
-                    ),
+                    plan_customer_terraform(active.id, active.dispatch_generation),
                     available_at=active.created_at,
                 )
             return terraform_run_result(active)
@@ -118,7 +116,7 @@ class RequestTerraformPlanHandler:
                 )
             return terraform_run_result(active)
         await self._outbox.schedule(
-            TerraformRunRequested(run.id, TerraformExecutionStage.PLAN, run.dispatch_generation),
+            plan_customer_terraform(run.id, run.dispatch_generation),
             available_at=run.created_at,
         )
         return terraform_run_result(run)

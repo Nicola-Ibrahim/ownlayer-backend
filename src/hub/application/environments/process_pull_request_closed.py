@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.outbox import TransactionalOutbox
-from shared.contracts.hub.environments import PullRequestPreviewCleanupRequested
+from hub.messages.delivery import cleanup_pull_request_preview
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -38,7 +38,7 @@ class ProcessPullRequestClosedHandler:
         self, command: ProcessPullRequestClosedCommand
     ) -> PullRequestPreviewCleanupQueued:
         await self._outbox.schedule(
-            PullRequestPreviewCleanupRequested(
+            cleanup_pull_request_preview(
                 provider_repository_id=command.provider_repository_id,
                 pull_request_number=command.pull_request_number,
                 delivery_id=command.delivery_id,

@@ -15,7 +15,7 @@ from hub.application.interfaces.projects import ProjectRepository
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import Build
-from hub.domain.delivery.deployment import Deployment, DeploymentStatus
+from hub.domain.delivery.deployment import Deployment, DeploymentExecutionStrategy, DeploymentStatus
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
     ApplicationResources,
@@ -29,8 +29,8 @@ from hub.domain.environments.instance import (
     EnvironmentInstanceStatus,
 )
 from hub.domain.resources.target import TargetCapability
+from hub.messages.delivery import application_deploy, workflow_application_deploy
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.delivery import DeploymentExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -361,10 +361,13 @@ class RequestPreviewDeploymentHandler:
                 kind="conflict",
             )
         await self._outbox.schedule(
-            DeploymentExecutionRequested(
-                persisted.deployment.id,
-                persisted.deployment.generation,
-                persisted.deployment.execution_strategy,
+            (
+                workflow_application_deploy(
+                    persisted.deployment.id, persisted.deployment.generation, version=None
+                )
+                if persisted.deployment.execution_strategy
+                is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                else application_deploy(persisted.deployment.id, persisted.deployment.generation)
             ),
             available_at=now,
         )

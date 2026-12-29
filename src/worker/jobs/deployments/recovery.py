@@ -2,8 +2,7 @@
 
 from datetime import timedelta
 
-from hub.domain.delivery.deployment import DeploymentExecutionStrategy
-from shared.contracts.hub.delivery import DeploymentExecutionRequested
+from hub.messages.delivery import application_deploy, workflow_application_deploy
 from worker.jobs.deployments.contracts import DeploymentExecutionQueue
 from worker.jobs.outbox_contracts import OutboxRecovery
 
@@ -17,14 +16,10 @@ class RecoverDeploymentExecutionsJob:
         recoverable = await self._queue.recoverable_deployments()
         external = await self._queue.recoverable_external_deployments()
         messages = tuple(
-            DeploymentExecutionRequested(
-                deployment_id, generation, DeploymentExecutionStrategy.HUB_MANAGED
-            )
+            application_deploy(deployment_id, generation)
             for deployment_id, generation in recoverable
         ) + tuple(
-            DeploymentExecutionRequested(
-                deployment_id, generation, DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-            )
+            workflow_application_deploy(deployment_id, generation)
             for deployment_id, generation in external
         )
         return await self._outbox.rearm(messages, cooldown=cooldown)

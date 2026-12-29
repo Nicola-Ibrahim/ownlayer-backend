@@ -21,8 +21,8 @@ from hub.domain.errors import DomainError
 from hub.domain.infrastructure.terraform_run import (
     TerraformRunStatus,
 )
+from hub.messages.infrastructure import apply_customer_terraform
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.infrastructure import TerraformExecutionStage, TerraformRunRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -96,9 +96,7 @@ class ApproveTerraformPlanHandler:
         await self._runs.save(approved)
         if approved.status is TerraformRunStatus.APPROVED:
             await self._outbox.schedule(
-                TerraformRunRequested(
-                    approved.id, TerraformExecutionStage.APPLY, approved.dispatch_generation
-                ),
+                apply_customer_terraform(approved.id, approved.dispatch_generation),
                 available_at=now,
             )
         return terraform_run_result(approved)

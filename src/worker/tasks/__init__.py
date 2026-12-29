@@ -25,4 +25,8 @@ def load_task_modules(role: WorkerRole | None = None) -> tuple[ModuleType, ...]:
         names = _APPLICATION_TASK_MODULES
     else:
         names = (*_APPLICATION_TASK_MODULES, *_INFRASTRUCTURE_TASK_MODULES)
-    return tuple(import_module(f"worker.tasks.{name}") for name in names)
+    modules = tuple(import_module(f"worker.tasks.{name}") for name in names)
+    from worker.tasks.compatibility import register_legacy_task_aliases
+
+    register_legacy_task_aliases(role)
+    return modules

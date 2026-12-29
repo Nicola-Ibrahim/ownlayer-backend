@@ -5,11 +5,10 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from shared.contracts.hub.delivery import (
-    BUILD_EXECUTION,
-    BUILD_RECOVERY,
-    CUSTOMER_BUILD_CANCELLATION,
-    CUSTOMER_BUILD_EXECUTION,
+from hub.messages.delivery import (
+    IMAGE_BUILD_CANCEL_TOPIC,
+    IMAGE_BUILD_TOPIC,
+    IMAGE_BUILD_WORKFLOW_TOPIC,
 )
 from worker.brokers import application_broker as broker
 from worker.jobs.builds.build_image import BuildImageJob
@@ -17,14 +16,16 @@ from worker.jobs.builds.customer_workflow import CustomerWorkflowBuildJob
 from worker.jobs.builds.recovery import RecoverBuildExecutionsJob
 from worker.settings import TaskiqSettings
 
+BUILD_RECOVERY_TASK = "image.build.recover.v1"
 
-@broker.task(task_name=BUILD_EXECUTION, retry_on_error=True, max_retries=5, delay=5)
+
+@broker.task(task_name=IMAGE_BUILD_TOPIC, retry_on_error=True, max_retries=5, delay=5)
 @inject(patch_module=True)
 async def process_build(build_id: UUID, generation: int, worker: FromDishka[BuildImageJob]) -> None:
     await worker.execute(build_id=build_id, generation=generation)
 
 
-@broker.task(task_name=CUSTOMER_BUILD_EXECUTION, retry_on_error=True, max_retries=5, delay=5)
+@broker.task(task_name=IMAGE_BUILD_WORKFLOW_TOPIC, retry_on_error=True, max_retries=5, delay=5)
 @inject(patch_module=True)
 async def process_customer_build(
     build_id: UUID,
@@ -35,7 +36,7 @@ async def process_customer_build(
     await worker.execute(build_id=build_id, generation=generation, version=version)
 
 
-@broker.task(task_name=CUSTOMER_BUILD_CANCELLATION, retry_on_error=True, max_retries=5, delay=5)
+@broker.task(task_name=IMAGE_BUILD_CANCEL_TOPIC, retry_on_error=True, max_retries=5, delay=5)
 @inject(patch_module=True)
 async def cancel_customer_build(
     build_id: UUID, generation: int, worker: FromDishka[CustomerWorkflowBuildJob]
@@ -44,7 +45,7 @@ async def cancel_customer_build(
 
 
 @broker.task(
-    task_name=BUILD_RECOVERY,
+    task_name=BUILD_RECOVERY_TASK,
     schedule=[{"interval": 30}],
     retry_on_error=True,
     max_retries=5,

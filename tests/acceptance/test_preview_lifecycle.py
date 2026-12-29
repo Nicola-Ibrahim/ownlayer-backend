@@ -7,7 +7,7 @@ registry, and cloud behavior is covered separately and requires operator infrast
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from hub.application.environments.delete_instance import (
     DeleteEnvironmentInstanceCommand,
@@ -34,6 +34,7 @@ from hub.domain.delivery.build import Build, BuildRetryPolicy
 from hub.domain.delivery.deployment import (
     ApplicationEndpoint,
     Deployment,
+    DeploymentExecutionStrategy,
     DeploymentRetryPolicy,
     DeploymentStatus,
 )
@@ -54,9 +55,16 @@ from hub.domain.resources.target import (
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
+from hub.messages.delivery import (
+    APPLICATION_DEPLOY_TOPIC,
+    APPLICATION_DEPLOY_WORKFLOW_TOPIC,
+    IMAGE_BUILD_TOPIC,
+    IMAGE_BUILD_WORKFLOW_TOPIC,
+    application_deploy,
+    workflow_application_deploy,
+)
+from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.delivery import BuildExecutionRequested, DeploymentExecutionRequested
-from shared.contracts.hub.resources import ResourceOperationRequested
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
     BuildClaim,
@@ -274,14 +282,20 @@ class PreviewScenario:
         return True
 
     async def schedule(self, message, *, available_at=None):
-        if isinstance(message, BuildExecutionRequested):
-            self.build_scheduled.append((message.build_id, message.generation, available_at))
-        elif isinstance(message, DeploymentExecutionRequested):
-            self.deployment_scheduled.append(
-                (message.deployment_id, message.generation, available_at)
+        if message.topic in {IMAGE_BUILD_TOPIC, IMAGE_BUILD_WORKFLOW_TOPIC}:
+            self.build_scheduled.append(
+                (UUID(message.payload["build_id"]), message.payload["generation"], available_at)
             )
-        elif isinstance(message, ResourceOperationRequested):
-            self.resource_scheduled.append((message.operation_id, available_at))
+        elif message.topic in {APPLICATION_DEPLOY_TOPIC, APPLICATION_DEPLOY_WORKFLOW_TOPIC}:
+            self.deployment_scheduled.append(
+                (
+                    UUID(message.payload["deployment_id"]),
+                    message.payload["generation"],
+                    available_at,
+                )
+            )
+        elif message.topic == RESOURCE_OPERATION_TOPIC:
+            self.resource_scheduled.append((UUID(message.payload["operation_id"]), available_at))
         else:
             raise AssertionError(f"Unexpected outbox message: {message!r}")
 
@@ -451,8 +465,13 @@ class PreviewExecutionFake:
         )
         scenario.deployment = deployment
         await scenario.schedule(
-            DeploymentExecutionRequested(
-                deployment.id, deployment.generation, deployment.execution_strategy
+            (
+                workflow_application_deploy(deployment.id, deployment.generation)
+                if (
+                    deployment.execution_strategy
+                    is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                )
+                else application_deploy(deployment.id, deployment.generation)
             ),
             available_at=now,
         )

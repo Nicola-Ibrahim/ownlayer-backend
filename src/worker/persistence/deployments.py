@@ -39,8 +39,8 @@ from hub.infra.persistence.environments.models import (
 from hub.infra.persistence.onboarding.mapping import onboarding_from_row
 from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
 from hub.infra.persistence.services.models import ActiveServiceReleaseRow
-from shared.contracts.hub.delivery import DeploymentExecutionRequested
-from shared.contracts.hub.environments import PreviewDeploymentRequested
+from hub.messages import ExecutionMessage
+from hub.messages.delivery import application_deploy, preview_deploy, workflow_application_deploy
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.errors import WorkerFailure
@@ -209,13 +209,16 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
                     cleanup_pending=False,
                 )
             )
-            message = DeploymentExecutionRequested(
-                deployment.id, deployment.generation, deployment.execution_strategy
+            message = (
+                workflow_application_deploy(deployment.id, deployment.generation, version=None)
+                if deployment.execution_strategy
+                is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                else application_deploy(deployment.id, deployment.generation)
             )
             await enqueue_outbox_message(
                 session,
                 message.topic,
-                message.payload(),
+                message.payload,
                 message_id=message.message_id,
                 available_at=now,
             )
@@ -226,10 +229,8 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
                 generation=deployment.generation,
             )
 
-    async def recoverable(
-        self, *, now: datetime, limit: int
-    ) -> tuple[PreviewDeploymentRequested, ...]:
-        messages: list[PreviewDeploymentRequested] = []
+    async def recoverable(self, *, now: datetime, limit: int) -> tuple[ExecutionMessage, ...]:
+        messages: list[ExecutionMessage] = []
         after: UUID | None = None
         async with self._sessions() as session:
             while True:
@@ -257,9 +258,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
                         and instance.expires_at > now
                     ):
                         messages.append(
-                            PreviewDeploymentRequested(
-                                instance.project_id, instance.id, instance.build_id
-                            )
+                            preview_deploy(instance.project_id, instance.id, instance.build_id)
                         )
         return tuple(messages)
 
@@ -452,13 +451,16 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
                     deployment.id in environment.pending_deployment_cleanup_ids
                 )
             if available_at is not None:
-                _outbox_message = DeploymentExecutionRequested(
-                    deployment.id, deployment.generation, deployment.execution_strategy
+                _outbox_message = (
+                    workflow_application_deploy(deployment.id, deployment.generation, version=None)
+                    if deployment.execution_strategy
+                    is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                    else application_deploy(deployment.id, deployment.generation)
                 )
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=available_at,
                 )
@@ -684,16 +686,13 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
                 onboarding_row.completed_at = onboarding.completed_at
                 onboarding_row.completion_deployment_id = onboarding.completion_deployment_id
             if next_observation_at is not None:
-                _outbox_message = DeploymentExecutionRequested(
-                    deployment.id,
-                    deployment.generation,
-                    DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS,
-                    deployment.version,
+                _outbox_message = workflow_application_deploy(
+                    deployment.id, deployment.generation, version=deployment.version
                 )
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=next_observation_at,
                 )

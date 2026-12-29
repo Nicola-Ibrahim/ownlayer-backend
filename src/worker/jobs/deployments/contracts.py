@@ -21,7 +21,7 @@ from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.resources.target import InfrastructureTarget
 from hub.domain.services.active_release import ActiveServiceRelease
-from shared.contracts.hub.environments import PreviewDeploymentRequested
+from hub.messages import ExecutionMessage
 
 if TYPE_CHECKING:
     pass
@@ -184,9 +184,7 @@ class PreviewDeploymentExecution(ABC):
     ) -> PreviewDeploymentScheduled | None: ...
 
     @abstractmethod
-    async def recoverable(
-        self, *, now: datetime, limit: int
-    ) -> tuple[PreviewDeploymentRequested, ...]: ...
+    async def recoverable(self, *, now: datetime, limit: int) -> tuple[ExecutionMessage, ...]: ...
 
 
 @dataclass(frozen=True, slots=True)

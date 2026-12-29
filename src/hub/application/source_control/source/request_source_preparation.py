@@ -16,7 +16,7 @@ from hub.domain.source_control.source_preparation import (
     SourcePreparation,
     SourcePreparationStatus,
 )
-from shared.contracts.hub.source_control import SourcePreparationRequested
+from hub.messages.source_control import prepare_source
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -146,7 +146,7 @@ class RequestSourcePreparationHandler:
                 raise _preparation_in_progress()
             return _result(active)
         await self._outbox.schedule(
-            SourcePreparationRequested(preparation.id, preparation.generation),
+            prepare_source(preparation.id, preparation.generation),
             available_at=preparation.next_attempt_at,
         )
         return _result(preparation)

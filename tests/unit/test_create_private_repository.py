@@ -21,8 +21,8 @@ from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
     RepositoryCreationStatus,
 )
+from hub.messages.source_control import create_private_repository
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.source_control import PrivateRepositoryCreationRequested
 
 
 def _connection(*, connected: bool = True) -> SourceControlConnection:
@@ -79,7 +79,7 @@ def test_private_repository_acceptance_persists_request_and_schedules_worker():
     assert creation.account_login == connection.account_login
     assert creation.github_user_id == connection.github_user_id
     assert creation.requested_by == handler._principal.user_id
-    outbox.schedule.assert_awaited_once_with(PrivateRepositoryCreationRequested(creation.id))
+    outbox.schedule.assert_awaited_once_with(create_private_repository(creation.id))
     connections.get_source_control_connection.assert_awaited_once_with(
         project_id=connection.project_id, connector_id=connection.id, for_update=True
     )
@@ -112,7 +112,7 @@ def test_repeated_pending_creation_rearms_same_operation():
     assert result.creation_id == pending.id
     assert result.status is RepositoryCreationStatus.PENDING
     creations.add.assert_not_awaited()
-    outbox.schedule.assert_awaited_once_with(PrivateRepositoryCreationRequested(pending.id))
+    outbox.schedule.assert_awaited_once_with(create_private_repository(pending.id))
 
 
 def test_private_repository_acceptance_rejects_disconnected_connector():

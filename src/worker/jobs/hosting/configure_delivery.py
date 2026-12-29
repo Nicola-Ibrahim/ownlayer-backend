@@ -11,9 +11,7 @@ from hub.domain.infrastructure.server import (
 )
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.contracts.hub.hosting import (
-    HostingDeliveryConfigurationRequested,
-)
+from hub.messages.delivery import configure_hosting_delivery
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _error_code, _operation_error
 from worker.jobs.hosting.contracts import HostingDeliveryExecution
@@ -144,7 +142,7 @@ class ConfigureHostingDeliveryJob:
         except WorkerFailure as error:
             if error.kind in {"unavailable", "upstream_failure"}:
                 await self._recovery.rearm(
-                    (HostingDeliveryConfigurationRequested(project_id, revision),),
+                    (configure_hosting_delivery(project_id, revision),),
                     cooldown=timedelta(seconds=30),
                 )
                 return False

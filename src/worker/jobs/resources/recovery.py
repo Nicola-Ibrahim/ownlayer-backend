@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from shared.contracts.hub.resources import ResourceOperationRequested
+from hub.messages.infrastructure import resource_operation
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.resources.contracts import ProvisioningQueue
 
@@ -17,7 +17,6 @@ class RecoverResourceOperationsJob:
             return 0
         recoverable = await self._queue.recoverable_operation_ids()
         messages = tuple(
-            ResourceOperationRequested(operation_id, attempt)
-            for operation_id, attempt in recoverable
+            resource_operation(operation_id, attempt) for operation_id, attempt in recoverable
         )
         return await self._outbox.rearm(messages, cooldown=cooldown)

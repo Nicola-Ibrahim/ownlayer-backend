@@ -17,7 +17,7 @@ from hub.domain.infrastructure.terraform_run import (
 from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
 )
-from shared.contracts.hub import HubMessage
+from hub.messages import ExecutionMessage
 
 MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
 
@@ -48,7 +48,7 @@ class TerraformExecution(ABC):
         expected_stack_version: int,
         expected_connection_version: int | None = None,
         stack: TerraformStack | None = None,
-        message: HubMessage | None = None,
+        message: ExecutionMessage | None = None,
         available_at: datetime | None = None,
     ) -> bool: ...
 

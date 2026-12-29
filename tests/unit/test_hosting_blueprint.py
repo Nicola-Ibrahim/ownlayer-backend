@@ -75,8 +75,8 @@ from hub.domain.source_control.connection import SourceControlConnection, Source
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.source_preparation import SourceInspection, SourcePreparationStatus
 from hub.infra.persistence.onboarding.mapping import onboarding_from_row, onboarding_values
+from hub.messages.delivery import publish_hosting_configuration
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.hosting import HostingConfigurationPublicationRequested
 from worker.providers.hosting.configuration_renderer import (
     FastApiVpsHostingConfigurationRenderer,
     render_fastapi_vps_postgresql,
@@ -1175,7 +1175,7 @@ def test_configuration_proposal_persists_pending_state_and_outbox_message():
     assert result.revision == onboarding.revision + 1
     assert result.pull_request_number is None
     outbox.schedule.assert_awaited_once_with(
-        HostingConfigurationPublicationRequested(project_id, result.revision)
+        publish_hosting_configuration(project_id, result.revision)
     )
     saved = onboardings.save.await_args.args[0]
     assert saved.stage is ProjectOnboardingStage.CONFIGURATION_PUBLISHING

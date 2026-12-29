@@ -2,7 +2,7 @@ import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from hub.application.environments.delete_instance import (
     DeleteEnvironmentInstanceCommand,
@@ -82,7 +82,9 @@ class DeploymentSchedulerFake:
         self.scheduled = []
 
     async def schedule(self, message, *, available_at=None):
-        self.scheduled.append((message.deployment_id, message.generation, available_at))
+        self.scheduled.append(
+            (UUID(message.payload["deployment_id"]), message.payload["generation"], available_at)
+        )
 
 
 class ResourceSchedulerFake:
@@ -90,7 +92,7 @@ class ResourceSchedulerFake:
         self.scheduled = []
 
     async def schedule(self, message, *, available_at=None):
-        self.scheduled.append((message.operation_id, available_at))
+        self.scheduled.append((UUID(message.payload["operation_id"]), available_at))
 
 
 def _environment(deployment):

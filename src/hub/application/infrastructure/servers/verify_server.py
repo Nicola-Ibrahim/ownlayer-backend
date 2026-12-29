@@ -17,7 +17,7 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
-from shared.contracts.hub.infrastructure import ServerVerificationRequested
+from hub.messages.infrastructure import verify_customer_server
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -111,7 +111,7 @@ class VerifyServerHandler:
                 )
             return server_verification_result(existing)
         await self._outbox.schedule(
-            ServerVerificationRequested(operation.id), available_at=operation.next_attempt_at
+            verify_customer_server(operation.id), available_at=operation.next_attempt_at
         )
         return server_verification_result(operation)
 

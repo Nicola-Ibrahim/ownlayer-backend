@@ -2,17 +2,16 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.domain.delivery.build import BuildExecutionStrategy
-from hub.domain.delivery.deployment import DeploymentExecutionStrategy
-from shared.contracts.hub.delivery import (
-    BUILD_EXECUTION,
-    CUSTOMER_BUILD_CANCELLATION,
-    CUSTOMER_BUILD_EXECUTION,
-    CUSTOMER_DEPLOYMENT_EXECUTION,
-    DEPLOYMENT_EXECUTION,
+from hub.messages.delivery import (
+    APPLICATION_DEPLOY_TOPIC,
+    APPLICATION_DEPLOY_WORKFLOW_TOPIC,
+    IMAGE_BUILD_CANCEL_TOPIC,
+    IMAGE_BUILD_TOPIC,
+    IMAGE_BUILD_WORKFLOW_TOPIC,
+    PREVIEW_DEPLOY_TOPIC,
+    preview_deploy,
 )
-from shared.contracts.hub.environments import PREVIEW_DEPLOYMENT, PreviewDeploymentRequested
-from shared.contracts.hub.source_control import SOURCE_PREPARATION_EXECUTION
+from hub.messages.source_control import SOURCE_PREPARATION_TOPIC
 from worker.jobs.builds.recovery import RecoverBuildExecutionsJob
 from worker.jobs.deployments.preview import (
     RecoverPreviewDeploymentsJob,
@@ -50,13 +49,13 @@ def test_build_recovery_rearms_internal_external_and_cancellation_messages() -> 
 
     assert result == 3
     assert tuple(message.topic for message in outbox.messages) == (
-        BUILD_EXECUTION,
-        CUSTOMER_BUILD_EXECUTION,
-        CUSTOMER_BUILD_CANCELLATION,
+        IMAGE_BUILD_TOPIC,
+        IMAGE_BUILD_WORKFLOW_TOPIC,
+        IMAGE_BUILD_CANCEL_TOPIC,
     )
-    assert outbox.messages[0].strategy is BuildExecutionStrategy.HUB_MANAGED
-    assert outbox.messages[1].strategy is BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-    assert outbox.messages[2].build_id == cancel_id
+    assert outbox.messages[0].payload["build_id"] == str(internal_id)
+    assert outbox.messages[1].payload["build_id"] == str(external_id)
+    assert outbox.messages[2].payload["build_id"] == str(cancel_id)
 
 
 def test_deployment_recovery_uses_execution_strategy_topics() -> None:
@@ -76,11 +75,9 @@ def test_deployment_recovery_uses_execution_strategy_topics() -> None:
 
     assert result == 2
     assert tuple(message.topic for message in outbox.messages) == (
-        DEPLOYMENT_EXECUTION,
-        CUSTOMER_DEPLOYMENT_EXECUTION,
+        APPLICATION_DEPLOY_TOPIC,
+        APPLICATION_DEPLOY_WORKFLOW_TOPIC,
     )
-    assert outbox.messages[0].strategy is DeploymentExecutionStrategy.HUB_MANAGED
-    assert outbox.messages[1].strategy is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
 
 
 def test_source_preparation_recovery_preserves_generation() -> None:
@@ -96,16 +93,16 @@ def test_source_preparation_recovery_preserves_generation() -> None:
     )
 
     assert result == 1
-    assert outbox.messages[0].topic == SOURCE_PREPARATION_EXECUTION
-    assert outbox.messages[0].preparation_id == preparation_id
-    assert outbox.messages[0].generation == 6
+    assert outbox.messages[0].topic == SOURCE_PREPARATION_TOPIC
+    assert outbox.messages[0].payload["preparation_id"] == str(preparation_id)
+    assert outbox.messages[0].payload["generation"] == 6
 
 
 def test_preview_recovery_only_rearms_ready_unexpired_instances() -> None:
     now = datetime.now(UTC)
     ready_id = uuid4()
     project_id, build_id = uuid4(), uuid4()
-    expected = PreviewDeploymentRequested(project_id, ready_id, build_id)
+    expected = preview_deploy(project_id, ready_id, build_id)
 
     class PreviewExecution:
         async def recoverable(self, *, now, limit):
@@ -126,5 +123,5 @@ def test_preview_recovery_only_rearms_ready_unexpired_instances() -> None:
 
     assert result == 1
     assert len(outbox.messages) == 1
-    assert outbox.messages[0].topic == PREVIEW_DEPLOYMENT
-    assert outbox.messages[0].environment_id == ready_id
+    assert outbox.messages[0].topic == PREVIEW_DEPLOY_TOPIC
+    assert outbox.messages[0].payload["environment_id"] == str(ready_id)

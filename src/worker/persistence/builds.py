@@ -17,8 +17,7 @@ from hub.infra.persistence.environments.mapping import (
     reconstruct_environment_instance,
 )
 from hub.infra.persistence.environments.models import EnvironmentInstanceRow
-from shared.contracts.hub.delivery import BuildExecutionRequested
-from shared.contracts.hub.environments import PreviewDeploymentRequested
+from hub.messages.delivery import image_build, preview_deploy, workflow_image_build
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.builds.contracts import (
@@ -225,24 +224,24 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 apply_environment_instance_state(environment, environment_row)
             if preview_deployment_handoff:
                 assert environment is not None
-                _preview_message = PreviewDeploymentRequested(
-                    environment.project_id, environment.id, build.id
-                )
+                _preview_message = preview_deploy(environment.project_id, environment.id, build.id)
                 await enqueue_outbox_message(
                     session,
                     _preview_message.topic,
-                    _preview_message.payload(),
+                    _preview_message.payload,
                     message_id=_preview_message.message_id,
                     available_at=expected.observed_at,
                 )
             if retry_at is not None:
-                _build_message = BuildExecutionRequested(
-                    build.id, build.generation, build.execution_strategy
+                _build_message = (
+                    workflow_image_build(build.id, build.generation, version=None)
+                    if build.execution_strategy is BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                    else image_build(build.id, build.generation)
                 )
                 await enqueue_outbox_message(
                     session,
                     _build_message.topic,
-                    _build_message.payload(),
+                    _build_message.payload,
                     message_id=_build_message.message_id,
                     available_at=retry_at,
                 )
@@ -326,16 +325,13 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
             apply_build_lifecycle(row, build)
             await session.flush()
             if next_observation_at is not None:
-                _outbox_message = BuildExecutionRequested(
-                    build.id,
-                    build.generation,
-                    BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS,
-                    build.version,
+                _outbox_message = workflow_image_build(
+                    build.id, build.generation, version=build.version
                 )
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=next_observation_at,
                 )

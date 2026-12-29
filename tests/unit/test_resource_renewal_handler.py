@@ -1,7 +1,7 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -109,7 +109,7 @@ def test_delete_handler_applies_domain_transition_before_durable_persistence() -
     assert operation.resource_generation == deleting.generation
     repository.save_deletion.assert_awaited_once_with(deleting, operation)
     scheduled_message = scheduler.schedule.await_args.args[0]
-    assert scheduled_message.operation_id == operation.id
+    assert UUID(scheduled_message.payload["operation_id"]) == operation.id
     assert scheduler.schedule.await_args.kwargs == {"available_at": operation.next_attempt_at}
 
 

@@ -20,7 +20,7 @@ from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationOperation,
     ServerConfigurationStatus,
 )
-from shared.contracts.hub.infrastructure import ServerConfigurationRequested
+from hub.messages.infrastructure import configure_customer_server
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -148,7 +148,7 @@ class ConfigureServerHandler:
                 )
             return server_configuration_result(active)
         await self._outbox.schedule(
-            ServerConfigurationRequested(operation.id), available_at=operation.next_attempt_at
+            configure_customer_server(operation.id), available_at=operation.next_attempt_at
         )
         return server_configuration_result(operation)
 

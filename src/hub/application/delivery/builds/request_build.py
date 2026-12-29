@@ -17,8 +17,8 @@ from hub.application.source_control.connections.connection_access import (
 from hub.domain.delivery.build import Build, BuildExecutionStrategy, BuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.resources.target import TargetCapability
+from hub.messages.delivery import image_build, workflow_image_build
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.delivery import BuildExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -175,10 +175,11 @@ class RequestBuildHandler:
             self._require_matching_request(persisted.build, command)
             return self._accepted(persisted.build, replayed=True)
         await self.outbox.schedule(
-            BuildExecutionRequested(
-                persisted.build.id,
-                persisted.build.generation,
-                persisted.build.execution_strategy,
+            (
+                workflow_image_build(persisted.build.id, persisted.build.generation, version=None)
+                if persisted.build.execution_strategy
+                is BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                else image_build(persisted.build.id, persisted.build.generation)
             ),
             available_at=now,
         )

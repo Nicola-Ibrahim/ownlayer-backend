@@ -56,14 +56,14 @@ from hub.infra.persistence.source_control.preparation_mapping import (
     source_preparation_values,
 )
 from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
+from hub.messages.source_control import (
+    PRIVATE_REPOSITORY_CREATION_TOPIC,
+    SOURCE_IMPORT_TOPIC,
+)
 from identity.contracts import AuthenticatedPrincipal
 from identity.infra.authority import SQLAlchemyIdentityUserDirectory
 from identity.infra.persistence.models.session import SessionRow
 from identity.infra.persistence.models.user import UserRow
-from shared.contracts.hub.source_control import (
-    PRIVATE_REPOSITORY_CREATION,
-    SOURCE_IMPORT_EXECUTION,
-)
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.outbox.model import OutboxMessage
 from worker.persistence.source_operations import SQLAlchemyExternalSourceOperationExecution
@@ -216,7 +216,7 @@ def test_private_repository_acceptance_commits_operation_and_outbox_together(pos
             )
             message = await session.scalar(
                 select(OutboxMessage).where(
-                    OutboxMessage.topic == PRIVATE_REPOSITORY_CREATION,
+                    OutboxMessage.topic == PRIVATE_REPOSITORY_CREATION_TOPIC,
                     OutboxMessage.payload["creation_id"].as_string() == str(accepted.creation_id),
                 )
             )
@@ -293,7 +293,7 @@ def test_source_import_archive_operation_and_outbox_roll_back_together(postgres_
             )
             assert (
                 await session.scalar(
-                    select(OutboxMessage.id).where(OutboxMessage.topic == SOURCE_IMPORT_EXECUTION)
+                    select(OutboxMessage.id).where(OutboxMessage.topic == SOURCE_IMPORT_TOPIC)
                 )
                 is None
             )
@@ -354,7 +354,7 @@ def test_source_import_acceptance_commits_archive_and_outbox(postgres_engine):
             archived = await session.get(SourceImportArchiveRow, accepted.import_id)
             message = await session.scalar(
                 select(OutboxMessage).where(
-                    OutboxMessage.topic == SOURCE_IMPORT_EXECUTION,
+                    OutboxMessage.topic == SOURCE_IMPORT_TOPIC,
                     OutboxMessage.payload["import_id"].as_string() == str(accepted.import_id),
                 )
             )

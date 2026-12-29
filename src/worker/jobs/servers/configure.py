@@ -9,7 +9,7 @@ from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationStatus,
 )
-from shared.contracts.hub.infrastructure import ServerConfigurationRequested
+from hub.messages.infrastructure import configure_customer_server
 from worker.jobs.servers.contracts import (
     ServerConfigurationError,
     ServerConfigurationExecution,
@@ -154,10 +154,7 @@ class ConfigureServerJob:
                     did_persist = await self._execution.persist(
                         expected=operation,
                         operation=updated,
-                        message=ServerConfigurationRequested(
-                            updated.id,
-                            updated.dispatch_generation,
-                        ),
+                        message=configure_customer_server(updated.id, updated.dispatch_generation),
                         available_at=updated.next_attempt_at,
                     )
             except DomainError:
@@ -186,7 +183,7 @@ class ConfigureServerJob:
         except DomainError:
             return
         message = (
-            ServerConfigurationRequested(failed.id, failed.dispatch_generation)
+            configure_customer_server(failed.id, failed.dispatch_generation)
             if failed.status is ServerConfigurationStatus.PENDING
             else None
         )

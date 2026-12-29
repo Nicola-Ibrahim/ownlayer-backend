@@ -5,7 +5,7 @@ from datetime import timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
-from shared.contracts.hub.source_control import SourceImportRequested
+from hub.messages.source_control import import_source
 from shared.contracts.source_archive import SourceArchiveContent
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery
@@ -95,7 +95,7 @@ class PublishSourceImportJob:
         except WorkerFailure as error:
             if error.kind in {"unavailable", "upstream_failure"}:
                 await self._recovery.rearm(
-                    (SourceImportRequested(source_import.id),),
+                    (import_source(source_import.id),),
                     cooldown=timedelta(seconds=30),
                 )
                 return False

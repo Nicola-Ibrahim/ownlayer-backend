@@ -16,7 +16,7 @@ from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.source_preparation import SourcePreparationStatus
-from shared.contracts.hub.hosting import HostingConfigurationPublicationRequested
+from hub.messages.delivery import publish_hosting_configuration
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -71,7 +71,7 @@ class ProposeHostingConfigurationHandler:
             return _result(onboarding)
         if onboarding.stage is ProjectOnboardingStage.CONFIGURATION_PUBLISHING:
             await self._outbox.schedule(
-                HostingConfigurationPublicationRequested(command.project_id, onboarding.revision)
+                publish_hosting_configuration(command.project_id, onboarding.revision)
             )
             return _result(onboarding)
         if onboarding.parameters is None or onboarding.blueprint is None:
@@ -154,7 +154,7 @@ class ProposeHostingConfigurationHandler:
                 kind="conflict",
             )
         await self._outbox.schedule(
-            HostingConfigurationPublicationRequested(command.project_id, publishing.revision)
+            publish_hosting_configuration(command.project_id, publishing.revision)
         )
         return _result(publishing)
 

@@ -3,7 +3,7 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from hub.application.delivery.builds.request_build import RequestBuildCommand, RequestBuildHandler
@@ -69,14 +69,9 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.source_preparation import SourcePreparation
+from hub.messages import ExecutionMessage
+from hub.messages.delivery import configure_hosting_delivery, publish_hosting_configuration
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.delivery import BuildExecutionRequested, DeploymentExecutionRequested
-from shared.contracts.hub.hosting import (
-    HostingConfigurationPublicationRequested,
-    HostingDeliveryConfigurationRequested,
-)
-from shared.contracts.hub.infrastructure import ServerConfigurationRequested
-from shared.contracts.hub.source_control import SourcePreparationRequested
 from worker.jobs.builds.contracts import (
     BuildTransitionCandidate,
     ExternalBuildObservation,
@@ -285,10 +280,10 @@ class SourceScheduler:
         self.scenario = scenario
 
     async def schedule(self, message, *, available_at=None):
-        assert isinstance(message, SourcePreparationRequested)
+        assert isinstance(message, ExecutionMessage)
         self.scenario.scheduled_source = (
-            message.preparation_id,
-            message.generation,
+            UUID(message.payload["preparation_id"]),
+            message.payload["generation"],
             available_at,
         )
 
@@ -405,13 +400,14 @@ class DeliveryScheduler:
         self.scenario = scenario
 
     async def schedule(self, message, *, available_at=None):
-        assert isinstance(message, BuildExecutionRequested | DeploymentExecutionRequested)
         self.scenario.scheduled_delivery = (
-            message.build_id
-            if isinstance(message, BuildExecutionRequested)
-            else message.deployment_id,
-            message.generation,
-            message.strategy,
+            UUID(
+                message.payload["build_id"]
+                if "build_id" in message.payload
+                else message.payload["deployment_id"]
+            ),
+            message.payload["generation"],
+            message.topic,
             available_at,
         )
 
@@ -798,8 +794,10 @@ class ServerConfigurationScheduler:
         self.scenario = scenario
 
     async def schedule(self, message, *, available_at=None):
-        assert isinstance(message, ServerConfigurationRequested)
-        self.scenario.scheduled_server_configurations.append((message.operation_id, available_at))
+        assert isinstance(message, ExecutionMessage)
+        self.scenario.scheduled_server_configurations.append(
+            (UUID(message.payload["operation_id"]), available_at)
+        )
 
 
 class DeploymentCredentialCipher:
@@ -916,7 +914,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert proposed.stage is ProjectOnboardingStage.CONFIGURATION_PUBLISHING
         assert proposed.pull_request_number is None
         assert outbox.messages == [
-            HostingConfigurationPublicationRequested(scenario.project_id, proposed.revision)
+            publish_hosting_configuration(scenario.project_id, proposed.revision)
         ]
         hosting_execution = HostingExecution(scenario)
         publication_worker = PublishHostingConfigurationJob(
@@ -1012,9 +1010,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert configured_delivery.stage is ProjectOnboardingStage.DELIVERY_CONFIGURING
         assert scenario.onboarding.production_reviewer_ids == (1234,)
         assert delivery_outbox.messages == [
-            HostingDeliveryConfigurationRequested(
-                scenario.project_id, configured_delivery.onboarding_revision
-            )
+            configure_hosting_delivery(scenario.project_id, configured_delivery.onboarding_revision)
         ]
         delivery_worker = ConfigureHostingDeliveryJob(
             hosting_execution,

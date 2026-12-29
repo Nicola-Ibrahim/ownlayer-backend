@@ -10,7 +10,7 @@ from uuid import UUID
 from hub.domain.infrastructure.server import CustomerVps, SshPrivateKey, VpsInspection
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
-from shared.contracts.hub import HubMessage
+from hub.messages import ExecutionMessage
 
 
 class ServerCredentialCipherError(Exception):
@@ -77,7 +77,7 @@ class ServerVerificationExecution(ABC):
         operation: ServerVerificationOperation,
         expected_server_version: int | None = None,
         server: CustomerVps | None = None,
-        message: HubMessage | None = None,
+        message: ExecutionMessage | None = None,
         available_at: datetime | None = None,
     ) -> bool: ...
 
@@ -107,7 +107,7 @@ class ServerConfigurationExecution(ABC):
         expected: ServerConfigurationOperation,
         operation: ServerConfigurationOperation,
         expected_server_version: int | None = None,
-        message: HubMessage | None = None,
+        message: ExecutionMessage | None = None,
         available_at: datetime | None = None,
     ) -> bool: ...
 

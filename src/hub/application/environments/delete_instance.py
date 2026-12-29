@@ -14,12 +14,12 @@ from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildStatus
-from hub.domain.delivery.deployment import DeploymentStatus
+from hub.domain.delivery.deployment import DeploymentExecutionStrategy, DeploymentStatus
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.resource import ResourceStatus
-from shared.contracts.hub.delivery import DeploymentExecutionRequested
-from shared.contracts.hub.resources import ResourceOperationRequested
+from hub.messages.delivery import application_deploy, workflow_application_deploy
+from hub.messages.infrastructure import resource_operation
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -147,7 +147,7 @@ class DeleteEnvironmentInstanceHandler:
             if enqueue:
                 await self._resources.save_deletion(deleting_resource, operation)
                 await self._outbox.schedule(
-                    ResourceOperationRequested(operation.id), available_at=operation.next_attempt_at
+                    resource_operation(operation.id), available_at=operation.next_attempt_at
                 )
 
         for deployment_id in instance.deployment_ids:
@@ -188,10 +188,15 @@ class DeleteEnvironmentInstanceHandler:
                         kind="conflict",
                     )
                 await self._outbox.schedule(
-                    DeploymentExecutionRequested(
-                        deleting_deployment.id,
-                        deleting_deployment.generation,
-                        deleting_deployment.execution_strategy,
+                    (
+                        workflow_application_deploy(
+                            deleting_deployment.id, deleting_deployment.generation, version=None
+                        )
+                        if deleting_deployment.execution_strategy
+                        is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                        else application_deploy(
+                            deleting_deployment.id, deleting_deployment.generation
+                        )
                     ),
                     available_at=now,
                 )

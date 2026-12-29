@@ -3,12 +3,12 @@
 from datetime import datetime
 from typing import Protocol
 
-from shared.contracts.hub import HubMessage
+from hub.messages import ExecutionMessage
 
 
 class TransactionalOutbox(Protocol):
     async def schedule(
-        self, message: HubMessage, *, available_at: datetime | None = None
+        self, message: ExecutionMessage, *, available_at: datetime | None = None
     ) -> None: ...
 
 

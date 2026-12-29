@@ -5,7 +5,7 @@ import json
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from cryptography.fernet import Fernet
@@ -214,7 +214,7 @@ class FakeServerVerificationScheduler:
         self.scheduled = []
 
     async def schedule(self, message, *, available_at=None):
-        self.scheduled.append((message.operation_id, available_at))
+        self.scheduled.append((UUID(message.payload["operation_id"]), available_at))
 
 
 def test_server_private_key_is_encrypted_and_bound_to_server_and_organization():

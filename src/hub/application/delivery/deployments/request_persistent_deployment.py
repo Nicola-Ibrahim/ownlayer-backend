@@ -17,12 +17,12 @@ from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.shared.errors import HubApplicationError
-from hub.domain.delivery.deployment import Deployment
+from hub.domain.delivery.deployment import Deployment, DeploymentExecutionStrategy
 from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.projects.environment import EnvironmentLifetime
+from hub.messages.delivery import application_deploy, workflow_application_deploy
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.delivery import DeploymentExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -132,10 +132,13 @@ class RequestPersistentDeploymentHandler:
             self._require_matching_request(persisted.deployment, command)
             return deployment_accepted(persisted.deployment, replayed=True)
         await self._outbox.schedule(
-            DeploymentExecutionRequested(
-                persisted.deployment.id,
-                persisted.deployment.generation,
-                persisted.deployment.execution_strategy,
+            (
+                workflow_application_deploy(
+                    persisted.deployment.id, persisted.deployment.generation, version=None
+                )
+                if persisted.deployment.execution_strategy
+                is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                else application_deploy(persisted.deployment.id, persisted.deployment.generation)
             ),
             available_at=now,
         )

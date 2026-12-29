@@ -19,8 +19,8 @@ from hub.domain.errors import DomainError
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
 from hub.domain.source_control.source_import_review import select_source_import_paths
+from hub.messages.source_control import import_source
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.source_control import SourceImportRequested
 from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
 
 
@@ -146,7 +146,7 @@ class PublishSourceImportHandler:
             raise HubApplicationError(
                 "source_import_conflict", "Source import could not be staged", kind="conflict"
             )
-        await self._outbox.schedule(SourceImportRequested(source_import.id))
+        await self._outbox.schedule(import_source(source_import.id))
         return _result(source_import)
 
 

@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.domain.delivery.build import BuildStatus
-from hub.domain.delivery.deployment import DeploymentStatus
+from hub.domain.delivery.deployment import DeploymentExecutionStrategy, DeploymentStatus
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.resource import ResourceStatus
@@ -42,8 +42,8 @@ from hub.infra.persistence.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from shared.contracts.hub.delivery import DeploymentExecutionRequested
-from shared.contracts.hub.resources import ResourceOperationRequested
+from hub.messages.delivery import application_deploy, workflow_application_deploy
+from hub.messages.infrastructure import resource_operation
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.errors import WorkerFailure
@@ -291,11 +291,11 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                         )
                     else:
                         apply_resource_operation(operation_row, operation)
-                    resource_message = ResourceOperationRequested(operation.id)
+                    resource_message = resource_operation(operation.id)
                     await enqueue_outbox_message(
                         session,
                         resource_message.topic,
-                        resource_message.payload(),
+                        resource_message.payload,
                         message_id=resource_message.message_id,
                         available_at=operation.next_attempt_at,
                     )
@@ -344,13 +344,16 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                         "claim_expires_at",
                     ):
                         setattr(deployment_row, field, getattr(state, field))
-                    deployment_message = DeploymentExecutionRequested(
-                        deleting.id, deleting.generation, deleting.execution_strategy
+                    deployment_message = (
+                        workflow_application_deploy(deleting.id, deleting.generation, version=None)
+                        if deleting.execution_strategy
+                        is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                        else application_deploy(deleting.id, deleting.generation)
                     )
                     await enqueue_outbox_message(
                         session,
                         deployment_message.topic,
-                        deployment_message.payload(),
+                        deployment_message.payload,
                         message_id=deployment_message.message_id,
                         available_at=now,
                     )

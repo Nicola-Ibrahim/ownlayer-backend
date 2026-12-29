@@ -1,7 +1,7 @@
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -152,7 +152,9 @@ class Store:
         self.builds[build.id] = build
 
     async def schedule(self, message, *, available_at=None):
-        self.scheduled.append((message.build_id, message.generation, available_at))
+        self.scheduled.append(
+            (UUID(message.payload["build_id"]), message.payload["generation"], available_at)
+        )
 
 
 class ResourceRequestInputs:

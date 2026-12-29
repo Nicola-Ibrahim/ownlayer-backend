@@ -2,6 +2,7 @@ import asyncio
 from datetime import timedelta
 from uuid import uuid4
 
+from hub.messages.infrastructure import resource_operation
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 
 
@@ -27,6 +28,5 @@ def test_resource_recovery_rearms_deterministic_message_for_current_attempt() ->
 
     assert count == 1
     assert len(outbox.messages) == 1
-    assert outbox.messages[0].operation_id == operation_id
-    assert outbox.messages[0].attempt == 3
-    assert outbox.messages[0].message_id is not None
+    assert outbox.messages[0].payload == {"operation_id": str(operation_id)}
+    assert outbox.messages[0].message_id == resource_operation(operation_id, 3).message_id

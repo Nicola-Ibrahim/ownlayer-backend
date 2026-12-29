@@ -63,7 +63,12 @@ class DeploymentSchedulerStub:
 
     async def schedule(self, message, *, available_at=None):
         self.scheduled.append(
-            (message.deployment_id, message.generation, message.strategy, available_at)
+            (
+                UUID(message.payload["deployment_id"]),
+                message.payload["generation"],
+                message.topic,
+                available_at,
+            )
         )
 
 
@@ -138,7 +143,7 @@ def test_delete_deployment_persists_desired_state_and_schedules_cleanup():
     assert result.status is DeploymentStatus.DELETING
     assert result.generation == 2
     assert repository.saved == [repository.deployment]
-    assert scheduler.scheduled == [(deployment.id, 2, deployment.execution_strategy, NOW)]
+    assert scheduler.scheduled == [(deployment.id, 2, "application.deploy.v1", NOW)]
     assert environments.environment.status.value == "failed"
     assert not environments.environment.ready_deployment_ids
 

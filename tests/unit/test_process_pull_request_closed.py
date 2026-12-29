@@ -13,7 +13,11 @@ class CleanupScheduler:
 
     async def schedule(self, message, *, available_at=None):
         self.calls.append(
-            (message.provider_repository_id, message.pull_request_number, message.delivery_id)
+            (
+                message.payload["provider_repository_id"],
+                message.payload["pull_request_number"],
+                message.message_id,
+            )
         )
 
 

@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -147,8 +147,10 @@ class BuildTaskSchedulerFake:
         self.scheduled = []
 
     async def schedule(self, message, *, available_at=None):
-        assert self.repository.added[-1].id == message.build_id
-        self.scheduled.append((message.build_id, message.generation, available_at))
+        assert self.repository.added[-1].id == UUID(message.payload["build_id"])
+        self.scheduled.append(
+            (UUID(message.payload["build_id"]), message.payload["generation"], available_at)
+        )
 
 
 class ServiceRepositoryFake:

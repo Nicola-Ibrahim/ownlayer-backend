@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from cryptography.fernet import Fernet
@@ -124,7 +124,7 @@ def test_configure_server_handler_requires_verified_target_and_schedules_operati
             self.scheduled = []
 
         async def schedule(self, message, *, available_at=None):
-            self.scheduled.append((message.operation_id, available_at))
+            self.scheduled.append((UUID(message.payload["operation_id"]), available_at))
 
     server = CustomerVps.register(
         server_id=uuid4(),

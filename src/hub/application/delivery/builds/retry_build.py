@@ -12,8 +12,8 @@ from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildExecutionStrategy, BuildRetryPolicy, BuildStatus
 from hub.domain.errors import TransitionViolation
+from hub.messages.delivery import image_build, workflow_image_build
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.delivery import BuildExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -120,7 +120,11 @@ class RetryBuildHandler:
                 kind="conflict",
             )
         await self._outbox.schedule(
-            BuildExecutionRequested(retried.id, retried.generation, retried.execution_strategy),
+            (
+                workflow_image_build(retried.id, retried.generation, version=None)
+                if retried.execution_strategy is BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                else image_build(retried.id, retried.generation)
+            ),
             available_at=now,
         )
         return BuildRetried(

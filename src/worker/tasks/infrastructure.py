@@ -7,14 +7,11 @@ from dishka.integrations.taskiq import FromDishka, inject
 from hub.domain.infrastructure.terraform_run import (
     TerraformRunStage,
 )
-from shared.contracts.hub.infrastructure import (
-    CUSTOMER_TERRAFORM_APPLY,
-    CUSTOMER_TERRAFORM_PLAN,
-    CUSTOMER_VPS_CONFIGURATION,
-    CUSTOMER_VPS_VERIFICATION,
-    SERVER_CONFIGURATION_RECOVERY,
-    SERVER_VERIFICATION_RECOVERY,
-    TERRAFORM_RUN_RECOVERY,
+from hub.messages.infrastructure import (
+    SERVER_CONFIGURE_TOPIC,
+    SERVER_VERIFY_TOPIC,
+    TERRAFORM_APPLY_TOPIC,
+    TERRAFORM_PLAN_TOPIC,
 )
 from worker.brokers import infrastructure_broker as broker
 from worker.jobs.servers.configure import (
@@ -25,8 +22,12 @@ from worker.jobs.servers.verify import (
 )
 from worker.jobs.terraform.execute import ExecuteTerraformJob
 
+SERVER_VERIFICATION_RECOVERY_TASK = "server.verify.recover.v1"
+SERVER_CONFIGURATION_RECOVERY_TASK = "server.configure.recover.v1"
+TERRAFORM_RUN_RECOVERY_TASK = "terraform.recover.v1"
 
-@broker.task(task_name=CUSTOMER_VPS_VERIFICATION)
+
+@broker.task(task_name=SERVER_VERIFY_TOPIC)
 @inject(patch_module=True)
 async def verify_customer_server(
     operation_id: str,
@@ -38,7 +39,7 @@ async def verify_customer_server(
 
 
 @broker.task(
-    task_name=SERVER_VERIFICATION_RECOVERY,
+    task_name=SERVER_VERIFICATION_RECOVERY_TASK,
     schedule=[{"interval": 30}],
 )
 @inject(patch_module=True)
@@ -49,7 +50,7 @@ async def recover_customer_server_verifications(
         await handler.recover_due()
 
 
-@broker.task(task_name=CUSTOMER_VPS_CONFIGURATION)
+@broker.task(task_name=SERVER_CONFIGURE_TOPIC)
 @inject(patch_module=True)
 async def configure_customer_server_runtime(
     operation_id: str,
@@ -61,7 +62,7 @@ async def configure_customer_server_runtime(
 
 
 @broker.task(
-    task_name=SERVER_CONFIGURATION_RECOVERY,
+    task_name=SERVER_CONFIGURATION_RECOVERY_TASK,
     schedule=[{"interval": 30}],
 )
 @inject(patch_module=True)
@@ -72,7 +73,7 @@ async def recover_customer_server_configurations(
         await handler.recover_due()
 
 
-@broker.task(task_name=CUSTOMER_TERRAFORM_PLAN)
+@broker.task(task_name=TERRAFORM_PLAN_TOPIC)
 @inject(patch_module=True)
 async def plan_customer_terraform_stack(
     run_id: str,
@@ -83,7 +84,7 @@ async def plan_customer_terraform_stack(
     await handler.execute(UUID(run_id), TerraformRunStage.PLAN)
 
 
-@broker.task(task_name=CUSTOMER_TERRAFORM_APPLY)
+@broker.task(task_name=TERRAFORM_APPLY_TOPIC)
 @inject(patch_module=True)
 async def apply_customer_terraform_stack(
     run_id: str,
@@ -95,7 +96,7 @@ async def apply_customer_terraform_stack(
 
 
 @broker.task(
-    task_name=TERRAFORM_RUN_RECOVERY,
+    task_name=TERRAFORM_RUN_RECOVERY_TASK,
     schedule=[{"interval": 30}],
 )
 @inject(patch_module=True)

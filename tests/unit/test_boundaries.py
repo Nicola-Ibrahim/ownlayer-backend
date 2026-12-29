@@ -189,6 +189,8 @@ def violation(module, target):
                 and target.rsplit(".", 1)[-1] in {"user", "session"}
             )
         if other == "hub":
+            if target.startswith("hub.messages"):
+                return False  # Worker consumes Hub's public execution message contract.
             if target.startswith("hub.domain."):
                 return False
             if target.startswith("hub.infra.persistence.") and (
@@ -212,8 +214,8 @@ def violation(module, target):
         layer_parts = module_parts[1:2]
         if module_context == "hub" and target.startswith("identity.contracts"):
             return False  # Identity's published authentication and account contract.
-        if module_context == "hub" and target.startswith("shared.contracts.hub"):
-            return False  # Durable Hub-to-Worker message contracts.
+        if module_context == "worker" and target.startswith("hub.messages"):
+            return False  # Worker consumes Hub's public execution message contract.
         if target in {
             "shared.application.interfaces.unit_of_work",
             "shared.application.interfaces.unit_of_work.UnitOfWork",
@@ -265,8 +267,8 @@ def violation(module, target):
             return False
         return False
     if root == "shared":
-        if module.startswith("shared.contracts.hub") and target.startswith("hub.domain."):
-            return False  # Contracts may reference authoritative Hub domain enums.
+        if module.startswith("hub.messages") and target.startswith("hub.domain."):
+            return True
         return target_context is not None or other in {
             "api",
             "backend",

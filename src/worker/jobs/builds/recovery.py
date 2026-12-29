@@ -2,11 +2,7 @@
 
 from datetime import timedelta
 
-from hub.domain.delivery.build import BuildExecutionStrategy
-from shared.contracts.hub.delivery import (
-    BuildExecutionRequested,
-    CustomerBuildCancellationRequested,
-)
+from hub.messages.delivery import cancel_workflow_image_build, image_build, workflow_image_build
 from worker.jobs.builds.contracts import BuildExecutionQueue
 from worker.jobs.outbox_contracts import OutboxRecovery
 
@@ -21,18 +17,10 @@ class RecoverBuildExecutionsJob:
         external = await self._queue.recoverable_external_builds()
         cancellations = await self._queue.recoverable_external_cancellations()
         messages = (
-            tuple(
-                BuildExecutionRequested(build_id, generation, BuildExecutionStrategy.HUB_MANAGED)
-                for build_id, generation in recoverable
-            )
+            tuple(image_build(build_id, generation) for build_id, generation in recoverable)
+            + tuple(workflow_image_build(build_id, generation) for build_id, generation in external)
             + tuple(
-                BuildExecutionRequested(
-                    build_id, generation, BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-                )
-                for build_id, generation in external
-            )
-            + tuple(
-                CustomerBuildCancellationRequested(build_id, generation)
+                cancel_workflow_image_build(build_id, generation)
                 for build_id, generation in cancellations
             )
         )

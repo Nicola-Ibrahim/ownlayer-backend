@@ -249,7 +249,7 @@ class FakeResourceOperationScheduler:
         self.calls = calls
 
     async def schedule(self, message, *, available_at=None):
-        self.calls.append(("schedule", message.operation_id, available_at))
+        self.calls.append(("schedule", UUID(message.payload["operation_id"]), available_at))
 
 
 def _request_handler(

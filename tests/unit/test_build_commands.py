@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -126,7 +126,9 @@ class SchedulerFake:
         self.cancellations = []
 
     async def schedule(self, message, *, available_at=None):
-        self.scheduled.append((message.build_id, message.generation, available_at))
+        self.scheduled.append(
+            (UUID(message.payload["build_id"]), message.payload["generation"], available_at)
+        )
 
     async def schedule_external_cancellation(self, build_id, generation, *, available_at):
         self.cancellations.append((build_id, generation, available_at))

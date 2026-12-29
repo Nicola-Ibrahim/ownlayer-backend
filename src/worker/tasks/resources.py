@@ -5,12 +5,7 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from shared.contracts.hub.resources import (
-    EXPIRED_RESOURCE_SWEEP,
-    RESOURCE_OPERATION,
-    RESOURCE_OPERATION_RECOVERY,
-    RESOURCE_PROVIDER_RECONCILIATION,
-)
+from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC
 from worker.brokers import application_broker as broker
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.provision import ProvisionResourceJob
@@ -18,8 +13,12 @@ from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 from worker.settings import TaskiqSettings
 
+RESOURCE_OPERATION_RECOVERY_TASK = "resource.operation.recover.v1"
+RESOURCE_PROVIDER_RECONCILIATION_TASK = "resource.provider.reconcile.v1"
+EXPIRED_RESOURCE_SWEEP_TASK = "resource.expire.v1"
 
-@broker.task(task_name=RESOURCE_OPERATION, retry_on_error=True, max_retries=5, delay=5)
+
+@broker.task(task_name=RESOURCE_OPERATION_TOPIC, retry_on_error=True, max_retries=5, delay=5)
 @inject(patch_module=True)
 async def process_resource_operation(
     operation_id: UUID,
@@ -31,7 +30,7 @@ async def process_resource_operation(
 
 
 @broker.task(
-    task_name=RESOURCE_OPERATION_RECOVERY,
+    task_name=RESOURCE_OPERATION_RECOVERY_TASK,
     schedule=[{"interval": 30}],
     retry_on_error=True,
     max_retries=5,
@@ -46,7 +45,7 @@ async def recover_resource_operations(
 
 
 @broker.task(
-    task_name=RESOURCE_PROVIDER_RECONCILIATION,
+    task_name=RESOURCE_PROVIDER_RECONCILIATION_TASK,
     schedule=[{"interval": 300}],
     retry_on_error=True,
     max_retries=5,
@@ -61,7 +60,7 @@ async def reconcile_provider_state(
 
 
 @broker.task(
-    task_name=EXPIRED_RESOURCE_SWEEP,
+    task_name=EXPIRED_RESOURCE_SWEEP_TASK,
     schedule=[{"interval": 60}],
     retry_on_error=True,
     max_retries=5,

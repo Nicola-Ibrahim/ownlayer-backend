@@ -1,7 +1,7 @@
 import asyncio
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -59,8 +59,8 @@ def test_request_source_preparation_persists_aggregate_and_schedules_same_genera
     assert result.status is SourcePreparationStatus.PENDING
     assert result.requested_ref == "main"
     scheduled_message = scheduler.schedule.await_args.args[0]
-    assert scheduled_message.preparation_id == saved.id
-    assert scheduled_message.generation == saved.generation
+    assert UUID(scheduled_message.payload["preparation_id"]) == saved.id
+    assert scheduled_message.payload["generation"] == saved.generation
     assert scheduler.schedule.await_args.kwargs == {"available_at": saved.next_attempt_at}
 
 

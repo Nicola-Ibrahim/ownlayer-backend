@@ -29,8 +29,8 @@ from hub.domain.resources.specification import (
     ResourceSpecification,
     VirtualMachineSpecification,
 )
+from hub.messages.infrastructure import resource_operation
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.resources import ResourceOperationRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 RESOURCE_REQUEST_ROUTE = "/api/v1/resources"
@@ -236,7 +236,7 @@ class ResourceRequestOperation:
             requested_ttl_seconds=request.ttl_seconds,
         )
         await self.outbox.schedule(
-            ResourceOperationRequested(operation.id), available_at=admission.accepted_at
+            resource_operation(operation.id), available_at=admission.accepted_at
         )
         return AcceptedResourceRequest(
             resource_id=resource.id,

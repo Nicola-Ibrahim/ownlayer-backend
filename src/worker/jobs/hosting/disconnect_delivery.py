@@ -3,9 +3,7 @@
 from datetime import timedelta
 from uuid import UUID
 
-from shared.contracts.hub.hosting import (
-    HostingDeliveryDisconnectionRequested,
-)
+from hub.messages.delivery import disconnect_hosting_delivery
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _MANAGED_SECRET_NAMES, _error_code, _operation_error
 from worker.jobs.hosting.contracts import HostingDeliveryExecution
@@ -55,7 +53,7 @@ class DisconnectHostingDeliveryJob:
         except WorkerFailure as error:
             if error.kind in {"unavailable", "upstream_failure"}:
                 await self._recovery.rearm(
-                    (HostingDeliveryDisconnectionRequested(project_id, revision),),
+                    (disconnect_hosting_delivery(project_id, revision),),
                     cooldown=timedelta(seconds=30),
                 )
                 return False

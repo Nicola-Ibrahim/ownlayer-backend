@@ -22,7 +22,7 @@ from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.contracts.hub.hosting import HostingDeliveryConfigurationRequested
+from hub.messages.delivery import configure_hosting_delivery
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -88,7 +88,7 @@ class ConfigureDeploymentEnvironmentsHandler:
             if onboarding.production_reviewer_ids != command.production_reviewer_ids:
                 raise _conflict("A different delivery configuration is already pending")
             await self._outbox.schedule(
-                HostingDeliveryConfigurationRequested(command.project_id, onboarding.revision)
+                configure_hosting_delivery(command.project_id, onboarding.revision)
             )
             return _result(onboarding.project_id, onboarding.stage, onboarding.revision)
         if onboarding.stage is ProjectOnboardingStage.DELIVERY_CONFIGURED:
@@ -194,7 +194,7 @@ class ConfigureDeploymentEnvironmentsHandler:
         ):
             raise _conflict("Project onboarding changed while delivery configuration was accepted")
         await self._outbox.schedule(
-            HostingDeliveryConfigurationRequested(command.project_id, configuring.revision)
+            configure_hosting_delivery(command.project_id, configuring.revision)
         )
         return _result(configuring.project_id, configuring.stage, configuring.revision)
 

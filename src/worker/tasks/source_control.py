@@ -5,11 +5,10 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from shared.contracts.hub.source_control import (
-    PRIVATE_REPOSITORY_CREATION,
-    SOURCE_IMPORT_EXECUTION,
-    SOURCE_PREPARATION_EXECUTION,
-    SOURCE_PREPARATION_RECOVERY,
+from hub.messages.source_control import (
+    PRIVATE_REPOSITORY_CREATION_TOPIC,
+    SOURCE_IMPORT_TOPIC,
+    SOURCE_PREPARATION_TOPIC,
 )
 from worker.brokers import application_broker as broker
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
@@ -21,9 +20,12 @@ from worker.jobs.source_control.recover_external_operations import (
 from worker.jobs.source_control.recover_preparations import RecoverSourcePreparationsJob
 from worker.settings import TaskiqSettings
 
+SOURCE_PREPARATION_RECOVERY_TASK = "source.prepare.recover.v1"
+SOURCE_OPERATION_RECOVERY_TASK = "source.operation.recover.v1"
+
 
 @broker.task(
-    task_name=SOURCE_PREPARATION_EXECUTION,
+    task_name=SOURCE_PREPARATION_TOPIC,
     retry_on_error=True,
     max_retries=5,
     delay=5,
@@ -38,7 +40,7 @@ async def prepare_repository_source(
 
 
 @broker.task(
-    task_name=SOURCE_PREPARATION_RECOVERY,
+    task_name=SOURCE_PREPARATION_RECOVERY_TASK,
     schedule=[{"interval": 30}],
     retry_on_error=True,
     max_retries=5,
@@ -52,7 +54,9 @@ async def recover_source_preparations(
     return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))
 
 
-@broker.task(task_name=PRIVATE_REPOSITORY_CREATION, retry_on_error=True, max_retries=5, delay=5)
+@broker.task(
+    task_name=PRIVATE_REPOSITORY_CREATION_TOPIC, retry_on_error=True, max_retries=5, delay=5
+)
 @inject(patch_module=True)
 async def create_private_repository(
     creation_id: UUID,
@@ -61,7 +65,7 @@ async def create_private_repository(
     await worker.execute(creation_id)
 
 
-@broker.task(task_name=SOURCE_IMPORT_EXECUTION, retry_on_error=True, max_retries=5, delay=5)
+@broker.task(task_name=SOURCE_IMPORT_TOPIC, retry_on_error=True, max_retries=5, delay=5)
 @inject(patch_module=True)
 async def publish_source_import(
     import_id: UUID,
@@ -71,7 +75,7 @@ async def publish_source_import(
 
 
 @broker.task(
-    task_name="developers_hub.source_control.recover_external_operations",
+    task_name=SOURCE_OPERATION_RECOVERY_TASK,
     schedule=[{"interval": 30}],
     retry_on_error=True,
     max_retries=5,

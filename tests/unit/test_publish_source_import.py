@@ -24,8 +24,8 @@ from hub.application.source_control.source.review_source_import import ReviewSou
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.source_import import SourceImportStatus
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
+from hub.messages.source_control import import_source
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.source_control import SourceImportRequested
 from shared.mediator.decorators import HANDLER_METADATA
 
 
@@ -99,7 +99,7 @@ def test_publish_import_stages_reviewed_archive_and_schedules_worker():
     assert source_import.requested_by == handler._principal.user_id
     assert source_import.installation_id == 456
     assert imports.add.await_args.kwargs["archive"] == archive
-    outbox.schedule.assert_awaited_once_with(SourceImportRequested(source_import.id))
+    outbox.schedule.assert_awaited_once_with(import_source(source_import.id))
     connections.get_source_control_connection.assert_awaited_once_with(
         project_id=project_id, connector_id=connector_id, for_update=True
     )

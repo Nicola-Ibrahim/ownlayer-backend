@@ -28,7 +28,7 @@ from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
 )
-from hub.domain.delivery.build import Build, BuildStatus
+from hub.domain.delivery.build import Build, BuildExecutionStrategy, BuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -45,8 +45,8 @@ from hub.domain.environments.instance import (
 )
 from hub.domain.projects.environment import EnvironmentLifetime
 from hub.domain.resources.target import TargetCapability
+from hub.messages.delivery import image_build, workflow_image_build
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.delivery import BuildExecutionRequested
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -364,7 +364,11 @@ class PreviewEnvironmentAcceptance:
         await self._builds.add(build)
         await self._environments.add(instance)
         await self._outbox.schedule(
-            BuildExecutionRequested(build.id, build.generation, build.execution_strategy),
+            (
+                workflow_image_build(build.id, build.generation, version=None)
+                if build.execution_strategy is BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                else image_build(build.id, build.generation)
+            ),
             available_at=now,
         )
         return self._accepted(instance, build, command.pull_request_number)

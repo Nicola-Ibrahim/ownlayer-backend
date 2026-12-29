@@ -43,11 +43,8 @@ from hub.domain.projects.project import Project, ProjectName
 from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
+from hub.messages.delivery import configure_hosting_delivery, disconnect_hosting_delivery
 from shared.application.interfaces.unit_of_work import UnitOfWork
-from shared.contracts.hub.hosting import (
-    HostingDeliveryConfigurationRequested,
-    HostingDeliveryDisconnectionRequested,
-)
 from worker.jobs.hosting.contracts import HostingDeliveryContext, HostingDeliveryExecution
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.outbox_contracts import OutboxRecovery
@@ -283,7 +280,7 @@ def test_delivery_configuration_persists_reviewers_and_schedules_worker():
     assert saved.production_reviewer_ids == (1234, 5678)
     assert saved.stage is ProjectOnboardingStage.DELIVERY_CONFIGURING
     fixture.outbox.schedule.assert_awaited_once_with(
-        HostingDeliveryConfigurationRequested(fixture.project_id, saved.revision)
+        configure_hosting_delivery(fixture.project_id, saved.revision)
     )
     fixture.servers[0]
 
@@ -303,7 +300,7 @@ def test_duplicate_pending_delivery_configuration_rearms_same_operation():
     assert result.onboarding_revision == accepted.revision
     fixture.onboardings.save.assert_not_awaited()
     fixture.outbox.schedule.assert_awaited_once_with(
-        HostingDeliveryConfigurationRequested(fixture.project_id, accepted.revision)
+        configure_hosting_delivery(fixture.project_id, accepted.revision)
     )
 
 
@@ -351,7 +348,7 @@ def test_delivery_disconnection_stays_pending_until_worker_finishes():
     saved = fixture.onboardings.save.await_args.args[0]
     assert saved.production_reviewer_ids == (1234,)
     fixture.outbox.schedule.assert_awaited_once_with(
-        HostingDeliveryDisconnectionRequested(fixture.project_id, saved.revision)
+        disconnect_hosting_delivery(fixture.project_id, saved.revision)
     )
 
 

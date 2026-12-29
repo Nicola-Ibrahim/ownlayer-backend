@@ -11,10 +11,7 @@ from hub.domain.infrastructure.terraform_run import (
     TerraformRunStage,
     TerraformRunStatus,
 )
-from shared.contracts.hub.infrastructure import (
-    TerraformExecutionStage,
-    TerraformRunRequested,
-)
+from hub.messages.infrastructure import apply_customer_terraform, plan_customer_terraform
 from worker.jobs.terraform.contracts import (
     TerraformExecution,
     TerraformExecutor,
@@ -205,19 +202,14 @@ class ExecuteTerraformJob:
                     if rearmed.status is TerraformRunStatus.PENDING
                     else TerraformRunStage.APPLY
                 )
-                message_stage = (
-                    TerraformExecutionStage.PLAN
-                    if stage is TerraformRunStage.PLAN
-                    else TerraformExecutionStage.APPLY
-                )
                 did_persist = await self._execution.persist(
                     expected=run,
                     run=rearmed,
                     expected_stack_version=stack.version,
-                    message=TerraformRunRequested(
-                        rearmed.id,
-                        message_stage,
-                        rearmed.dispatch_generation,
+                    message=(
+                        plan_customer_terraform(rearmed.id, rearmed.dispatch_generation)
+                        if stage is TerraformRunStage.PLAN
+                        else apply_customer_terraform(rearmed.id, rearmed.dispatch_generation)
                     ),
                     available_at=now,
                 )

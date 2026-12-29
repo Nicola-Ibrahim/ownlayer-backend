@@ -5,10 +5,10 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from shared.contracts.hub.hosting import (
-    HOSTING_CONFIGURATION_PUBLICATION,
-    HOSTING_DELIVERY_CONFIGURATION,
-    HOSTING_DELIVERY_DISCONNECTION,
+from hub.messages.delivery import (
+    HOSTING_CONFIGURATION_PUBLISH_TOPIC,
+    HOSTING_DELIVERY_CONFIGURE_TOPIC,
+    HOSTING_DELIVERY_DISCONNECT_TOPIC,
 )
 from worker.brokers import application_broker as broker
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
@@ -17,9 +17,11 @@ from worker.jobs.hosting.publish_configuration import PublishHostingConfiguratio
 from worker.jobs.hosting.recovery import RecoverHostingMutationsJob
 from worker.settings import TaskiqSettings
 
+HOSTING_MUTATION_RECOVERY_TASK = "hosting.mutation.recover.v1"
+
 
 @broker.task(
-    task_name=HOSTING_CONFIGURATION_PUBLICATION, retry_on_error=True, max_retries=5, delay=5
+    task_name=HOSTING_CONFIGURATION_PUBLISH_TOPIC, retry_on_error=True, max_retries=5, delay=5
 )
 @inject(patch_module=True)
 async def publish_hosting_configuration(
@@ -30,7 +32,9 @@ async def publish_hosting_configuration(
     await worker.execute(project_id, revision)
 
 
-@broker.task(task_name=HOSTING_DELIVERY_CONFIGURATION, retry_on_error=True, max_retries=5, delay=5)
+@broker.task(
+    task_name=HOSTING_DELIVERY_CONFIGURE_TOPIC, retry_on_error=True, max_retries=5, delay=5
+)
 @inject(patch_module=True)
 async def configure_hosting_delivery(
     project_id: UUID,
@@ -40,7 +44,9 @@ async def configure_hosting_delivery(
     await worker.execute(project_id, revision)
 
 
-@broker.task(task_name=HOSTING_DELIVERY_DISCONNECTION, retry_on_error=True, max_retries=5, delay=5)
+@broker.task(
+    task_name=HOSTING_DELIVERY_DISCONNECT_TOPIC, retry_on_error=True, max_retries=5, delay=5
+)
 @inject(patch_module=True)
 async def disconnect_hosting_delivery(
     project_id: UUID,
@@ -51,7 +57,7 @@ async def disconnect_hosting_delivery(
 
 
 @broker.task(
-    task_name="developers_hub.hosting.recover_mutations",
+    task_name=HOSTING_MUTATION_RECOVERY_TASK,
     schedule=[{"interval": 30}],
     retry_on_error=True,
     max_retries=5,

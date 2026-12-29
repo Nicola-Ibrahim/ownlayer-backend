@@ -16,8 +16,8 @@ from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
     RepositoryCreationStatus,
 )
+from hub.messages.source_control import create_private_repository
 from identity.contracts import AuthenticatedPrincipal
-from shared.contracts.hub.source_control import PrivateRepositoryCreationRequested
 from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
 
 
@@ -101,7 +101,7 @@ class CreatePrivateRepositoryHandler:
         )
         if existing is not None and existing.status is not RepositoryCreationStatus.FAILED:
             if existing.status is RepositoryCreationStatus.PENDING:
-                await self._outbox.schedule(PrivateRepositoryCreationRequested(existing.id))
+                await self._outbox.schedule(create_private_repository(existing.id))
             return _result(existing)
         creation = PrivateRepositoryCreation(
             id=uuid4(),
@@ -128,7 +128,7 @@ class CreatePrivateRepositoryHandler:
                     kind="conflict",
                 )
             creation = existing
-        await self._outbox.schedule(PrivateRepositoryCreationRequested(creation.id))
+        await self._outbox.schedule(create_private_repository(creation.id))
         return _result(creation)
 
 

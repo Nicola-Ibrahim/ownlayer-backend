@@ -13,21 +13,41 @@ from dishka import AsyncContainer, make_async_container
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from shared.backend.providers import RuntimeContext
-from shared.contracts.hub.infrastructure import (
-    CUSTOMER_TERRAFORM_APPLY,
-    CUSTOMER_TERRAFORM_PLAN,
-    CUSTOMER_VPS_CONFIGURATION,
-    CUSTOMER_VPS_VERIFICATION,
+from hub.messages.infrastructure import (
+    SERVER_CONFIGURE_TOPIC,
+    SERVER_VERIFY_TOPIC,
+    TERRAFORM_APPLY_TOPIC,
+    TERRAFORM_PLAN_TOPIC,
 )
+from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
 from shared.outbox.model import OutboxMessage, OutboxStatus
 from worker.brokers import application_broker, infrastructure_broker
 from worker.settings import TaskiqSettings
 from worker.tasks import load_task_modules
+from worker.tasks.compatibility import canonical_topic
 
 _LOGGER = logging.getLogger(__name__)
+_INFRASTRUCTURE_TOPICS = frozenset(
+    {
+        SERVER_VERIFY_TOPIC,
+        SERVER_CONFIGURE_TOPIC,
+        TERRAFORM_PLAN_TOPIC,
+        TERRAFORM_APPLY_TOPIC,
+    }
+)
+
+
+def find_execution_task(topic: str) -> Any | None:
+    """Resolve one task from its owning local registry, without global fallback."""
+    canonical = canonical_topic(topic)
+    owner = infrastructure_broker if canonical in _INFRASTRUCTURE_TOPICS else application_broker
+    other = application_broker if owner is infrastructure_broker else infrastructure_broker
+    task = owner.local_task_registry.get(canonical)
+    if canonical in other.local_task_registry:
+        raise ValueError("Ambiguous outbox task topic registration")
+    return task
 
 
 class OutboxPublisher(Protocol):
@@ -194,19 +214,7 @@ async def make_outbox_relay() -> tuple[AsyncContainer, OutboxRelay, TaskiqSettin
     )
     settings = TaskiqSettings()  # type: ignore[call-arg]
     load_task_modules()
-    infrastructure_topics = {
-        CUSTOMER_VPS_VERIFICATION,
-        CUSTOMER_VPS_CONFIGURATION,
-        CUSTOMER_TERRAFORM_PLAN,
-        CUSTOMER_TERRAFORM_APPLY,
-    }
-    publisher = TaskiqOutboxPublisher(
-        lambda topic: (
-            infrastructure_broker.find_task(topic)
-            if topic in infrastructure_topics
-            else application_broker.find_task(topic)
-        )
-    )
+    publisher = TaskiqOutboxPublisher(find_execution_task)
 
     sessions = await container.get(async_sessionmaker[AsyncSession])
     relay = OutboxRelay(

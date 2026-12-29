@@ -33,8 +33,8 @@ from hub.infra.persistence.resources.models import (
     ResourceRow,
     ResourceSecretRow,
 )
-from shared.contracts.hub.environments import PreviewDeploymentRequested
-from shared.contracts.hub.resources import ResourceOperationRequested
+from hub.messages.delivery import preview_deploy
+from hub.messages.infrastructure import resource_operation
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.resources.contracts import (
@@ -279,22 +279,22 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 )
                 if deletion_enqueue_at is not None:
                     await session.flush()
-                    _outbox_message = ResourceOperationRequested(
+                    _outbox_message = resource_operation(
                         deletion_operation_update.id, deletion_operation_update.attempts
                     )
                     await enqueue_outbox_message(
                         session,
                         _outbox_message.topic,
-                        _outbox_message.payload(),
+                        _outbox_message.payload,
                         message_id=_outbox_message.message_id,
                         available_at=deletion_enqueue_at,
                     )
             if retry_at is not None:
-                _outbox_message = ResourceOperationRequested(operation.id, operation.attempts)
+                _outbox_message = resource_operation(operation.id, operation.attempts)
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=retry_at,
                 )
@@ -477,13 +477,13 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 apply_environment_instance_state(updated_environment, environment_row)
                 association.ready = resource.id in updated_environment.ready_resource_ids
             for environment_id, build_id in staged_preview_handoffs:
-                _outbox_message = PreviewDeploymentRequested(
+                _outbox_message = preview_deploy(
                     expected.resource.project_id, environment_id, build_id
                 )
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=now,
                 )
@@ -653,11 +653,11 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                     resource.id in updated_environment.pending_resource_cleanup_ids
                 )
             if retry_at is not None:
-                _outbox_message = ResourceOperationRequested(operation.id, operation.attempts)
+                _outbox_message = resource_operation(operation.id, operation.attempts)
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=retry_at,
                 )
@@ -793,11 +793,11 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             if resource != expected.resource:
                 apply_resource_state(resource_row, resource)
             if retry_at is not None:
-                _outbox_message = ResourceOperationRequested(operation.id, operation.attempts)
+                _outbox_message = resource_operation(operation.id, operation.attempts)
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=retry_at,
                 )
@@ -810,13 +810,13 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 )
                 if deletion_enqueue_at is not None:
                     await session.flush()
-                    _outbox_message = ResourceOperationRequested(
+                    _outbox_message = resource_operation(
                         deletion_operation_update.id, deletion_operation_update.attempts
                     )
                     await enqueue_outbox_message(
                         session,
                         _outbox_message.topic,
-                        _outbox_message.payload(),
+                        _outbox_message.payload,
                         message_id=_outbox_message.message_id,
                         available_at=deletion_enqueue_at,
                     )
@@ -868,13 +868,13 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             )
             if enqueue_at is not None:
                 await session.flush()
-                _outbox_message = ResourceOperationRequested(
+                _outbox_message = resource_operation(
                     deletion_operation_update.id, deletion_operation_update.attempts
                 )
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=enqueue_at,
                 )
@@ -984,11 +984,11 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
             )
             if enqueue:
                 await session.flush()
-                _outbox_message = ResourceOperationRequested(operation.id, operation.attempts)
+                _outbox_message = resource_operation(operation.id, operation.attempts)
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=operation.next_attempt_at,
                 )
@@ -1154,11 +1154,11 @@ class SQLAlchemyProvisioningQueue(ProvisioningQueue):
                 _save_operation(session, row, update, created_at=expected.observed_at)
                 if enqueue:
                     await session.flush()
-                    _outbox_message = ResourceOperationRequested(update.id, update.attempts)
+                    _outbox_message = resource_operation(update.id, update.attempts)
                     await enqueue_outbox_message(
                         session,
                         _outbox_message.topic,
-                        _outbox_message.payload(),
+                        _outbox_message.payload,
                         message_id=_outbox_message.message_id,
                         available_at=update.next_attempt_at,
                     )

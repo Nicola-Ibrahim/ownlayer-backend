@@ -35,8 +35,8 @@ from hub.infra.persistence.resources.repository import (
     SQLAlchemyResourceRepository,
 )
 from hub.infra.security.credentials import FernetResourceCredentialCipher
+from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC
 from identity.infra.persistence.models.user import UserRow
-from shared.contracts.hub.resources import RESOURCE_OPERATION
 from shared.outbox.model import OutboxMessage
 from worker.jobs.resources.contracts import DeletionObservation, ResourceProviderEndpoint
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
@@ -83,7 +83,7 @@ def request_deletion(database, resource_id):
     async def verify_outbox(result):
         async with AsyncSession(database) as session:
             messages = await session.scalars(
-                select(OutboxMessage).where(OutboxMessage.topic == RESOURCE_OPERATION)
+                select(OutboxMessage).where(OutboxMessage.topic == RESOURCE_OPERATION_TOPIC)
             )
             assert any(
                 message.payload.get("operation_id") == str(result.operation_id)
@@ -401,7 +401,7 @@ def test_retry_schedule_and_outbox_wakeup_commit_together(postgres_engine):
             message = session.scalar(select(OutboxMessage))
             assert operation is not None and operation.status == "pending"
             assert message is not None
-            assert message.topic == "devops_platform.resources.process_operation"
+            assert message.topic == RESOURCE_OPERATION_TOPIC
             assert message.payload == {"operation_id": str(operation_id)}
             assert message.available_at == operation.next_attempt_at
     finally:
@@ -553,7 +553,7 @@ def test_concurrent_deletion_requests_reuse_the_generation_fenced_operation(post
             ).all()
             assert len(deletion_operations) == 1
             outbox_rows = session.scalars(
-                select(OutboxMessage).where(OutboxMessage.topic == RESOURCE_OPERATION)
+                select(OutboxMessage).where(OutboxMessage.topic == RESOURCE_OPERATION_TOPIC)
             ).all()
             assert (
                 sum(

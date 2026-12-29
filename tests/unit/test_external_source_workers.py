@@ -16,9 +16,9 @@ from hub.domain.source_control.repository_creation import (
     RepositoryCreationStatus,
 )
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
+from hub.messages.source_control import create_private_repository
 from migrations.metadata import registered_metadata
 from shared.application.interfaces.unit_of_work import UnitOfWork
-from shared.contracts.hub.source_control import PrivateRepositoryCreationRequested
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
@@ -185,7 +185,7 @@ def test_private_repository_worker_rearms_provider_timeout_without_failing_opera
     assert not asyncio.run(worker.execute(creation.id))
     assert current().status is RepositoryCreationStatus.PENDING
     outbox.rearm.assert_awaited_once()
-    assert outbox.rearm.await_args.args[0] == (PrivateRepositoryCreationRequested(creation.id),)
+    assert outbox.rearm.await_args.args[0] == (create_private_repository(creation.id),)
     assert outbox.rearm.await_args.kwargs == {"cooldown": timedelta(seconds=30)}
     assert execution.current.status is RepositoryCreationStatus.PENDING
 

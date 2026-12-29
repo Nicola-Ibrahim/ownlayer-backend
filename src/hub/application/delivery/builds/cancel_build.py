@@ -11,7 +11,7 @@ from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.build import BuildExecutionStrategy, BuildStatus
 from hub.domain.environments.instance import EnvironmentInstanceStatus
-from shared.contracts.hub.delivery import CustomerBuildCancellationRequested
+from hub.messages.delivery import cancel_workflow_image_build
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -66,7 +66,7 @@ class CancelBuildHandler:
             and build.started_at is not None
         ):
             await self._outbox.schedule(
-                CustomerBuildCancellationRequested(cancelled.id, cancelled.generation),
+                cancel_workflow_image_build(cancelled.id, cancelled.generation),
                 available_at=now,
             )
         environment = await self._environments.get_for_build(

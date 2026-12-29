@@ -16,7 +16,7 @@ from hub.application.interfaces.source_control import (
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.contracts.hub.hosting import HostingDeliveryDisconnectionRequested
+from hub.messages.delivery import disconnect_hosting_delivery
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -65,7 +65,7 @@ class DisconnectDeliveryHandler:
             return _result(onboarding)
         if onboarding.stage is ProjectOnboardingStage.DELIVERY_DISCONNECTING:
             await self._outbox.schedule(
-                HostingDeliveryDisconnectionRequested(command.project_id, onboarding.revision)
+                disconnect_hosting_delivery(command.project_id, onboarding.revision)
             )
             return _result(onboarding)
         if (
@@ -124,7 +124,7 @@ class DisconnectDeliveryHandler:
                 kind="conflict",
             )
         await self._outbox.schedule(
-            HostingDeliveryDisconnectionRequested(command.project_id, disconnecting.revision)
+            disconnect_hosting_delivery(command.project_id, disconnecting.revision)
         )
         return _result(disconnecting)
 

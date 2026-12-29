@@ -7,7 +7,7 @@ from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
     RepositoryCreationStatus,
 )
-from shared.contracts.hub.source_control import PrivateRepositoryCreationRequested
+from hub.messages.source_control import create_private_repository
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.common import safe_error_code, same_connection
@@ -72,7 +72,7 @@ class CreatePrivateRepositoryJob:
         except WorkerFailure as error:
             if error.kind in {"unavailable", "upstream_failure"}:
                 await self._recovery.rearm(
-                    (PrivateRepositoryCreationRequested(creation.id),),
+                    (create_private_repository(creation.id),),
                     cooldown=timedelta(seconds=30),
                 )
                 return False

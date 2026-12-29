@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy.dialects import postgresql
 
-from shared.contracts.hub.environments import PreviewDeploymentRequested
+from hub.messages.delivery import preview_deploy
 from worker.persistence import provisioning as worker_queue
 from worker.persistence import source_preparation as source_preparation_queue
 
@@ -253,11 +253,11 @@ def test_ready_preview_environment_is_enqueued_from_domain_state(monkeypatch):
     )
 
     assert accepted is True
-    message = PreviewDeploymentRequested(project_id, environment_id, build_id)
+    message = preview_deploy(project_id, environment_id, build_id)
     enqueue_preview.assert_awaited_once_with(
         session,
         message.topic,
-        message.payload(),
+        message.payload,
         message_id=message.message_id,
         available_at=now,
     )

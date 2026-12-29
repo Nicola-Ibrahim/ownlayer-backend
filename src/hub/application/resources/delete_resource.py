@@ -8,7 +8,7 @@ from hub.application.interfaces.resources import ResourceRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.operation import OperationStatus
-from shared.contracts.hub.resources import ResourceOperationRequested
+from hub.messages.infrastructure import resource_operation
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -66,7 +66,7 @@ class DeleteResourceHandler:
             )
         await self.repository.save_deletion(deleting, operation)
         await self.outbox.schedule(
-            ResourceOperationRequested(operation.id), available_at=operation.next_attempt_at
+            resource_operation(operation.id), available_at=operation.next_attempt_at
         )
         return ResourceDeletionRequested(
             resource_id=deleting.id,

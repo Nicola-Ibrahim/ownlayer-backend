@@ -9,9 +9,9 @@ from hub.application.interfaces.delivery import DeploymentRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.shared.errors import HubApplicationError
-from hub.domain.delivery.deployment import DeploymentStatus
+from hub.domain.delivery.deployment import DeploymentExecutionStrategy, DeploymentStatus
 from hub.domain.errors import TransitionViolation
-from shared.contracts.hub.delivery import DeploymentExecutionRequested
+from hub.messages.delivery import application_deploy, workflow_application_deploy
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -94,8 +94,11 @@ class DeleteDeploymentHandler:
                     kind="conflict",
                 )
             await self._outbox.schedule(
-                DeploymentExecutionRequested(
-                    deployment.id, deployment.generation, deployment.execution_strategy
+                (
+                    workflow_application_deploy(deployment.id, deployment.generation, version=None)
+                    if deployment.execution_strategy
+                    is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                    else application_deploy(deployment.id, deployment.generation)
                 ),
                 available_at=now,
             )

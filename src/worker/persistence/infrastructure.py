@@ -36,7 +36,7 @@ from hub.infra.persistence.infrastructure.models import (
     TerraformRunRow,
     TerraformStackRow,
 )
-from shared.contracts.hub import HubMessage
+from hub.messages import ExecutionMessage
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.servers.contracts import (
@@ -95,7 +95,7 @@ class SQLAlchemyServerConfigurationExecution(ServerConfigurationExecution):
         expected: ServerConfigurationOperation,
         operation: ServerConfigurationOperation,
         expected_server_version: int | None = None,
-        message: HubMessage | None = None,
+        message: ExecutionMessage | None = None,
         available_at: datetime | None = None,
     ) -> bool:
         async with self._sessions() as session, session.begin():
@@ -123,7 +123,7 @@ class SQLAlchemyServerConfigurationExecution(ServerConfigurationExecution):
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=available_at,
                 )
@@ -203,7 +203,7 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
         operation: ServerVerificationOperation,
         expected_server_version: int | None = None,
         server: CustomerVps | None = None,
-        message: HubMessage | None = None,
+        message: ExecutionMessage | None = None,
         available_at: datetime | None = None,
     ) -> bool:
         async with self._sessions() as session, session.begin():
@@ -254,7 +254,7 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=available_at,
                 )
@@ -348,7 +348,7 @@ class SQLAlchemyTerraformExecution(TerraformExecution):
         expected_stack_version: int,
         expected_connection_version: int | None = None,
         stack: TerraformStack | None = None,
-        message: HubMessage | None = None,
+        message: ExecutionMessage | None = None,
         available_at: datetime | None = None,
     ) -> bool:
         async with self._sessions() as session, session.begin():
@@ -412,7 +412,7 @@ class SQLAlchemyTerraformExecution(TerraformExecution):
                 await enqueue_outbox_message(
                     session,
                     _outbox_message.topic,
-                    _outbox_message.payload(),
+                    _outbox_message.payload,
                     message_id=_outbox_message.message_id,
                     available_at=available_at,
                 )

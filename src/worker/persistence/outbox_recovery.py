@@ -15,16 +15,13 @@ from hub.infra.persistence.source_control.operation_models import (
     SourceImportArchiveRow,
     SourceImportRow,
 )
-from shared.contracts.hub import HubMessage
-from shared.contracts.hub.hosting import (
-    HostingConfigurationPublicationRequested,
-    HostingDeliveryConfigurationRequested,
-    HostingDeliveryDisconnectionRequested,
+from hub.messages import ExecutionMessage
+from hub.messages.delivery import (
+    configure_hosting_delivery,
+    disconnect_hosting_delivery,
+    publish_hosting_configuration,
 )
-from shared.contracts.hub.source_control import (
-    PrivateRepositoryCreationRequested,
-    SourceImportRequested,
-)
+from hub.messages.source_control import create_private_repository, import_source
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_or_rearm_outbox_message
 from worker.jobs.outbox_contracts import OutboxRecovery
@@ -34,7 +31,7 @@ class SQLAlchemyOutboxRecovery(OutboxRecovery):
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
 
-    async def rearm(self, messages: Sequence[HubMessage], *, cooldown: timedelta) -> int:
+    async def rearm(self, messages: Sequence[ExecutionMessage], *, cooldown: timedelta) -> int:
         changed = 0
         async with self._sessions() as session, session.begin():
             now = await database_now(session, clock="wall")
@@ -42,7 +39,7 @@ class SQLAlchemyOutboxRecovery(OutboxRecovery):
                 changed += await enqueue_or_rearm_outbox_message(
                     session,
                     message.topic,
-                    message.payload(),
+                    message.payload,
                     message.message_id,
                     now=now,
                     cooldown=cooldown,
@@ -70,14 +67,14 @@ class SQLAlchemyOutboxRecovery(OutboxRecovery):
                 .order_by(ProjectOnboardingRow.updated_at)
                 .limit(100)
             )
-            messages: list[HubMessage] = []
+            messages: list[ExecutionMessage] = []
             for project_id, stage, revision in rows:
                 if stage == ProjectOnboardingStage.CONFIGURATION_PUBLISHING.value:
-                    messages.append(HostingConfigurationPublicationRequested(project_id, revision))
+                    messages.append(publish_hosting_configuration(project_id, revision))
                 elif stage == ProjectOnboardingStage.DELIVERY_CONFIGURING.value:
-                    messages.append(HostingDeliveryConfigurationRequested(project_id, revision))
+                    messages.append(configure_hosting_delivery(project_id, revision))
                 else:
-                    messages.append(HostingDeliveryDisconnectionRequested(project_id, revision))
+                    messages.append(disconnect_hosting_delivery(project_id, revision))
             return await self._rearm_in_session(session, messages, now, cooldown)
 
     async def recover_external_source_operations(self, *, cooldown: timedelta) -> int:
@@ -101,16 +98,16 @@ class SQLAlchemyOutboxRecovery(OutboxRecovery):
                 .order_by(SourceImportRow.created_at)
                 .limit(100)
             )
-            messages: list[HubMessage] = [
-                *(PrivateRepositoryCreationRequested(item) for item in creation_ids),
-                *(SourceImportRequested(item) for item in import_ids),
+            messages: list[ExecutionMessage] = [
+                *(create_private_repository(item) for item in creation_ids),
+                *(import_source(item) for item in import_ids),
             ]
             return await self._rearm_in_session(session, messages, now, cooldown)
 
     @staticmethod
     async def _rearm_in_session(
         session: AsyncSession,
-        messages: Iterable[HubMessage],
+        messages: Iterable[ExecutionMessage],
         now: datetime,
         cooldown: timedelta,
     ) -> int:
@@ -119,7 +116,7 @@ class SQLAlchemyOutboxRecovery(OutboxRecovery):
             changed += await enqueue_or_rearm_outbox_message(
                 session,
                 message.topic,
-                message.payload(),
+                message.payload,
                 message.message_id,
                 now=now,
                 cooldown=cooldown,

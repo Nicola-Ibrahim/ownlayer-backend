@@ -59,8 +59,8 @@ from hub.infra.persistence.resources.models import (
 from hub.infra.persistence.resources.repository import (
     SQLAlchemyResourceRepository,
 )
+from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC, resource_operation
 from identity.infra.persistence.models.user import UserRow
-from shared.contracts.hub.resources import ResourceOperationRequested
 from shared.outbox.model import OutboxMessage
 
 pytestmark = pytest.mark.postgres
@@ -253,9 +253,7 @@ async def accept_lifecycle(repository, scheduler, user_id, project_id, lifecycle
         key=key,
         requested_ttl_seconds=requested_ttl_seconds,
     )
-    await scheduler.schedule(
-        ResourceOperationRequested(operation.id), available_at=admission.accepted_at
-    )
+    await scheduler.schedule(resource_operation(operation.id), available_at=admission.accepted_at)
     return operation
 
 
@@ -645,7 +643,7 @@ def test_duplicate_requests_replay_and_concurrent_duplicates_allocate_once(postg
             assert session.scalar(select(func.count()).select_from(IdempotencyRecordRow)) == 1
             outbox_message = session.scalar(select(OutboxMessage))
             assert outbox_message is not None
-            assert outbox_message.topic == "devops_platform.resources.process_operation"
+            assert outbox_message.topic == RESOURCE_OPERATION_TOPIC
             assert outbox_message.payload == {"operation_id": str(first.id)}
         with pytest.raises(HubApplicationError) as conflict:
             asyncio.run(

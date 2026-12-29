@@ -17,34 +17,25 @@ from taskiq_redis import ListRedisScheduleSource, RedisStreamBroker
 
 from hub.domain.delivery.build import BuildExecutionStrategy
 from hub.domain.delivery.deployment import DeploymentExecutionStrategy
-from hub.infra.persistence.outbox import enqueue_hub_message
-from shared.contracts.hub.delivery import (
-    BUILD_RECOVERY,
-    DEPLOYMENT_RECOVERY,
-    PREVIEW_DEPLOYMENT_RECOVERY,
-    BuildExecutionRequested,
-    DeploymentExecutionRequested,
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
+from hub.messages.delivery import (
+    APPLICATION_DEPLOY_TOPIC,
+    APPLICATION_DEPLOY_WORKFLOW_TOPIC,
+    IMAGE_BUILD_TOPIC,
+    IMAGE_BUILD_WORKFLOW_TOPIC,
+    PREVIEW_CLEANUP_TOPIC,
+    application_deploy,
+    image_build,
+    workflow_application_deploy,
+    workflow_image_build,
 )
-from shared.contracts.hub.environments import (
-    CLOSED_PULL_REQUEST_PREVIEW_SWEEP,
-    ENVIRONMENT_INSTANCE_EXPIRY,
-    PULL_REQUEST_PREVIEW_CLEANUP,
+from hub.messages.infrastructure import (
+    RESOURCE_OPERATION_TOPIC,
+    SERVER_CONFIGURE_TOPIC,
+    SERVER_VERIFY_TOPIC,
+    TERRAFORM_PLAN_TOPIC,
+    plan_customer_terraform,
 )
-from shared.contracts.hub.infrastructure import (
-    CUSTOMER_VPS_VERIFICATION,
-    SERVER_CONFIGURATION_RECOVERY,
-    SERVER_VERIFICATION_RECOVERY,
-    TERRAFORM_RUN_RECOVERY,
-    TerraformExecutionStage,
-    TerraformRunRequested,
-)
-from shared.contracts.hub.resources import (
-    EXPIRED_RESOURCE_SWEEP,
-    RESOURCE_OPERATION,
-    RESOURCE_OPERATION_RECOVERY,
-    RESOURCE_PROVIDER_RECONCILIATION,
-)
-from shared.contracts.hub.source_control import SOURCE_PREPARATION_RECOVERY
 from shared.db.settings import DatabaseSettings
 from worker.brokers import application_broker as broker
 from worker.brokers import infrastructure_broker
@@ -74,7 +65,7 @@ from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.provision import ProvisionResourceJob
 from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
-from worker.relay import TaskiqOutboxPublisher
+from worker.relay import TaskiqOutboxPublisher, find_execution_task
 from worker.scheduler import scheduler
 from worker.settings import TaskiqSettings, WorkerRole
 from worker.tasks import builds as _build_tasks
@@ -82,7 +73,24 @@ from worker.tasks import deployments as _deployment_tasks
 from worker.tasks import infrastructure as _infrastructure_tasks
 from worker.tasks import resources as _resource_tasks
 from worker.tasks import source_control as _source_control_tasks
-from worker.tasks.resources import process_resource_operation
+from worker.tasks.builds import BUILD_RECOVERY_TASK
+from worker.tasks.deployments import DEPLOYMENT_RECOVERY_TASK, PREVIEW_DEPLOYMENT_RECOVERY_TASK
+from worker.tasks.environments import (
+    CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK,
+    ENVIRONMENT_INSTANCE_EXPIRY_TASK,
+)
+from worker.tasks.infrastructure import (
+    SERVER_CONFIGURATION_RECOVERY_TASK,
+    SERVER_VERIFICATION_RECOVERY_TASK,
+    TERRAFORM_RUN_RECOVERY_TASK,
+)
+from worker.tasks.resources import (
+    EXPIRED_RESOURCE_SWEEP_TASK,
+    RESOURCE_OPERATION_RECOVERY_TASK,
+    RESOURCE_PROVIDER_RECONCILIATION_TASK,
+    process_resource_operation,
+)
+from worker.tasks.source_control import SOURCE_PREPARATION_RECOVERY_TASK
 
 BACKEND = Path(__file__).parents[2]
 SRC = BACKEND / "src"
@@ -192,6 +200,43 @@ forbidden = [
 assert not forbidden, f'API composition modules loaded in worker: {forbidden}'
 """
     _run_isolated_script(script, entrypoint, worker_role=worker_role)
+
+
+@pytest.mark.parametrize(
+    ("worker_role", "forbidden_task_modules"),
+    (
+        (WorkerRole.APPLICATION, ("worker.tasks.infrastructure",)),
+        (
+            WorkerRole.PROVISIONING,
+            (
+                "worker.tasks.builds",
+                "worker.tasks.deployments",
+                "worker.tasks.environments",
+                "worker.tasks.hosting",
+                "worker.tasks.resources",
+                "worker.tasks.source_control",
+            ),
+        ),
+    ),
+)
+def test_role_task_loading_does_not_import_the_other_execution_pool(
+    worker_role: WorkerRole, forbidden_task_modules: tuple[str, ...]
+) -> None:
+    script = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from worker.settings import WorkerRole
+from worker.tasks import load_task_modules
+load_task_modules(WorkerRole(sys.argv[2]))
+forbidden = [name for name in sys.argv[3].split(',') if name in sys.modules]
+assert not forbidden, f'Other worker pool task modules loaded: {forbidden}'
+"""
+    _run_isolated_script(
+        script,
+        worker_role.value,
+        ",".join(forbidden_task_modules),
+        worker_role=worker_role,
+    )
 
 
 def test_api_app_lifecycle_does_not_load_taskiq_or_redis() -> None:
@@ -386,11 +431,8 @@ def test_outbox_publisher_dispatches_through_taskiq_kicker_with_stable_id() -> N
 @pytest.mark.parametrize(
     ("strategy", "expected_topic"),
     [
-        (BuildExecutionStrategy.HUB_MANAGED, "developers_hub.delivery.process_build"),
-        (
-            BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS,
-            "developers_hub.delivery.process_customer_build",
-        ),
+        (BuildExecutionStrategy.HUB_MANAGED, IMAGE_BUILD_TOPIC),
+        (BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS, IMAGE_BUILD_WORKFLOW_TOPIC),
     ],
 )
 def test_build_outbox_routes_by_accepted_execution_strategy(strategy, expected_topic):
@@ -402,11 +444,14 @@ def test_build_outbox_routes_by_accepted_execution_strategy(strategy, expected_t
 
     session = Session()
     build_id = uuid4()
+    message = (
+        workflow_image_build(build_id, 1)
+        if strategy is BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+        else image_build(build_id, 1)
+    )
 
     asyncio.run(
-        enqueue_hub_message(
-            session, BuildExecutionRequested(build_id, 1, strategy), available_at=datetime.now(UTC)
-        )
+        SQLAlchemyTransactionalOutbox(session).schedule(message, available_at=datetime.now(UTC))
     )
 
     assert session.statement is not None
@@ -417,11 +462,8 @@ def test_build_outbox_routes_by_accepted_execution_strategy(strategy, expected_t
 @pytest.mark.parametrize(
     ("strategy", "expected_topic"),
     [
-        (DeploymentExecutionStrategy.HUB_MANAGED, "developers_hub.delivery.process_deployment"),
-        (
-            DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS,
-            "developers_hub.delivery.process_customer_deployment",
-        ),
+        (DeploymentExecutionStrategy.HUB_MANAGED, APPLICATION_DEPLOY_TOPIC),
+        (DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS, APPLICATION_DEPLOY_WORKFLOW_TOPIC),
     ],
 )
 def test_deployment_outbox_routes_by_accepted_execution_strategy(strategy, expected_topic):
@@ -433,13 +475,14 @@ def test_deployment_outbox_routes_by_accepted_execution_strategy(strategy, expec
 
     session = Session()
     deployment_id = uuid4()
+    message = (
+        workflow_application_deploy(deployment_id, 1)
+        if strategy is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+        else application_deploy(deployment_id, 1)
+    )
 
     asyncio.run(
-        enqueue_hub_message(
-            session,
-            DeploymentExecutionRequested(deployment_id, 1, strategy),
-            available_at=datetime.now(UTC),
-        )
+        SQLAlchemyTransactionalOutbox(session).schedule(message, available_at=datetime.now(UTC))
     )
 
     assert session.statement is not None
@@ -458,10 +501,8 @@ def test_terraform_outbox_recovery_uses_a_new_dispatch_generation() -> None:
 
     async def enqueue(generation: int) -> dict[str, object]:
         session = Session()
-        await enqueue_hub_message(
-            session,
-            TerraformRunRequested(run_id, TerraformExecutionStage.PLAN, generation),
-            available_at=datetime.now(UTC),
+        await SQLAlchemyTransactionalOutbox(session).schedule(
+            plan_customer_terraform(run_id, generation), available_at=datetime.now(UTC)
         )
         assert session.statement is not None
         return session.statement.compile(dialect=postgresql.dialect()).params
@@ -475,43 +516,91 @@ def test_terraform_outbox_recovery_uses_a_new_dispatch_generation() -> None:
 
 
 def test_shared_stream_broker_and_scheduler_register_subdomain_tasks() -> None:
+    from worker.tasks import load_task_modules
+
+    load_task_modules()
     _ = _build_tasks, _deployment_tasks, _infrastructure_tasks
     _ = _resource_tasks
     _ = _source_control_tasks
     assert isinstance(broker, RedisStreamBroker)
     assert isinstance(scheduler.sources[0], ListRedisScheduleSource)
-    assert broker.find_task(RESOURCE_OPERATION) is not None
-    assert broker.find_task(RESOURCE_OPERATION_RECOVERY) is not None
-    assert broker.find_task(RESOURCE_PROVIDER_RECONCILIATION) is not None
-    assert broker.find_task(EXPIRED_RESOURCE_SWEEP) is not None
-    assert (
-        infrastructure_broker.find_task("developers_hub.infrastructure.configure_server")
-        is not None
-    )
-    assert infrastructure_broker.find_task(SERVER_CONFIGURATION_RECOVERY) is not None
-    assert infrastructure_broker.find_task(SERVER_VERIFICATION_RECOVERY) is not None
-    assert infrastructure_broker.find_task("developers_hub.infrastructure.terraform_plan")
-    assert infrastructure_broker.find_task("developers_hub.infrastructure.terraform_apply")
-    assert infrastructure_broker.find_task(TERRAFORM_RUN_RECOVERY) is not None
-    assert broker.find_task("developers_hub.delivery.process_build") is not None
-    assert broker.find_task(BUILD_RECOVERY) is not None
-    assert broker.find_task("developers_hub.delivery.process_customer_build") is not None
-    assert broker.find_task("developers_hub.delivery.cancel_customer_build") is not None
-    assert broker.find_task("developers_hub.delivery.process_deployment") is not None
-    assert broker.find_task(DEPLOYMENT_RECOVERY) is not None
-    assert broker.find_task("developers_hub.environments.deploy_preview") is not None
-    assert broker.find_task(PREVIEW_DEPLOYMENT_RECOVERY) is not None
-    assert broker.find_task(ENVIRONMENT_INSTANCE_EXPIRY) is not None
-    assert broker.find_task(CLOSED_PULL_REQUEST_PREVIEW_SWEEP) is not None
-    assert broker.find_task(PULL_REQUEST_PREVIEW_CLEANUP) is not None
-    assert broker.find_task(SOURCE_PREPARATION_RECOVERY) is not None
+    assert broker.find_task(RESOURCE_OPERATION_TOPIC) is not None
+    assert broker.find_task(RESOURCE_OPERATION_RECOVERY_TASK) is not None
+    assert broker.find_task(RESOURCE_PROVIDER_RECONCILIATION_TASK) is not None
+    assert broker.find_task(EXPIRED_RESOURCE_SWEEP_TASK) is not None
+    assert infrastructure_broker.find_task(SERVER_CONFIGURE_TOPIC) is not None
+    assert infrastructure_broker.find_task(SERVER_CONFIGURATION_RECOVERY_TASK) is not None
+    assert infrastructure_broker.find_task(SERVER_VERIFICATION_RECOVERY_TASK) is not None
+    assert infrastructure_broker.find_task(TERRAFORM_PLAN_TOPIC) is not None
+    assert infrastructure_broker.find_task(TERRAFORM_RUN_RECOVERY_TASK) is not None
+    assert broker.find_task(IMAGE_BUILD_TOPIC) is not None
+    assert broker.find_task(BUILD_RECOVERY_TASK) is not None
+    assert broker.find_task(IMAGE_BUILD_WORKFLOW_TOPIC) is not None
+    assert broker.find_task("image.build.cancel.v1") is not None
+    assert broker.find_task(APPLICATION_DEPLOY_TOPIC) is not None
+    assert broker.find_task(DEPLOYMENT_RECOVERY_TASK) is not None
+    assert broker.find_task("preview.deploy.v1") is not None
+    assert broker.find_task(PREVIEW_DEPLOYMENT_RECOVERY_TASK) is not None
+    assert broker.find_task(ENVIRONMENT_INSTANCE_EXPIRY_TASK) is not None
+    assert broker.find_task(CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK) is not None
+    assert broker.find_task(PREVIEW_CLEANUP_TOPIC) is not None
+    assert broker.find_task(SOURCE_PREPARATION_RECOVERY_TASK) is not None
 
 
 def test_customer_vps_verification_uses_its_own_stream_and_registered_task() -> None:
     _ = _infrastructure_tasks
     assert infrastructure_broker.queue_name != broker.queue_name
     assert infrastructure_broker.consumer_group_name != broker.consumer_group_name
-    assert infrastructure_broker.find_task(CUSTOMER_VPS_VERIFICATION) is not None
+    assert infrastructure_broker.find_task(SERVER_VERIFY_TOPIC) is not None
+
+
+def test_execution_task_routing_uses_exact_local_broker_ownership() -> None:
+    from worker.tasks import load_task_modules
+
+    load_task_modules()
+
+    assert find_execution_task(IMAGE_BUILD_TOPIC) is broker.local_task_registry[IMAGE_BUILD_TOPIC]
+    assert (
+        find_execution_task(SERVER_VERIFY_TOPIC)
+        is infrastructure_broker.local_task_registry[SERVER_VERIFY_TOPIC]
+    )
+    assert find_execution_task("unregistered.execution.v1") is None
+
+    infrastructure_broker.local_task_registry[IMAGE_BUILD_TOPIC] = broker.local_task_registry[
+        IMAGE_BUILD_TOPIC
+    ]
+    try:
+        with pytest.raises(ValueError, match="Ambiguous"):
+            find_execution_task(IMAGE_BUILD_TOPIC)
+    finally:
+        infrastructure_broker.local_task_registry.pop(IMAGE_BUILD_TOPIC)
+
+
+def test_legacy_task_aliases_share_handlers_without_schedule_labels() -> None:
+    from worker.tasks import load_task_modules
+    from worker.tasks.compatibility import LEGACY_EXECUTION_TOPICS, LEGACY_SCHEDULED_TASKS
+
+    load_task_modules()
+    for legacy_name, canonical_name in LEGACY_EXECUTION_TOPICS.items():
+        canonical = find_execution_task(canonical_name)
+        legacy = find_execution_task(legacy_name)
+        assert canonical is not None
+        assert legacy is not None
+        assert legacy.original_func is canonical.original_func
+
+    for legacy_name, canonical_name in LEGACY_SCHEDULED_TASKS.items():
+        owner = (
+            infrastructure_broker
+            if canonical_name.startswith(("server.", "terraform."))
+            else broker
+        )
+        canonical = owner.local_task_registry[canonical_name]
+        legacy = owner.local_task_registry[legacy_name]
+        assert canonical is not None
+        assert legacy is not None
+        assert legacy.original_func is canonical.original_func
+        assert "schedule" in canonical.labels
+        assert "schedule" not in legacy.labels
 
 
 def test_resource_operation_task_retries_when_required_worker_is_unavailable() -> None:

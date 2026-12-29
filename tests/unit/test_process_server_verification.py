@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from hub.application.interfaces.infrastructure import SshPrivateKey, VpsVerificationError
 from hub.domain.infrastructure.server import CustomerVps, VpsInspection
@@ -8,6 +8,7 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
+from hub.messages.infrastructure import verify_customer_server
 from worker.jobs.servers.contracts import (
     ServerVerificationCandidate,
     ServerVerificationExecution,
@@ -146,8 +147,11 @@ def test_process_verification_persists_retry_and_outbox_message_atomically() -> 
         assert operation.next_attempt_at == NOW + timedelta(seconds=30)
         assert len(execution.messages) == 1
         message, available_at = execution.messages[0]
-        assert message.operation_id == operation.id
-        assert message.generation == operation.dispatch_generation
+        assert UUID(message.payload["operation_id"]) == operation.id
+        assert (
+            message.message_id
+            == verify_customer_server(operation.id, operation.dispatch_generation).message_id
+        )
         assert available_at == operation.next_attempt_at
 
     asyncio.run(run())

@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -122,7 +122,9 @@ class Stores:
         self.deployment_repository = DeploymentStore(self, capacity)
 
     async def schedule(self, message, *, available_at=None):
-        self.scheduled.append((message.deployment_id, message.generation, available_at))
+        self.scheduled.append(
+            (UUID(message.payload["deployment_id"]), message.payload["generation"], available_at)
+        )
 
 
 class ProjectStore:

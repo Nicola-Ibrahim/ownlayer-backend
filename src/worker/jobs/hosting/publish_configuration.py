@@ -5,9 +5,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.contracts.hub.hosting import (
-    HostingConfigurationPublicationRequested,
-)
+from hub.messages.delivery import publish_hosting_configuration
 from shared.contracts.source_archive import SourceArchiveContent
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _error_code, _operation_error
@@ -105,7 +103,7 @@ class PublishHostingConfigurationJob:
         except WorkerFailure as error:
             if error.kind in {"unavailable", "upstream_failure"}:
                 await self._recovery.rearm(
-                    (HostingConfigurationPublicationRequested(project_id, revision),),
+                    (publish_hosting_configuration(project_id, revision),),
                     cooldown=timedelta(seconds=30),
                 )
                 return False
