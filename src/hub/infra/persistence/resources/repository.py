@@ -21,9 +21,8 @@ from hub.domain.resources.capacity import Capacity, ResourceAdmission
 from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import Resource, ResourceStatus
-from shared.db.database_time import database_now
-from shared.infra.persistence.hub.projects.models import ProjectEnvironmentRow, ProjectRow
-from shared.infra.persistence.hub.resources.mapping import (
+from hub.infra.persistence.projects.models import ProjectEnvironmentRow, ProjectRow
+from hub.infra.persistence.resources.mapping import (
     apply_resource_operation,
     apply_resource_state,
     operation_row_from_state,
@@ -31,7 +30,7 @@ from shared.infra.persistence.hub.resources.mapping import (
     resource_operation_from_row,
     resource_row_from_state,
 )
-from shared.infra.persistence.hub.resources.models import (
+from hub.infra.persistence.resources.models import (
     IdempotencyRecordRow,
     QuotaBudgetRow,
     ReservationRow,
@@ -39,6 +38,7 @@ from shared.infra.persistence.hub.resources.models import (
     ResourceRow,
     ResourceSecretRow,
 )
+from shared.db.database_time import database_now
 
 
 class SQLAlchemyResourceRepository(ResourceRepository):

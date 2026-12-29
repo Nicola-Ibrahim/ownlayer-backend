@@ -6,22 +6,15 @@ from secrets import token_urlsafe
 from uuid import UUID, uuid4
 
 from cryptography.fernet import Fernet, InvalidToken
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from hub.domain.infrastructure.server import SshPrivateKey
-from shared.contracts.ssh import (
-    ServerCredentialCipher,
-    ServerCredentialCipherError,
-    SshDeploymentKeyGenerator,
-    SshDeploymentKeyPair,
-)
 from worker.errors import WorkerFailure
 from worker.jobs.resources.contracts import (
     DatabaseCredentialGenerator,
     DatabaseCredentials,
     ResourceCredentialCipher,
 )
+from worker.jobs.servers.contracts import ServerCredentialCipher, ServerCredentialCipherError
 
 
 class SecureDatabaseCredentialGenerator(DatabaseCredentialGenerator):
@@ -112,27 +105,3 @@ class FernetServerCredentialCipher(ServerCredentialCipher):
             return SshPrivateKey(payload["private_key"])
         except ValueError as error:
             raise ServerCredentialCipherError("SSH credential is invalid.") from error
-
-
-class Ed25519DeploymentKeyGenerator(SshDeploymentKeyGenerator):
-    """Generate a dedicated OpenSSH deployment key, separate from management access."""
-
-    def generate(self) -> SshDeploymentKeyPair:
-        private_key = Ed25519PrivateKey.generate()
-        private_text = private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.OpenSSH,
-            encryption_algorithm=serialization.NoEncryption(),
-        ).decode("ascii")
-        public_text = (
-            private_key.public_key()
-            .public_bytes(
-                encoding=serialization.Encoding.OpenSSH,
-                format=serialization.PublicFormat.OpenSSH,
-            )
-            .decode("ascii")
-        )
-        return SshDeploymentKeyPair(
-            private_key=SshPrivateKey(private_text),
-            public_key=public_text,
-        )

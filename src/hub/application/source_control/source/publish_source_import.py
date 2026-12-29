@@ -10,59 +10,18 @@ from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import (
     MAX_SOURCE_ARCHIVE_BYTES,
     MAX_SOURCE_IMPORT_CONTENT_BYTES,
-    SourceArchiveInspection,
     SourceArchiveInspector,
     SourceControlConnectionRepository,
     SourceImportRepository,
 )
 from hub.application.shared.errors import HubApplicationError
+from hub.domain.errors import DomainError
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
+from hub.domain.source_control.source_import_review import select_source_import_paths
 from identity.contracts import AuthenticatedPrincipal
 from shared.contracts.hub.source_control import SourceImportRequested
 from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
-
-
-def select_source_import_paths(
-    inspection: SourceArchiveInspection,
-    exclude_paths: tuple[str, ...],
-    approved_warning_paths: tuple[str, ...],
-) -> frozenset[str]:
-    review_files = {item.path: item for item in inspection.files}
-    excluded = set(exclude_paths)
-    approved = set(approved_warning_paths)
-    if len(excluded) != len(exclude_paths) or len(approved) != len(approved_warning_paths):
-        raise _invalid_decisions()
-    if not excluded <= review_files.keys():
-        raise _invalid_decisions()
-    warning_paths = {path for path, item in review_files.items() if item.warnings}
-    if (
-        approved & excluded
-        or approved - warning_paths
-        or warning_paths != (approved | (warning_paths & excluded))
-    ):
-        raise _invalid_decisions()
-    repository_metadata_paths = {
-        path for path, item in review_files.items() if "repository_metadata" in item.warnings
-    }
-    if not repository_metadata_paths <= excluded:
-        raise HubApplicationError(
-            "source_import_metadata_excluded",
-            "Git repository metadata must be excluded from a source import",
-            kind="invalid",
-        )
-    paths = frozenset(review_files.keys() - excluded)
-    if not paths or ".developers-hub/source-import.json" in paths:
-        raise _invalid_decisions()
-    return paths
-
-
-def _invalid_decisions() -> HubApplicationError:
-    return HubApplicationError(
-        "source_import_review_required",
-        "Archive exclusions and warning acknowledgements do not match the reviewed file list",
-        kind="invalid",
-    )
 
 
 def _archive_too_large() -> HubApplicationError:
@@ -157,9 +116,14 @@ class PublishSourceImportHandler:
                 "Uploaded source does not match the reviewed archive",
                 kind="conflict",
             )
-        paths = select_source_import_paths(
-            inspection, command.exclude_paths, command.approved_warning_paths
-        )
+        try:
+            paths = select_source_import_paths(
+                {item.path: item.warnings for item in inspection.files},
+                command.exclude_paths,
+                command.approved_warning_paths,
+            )
+        except DomainError as error:
+            raise HubApplicationError(error.code, error.message, kind="invalid") from error
         files = await asyncio.to_thread(self._inspector.read_files, archive, paths)
         if sum(len(item.content) for item in files) > MAX_SOURCE_IMPORT_CONTENT_BYTES:
             raise _archive_too_large()

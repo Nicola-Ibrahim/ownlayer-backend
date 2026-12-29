@@ -33,16 +33,17 @@ from hub.application.source_control.repositories.list_repository_members import 
     ListRepositoryMembersResult,
     RepositoryMemberResult,
 )
-from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from identity.contracts import AuthenticatedPrincipal
-from shared.application.interfaces.unit_of_work import UnitOfWork
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
-from shared.infra.persistence.hub.source_control.models import (
+from hub.domain.source_control.connection import SourceControlConnection
+from hub.infra.persistence.source_control.mapping import connection_from_row
+from hub.infra.persistence.source_control.models import (
     GitHubConnectionAttemptRow,
     RepositoryAccessRow,
     RepositoryRow,
     SourceControlConnectionRow,
 )
+from identity.contracts import AuthenticatedPrincipal
+from shared.application.interfaces.unit_of_work import UnitOfWork
+from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 
 
 class SQLAlchemySourceControlConnectionRepository(SourceControlConnectionRepository):
@@ -145,22 +146,7 @@ class SQLAlchemySourceControlConnectionRepository(SourceControlConnectionReposit
         row = await self.session.scalar(statement)
         if row is None:
             return None
-        return self._connection_from_row(row)
-
-    @staticmethod
-    def _connection_from_row(row: SourceControlConnectionRow) -> SourceControlConnection:
-        return SourceControlConnection(
-            id=row.id,
-            project_id=row.project_id,
-            provider=SourceControlProvider(row.provider),
-            account_login=row.account_login,
-            connected_by=row.connected_by,
-            connected=row.connected,
-            installation_id=row.installation_id,
-            account_id=row.account_id,
-            github_user_id=row.github_user_id,
-            github_user_login=row.github_user_login,
-        )
+        return connection_from_row(row)
 
     async def get_connection_by_account(
         self, *, project_id: UUID, provider: str, account_id: int, account_login: str
@@ -182,7 +168,7 @@ class SQLAlchemySourceControlConnectionRepository(SourceControlConnectionReposit
         )
         if row is None:
             return None
-        return self._connection_from_row(row)
+        return connection_from_row(row)
 
 
 class SQLAlchemyGitHubAuthorizationAttemptStore(GitHubAuthorizationAttemptStore):

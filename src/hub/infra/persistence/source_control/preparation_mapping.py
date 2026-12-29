@@ -6,7 +6,7 @@ from hub.domain.source_control.source_preparation import (
     SourcePreparation,
     SourcePreparationStatus,
 )
-from shared.infra.persistence.hub.source_control.preparation_models import SourcePreparationRow
+from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
 
 
 def source_preparation_values(preparation: SourcePreparation) -> dict[str, object]:

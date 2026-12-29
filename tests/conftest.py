@@ -73,7 +73,7 @@ def add_test_organization(session, owner_id, organization_id=None):
     """Seed one customer and its owner for direct persistence integration tests."""
     from uuid import uuid4
 
-    from shared.infra.persistence.hub.organizations.models import (
+    from hub.infra.persistence.organizations.models import (
         OrganizationMembershipRow,
         OrganizationRow,
     )
@@ -95,7 +95,7 @@ def add_test_organization(session, owner_id, organization_id=None):
 
 
 def add_test_organization_member(session, organization_id, user_id, role="member"):
-    from shared.infra.persistence.hub.organizations.models import OrganizationMembershipRow
+    from hub.infra.persistence.organizations.models import OrganizationMembershipRow
 
     session.add(
         OrganizationMembershipRow(

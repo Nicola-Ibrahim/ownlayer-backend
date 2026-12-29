@@ -11,7 +11,27 @@ from hub.domain.infrastructure.server import CustomerVps, SshPrivateKey, VpsInsp
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
 from shared.contracts.hub import HubMessage
-from shared.contracts.ssh import ServerCredentialCipher, ServerCredentialCipherError
+
+
+class ServerCredentialCipherError(Exception):
+    """Credential could not be resolved using the configured Worker key."""
+
+
+class ServerCredentialCipher(ABC):
+    @property
+    @abstractmethod
+    def key_id(self) -> str: ...
+
+    @abstractmethod
+    def decrypt(
+        self,
+        *,
+        server_id: UUID,
+        organization_id: UUID,
+        ciphertext: bytes,
+        key_id: str,
+    ) -> SshPrivateKey: ...
+
 
 __all__ = [
     "ServerConfigurationExecution",

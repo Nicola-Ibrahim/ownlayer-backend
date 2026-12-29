@@ -8,14 +8,18 @@ import tomllib
 from collections.abc import Iterable
 
 from hub.domain.delivery.source_revision import SourceRevision
+from hub.domain.errors import DomainError
+from hub.domain.source_control.source_import_review import (
+    select_source_import_paths as _select_source_import_paths,
+)
 from hub.domain.source_control.source_preparation import SourceInspection
 from shared.contracts.source_archive import (
     SourceArchiveContent,
     SourceArchiveFile,
     SourceArchiveInspection,
-    SourceArchiveInspector,
 )
 from worker.errors import WorkerFailure
+from worker.jobs.source_control.contracts import SourceArchiveInspector
 
 _MAX_REPORTED_PATHS = 50
 _MAX_MANIFEST_BYTES = 256_000
@@ -28,49 +32,15 @@ def select_source_import_paths(
     exclude_paths: tuple[str, ...],
     approved_warning_paths: tuple[str, ...],
 ) -> frozenset[str]:
-    review_files = {item.path: item for item in inspection.files}
-    excluded = set(exclude_paths)
-    approved = set(approved_warning_paths)
-    if len(excluded) != len(exclude_paths) or len(approved) != len(approved_warning_paths):
-        raise WorkerFailure(
-            "source_import_review_required",
-            "Archive exclusions and warning acknowledgements do not match the reviewed file list",
-            kind="invalid",
+    """Translate the authoritative review rule into Worker failure semantics."""
+    try:
+        return _select_source_import_paths(
+            {item.path: item.warnings for item in inspection.files},
+            exclude_paths,
+            approved_warning_paths,
         )
-    if not excluded <= review_files.keys():
-        raise WorkerFailure(
-            "source_import_review_required",
-            "Archive exclusions and warning acknowledgements do not match the reviewed file list",
-            kind="invalid",
-        )
-    warning_paths = {path for path, item in review_files.items() if item.warnings}
-    if (
-        approved & excluded
-        or approved - warning_paths
-        or warning_paths != (approved | (warning_paths & excluded))
-    ):
-        raise WorkerFailure(
-            "source_import_review_required",
-            "Archive exclusions and warning acknowledgements do not match the reviewed file list",
-            kind="invalid",
-        )
-    metadata_paths = {
-        path for path, item in review_files.items() if "repository_metadata" in item.warnings
-    }
-    if not metadata_paths <= excluded:
-        raise WorkerFailure(
-            "source_import_metadata_excluded",
-            "Git repository metadata must be excluded from a source import",
-            kind="invalid",
-        )
-    paths = frozenset(review_files.keys() - excluded)
-    if not paths or ".developers-hub/source-import.json" in paths:
-        raise WorkerFailure(
-            "source_import_review_required",
-            "Archive exclusions and warning acknowledgements do not match the reviewed file list",
-            kind="invalid",
-        )
-    return paths
+    except DomainError as error:
+        raise WorkerFailure(error.code, error.message, kind="invalid") from error
 
 
 async def inspect_source_archive(

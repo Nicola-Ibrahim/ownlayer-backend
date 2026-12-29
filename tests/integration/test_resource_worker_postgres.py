@@ -17,19 +17,13 @@ from hub.application.interfaces.provisioning import DatabaseCredentials, Provide
 from hub.application.resources.delete_resource import DeleteResourceCommand, DeleteResourceHandler
 from hub.domain.resources.operation import OperationRetryPolicy
 from hub.domain.resources.resource import ResourceEndpoint
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.infra.persistence.resources.repository import (
-    SQLAlchemyResourceRepository,
-)
-from hub.infra.security.credentials import FernetResourceCredentialCipher
-from identity.infra.persistence.models.user import UserRow
-from shared.contracts.hub.resources import RESOURCE_OPERATION
-from shared.infra.persistence.hub.environments.models import (
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from shared.infra.persistence.hub.projects.models import ProjectEnvironmentRow, ProjectRow
-from shared.infra.persistence.hub.resources.models import (
+from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
+from hub.infra.persistence.projects.models import ProjectEnvironmentRow, ProjectRow
+from hub.infra.persistence.resources.models import (
     ProviderOrphanRow,
     QuotaBudgetRow,
     ReservationRow,
@@ -37,6 +31,12 @@ from shared.infra.persistence.hub.resources.models import (
     ResourceRow,
     ResourceSecretRow,
 )
+from hub.infra.persistence.resources.repository import (
+    SQLAlchemyResourceRepository,
+)
+from hub.infra.security.credentials import FernetResourceCredentialCipher
+from identity.infra.persistence.models.user import UserRow
+from shared.contracts.hub.resources import RESOURCE_OPERATION
 from shared.outbox.model import OutboxMessage
 from worker.jobs.resources.contracts import DeletionObservation, ResourceProviderEndpoint
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob

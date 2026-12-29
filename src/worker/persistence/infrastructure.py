@@ -2,7 +2,7 @@
 
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any, cast
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import or_, select, update
@@ -12,7 +12,6 @@ from hub.domain.infrastructure.aws_connection import AwsConnectionStatus, AwsCus
 from hub.domain.infrastructure.server import (
     CustomerServerStatus,
     CustomerVps,
-    VpsInspection,
 )
 from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationOperation,
@@ -28,9 +27,8 @@ from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
     TerraformStackStatus,
 )
-from shared.contracts.hub import HubMessage
-from shared.db.database_time import database_now
-from shared.infra.persistence.hub.infrastructure.models import (
+from hub.infra.persistence.infrastructure.mapping import server_from_row
+from hub.infra.persistence.infrastructure.models import (
     AwsCustomerConnectionRow,
     CustomerVpsRow,
     ServerConfigurationOperationRow,
@@ -38,6 +36,8 @@ from shared.infra.persistence.hub.infrastructure.models import (
     TerraformRunRow,
     TerraformStackRow,
 )
+from shared.contracts.hub import HubMessage
+from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.servers.contracts import (
     ServerConfigurationCandidate,
@@ -82,7 +82,7 @@ class SQLAlchemyServerConfigurationExecution(ServerConfigurationExecution):
             return ServerConfigurationCandidate(
                 operation=operation,
                 observed_at=await database_now(session, clock="wall"),
-                server=None if server_row is None else _server(server_row),
+                server=None if server_row is None else server_from_row(server_row),
                 credential_ciphertext=(
                     None if server_row is None else server_row.credential_ciphertext
                 ),
@@ -189,7 +189,7 @@ class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
             return ServerVerificationCandidate(
                 operation=operation,
                 observed_at=await database_now(session, clock="wall"),
-                server=None if server_row is None else _server(server_row),
+                server=None if server_row is None else server_from_row(server_row),
                 credential_ciphertext=(
                     None if server_row is None else server_row.credential_ciphertext
                 ),
@@ -447,26 +447,6 @@ class SQLAlchemyTerraformExecution(TerraformExecution):
                 .limit(limit)
             )
             return tuple(rows.all())
-
-
-def _server(row: CustomerVpsRow) -> CustomerVps:
-    inspection = (
-        None if row.inspection is None else VpsInspection(**cast(dict[str, Any], row.inspection))
-    )
-    return CustomerVps(
-        id=row.id,
-        organization_id=row.organization_id,
-        name=row.name,
-        hostname=row.hostname,
-        port=row.port,
-        username=row.username,
-        host_key_fingerprint=row.host_key_fingerprint,
-        status=CustomerServerStatus(row.status),
-        version=row.version,
-        created_at=row.created_at,
-        verified_at=row.verified_at,
-        inspection=inspection,
-    )
 
 
 def _configuration(row: ServerConfigurationOperationRow) -> ServerConfigurationOperation:

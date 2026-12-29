@@ -14,18 +14,18 @@ from hub.domain.delivery.specification import (
     DeploymentSpecification,
 )
 from hub.domain.services.service import Service
-from hub.infra.persistence.services.repository import SQLAlchemyServiceRepository
-from identity.infra.persistence.models.user import UserRow
-from shared.infra.persistence.hub.organizations.models import (
+from hub.infra.persistence.organizations.models import (
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from shared.infra.persistence.hub.projects.models import ProjectRow
-from shared.infra.persistence.hub.services.models import ServiceRow
-from shared.infra.persistence.hub.source_control.models import (
+from hub.infra.persistence.projects.models import ProjectRow
+from hub.infra.persistence.services.models import ServiceRow
+from hub.infra.persistence.services.repository import SQLAlchemyServiceRepository
+from hub.infra.persistence.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
+from identity.infra.persistence.models.user import UserRow
 
 pytestmark = pytest.mark.postgres
 

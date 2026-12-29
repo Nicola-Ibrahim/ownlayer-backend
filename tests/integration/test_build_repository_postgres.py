@@ -26,22 +26,22 @@ from hub.domain.resources.target import (
     TargetCapability,
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
+from hub.infra.persistence.delivery.build_models import BuildExecutionLogRow
 from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
+from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
 from hub.infra.persistence.source_control.connections import (
     SQLAlchemySourceControlConnectionRepository,
     SQLAlchemySourceControlQueries,
+)
+from hub.infra.persistence.source_control.models import (
+    RepositoryAccessRow,
+    RepositoryRow,
+    SourceControlConnectionRow,
 )
 from hub.infra.persistence.source_control.repositories import (
     SQLAlchemyConnectedRepositoryStore,
 )
 from identity.infra.persistence.models.user import UserRow
-from shared.infra.persistence.hub.delivery.build_models import BuildExecutionLogRow
-from shared.infra.persistence.hub.projects.models import ProjectMembershipRow, ProjectRow
-from shared.infra.persistence.hub.source_control.models import (
-    RepositoryAccessRow,
-    RepositoryRow,
-    SourceControlConnectionRow,
-)
 
 pytestmark = pytest.mark.postgres
 

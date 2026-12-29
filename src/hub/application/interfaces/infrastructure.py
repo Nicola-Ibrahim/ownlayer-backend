@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -18,12 +19,6 @@ from hub.domain.infrastructure.terraform_run import (
 from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
 )
-from shared.contracts.ssh import (
-    ServerCredentialCipher,
-    ServerCredentialCipherError,
-    SshDeploymentKeyGenerator,
-    SshDeploymentKeyPair,
-)
 
 __all__ = [
     "ServerCredentialCipher",
@@ -34,6 +29,37 @@ __all__ = [
 ]
 
 MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
+
+
+class ServerCredentialCipherError(Exception):
+    """Credential could not be encrypted or resolved using the configured key."""
+
+
+class ServerCredentialCipher(ABC):
+    @property
+    @abstractmethod
+    def key_id(self) -> str: ...
+
+    @abstractmethod
+    def encrypt(
+        self, *, server_id: UUID, organization_id: UUID, private_key: SshPrivateKey
+    ) -> bytes: ...
+
+    @abstractmethod
+    def decrypt(
+        self, *, server_id: UUID, organization_id: UUID, ciphertext: bytes, key_id: str
+    ) -> SshPrivateKey: ...
+
+
+@dataclass(frozen=True, slots=True)
+class SshDeploymentKeyPair:
+    private_key: SshPrivateKey
+    public_key: str
+
+
+class SshDeploymentKeyGenerator(ABC):
+    @abstractmethod
+    def generate(self) -> SshDeploymentKeyPair: ...
 
 
 class CustomerVpsRepository(ABC):

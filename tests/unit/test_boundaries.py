@@ -86,7 +86,14 @@ PROCESS_COMPOSITION_MODULES = {
 
 def imports(source, module, is_package=False):
     package = module if is_package else module.rpartition(".")[0]
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    dynamic_import_names = {"__import__"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in {"importlib", "builtins"}:
+            for alias in node.names:
+                if alias.name in {"import_module", "__import__"}:
+                    dynamic_import_names.add(alias.asname or alias.name)
+    for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             yield from (alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -96,6 +103,17 @@ def imports(source, module, is_package=False):
             yield base
             # Include imported submodules/re-exports, not just the parent package.
             yield from (base + "." + alias.name for alias in node.names if alias.name != "*")
+        elif isinstance(node, ast.Call):
+            function = node.func
+            dynamic_import = (
+                isinstance(function, ast.Name) and function.id in dynamic_import_names
+            ) or (
+                isinstance(function, ast.Attribute)
+                and function.attr in {"import_module", "__import__"}
+            )
+            if dynamic_import and node.args and isinstance(node.args[0], ast.Constant):
+                if isinstance(node.args[0].value, str):
+                    yield node.args[0].value
 
 
 def context_name(module):
@@ -110,20 +128,11 @@ def violation(module, target):
     if target in {
         "shared.contracts.credentials",
         "shared.contracts.credentials.DatabaseCredentials",
-        "shared.contracts.credentials.ResourceCredentialCipher",
-        "shared.contracts.outbox",
-        "shared.contracts.outbox.TransactionalOutbox",
         "shared.contracts.source_archive",
         "shared.contracts.source_archive.SourceArchiveContent",
         "shared.contracts.source_archive.SourceArchiveFile",
         "shared.contracts.source_archive.SourceArchiveInspection",
-        "shared.contracts.source_archive.SourceArchiveInspector",
         "shared.contracts.source_archive.SourceArchiveWarning",
-        "shared.contracts.ssh",
-        "shared.contracts.ssh.ServerCredentialCipher",
-        "shared.contracts.ssh.ServerCredentialCipherError",
-        "shared.contracts.ssh.SshDeploymentKeyGenerator",
-        "shared.contracts.ssh.SshDeploymentKeyPair",
     }:
         return False
     if target in PROJECT_MEMBERSHIP_IMPORTS.get(module, ()):
@@ -155,14 +164,40 @@ def violation(module, target):
         return False
     if module in PROCESS_COMPOSITION_MODULES and context_name(target) is not None:
         return False
-    if module.startswith("worker.") and target.split(".")[0] in {"api", "identity"}:
-        return True
     root = module.split(".")[0]
     other = target.split(".")[0]
     target_parts = target.split(".")
     module_parts = module.split(".")
     module_context = context_name(module)
     target_context = context_name(target)
+    if root == "worker":
+        if module.startswith(("worker.jobs.", "worker.tasks.")) and (
+            other in {"sqlalchemy", "psycopg", "asyncpg"}
+            or target.startswith(
+                (
+                    "worker.persistence.",
+                    "hub.infra.persistence.",
+                    "identity.infra.persistence.",
+                )
+            )
+        ):
+            return True
+        if other == "identity":
+            return not (
+                module == "worker.composition"
+                and target.startswith("identity.infra.persistence.models.")
+                and target.rsplit(".", 1)[-1] in {"user", "session"}
+            )
+        if other == "hub":
+            if target.startswith("hub.domain."):
+                return False
+            if target.startswith("hub.infra.persistence.") and (
+                module.startswith("worker.persistence.") or module == "worker.composition"
+            ):
+                return False
+            return True
+        if other in {"api", "backend"}:
+            return True
     if module == "worker.runtime" and (
         target == "backend" or target.startswith(("backend.", "api.composition"))
     ):
@@ -230,12 +265,8 @@ def violation(module, target):
             return False
         return False
     if root == "shared":
-        if module.startswith(
-            ("shared.contracts.hub", "shared.contracts.ssh")
-        ) and target.startswith("hub.domain."):
+        if module.startswith("shared.contracts.hub") and target.startswith("hub.domain."):
             return False  # Contracts may reference authoritative Hub domain enums.
-        if module.startswith("shared.infra.persistence.hub") and target.startswith("hub.domain."):
-            return False  # Shared persistence mappings reconstruct authoritative domain state.
         return target_context is not None or other in {
             "api",
             "backend",
@@ -363,8 +394,7 @@ def test_source_import_contracts():
     assert boundary_failures(sources) == []
 
 
-def test_worker_has_no_hub_or_identity_infrastructure_dependencies():
-    forbidden = ("hub.application", "hub.infra", "hub.integrations", "hub.module", "identity.infra")
+def test_worker_uses_only_domain_and_persistence_schema_from_hub():
     sources = {}
     for root in ROOTS:
         for path in (SRC / root).rglob("*.py"):
@@ -388,6 +418,18 @@ def test_worker_has_no_hub_or_identity_infrastructure_dependencies():
     worker_modules = tuple(
         module for module in sources if module == "worker" or module.startswith("worker.")
     )
+    for module in worker_modules:
+        for target in graph[module]:
+            if target.startswith("hub.infra.persistence."):
+                assert module.startswith("worker.persistence.") or module == "worker.composition", (
+                    f"{module} imports Hub ORM outside Worker persistence/composition: {target}"
+                )
+            if target.startswith("identity."):
+                assert module == "worker.composition" and target in {
+                    "identity.infra.persistence.models",
+                    "identity.infra.persistence.models.user",
+                    "identity.infra.persistence.models.session",
+                }, f"{module} imports Identity outside schema registration: {target}"
     for origin in worker_modules:
         visited: set[str] = set()
         pending = list(graph[origin])
@@ -396,12 +438,51 @@ def test_worker_has_no_hub_or_identity_infrastructure_dependencies():
             if target in visited:
                 continue
             visited.add(target)
-            assert not any(
-                target == prefix or target.startswith(prefix + ".") for prefix in forbidden
-            ), f"{origin} transitively imports a forbidden implementation: {target}"
+            assert not target.startswith(("hub.application.", "hub.module", "hub.infra.facade")), (
+                f"{origin} transitively imports Hub application code: {target}"
+            )
+            if target.startswith("identity."):
+                assert target in {
+                    "identity.infra.persistence.models",
+                    "identity.infra.persistence.models.user",
+                    "identity.infra.persistence.models.session",
+                } or target.startswith(
+                    (
+                        "identity.infra.persistence.models.user.",
+                        "identity.infra.persistence.models.session.",
+                    )
+                ), f"{origin} transitively imports non-schema Identity code: {target}"
             module = source_module(target)
             if module is not None:
                 pending.extend(graph[module])
+
+
+def test_worker_boundary_detects_dynamic_hub_application_imports():
+    sources = {
+        "worker.jobs.probe": (
+            'from importlib import import_module as load\nload("hub.application.facade")',
+            False,
+        )
+    }
+
+    assert boundary_failures(sources) == ["worker.jobs.probe -> hub.application.facade"]
+
+
+def test_worker_job_boundary_denies_orm_and_persistence_imports():
+    sources = {
+        "worker.jobs.probe": (
+            "from sqlalchemy import select\n"
+            "from worker.persistence.builds import SQLAlchemyBuildExecutionQueue",
+            False,
+        )
+    }
+
+    assert set(boundary_failures(sources)) == {
+        "worker.jobs.probe -> sqlalchemy",
+        "worker.jobs.probe -> sqlalchemy.select",
+        "worker.jobs.probe -> worker.persistence.builds",
+        "worker.jobs.probe -> worker.persistence.builds.SQLAlchemyBuildExecutionQueue",
+    }
 
 
 def test_worker_task_loader_has_no_forbidden_runtime_dependencies():
@@ -417,9 +498,21 @@ os.environ.update({
     'TASKIQ_IDLE_TIMEOUT_MS': '1000',
     'TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS': '5',
 })
-forbidden=('hub.application','hub.infra','hub.integrations','hub.module','identity.infra')
+forbidden=('hub.application','hub.integrations','hub.module','identity.application','identity.infra.repositories')
 class DenyForbidden(importlib.abc.MetaPathFinder):
     def find_spec(self,fullname,path=None,target=None):
+        if fullname.startswith('hub.infra.') and not (
+            fullname == 'hub.infra.persistence' or fullname.startswith('hub.infra.persistence.')
+        ):
+            raise AssertionError('Forbidden worker runtime dependency: '+fullname)
+        if fullname.startswith('identity.infra.') and not (
+            fullname in (
+                'identity.infra.persistence',
+                'identity.infra.persistence.models',
+            )
+            or fullname.startswith('identity.infra.persistence.models.')
+        ):
+            raise AssertionError('Forbidden worker runtime dependency: '+fullname)
         if any(fullname==name or fullname.startswith(name+'.') for name in forbidden):
             raise AssertionError('Forbidden worker runtime dependency: '+fullname)
 sys.meta_path.insert(0,DenyForbidden())

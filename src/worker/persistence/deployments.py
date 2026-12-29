@@ -18,30 +18,30 @@ from hub.domain.errors import DomainError, TransitionViolation
 from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.resources.target import InfrastructureTarget
 from hub.domain.services.active_release import ActiveServiceRelease
-from shared.contracts.hub.delivery import DeploymentExecutionRequested
-from shared.contracts.hub.environments import PreviewDeploymentRequested
-from shared.db.database_time import database_now
-from shared.infra.persistence.hub.delivery.build_models import BuildRow
-from shared.infra.persistence.hub.delivery.deployment_models import (
+from hub.infra.persistence.delivery.build_models import BuildRow
+from hub.infra.persistence.delivery.deployment_models import (
     DeploymentExecutionLogRow,
     DeploymentRow,
 )
-from shared.infra.persistence.hub.delivery.mapping import (
+from hub.infra.persistence.delivery.mapping import (
     build_from_row,
     deployment_from_row,
     deployment_row_from_state,
 )
-from shared.infra.persistence.hub.environments.mapping import (
+from hub.infra.persistence.environments.mapping import (
     apply_environment_instance_state,
     reconstruct_environment_instance,
 )
-from shared.infra.persistence.hub.environments.models import (
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceRow,
 )
-from shared.infra.persistence.hub.onboarding.mapping import onboarding_from_row
-from shared.infra.persistence.hub.onboarding.models import ProjectOnboardingRow
-from shared.infra.persistence.hub.services.models import ActiveServiceReleaseRow
+from hub.infra.persistence.onboarding.mapping import onboarding_from_row
+from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
+from hub.infra.persistence.services.models import ActiveServiceReleaseRow
+from shared.contracts.hub.delivery import DeploymentExecutionRequested
+from shared.contracts.hub.environments import PreviewDeploymentRequested
+from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.errors import WorkerFailure
 from worker.jobs.deployments.contracts import (

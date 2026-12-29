@@ -8,7 +8,7 @@ from hub.domain.resources.specification import (
     DatabaseSpecification,
     VirtualMachineSpecification,
 )
-from shared.infra.persistence.hub.resources.mapping import (
+from hub.infra.persistence.resources.mapping import (
     resource_from_row,
     resource_row_from_state,
 )

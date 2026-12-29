@@ -9,15 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from hub.domain.delivery.deployment import Deployment
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.domain.errors import ResourceNotReady
-from shared.db.database_time import database_now
-from shared.infra.persistence.hub.environments.mapping import environment_instance_from_rows
-from shared.infra.persistence.hub.environments.models import (
+from hub.infra.persistence.environments.mapping import environment_instance_from_rows
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from shared.infra.persistence.hub.resources.mapping import resource_from_row
-from shared.infra.persistence.hub.resources.models import ResourceRow, ResourceSecretRow
+from hub.infra.persistence.resources.mapping import resource_from_row
+from hub.infra.persistence.resources.models import ResourceRow, ResourceSecretRow
+from shared.db.database_time import database_now
 from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,

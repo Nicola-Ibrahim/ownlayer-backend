@@ -6,10 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.domain.source_control.connection import SourceControlProvider
-from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
+from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.repository_access import RepositoryAccess
-from shared.infra.persistence.hub.projects.models import ProjectRow
-from shared.infra.persistence.hub.source_control.models import RepositoryAccessRow, RepositoryRow
+from hub.infra.persistence.projects.models import ProjectRow
+from hub.infra.persistence.source_control.mapping import repository_from_row
+from hub.infra.persistence.source_control.models import RepositoryAccessRow, RepositoryRow
 
 
 class SQLAlchemyConnectedRepositoryStore(ConnectedRepositoryStore):
@@ -30,7 +31,7 @@ class SQLAlchemyConnectedRepositoryStore(ConnectedRepositoryStore):
         if for_update:
             statement = statement.with_for_update()
         rows = await self.session.scalars(statement)
-        return tuple(self._repository_from_row(row) for row in rows)
+        return tuple(repository_from_row(row) for row in rows)
 
     async def connect_repository(self, repository: ConnectedRepository) -> bool:
         row = await self.session.scalar(
@@ -99,7 +100,7 @@ class SQLAlchemyConnectedRepositoryStore(ConnectedRepositoryStore):
             )
             .with_for_update()
         )
-        return None if row is None else self._repository_from_row(row)
+        return None if row is None else repository_from_row(row)
 
     async def get_repository_by_provider_id(
         self, *, project_id: UUID, connector_id: UUID, provider_repository_id: str
@@ -113,7 +114,7 @@ class SQLAlchemyConnectedRepositoryStore(ConnectedRepositoryStore):
             )
             .with_for_update()
         )
-        return None if row is None else self._repository_from_row(row)
+        return None if row is None else repository_from_row(row)
 
     async def connected_provider_repository_ids(
         self, *, project_id: UUID, connector_id: UUID
@@ -203,18 +204,4 @@ class SQLAlchemyConnectedRepositoryStore(ConnectedRepositoryStore):
                 RepositoryRow.provider_repository_id == provider_repository_id,
             )
         )
-        return tuple(self._repository_from_row(row) for row in rows)
-
-    @staticmethod
-    def _repository_from_row(row: RepositoryRow) -> ConnectedRepository:
-        return ConnectedRepository(
-            id=row.id,
-            project_id=row.project_id,
-            connection_id=row.connector_id,
-            provider=SourceControlProvider(row.provider),
-            provider_repository_id=row.provider_repository_id,
-            slug=RepositorySlug(row.slug),
-            web_url=row.web_url,
-            default_branch=row.default_branch,
-            connected=row.connected,
-        )
+        return tuple(repository_from_row(row) for row in rows)

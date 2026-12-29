@@ -13,9 +13,9 @@ from hub.domain.projects.environment import (
     EnvironmentLifetime,
     EnvironmentName,
 )
-from shared.infra.persistence.hub.onboarding.models import ProjectOnboardingRow
-from shared.infra.persistence.hub.projects.models import ProjectEnvironmentRow
-from shared.infra.persistence.hub.source_control.models import (
+from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
+from hub.infra.persistence.projects.models import ProjectEnvironmentRow
+from hub.infra.persistence.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )

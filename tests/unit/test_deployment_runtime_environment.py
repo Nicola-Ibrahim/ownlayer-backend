@@ -18,11 +18,11 @@ from hub.domain.environments.instance import (
     EnvironmentInstance,
     EnvironmentInstanceStatus,
 )
-from shared.infra.persistence.hub.environments.mapping import (
+from hub.infra.persistence.environments.mapping import (
     environment_instance_associations,
     environment_instance_row_from_state,
 )
-from shared.infra.persistence.hub.resources.models import ResourceRow, ResourceSecretRow
+from hub.infra.persistence.resources.models import ResourceRow, ResourceSecretRow
 from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,

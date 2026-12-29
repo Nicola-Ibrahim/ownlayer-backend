@@ -74,9 +74,9 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.source_preparation import SourceInspection, SourcePreparationStatus
+from hub.infra.persistence.onboarding.mapping import onboarding_from_row, onboarding_values
 from identity.contracts import AuthenticatedPrincipal
 from shared.contracts.hub.hosting import HostingConfigurationPublicationRequested
-from shared.infra.persistence.hub.onboarding.mapping import onboarding_from_row, onboarding_values
 from worker.providers.hosting.configuration_renderer import (
     FastApiVpsHostingConfigurationRenderer,
     render_fastapi_vps_postgresql,

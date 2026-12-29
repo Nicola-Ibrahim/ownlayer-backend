@@ -25,11 +25,11 @@ from hub.domain.projects.environment import (
     EnvironmentName,
 )
 from hub.domain.projects.project import Project, ProjectName
-from shared.infra.persistence.hub.organizations.models import (
+from hub.infra.persistence.organizations.models import (
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from shared.infra.persistence.hub.projects.models import (
+from hub.infra.persistence.projects.models import (
     ProjectEnvironmentRow,
     ProjectMembershipRow,
     ProjectRow,

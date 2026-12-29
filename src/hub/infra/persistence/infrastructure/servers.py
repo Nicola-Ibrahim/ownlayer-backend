@@ -1,7 +1,6 @@
 """Persistence adapters for servers aggregates."""
 
 from dataclasses import asdict
-from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import select, text, update
@@ -26,7 +25,8 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
-from shared.infra.persistence.hub.infrastructure.models import (
+from hub.infra.persistence.infrastructure.mapping import server_from_row
+from hub.infra.persistence.infrastructure.models import (
     CustomerVpsRow,
     ServerConfigurationOperationRow,
     ServerVerificationOperationRow,
@@ -74,7 +74,7 @@ class SQLAlchemyCustomerVpsRepository(CustomerVpsRepository):
                 CustomerVpsRow.id == server_id,
             )
         )
-        return None if row is None else _server(row)
+        return None if row is None else server_from_row(row)
 
     async def get_for_update(
         self, *, organization_id: UUID, server_id: UUID
@@ -89,7 +89,7 @@ class SQLAlchemyCustomerVpsRepository(CustomerVpsRepository):
         )
         if row is None:
             return None
-        return _server(row), row.credential_ciphertext, row.credential_key_id
+        return server_from_row(row), row.credential_ciphertext, row.credential_key_id
 
     async def list(
         self, *, organization_id: UUID, after: UUID | None, limit: int
@@ -98,7 +98,7 @@ class SQLAlchemyCustomerVpsRepository(CustomerVpsRepository):
         if after is not None:
             statement = statement.where(CustomerVpsRow.id > after)
         rows = await self._session.scalars(statement.order_by(CustomerVpsRow.id).limit(limit))
-        return tuple(_server(row) for row in rows)
+        return tuple(server_from_row(row) for row in rows)
 
     async def save(self, server: CustomerVps, *, expected_version: int) -> bool:
         result = await self._session.execute(
@@ -184,27 +184,6 @@ class SQLAlchemyCustomerVpsRepository(CustomerVpsRepository):
 
 def _inspection_dict(inspection: VpsInspection | None) -> dict[str, object] | None:
     return None if inspection is None else asdict(inspection)
-
-
-def _server(row: CustomerVpsRow) -> CustomerVps:
-    raw_inspection = row.inspection
-    inspection = (
-        None if raw_inspection is None else VpsInspection(**cast(dict[str, Any], raw_inspection))
-    )
-    return CustomerVps(
-        id=row.id,
-        organization_id=row.organization_id,
-        name=row.name,
-        hostname=row.hostname,
-        port=row.port,
-        username=row.username,
-        host_key_fingerprint=row.host_key_fingerprint,
-        status=CustomerServerStatus(row.status),
-        version=row.version,
-        created_at=row.created_at,
-        verified_at=row.verified_at,
-        inspection=inspection,
-    )
 
 
 class SQLAlchemyServerVerificationRepository(ServerVerificationRepository):

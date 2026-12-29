@@ -45,22 +45,22 @@ from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import Resource, ResourceName
 from hub.domain.resources.specification import DatabaseSpecification
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
+from hub.infra.persistence.projects.models import ProjectMembershipRow
 from hub.infra.persistence.projects.repository import (
     SQLAlchemyProjectRepository,
 )
-from hub.infra.persistence.resources.repository import (
-    SQLAlchemyResourceRepository,
-)
-from identity.infra.persistence.models.user import UserRow
-from shared.contracts.hub.resources import ResourceOperationRequested
-from shared.infra.persistence.hub.projects.models import ProjectMembershipRow
-from shared.infra.persistence.hub.resources.models import (
+from hub.infra.persistence.resources.models import (
     IdempotencyRecordRow,
     QuotaBudgetRow,
     ReservationRow,
     ResourceOperationRow,
     ResourceRow,
 )
+from hub.infra.persistence.resources.repository import (
+    SQLAlchemyResourceRepository,
+)
+from identity.infra.persistence.models.user import UserRow
+from shared.contracts.hub.resources import ResourceOperationRequested
 from shared.outbox.model import OutboxMessage
 
 pytestmark = pytest.mark.postgres
@@ -441,7 +441,7 @@ def test_project_update_preserves_environment_ids_and_does_not_upsert(postgres_e
     async def update_project() -> None:
         try:
             async with AsyncSession(database) as session, session.begin():
-                from shared.infra.persistence.hub.organizations.models import OrganizationRow
+                from hub.infra.persistence.organizations.models import OrganizationRow
 
                 organization_id = uuid4()
                 session.add(OrganizationRow(id=organization_id, name="update-test"))

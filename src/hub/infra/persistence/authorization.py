@@ -9,35 +9,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.authorization import authorization_facts
-from identity.contracts import IdentityUserDirectory
-from shared.authorization.models import AuthorizationRequest
-from shared.infra.persistence.hub.delivery.build_models import BuildRow
-from shared.infra.persistence.hub.delivery.deployment_models import DeploymentRow
-from shared.infra.persistence.hub.environments.models import EnvironmentInstanceRow
-from shared.infra.persistence.hub.infrastructure.models import (
+from hub.infra.persistence.delivery.build_models import BuildRow
+from hub.infra.persistence.delivery.deployment_models import DeploymentRow
+from hub.infra.persistence.environments.models import EnvironmentInstanceRow
+from hub.infra.persistence.infrastructure.models import (
     AwsCustomerConnectionRow,
     CustomerVpsRow,
     TerraformRunRow,
     TerraformStackRow,
 )
-from shared.infra.persistence.hub.organizations.models import (
+from hub.infra.persistence.organizations.models import (
     OrganizationInvitationRow,
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from shared.infra.persistence.hub.projects.models import ProjectMembershipRow, ProjectRow
-from shared.infra.persistence.hub.resources.models import ResourceOperationRow, ResourceRow
-from shared.infra.persistence.hub.services.models import ServiceRow
-from shared.infra.persistence.hub.source_control.models import (
+from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
+from hub.infra.persistence.resources.models import ResourceOperationRow, ResourceRow
+from hub.infra.persistence.services.models import ServiceRow
+from hub.infra.persistence.source_control.models import (
     RepositoryAccessRow,
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from shared.infra.persistence.hub.source_control.operation_models import (
+from hub.infra.persistence.source_control.operation_models import (
     PrivateRepositoryCreationRow,
     SourceImportRow,
 )
-from shared.infra.persistence.hub.source_control.preparation_models import SourcePreparationRow
+from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
+from identity.contracts import IdentityUserDirectory
+from shared.authorization.models import AuthorizationRequest
 from shared.mediator.messages import Command, Query
 
 type ProjectRole = Literal["developer", "admin"]
@@ -525,53 +525,42 @@ class SQLAlchemyAuthorizationRepository(AuthorizationRepository):
             )
         return facts
 
-    async def _repository_for_preparation(
-        self, project_id: UUID, preparation_id: UUID
+    async def _repository_id_for(
+        self,
+        row_type: (
+            type[SourcePreparationRow] | type[ServiceRow] | type[DeploymentRow] | type[BuildRow]
+        ),
+        project_id: UUID,
+        target_id: UUID,
     ) -> UUID | None:
         return cast(
             UUID | None,
             await self._session.scalar(
-                select(SourcePreparationRow.repository_id).where(
-                    SourcePreparationRow.id == preparation_id,
-                    SourcePreparationRow.project_id == project_id,
+                select(row_type.repository_id).where(
+                    row_type.id == target_id,
+                    row_type.project_id == project_id,
                 )
             ),
         )
 
+    async def _repository_for_preparation(
+        self, project_id: UUID, preparation_id: UUID
+    ) -> UUID | None:
+        return await self._repository_id_for(SourcePreparationRow, project_id, preparation_id)
+
     async def _service_repository(
         self, project_id: UUID, service_id: UUID
     ) -> tuple[UUID | None, bool]:
-        repository_id = await self._session.scalar(
-            select(ServiceRow.repository_id).where(
-                ServiceRow.id == service_id,
-                ServiceRow.project_id == project_id,
-            )
-        )
+        repository_id = await self._repository_id_for(ServiceRow, project_id, service_id)
         return repository_id, repository_id is not None
 
     async def _repository_for_deployment(
         self, project_id: UUID, deployment_id: UUID
     ) -> UUID | None:
-        return cast(
-            UUID | None,
-            await self._session.scalar(
-                select(DeploymentRow.repository_id).where(
-                    DeploymentRow.id == deployment_id,
-                    DeploymentRow.project_id == project_id,
-                )
-            ),
-        )
+        return await self._repository_id_for(DeploymentRow, project_id, deployment_id)
 
     async def _repository_for_build(self, project_id: UUID, build_id: UUID) -> UUID | None:
-        return cast(
-            UUID | None,
-            await self._session.scalar(
-                select(BuildRow.repository_id).where(
-                    BuildRow.id == build_id,
-                    BuildRow.project_id == project_id,
-                )
-            ),
-        )
+        return await self._repository_id_for(BuildRow, project_id, build_id)
 
     async def _repository_access(
         self, project_id: UUID, repository_id: UUID, user_id: UUID

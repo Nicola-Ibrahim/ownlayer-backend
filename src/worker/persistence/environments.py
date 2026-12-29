@@ -12,39 +12,39 @@ from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.resource import ResourceStatus
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.contracts.hub.delivery import DeploymentExecutionRequested
-from shared.contracts.hub.resources import ResourceOperationRequested
-from shared.db.database_time import database_now
-from shared.infra.persistence.hub.delivery.build_models import BuildRow
-from shared.infra.persistence.hub.delivery.deployment_models import DeploymentRow
-from shared.infra.persistence.hub.delivery.mapping import (
+from hub.infra.persistence.delivery.build_models import BuildRow
+from hub.infra.persistence.delivery.deployment_models import DeploymentRow
+from hub.infra.persistence.delivery.mapping import (
     apply_build_lifecycle,
     build_from_row,
     deployment_from_row,
     deployment_row_from_state,
 )
-from shared.infra.persistence.hub.environments.mapping import (
+from hub.infra.persistence.environments.mapping import (
     apply_environment_instance_state,
     environment_instance_associations,
     reconstruct_environment_instance,
 )
-from shared.infra.persistence.hub.environments.models import (
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from shared.infra.persistence.hub.resources.mapping import (
+from hub.infra.persistence.resources.mapping import (
     apply_resource_operation,
     apply_resource_state,
     operation_row_from_state,
     resource_from_row,
     resource_operation_from_row,
 )
-from shared.infra.persistence.hub.resources.models import ResourceOperationRow, ResourceRow
-from shared.infra.persistence.hub.source_control.models import (
+from hub.infra.persistence.resources.models import ResourceOperationRow, ResourceRow
+from hub.infra.persistence.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
+from shared.contracts.hub.delivery import DeploymentExecutionRequested
+from shared.contracts.hub.resources import ResourceOperationRequested
+from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.errors import WorkerFailure
 from worker.jobs.deployments.maintenance import (

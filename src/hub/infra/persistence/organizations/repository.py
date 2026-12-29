@@ -23,12 +23,12 @@ from hub.domain.organizations.organization import (
     OrganizationMembership,
     OrganizationRole,
 )
-from identity.contracts import IdentityUserDirectory
-from shared.infra.persistence.hub.organizations.models import (
+from hub.infra.persistence.organizations.models import (
     OrganizationInvitationRow,
     OrganizationMembershipRow,
     OrganizationRow,
 )
+from identity.contracts import IdentityUserDirectory
 
 
 class SQLAlchemyOrganizationRepository(OrganizationRepository):

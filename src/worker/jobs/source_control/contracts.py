@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Protocol
 from uuid import UUID
 
 from hub.domain.projects.environment import Environment
@@ -11,6 +12,18 @@ from hub.domain.source_control.repository import ConnectedRepository, Repository
 from hub.domain.source_control.repository_creation import PrivateRepositoryCreation
 from hub.domain.source_control.source_import import SourceImport
 from hub.domain.source_control.source_preparation import SourcePreparation
+from shared.contracts.source_archive import (
+    SourceArchiveContent,
+    SourceArchiveInspection,
+)
+
+
+class SourceArchiveInspector(Protocol):
+    def inspect(self, archive: bytes) -> SourceArchiveInspection: ...
+
+    def read_files(
+        self, archive: bytes, paths: frozenset[str]
+    ) -> tuple[SourceArchiveContent, ...]: ...
 
 
 @dataclass(frozen=True, slots=True)

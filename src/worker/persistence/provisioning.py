@@ -10,32 +10,32 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.resources.operation import OperationAction, ResourceOperation
 from hub.domain.resources.resource import Resource
-from shared.contracts.hub.environments import PreviewDeploymentRequested
-from shared.contracts.hub.resources import ResourceOperationRequested
-from shared.db.database_time import database_now
-from shared.infra.persistence.hub.environments.mapping import (
+from hub.infra.persistence.environments.mapping import (
     apply_environment_instance_state,
     reconstruct_environment_instances,
 )
-from shared.infra.persistence.hub.environments.models import (
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from shared.infra.persistence.hub.projects.models import ProjectEnvironmentRow
-from shared.infra.persistence.hub.resources.mapping import (
+from hub.infra.persistence.projects.models import ProjectEnvironmentRow
+from hub.infra.persistence.resources.mapping import (
     apply_resource_operation,
     apply_resource_state,
     operation_row_from_state,
     resource_from_row,
     resource_operation_from_row,
 )
-from shared.infra.persistence.hub.resources.models import (
+from hub.infra.persistence.resources.models import (
     ProviderOrphanRow,
     ReservationRow,
     ResourceOperationRow,
     ResourceRow,
     ResourceSecretRow,
 )
+from shared.contracts.hub.environments import PreviewDeploymentRequested
+from shared.contracts.hub.resources import ResourceOperationRequested
+from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.resources.contracts import (
     DatabaseCredentials,

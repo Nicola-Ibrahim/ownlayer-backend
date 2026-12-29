@@ -391,7 +391,7 @@ from uuid import uuid4
 from api.composition import make_api_container
 from hub.application.projects.bootstrap_project_admin import BootstrapProjectAdminCommand
 from hub.contracts import HubFacade
-from shared.infra.persistence.hub.organizations.models import (
+from hub.infra.persistence.organizations.models import (
     OrganizationMembershipRow,
     OrganizationRow,
 )
@@ -497,7 +497,7 @@ from hub.application.interfaces.provisioning import (
 from worker.providers.docker.postgres import (
     DockerPostgresProvider,
 )
-from shared.infra.persistence.hub.resources.models import QuotaBudgetRow
+from hub.infra.persistence.resources.models import QuotaBudgetRow
 from hub.domain.resources.specification import DatabaseSpecification
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings

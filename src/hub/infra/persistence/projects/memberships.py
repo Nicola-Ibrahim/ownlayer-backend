@@ -18,15 +18,15 @@ from hub.domain.projects.membership import (
     ProjectMembershipState,
     ProjectRole,
 )
-from identity.contracts import IdentityUserDirectory
-from shared.infra.persistence.hub.organizations.models import (
+from hub.infra.persistence.organizations.models import (
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from shared.infra.persistence.hub.projects.models import (
+from hub.infra.persistence.projects.models import (
     ProjectMembershipRow,
     ProjectRow,
 )
+from identity.contracts import IdentityUserDirectory
 
 
 class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository):

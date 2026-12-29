@@ -5,8 +5,8 @@ from hub.domain.hosting.blueprint import (
     HostingBlueprintParameters,
 )
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
+from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
 from shared.db.errors import DatabaseFailure
-from shared.infra.persistence.hub.onboarding.models import ProjectOnboardingRow
 
 
 def onboarding_values(onboarding: ProjectOnboarding) -> dict[str, object]:

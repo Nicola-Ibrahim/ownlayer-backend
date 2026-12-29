@@ -22,7 +22,6 @@ from shared.contracts.source_archive import (
     SourceArchiveContent,
     SourceArchiveFile,
     SourceArchiveInspection,
-    SourceArchiveInspector,
     SourceArchiveWarning,
 )
 
@@ -49,6 +48,14 @@ if TYPE_CHECKING:
 
 MAX_SOURCE_ARCHIVE_BYTES = 50_000_000
 MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000
+
+
+class SourceArchiveInspector(Protocol):
+    def inspect(self, archive: bytes) -> SourceArchiveInspection: ...
+
+    def read_files(
+        self, archive: bytes, paths: frozenset[str]
+    ) -> tuple[SourceArchiveContent, ...]: ...
 
 
 @dataclass(frozen=True, slots=True)

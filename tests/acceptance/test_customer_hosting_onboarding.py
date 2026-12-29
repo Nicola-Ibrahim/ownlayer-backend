@@ -69,7 +69,6 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.source_preparation import SourcePreparation
-from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from identity.contracts import AuthenticatedPrincipal
 from shared.contracts.hub.delivery import BuildExecutionRequested, DeploymentExecutionRequested
 from shared.contracts.hub.hosting import (
@@ -101,6 +100,7 @@ from worker.jobs.hosting.contracts import (
 from worker.jobs.hosting.publish_configuration import PublishHostingConfigurationJob
 from worker.jobs.source_control.contracts import SourcePreparationClaim
 from worker.jobs.source_control.prepare_source import PrepareSourceJob
+from worker.providers.github.archive import ZipSourceArchiveInspector
 from worker.providers.github.contracts import GitHubSourceArchive
 from worker.providers.hosting.configuration_renderer import FastApiVpsHostingConfigurationRenderer
 

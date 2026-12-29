@@ -10,10 +10,10 @@ from shared.contracts.source_archive import (
     SourceArchiveContent,
     SourceArchiveFile,
     SourceArchiveInspection,
-    SourceArchiveInspector,
     SourceArchiveWarning,
 )
 from worker.errors import WorkerFailure
+from worker.jobs.source_control.contracts import SourceArchiveInspector
 
 MAX_SOURCE_ARCHIVE_BYTES = 50_000_000
 MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000

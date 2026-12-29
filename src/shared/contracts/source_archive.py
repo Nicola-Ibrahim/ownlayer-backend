@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -10,7 +9,6 @@ __all__ = [
     "SourceArchiveContent",
     "SourceArchiveFile",
     "SourceArchiveInspection",
-    "SourceArchiveInspector",
     "SourceArchiveWarning",
 ]
 
@@ -45,13 +43,3 @@ class SourceArchiveInspection:
     sha256: str
     expanded_size_bytes: int
     files: tuple[SourceArchiveFile, ...]
-
-
-class SourceArchiveInspector(ABC):
-    @abstractmethod
-    def inspect(self, archive: bytes) -> SourceArchiveInspection: ...
-
-    @abstractmethod
-    def read_files(
-        self, archive: bytes, paths: frozenset[str]
-    ) -> tuple[SourceArchiveContent, ...]: ...

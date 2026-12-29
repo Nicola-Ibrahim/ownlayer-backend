@@ -11,12 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hub.application.interfaces.services import ServiceRepository
 from hub.domain.services.active_release import ActiveServiceRelease
 from hub.domain.services.service import Service
-from shared.infra.persistence.hub.delivery.mapping import (
+from hub.infra.persistence.delivery.mapping import (
     specification_from_data,
     specification_to_data,
 )
-from shared.infra.persistence.hub.services.models import ActiveServiceReleaseRow, ServiceRow
-from shared.infra.persistence.hub.source_control.models import RepositoryAccessRow
+from hub.infra.persistence.services.models import ActiveServiceReleaseRow, ServiceRow
+from hub.infra.persistence.source_control.models import RepositoryAccessRow
 
 
 class SQLAlchemyServiceRepository(ServiceRepository):

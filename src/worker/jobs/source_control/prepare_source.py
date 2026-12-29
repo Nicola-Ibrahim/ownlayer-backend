@@ -6,9 +6,9 @@ from uuid import UUID
 
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.errors import DomainError
-from shared.contracts.source_archive import SourceArchiveInspector
 from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import (
+    SourceArchiveInspector,
     SourcePreparationClaim,
     SourcePreparationExecutionQueue,
 )

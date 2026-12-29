@@ -21,15 +21,15 @@ from test_foundation_postgres import (
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
 from hub.domain.resources.operation import OperationRetryPolicy
-from hub.infra.security.credentials import FernetResourceCredentialCipher
-from shared.db.settings import DatabaseSettings
-from shared.infra.persistence.hub.resources.models import (
+from hub.infra.persistence.resources.models import (
     QuotaBudgetRow,
     ReservationRow,
     ResourceOperationRow,
     ResourceRow,
     ResourceSecretRow,
 )
+from hub.infra.security.credentials import FernetResourceCredentialCipher
+from shared.db.settings import DatabaseSettings
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.provision import (
     ProvisionResourceJob,
@@ -129,7 +129,7 @@ def test_request_connect_restart_extend_delete(postgres_engine, cleanup_reason):
             }
             project_response = client.get("/api/v1/projects", headers=headers)
             assert project_response.status_code == 200, project_response.text
-            project = project_response.json()[0]
+            project = project_response.json()["items"][0]
             if not project["environments"]:
                 environment_response = client.post(
                     f"/api/v1/projects/{project['project_id']}/environments",

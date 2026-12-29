@@ -8,10 +8,24 @@ from dishka.integrations.taskiq import TaskiqProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend_settings import BackendSettings
+from hub.infra.persistence.delivery import build_models as _build_models
+from hub.infra.persistence.delivery import deployment_models as _deployment_models
+from hub.infra.persistence.environments import models as _environments
+from hub.infra.persistence.infrastructure import models as _infrastructure
+from hub.infra.persistence.onboarding import models as _onboarding
+from hub.infra.persistence.organizations import models as _organizations
+from hub.infra.persistence.projects import models as _projects
+from hub.infra.persistence.resources import models as _resources
+from hub.infra.persistence.services import models as _services
+from hub.infra.persistence.source_control import models as _source_control
+from hub.infra.persistence.source_control import operation_models as _source_operations
+from hub.infra.persistence.source_control import preparation_models as _source_preparation
+from identity.infra.persistence.models import session as _identity_sessions
+from identity.infra.persistence.models import user as _identity_users
 from shared.backend.providers import RuntimeContext
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
-from shared.infra.persistence import metadata as _persistence_metadata
+from shared.outbox import model as _outbox_models
 from worker.dependencies import (
     ApplicationWorkerProvider,
     InfrastructureWorkerProvider,
@@ -44,8 +58,24 @@ def make_worker_container(
     overrides: Sequence[Provider] = (),
 ) -> AsyncContainer:
     """Compose dependencies for one independently configured worker role."""
-    # Register shared Hub and Identity schema definitions before mapper use.
-    _ = _persistence_metadata
+    # Register only Worker-owned persistence dependencies and schema-only Identity rows.
+    _ = (
+        _build_models,
+        _deployment_models,
+        _environments,
+        _infrastructure,
+        _onboarding,
+        _organizations,
+        _projects,
+        _resources,
+        _services,
+        _source_control,
+        _source_operations,
+        _source_preparation,
+        _identity_sessions,
+        _identity_users,
+        _outbox_models,
+    )
     selected_role = role or WorkerRuntimeSettings().role
     database_config = database_settings or DatabaseSettings()  # type: ignore[call-arg]
     context: dict[type[object], object] = {

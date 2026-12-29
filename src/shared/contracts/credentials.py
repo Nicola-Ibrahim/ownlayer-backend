@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
-from uuid import UUID
 
-__all__ = ["DatabaseCredentials", "ResourceCredentialCipher"]
+__all__ = ["DatabaseCredentials"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,9 +13,3 @@ class DatabaseCredentials:
     database: str
     password: str = field(repr=False)
     administrator_password: str = field(repr=False)
-
-
-class ResourceCredentialCipher(Protocol):
-    def encrypt(self, resource_id: UUID, credentials: DatabaseCredentials) -> bytes: ...
-
-    def decrypt(self, resource_id: UUID, ciphertext: bytes, key_id: str) -> DatabaseCredentials: ...

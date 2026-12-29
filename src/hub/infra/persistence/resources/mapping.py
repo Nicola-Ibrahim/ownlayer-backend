@@ -23,7 +23,7 @@ from hub.domain.resources.specification import (
     ResourceSpecification,
     VirtualMachineSpecification,
 )
-from shared.infra.persistence.hub.resources.models import ResourceOperationRow, ResourceRow
+from hub.infra.persistence.resources.models import ResourceOperationRow, ResourceRow
 
 
 def resource_operation_from_row(row: ResourceOperationRow) -> ResourceOperation:

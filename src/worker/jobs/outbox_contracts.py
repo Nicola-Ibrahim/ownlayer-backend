@@ -2,10 +2,10 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Protocol
 
 from shared.contracts.hub import HubMessage
-from shared.contracts.outbox import TransactionalOutbox
 
 
 class OutboxRecovery(ABC):
@@ -21,5 +21,11 @@ class OutboxRecovery(ABC):
     async def recover_external_source_operations(self, *, cooldown: timedelta) -> int: ...
 
 
-class WorkerOutbox(TransactionalOutbox):
-    """Outbox operations that participate in an existing Worker transaction."""
+class WorkerOutbox(Protocol):
+    """Worker outbox operations that participate in its current transaction."""
+
+    async def schedule(
+        self, message: HubMessage, *, available_at: datetime | None = None
+    ) -> None: ...
+
+    async def rearm(self, message: HubMessage, *, now: datetime, cooldown: timedelta) -> bool: ...

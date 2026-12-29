@@ -13,7 +13,7 @@ from hub.domain.infrastructure.aws_connection import (
     AwsConnectionStatus,
     AwsCustomerConnection,
 )
-from shared.infra.persistence.hub.infrastructure.models import (
+from hub.infra.persistence.infrastructure.models import (
     AwsCustomerConnectionRow,
 )
 

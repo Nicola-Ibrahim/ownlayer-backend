@@ -19,14 +19,14 @@ from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.domain.projects.environment import Environment, EnvironmentName
+from hub.infra.persistence.environments.mapping import environment_instance_row_from_state
+from hub.infra.persistence.environments.models import (
+    EnvironmentInstanceDeploymentRow,
+    EnvironmentInstanceResourceRow,
+)
 from hub.infra.persistence.environments.repository import (
     SQLAlchemyEnvironmentInstanceRepository,
     reconstruct_environment_instances,
-)
-from shared.infra.persistence.hub.environments.mapping import environment_instance_row_from_state
-from shared.infra.persistence.hub.environments.models import (
-    EnvironmentInstanceDeploymentRow,
-    EnvironmentInstanceResourceRow,
 )
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)

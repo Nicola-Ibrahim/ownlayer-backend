@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Protocol
 from uuid import UUID
 
 from hub.domain.environments.instance import EnvironmentInstance
@@ -15,9 +16,15 @@ from hub.domain.resources.specification import (
     ResourceSpecification,
     VirtualMachineSpecification,
 )
-from shared.contracts.credentials import DatabaseCredentials, ResourceCredentialCipher
+from shared.contracts.credentials import DatabaseCredentials
 
 __all__ = ["DatabaseCredentials", "ResourceCredentialCipher"]
+
+
+class ResourceCredentialCipher(Protocol):
+    def encrypt(self, resource_id: UUID, credentials: DatabaseCredentials) -> bytes: ...
+
+    def decrypt(self, resource_id: UUID, ciphertext: bytes, key_id: str) -> DatabaseCredentials: ...
 
 
 class ProviderFailure(Exception):

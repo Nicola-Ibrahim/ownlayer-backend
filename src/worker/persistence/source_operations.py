@@ -9,17 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.domain.errors import DomainError
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
+from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
     RepositoryCreationStatus,
 )
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
-from shared.infra.persistence.hub.source_control.models import (
+from hub.infra.persistence.source_control.mapping import (
+    connection_from_row,
+    private_repository_creation_from_row,
+    repository_from_row,
+    source_import_from_row,
+)
+from hub.infra.persistence.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from shared.infra.persistence.hub.source_control.operation_models import (
+from hub.infra.persistence.source_control.operation_models import (
     PrivateRepositoryCreationRow,
     SourceImportArchiveRow,
     SourceImportRow,
@@ -45,7 +51,7 @@ class SQLAlchemyExternalSourceOperationExecution(ExternalSourceOperationExecutio
             )
             if row is None:
                 return None
-            operation = _creation(row)
+            operation = private_repository_creation_from_row(row)
             connection = await self._connection(
                 session, operation.project_id, operation.connector_id
             )
@@ -66,11 +72,11 @@ class SQLAlchemyExternalSourceOperationExecution(ExternalSourceOperationExecutio
             )
             if row is None or row.status != RepositoryCreationStatus.PENDING.value:
                 return False
-            current = _creation(row)
+            current = private_repository_creation_from_row(row)
             connection_row = await self._connection_row(
                 session, current.project_id, current.connector_id, for_update=True
             )
-            connection = None if connection_row is None else _connection(connection_row)
+            connection = None if connection_row is None else connection_from_row(connection_row)
             if not _same_connection(current, connection):
                 failed = current.fail(error_code="connector_disconnected")
                 await session.execute(
@@ -129,7 +135,7 @@ class SQLAlchemyExternalSourceOperationExecution(ExternalSourceOperationExecutio
             )
             if archive is None:
                 return None
-            operation = _source_import(row)
+            operation = source_import_from_row(row)
             connection = await self._connection(
                 session, operation.project_id, operation.connector_id
             )
@@ -148,11 +154,11 @@ class SQLAlchemyExternalSourceOperationExecution(ExternalSourceOperationExecutio
             )
             if row is None or row.status != SourceImportStatus.PENDING.value:
                 return False
-            current = _source_import(row)
+            current = source_import_from_row(row)
             connection_row = await self._connection_row(
                 session, current.project_id, current.connector_id, for_update=True
             )
-            connection = None if connection_row is None else _connection(connection_row)
+            connection = None if connection_row is None else connection_from_row(connection_row)
             if not _same_connection(current, connection):
                 failed = current.fail(error_code="connector_disconnected")
                 await self._save_import(session, failed)
@@ -204,7 +210,7 @@ class SQLAlchemyExternalSourceOperationExecution(ExternalSourceOperationExecutio
         cls, session: AsyncSession, project_id: UUID, connector_id: UUID
     ) -> SourceControlConnection | None:
         row = await cls._connection_row(session, project_id, connector_id)
-        return None if row is None else _connection(row)
+        return None if row is None else connection_from_row(row)
 
     @staticmethod
     async def _associate(
@@ -237,7 +243,7 @@ class SQLAlchemyExternalSourceOperationExecution(ExternalSourceOperationExecutio
             .with_for_update()
         )
         if existing_row is not None:
-            existing = _repository(existing_row)
+            existing = repository_from_row(existing_row)
             if existing.connected:
                 return existing
             associated = existing.reconnect(associated)
@@ -278,7 +284,7 @@ class SQLAlchemyExternalSourceOperationExecution(ExternalSourceOperationExecutio
             )
             .with_for_update()
         )
-        raced = None if raced_row is None else _repository(raced_row)
+        raced = None if raced_row is None else repository_from_row(raced_row)
         if raced is not None and raced.connected:
             return raced
         raise WorkerFailure(
@@ -306,81 +312,6 @@ class SQLAlchemyExternalSourceOperationExecution(ExternalSourceOperationExecutio
                 completed_at=func.now(),
             )
         )
-
-
-def _connection(row: SourceControlConnectionRow) -> SourceControlConnection:
-    return SourceControlConnection(
-        id=row.id,
-        project_id=row.project_id,
-        provider=SourceControlProvider(row.provider),
-        account_login=row.account_login,
-        connected_by=row.connected_by,
-        installation_id=row.installation_id,
-        account_id=row.account_id,
-        connected=row.connected,
-        github_user_id=row.github_user_id,
-        github_user_login=row.github_user_login,
-    )
-
-
-def _creation(row: PrivateRepositoryCreationRow) -> PrivateRepositoryCreation:
-    return PrivateRepositoryCreation(
-        id=row.id,
-        project_id=row.project_id,
-        connector_id=row.connector_id,
-        requested_by=row.requested_by,
-        installation_id=row.installation_id,
-        account_login=row.account_login,
-        github_user_id=row.github_user_id,
-        github_user_login=row.github_user_login,
-        name=row.name,
-        description=row.description,
-        status=RepositoryCreationStatus(row.status),
-        provider_repository_id=row.provider_repository_id,
-        slug=row.slug,
-        web_url=row.web_url,
-        default_branch=row.default_branch,
-        error_code=row.error_code,
-    )
-
-
-def _source_import(row: SourceImportRow) -> SourceImport:
-    return SourceImport(
-        id=row.id,
-        project_id=row.project_id,
-        connector_id=row.connector_id,
-        requested_by=row.requested_by,
-        installation_id=row.installation_id,
-        account_login=row.account_login,
-        github_user_id=row.github_user_id,
-        github_user_login=row.github_user_login,
-        archive_sha256=row.archive_sha256,
-        repository_name=row.repository_name,
-        description=row.description,
-        exclude_paths=tuple(row.exclude_paths),
-        approved_warning_paths=tuple(row.approved_warning_paths),
-        status=SourceImportStatus(row.status),
-        repository_id=row.repository_id,
-        provider_repository_id=row.provider_repository_id,
-        slug=row.slug,
-        web_url=row.web_url,
-        default_branch=row.default_branch,
-        error_code=row.error_code,
-    )
-
-
-def _repository(row: RepositoryRow) -> ConnectedRepository:
-    return ConnectedRepository(
-        id=row.id,
-        project_id=row.project_id,
-        connection_id=row.connector_id,
-        provider=SourceControlProvider(row.provider),
-        provider_repository_id=row.provider_repository_id,
-        slug=RepositorySlug(row.slug),
-        web_url=row.web_url,
-        default_branch=row.default_branch,
-        connected=row.connected,
-    )
 
 
 def _same_connection(

@@ -1,8 +1,17 @@
-"""Durable resource execution and infrastructure provider contracts."""
+"""Hub resource credential and infrastructure provider contracts."""
 
-from shared.contracts.credentials import DatabaseCredentials, ResourceCredentialCipher
+from typing import Protocol
+from uuid import UUID
+
+from shared.contracts.credentials import DatabaseCredentials
 
 __all__ = ["DatabaseCredentials", "ResourceCredentialCipher", "ProviderFailure"]
+
+
+class ResourceCredentialCipher(Protocol):
+    def encrypt(self, resource_id: UUID, credentials: DatabaseCredentials) -> bytes: ...
+
+    def decrypt(self, resource_id: UUID, ciphertext: bytes, key_id: str) -> DatabaseCredentials: ...
 
 
 class ProviderFailure(Exception):

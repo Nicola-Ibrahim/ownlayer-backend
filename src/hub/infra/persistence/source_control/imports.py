@@ -15,7 +15,11 @@ from hub.domain.source_control.repository_creation import (
     RepositoryCreationStatus,
 )
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
-from shared.infra.persistence.hub.source_control.operation_models import (
+from hub.infra.persistence.source_control.mapping import (
+    private_repository_creation_from_row,
+    source_import_from_row,
+)
+from hub.infra.persistence.source_control.operation_models import (
     PrivateRepositoryCreationRow,
     SourceImportArchiveRow,
     SourceImportRow,
@@ -32,7 +36,7 @@ class SQLAlchemyPrivateRepositoryCreationRepository(PrivateRepositoryCreationRep
                 PrivateRepositoryCreationRow.id == creation_id
             )
         )
-        return None if row is None else _creation(row)
+        return None if row is None else private_repository_creation_from_row(row)
 
     async def get_active(
         self, *, project_id: UUID, connector_id: UUID, name: str
@@ -47,7 +51,7 @@ class SQLAlchemyPrivateRepositoryCreationRepository(PrivateRepositoryCreationRep
             )
             .with_for_update()
         )
-        return None if row is None else _creation(row)
+        return None if row is None else private_repository_creation_from_row(row)
 
     async def get_latest(
         self, *, project_id: UUID, connector_id: UUID, name: str
@@ -63,7 +67,7 @@ class SQLAlchemyPrivateRepositoryCreationRepository(PrivateRepositoryCreationRep
             .limit(1)
             .with_for_update()
         )
-        return None if row is None else _creation(row)
+        return None if row is None else private_repository_creation_from_row(row)
 
     async def add(self, creation: PrivateRepositoryCreation) -> bool:
         result = await self._session.execute(
@@ -97,7 +101,7 @@ class SQLAlchemySourceImportRepository(SourceImportRepository):
         row = await self._session.scalar(
             select(SourceImportRow).where(SourceImportRow.id == import_id)
         )
-        return None if row is None else _source_import(row)
+        return None if row is None else source_import_from_row(row)
 
     async def get_with_archive(self, import_id: UUID) -> tuple[SourceImport, bytes] | None:
         row = await self._session.scalar(
@@ -110,7 +114,7 @@ class SQLAlchemySourceImportRepository(SourceImportRepository):
                 SourceImportArchiveRow.import_id == import_id
             )
         )
-        return None if archive is None else (_source_import(row), archive)
+        return None if archive is None else (source_import_from_row(row), archive)
 
     async def add(self, source_import: SourceImport, *, archive: bytes) -> bool:
         result = await self._session.execute(
@@ -170,27 +174,6 @@ def _creation_values(creation: PrivateRepositoryCreation) -> dict[str, object]:
     }
 
 
-def _creation(row: PrivateRepositoryCreationRow) -> PrivateRepositoryCreation:
-    return PrivateRepositoryCreation(
-        id=row.id,
-        project_id=row.project_id,
-        connector_id=row.connector_id,
-        requested_by=row.requested_by,
-        installation_id=row.installation_id,
-        account_login=row.account_login,
-        github_user_id=row.github_user_id,
-        github_user_login=row.github_user_login,
-        name=row.name,
-        description=row.description,
-        status=RepositoryCreationStatus(row.status),
-        provider_repository_id=row.provider_repository_id,
-        slug=row.slug,
-        web_url=row.web_url,
-        default_branch=row.default_branch,
-        error_code=row.error_code,
-    )
-
-
 def _source_import_values(source_import: SourceImport) -> dict[str, object]:
     return {
         "id": source_import.id,
@@ -214,28 +197,3 @@ def _source_import_values(source_import: SourceImport) -> dict[str, object]:
         "default_branch": source_import.default_branch,
         "error_code": source_import.error_code,
     }
-
-
-def _source_import(row: SourceImportRow) -> SourceImport:
-    return SourceImport(
-        id=row.id,
-        project_id=row.project_id,
-        connector_id=row.connector_id,
-        requested_by=row.requested_by,
-        installation_id=row.installation_id,
-        account_login=row.account_login,
-        github_user_id=row.github_user_id,
-        github_user_login=row.github_user_login,
-        archive_sha256=row.archive_sha256,
-        repository_name=row.repository_name,
-        description=row.description,
-        exclude_paths=tuple(row.exclude_paths),
-        approved_warning_paths=tuple(row.approved_warning_paths),
-        status=SourceImportStatus(row.status),
-        repository_id=row.repository_id,
-        provider_repository_id=row.provider_repository_id,
-        slug=row.slug,
-        web_url=row.web_url,
-        default_branch=row.default_branch,
-        error_code=row.error_code,
-    )

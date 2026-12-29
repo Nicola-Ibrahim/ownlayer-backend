@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.infra.persistence.hub.resources.models import (
+from hub.infra.persistence.resources.models import (
     ProviderOrphanRow,
     ReservationRow,
     ResourceOperationRow,

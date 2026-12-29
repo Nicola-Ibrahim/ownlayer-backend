@@ -9,18 +9,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hub.application.environments.queries import EnvironmentInstanceResult
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
-from shared.db.database_time import database_now
-from shared.infra.persistence.hub.environments.mapping import (
+from hub.infra.persistence.environments.mapping import (
     environment_instance_associations,
     environment_instance_row_from_state,
     reconstruct_environment_instance,
     reconstruct_environment_instances,
 )
-from shared.infra.persistence.hub.environments.models import (
+from hub.infra.persistence.environments.models import (
     EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
+from shared.db.database_time import database_now
 
 
 class SQLAlchemyEnvironmentInstanceRepository(EnvironmentInstanceRepository):

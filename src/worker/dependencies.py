@@ -15,7 +15,6 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from shared.contracts.source_archive import SourceArchiveInspector
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
     BuildExecutionQueue,
@@ -82,6 +81,7 @@ from worker.jobs.servers.verify import (
 from worker.jobs.source_control.contracts import (
     ExternalSourceOperationExecution,
     GitHubExecutionContextReader,
+    SourceArchiveInspector,
     SourcePreparationExecutionQueue,
 )
 from worker.jobs.source_control.prepare_source import PrepareSourceJob
@@ -802,6 +802,21 @@ class WorkerExecutionProvider(Provider):
 class InfrastructureWorkerProvider(Provider):
     """Infrastructure-provider adapters and durable execution handlers."""
 
+    @provide(scope=Scope.APP, provides=ServerCredentialCipher | None)
+    def server_credential_cipher(
+        self, settings: InfrastructureWorkerSettings
+    ) -> ServerCredentialCipher | None:
+        if (
+            not settings.customer_server_execution_enabled
+            or settings.customer_server_credential_key is None
+            or settings.customer_server_credential_key_id is None
+        ):
+            return None
+        return FernetServerCredentialCipher(
+            settings.customer_server_credential_key.get_secret_value(),
+            settings.customer_server_credential_key_id,
+        )
+
     @provide(scope=Scope.APP, provides=VpsVerificationProvider)
     def vps_verifier(self) -> VpsVerificationProvider:
         return OpenSshVpsVerifier()
@@ -812,18 +827,12 @@ class InfrastructureWorkerProvider(Provider):
         sessions: async_sessionmaker[AsyncSession],
         settings: InfrastructureWorkerSettings,
         verifier: VpsVerificationProvider,
+        cipher: ServerCredentialCipher | None,
     ) -> VerifyServerJob | None:
         if not settings.customer_server_execution_enabled:
             return None
-        if (
-            settings.customer_server_credential_key is None
-            or settings.customer_server_credential_key_id is None
-        ):
+        if cipher is None:
             raise RuntimeError("Enabled customer server execution has no credential key")
-        cipher = FernetServerCredentialCipher(
-            settings.customer_server_credential_key.get_secret_value(),
-            settings.customer_server_credential_key_id,
-        )
         return VerifyServerJob(
             SQLAlchemyServerVerificationExecution(sessions),
             cipher,
@@ -840,18 +849,12 @@ class InfrastructureWorkerProvider(Provider):
         sessions: async_sessionmaker[AsyncSession],
         settings: InfrastructureWorkerSettings,
         configurator: ServerConfigurator,
+        cipher: ServerCredentialCipher | None,
     ) -> ConfigureServerJob | None:
         if not settings.customer_server_execution_enabled:
             return None
-        if (
-            settings.customer_server_credential_key is None
-            or settings.customer_server_credential_key_id is None
-        ):
+        if cipher is None:
             raise RuntimeError("Enabled customer server execution has no credential key")
-        cipher = FernetServerCredentialCipher(
-            settings.customer_server_credential_key.get_secret_value(),
-            settings.customer_server_credential_key_id,
-        )
         return ConfigureServerJob(
             SQLAlchemyServerConfigurationExecution(sessions),
             cipher,

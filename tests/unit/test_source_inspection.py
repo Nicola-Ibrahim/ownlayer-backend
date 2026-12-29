@@ -2,9 +2,9 @@ import asyncio
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from hub.application.source_control.source.inspection import inspect_source_archive
 from hub.domain.delivery.source_revision import SourceRevision
-from hub.infra.source_control.archive import ZipSourceArchiveInspector
+from worker.jobs.source_control.inspection import inspect_source_archive
+from worker.providers.github.archive import ZipSourceArchiveInspector
 
 
 def _archive(files: dict[str, bytes]) -> bytes:

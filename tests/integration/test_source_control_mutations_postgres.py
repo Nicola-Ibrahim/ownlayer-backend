@@ -33,6 +33,7 @@ from hub.domain.source_control.repository_creation import RepositoryCreationStat
 from hub.domain.source_control.source_preparation import SourcePreparation
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
+from hub.infra.persistence.projects.models import ProjectRow
 from hub.infra.persistence.source_control.connections import (
     SQLAlchemyGitHubAuthorizationPersistence,
     SQLAlchemySourceControlConnectionRepository,
@@ -41,6 +42,20 @@ from hub.infra.persistence.source_control.imports import (
     SQLAlchemyPrivateRepositoryCreationRepository,
     SQLAlchemySourceImportRepository,
 )
+from hub.infra.persistence.source_control.models import (
+    GitHubConnectionAttemptRow,
+    RepositoryRow,
+    SourceControlConnectionRow,
+)
+from hub.infra.persistence.source_control.operation_models import (
+    PrivateRepositoryCreationRow,
+    SourceImportArchiveRow,
+    SourceImportRow,
+)
+from hub.infra.persistence.source_control.preparation_mapping import (
+    source_preparation_values,
+)
+from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
 from identity.contracts import AuthenticatedPrincipal
 from identity.infra.authority import SQLAlchemyIdentityUserDirectory
 from identity.infra.persistence.models.session import SessionRow
@@ -50,21 +65,6 @@ from shared.contracts.hub.source_control import (
     SOURCE_IMPORT_EXECUTION,
 )
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
-from shared.infra.persistence.hub.projects.models import ProjectRow
-from shared.infra.persistence.hub.source_control.models import (
-    GitHubConnectionAttemptRow,
-    RepositoryRow,
-    SourceControlConnectionRow,
-)
-from shared.infra.persistence.hub.source_control.operation_models import (
-    PrivateRepositoryCreationRow,
-    SourceImportArchiveRow,
-    SourceImportRow,
-)
-from shared.infra.persistence.hub.source_control.preparation_mapping import (
-    source_preparation_values,
-)
-from shared.infra.persistence.hub.source_control.preparation_models import SourcePreparationRow
 from shared.outbox.model import OutboxMessage
 from worker.persistence.source_operations import SQLAlchemyExternalSourceOperationExecution
 from worker.persistence.source_preparation import SQLAlchemySourcePreparationExecutionQueue
@@ -90,6 +90,7 @@ def test_github_authorization_transition_is_single_use_under_concurrency(postgre
                 absolute_expires_at=now + timedelta(hours=2),
             )
         )
+        session.flush()
         session.add(
             GitHubConnectionAttemptRow(
                 state_digest=state_digest,

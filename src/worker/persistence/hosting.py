@@ -1,14 +1,12 @@
 """Short transaction operations for Worker-owned hosting execution."""
 
 from collections.abc import Callable
-from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
-from hub.domain.infrastructure.server import CustomerServerStatus, CustomerVps, VpsInspection
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from hub.domain.projects.environment import (
     Environment,
@@ -18,26 +16,26 @@ from hub.domain.projects.environment import (
 )
 from hub.domain.projects.project import Project, ProjectName
 from hub.domain.services.service import Service
-from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.source_preparation import SourcePreparationStatus
-from shared.infra.persistence.hub.delivery.mapping import specification_from_data
-from shared.infra.persistence.hub.infrastructure.models import (
+from hub.infra.persistence.delivery.mapping import specification_from_data
+from hub.infra.persistence.infrastructure.mapping import server_from_row
+from hub.infra.persistence.infrastructure.models import (
     CustomerVpsRow,
     ServerConfigurationOperationRow,
 )
-from shared.infra.persistence.hub.onboarding.mapping import onboarding_from_row, onboarding_values
-from shared.infra.persistence.hub.onboarding.models import ProjectOnboardingRow
-from shared.infra.persistence.hub.projects.models import ProjectEnvironmentRow, ProjectRow
-from shared.infra.persistence.hub.services.models import ServiceRow
-from shared.infra.persistence.hub.source_control.models import (
+from hub.infra.persistence.onboarding.mapping import onboarding_from_row, onboarding_values
+from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
+from hub.infra.persistence.projects.models import ProjectEnvironmentRow, ProjectRow
+from hub.infra.persistence.services.models import ServiceRow
+from hub.infra.persistence.source_control.mapping import connection_from_row, repository_from_row
+from hub.infra.persistence.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from shared.infra.persistence.hub.source_control.preparation_mapping import (
+from hub.infra.persistence.source_control.preparation_mapping import (
     source_preparation_from_row,
 )
-from shared.infra.persistence.hub.source_control.preparation_models import SourcePreparationRow
+from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
 from worker.jobs.hosting.contracts import (
     HostingConfigurationPublicationContext,
     HostingDeliveryConfigurationContext,
@@ -92,29 +90,8 @@ class SQLAlchemyHostingDeliveryExecution(HostingDeliveryExecution):
             if connection_row is None:
                 return None
             return HostingDeliveryContext(
-                repository=ConnectedRepository(
-                    id=repository_row.id,
-                    project_id=repository_row.project_id,
-                    connection_id=repository_row.connector_id,
-                    provider=SourceControlProvider(repository_row.provider),
-                    provider_repository_id=repository_row.provider_repository_id,
-                    slug=RepositorySlug(repository_row.slug),
-                    web_url=repository_row.web_url,
-                    default_branch=repository_row.default_branch,
-                    connected=repository_row.connected,
-                ),
-                connection=SourceControlConnection(
-                    id=connection_row.id,
-                    project_id=connection_row.project_id,
-                    provider=SourceControlProvider(connection_row.provider),
-                    account_login=connection_row.account_login,
-                    connected_by=connection_row.connected_by,
-                    connected=connection_row.connected,
-                    installation_id=connection_row.installation_id,
-                    account_id=connection_row.account_id,
-                    github_user_id=connection_row.github_user_id,
-                    github_user_login=connection_row.github_user_login,
-                ),
+                repository=repository_from_row(repository_row),
+                connection=connection_from_row(connection_row),
             )
 
     async def load_configuration_publication(
@@ -182,8 +159,8 @@ class SQLAlchemyHostingDeliveryExecution(HostingDeliveryExecution):
                 onboarding=onboarding,
                 project=project,
                 service=service,
-                repository=self._repository(repository_row),
-                connection=self._connection(connection_row),
+                repository=repository_from_row(repository_row),
+                connection=connection_from_row(connection_row),
                 source_inspection=inspection.result,
             )
 
@@ -251,7 +228,7 @@ class SQLAlchemyHostingDeliveryExecution(HostingDeliveryExecution):
                 )
                 resolved.append(
                     HostingServerConfiguration(
-                        server=self._server(server_row),
+                        server=server_from_row(server_row),
                         credential_ciphertext=server_row.credential_ciphertext,
                         credential_key_id=server_row.credential_key_id,
                         status=(
@@ -264,8 +241,8 @@ class SQLAlchemyHostingDeliveryExecution(HostingDeliveryExecution):
             return HostingDeliveryConfigurationContext(
                 onboarding=onboarding,
                 project=project,
-                repository=self._repository(repository_row),
-                connection=self._connection(connection_row),
+                repository=repository_from_row(repository_row),
+                connection=connection_from_row(connection_row),
                 servers=(resolved[0], resolved[1]),
             )
 
@@ -402,55 +379,4 @@ class SQLAlchemyHostingDeliveryExecution(HostingDeliveryExecution):
                 )
                 for item in environments
             ),
-        )
-
-    @staticmethod
-    def _repository(row: RepositoryRow) -> ConnectedRepository:
-        return ConnectedRepository(
-            id=row.id,
-            project_id=row.project_id,
-            connection_id=row.connector_id,
-            provider=SourceControlProvider(row.provider),
-            provider_repository_id=row.provider_repository_id,
-            slug=RepositorySlug(row.slug),
-            web_url=row.web_url,
-            default_branch=row.default_branch,
-            connected=row.connected,
-        )
-
-    @staticmethod
-    def _connection(row: SourceControlConnectionRow) -> SourceControlConnection:
-        return SourceControlConnection(
-            id=row.id,
-            project_id=row.project_id,
-            provider=SourceControlProvider(row.provider),
-            account_login=row.account_login,
-            connected_by=row.connected_by,
-            connected=row.connected,
-            installation_id=row.installation_id,
-            account_id=row.account_id,
-            github_user_id=row.github_user_id,
-            github_user_login=row.github_user_login,
-        )
-
-    @staticmethod
-    def _server(row: CustomerVpsRow) -> CustomerVps:
-        inspection = (
-            None
-            if row.inspection is None
-            else VpsInspection(**cast(dict[str, Any], row.inspection))
-        )
-        return CustomerVps(
-            id=row.id,
-            organization_id=row.organization_id,
-            name=row.name,
-            hostname=row.hostname,
-            port=row.port,
-            username=row.username,
-            host_key_fingerprint=row.host_key_fingerprint,
-            status=CustomerServerStatus(row.status),
-            version=row.version,
-            created_at=row.created_at,
-            verified_at=row.verified_at,
-            inspection=inspection,
         )
