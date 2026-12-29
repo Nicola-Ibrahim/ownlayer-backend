@@ -19,8 +19,8 @@ from hub.domain.resources.target import (
     TargetCapability,
 )
 from worker.jobs.builds.contracts import (
-    BuildCancellation,
-    BuildExecutionCancelled,
+    ImageBuildCancellation,
+    ImageBuildExecutionCancelled,
     ImageBuildFailure,
 )
 from worker.providers.docker.image_builder import (
@@ -269,7 +269,7 @@ def test_build_cancellation_closes_the_active_docker_http_response() -> None:
     response = Response()
     client = DockerApiFake()
     client._post = lambda *_args, **_kwargs: response  # type: ignore[method-assign]
-    cancellation = BuildCancellation()
+    cancellation = ImageBuildCancellation()
     image_builder(client)._buildkit_stream(
         context=b"context",
         dockerfile="Dockerfile",
@@ -304,13 +304,13 @@ def test_task_cancellation_closes_active_build_response_and_drains_builder_threa
             try:
                 release.wait(timeout=3)
                 if cancellation.cancelled:
-                    raise BuildExecutionCancelled
+                    raise ImageBuildExecutionCancelled
                 raise AssertionError("Expected the test cancellation signal")
             finally:
                 finished.set()
 
         builder._build_and_publish = execute  # type: ignore[method-assign]
-        cancellation = BuildCancellation()
+        cancellation = ImageBuildCancellation()
         task = asyncio.create_task(
             builder.build_and_publish(build(), source_archive(), cancellation)
         )

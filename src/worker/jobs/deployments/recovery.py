@@ -3,12 +3,12 @@
 from datetime import timedelta
 
 from hub.messages.delivery import application_deploy, workflow_application_deploy
-from worker.jobs.deployments.contracts import DeploymentExecutionQueue
+from worker.jobs.deployments.contracts import ApplicationDeploymentExecutionQueue
 from worker.jobs.outbox_contracts import OutboxRecovery
 
 
-class RecoverDeploymentExecutionsJob:
-    def __init__(self, queue: DeploymentExecutionQueue, outbox: OutboxRecovery) -> None:
+class RecoverApplicationDeploymentExecutionsJob:
+    def __init__(self, queue: ApplicationDeploymentExecutionQueue, outbox: OutboxRecovery) -> None:
         self._queue = queue
         self._outbox = outbox
 

@@ -21,7 +21,7 @@ from worker.jobs.source_control.contracts import (
     GitHubInstallation,
     GitHubRepositoryExecutionContext,
 )
-from worker.providers.github.actions_build import GitHubActionsBuildProvider
+from worker.providers.github.actions_build import GitHubActionsImageBuildProvider
 
 NOW = datetime(2026, 12, 12, tzinfo=UTC)
 IMAGE_DIGEST = "sha256:" + "a" * 64
@@ -100,7 +100,7 @@ def make_provider(monkeypatch, github: GitHubFake):
             return GitHubRepositoryExecutionContext("example/api", "main", 456)
 
     access = Access()
-    return GitHubActionsBuildProvider(access, github, github), access
+    return GitHubActionsImageBuildProvider(access, github, github), access
 
 
 def test_dispatch_targets_generated_workflow_and_pins_accepted_inputs(monkeypatch):

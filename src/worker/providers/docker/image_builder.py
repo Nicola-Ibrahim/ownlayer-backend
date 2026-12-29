@@ -23,10 +23,10 @@ from docker.tls import TLSConfig  # type: ignore[import-untyped]
 
 from hub.domain.delivery.image_build import ImageBuild
 from worker.jobs.builds.contracts import (
-    BuildCancellation,
-    BuildExecutionCancelled,
-    BuildExecutionOutput,
+    ImageBuildCancellation,
     ImageBuilder,
+    ImageBuildExecutionCancelled,
+    ImageBuildExecutionOutput,
     ImageBuildFailure,
     PublishedImage,
 )
@@ -257,11 +257,11 @@ class DockerImageBuilder(ImageBuilder):
         image_tag: str,
         platform: str,
         labels: dict[str, str],
-        cancellation: BuildCancellation,
+        cancellation: ImageBuildCancellation,
     ) -> Iterator[dict[str, Any]]:
         """Call the Engine build endpoint with version=2 to require BuildKit."""
         if cancellation.cancelled:
-            raise BuildExecutionCancelled
+            raise ImageBuildExecutionCancelled
         params = {
             "t": image_tag,
             "rm": True,
@@ -301,11 +301,11 @@ class DockerImageBuilder(ImageBuilder):
         return stream()
 
     def _push_stream(
-        self, *, repository: str, tag: str, cancellation: BuildCancellation
+        self, *, repository: str, tag: str, cancellation: ImageBuildCancellation
     ) -> Iterator[dict[str, Any]]:
         """Stream the registry push so cancellation can close its active HTTP response."""
         if cancellation.cancelled:
-            raise BuildExecutionCancelled
+            raise ImageBuildExecutionCancelled
         try:
             credentials = self._registry_authenticator.credentials()
         except RegistryAuthenticationError as error:
@@ -336,8 +336,8 @@ class DockerImageBuilder(ImageBuilder):
         return stream()
 
     async def build_and_publish(
-        self, build: ImageBuild, source_archive: bytes, cancellation: BuildCancellation
-    ) -> BuildExecutionOutput:
+        self, build: ImageBuild, source_archive: bytes, cancellation: ImageBuildCancellation
+    ) -> ImageBuildExecutionOutput:
         task = asyncio.create_task(
             asyncio.to_thread(self._build_and_publish, build, source_archive, cancellation)
         )
@@ -362,11 +362,11 @@ class DockerImageBuilder(ImageBuilder):
         self,
         build: ImageBuild,
         source_archive: bytes,
-        cancellation: BuildCancellation | None = None,
-    ) -> BuildExecutionOutput:
-        cancellation = cancellation or BuildCancellation()
+        cancellation: ImageBuildCancellation | None = None,
+    ) -> ImageBuildExecutionOutput:
+        cancellation = cancellation or ImageBuildCancellation()
         if cancellation.cancelled:
-            raise BuildExecutionCancelled
+            raise ImageBuildExecutionCancelled
         if not build.architecture.startswith("linux_"):
             raise ImageBuildFailure("build_architecture_unsupported", retryable=False)
         architecture = build.architecture.removeprefix("linux_")
@@ -395,7 +395,7 @@ class DockerImageBuilder(ImageBuilder):
             )
             for event in output:
                 if cancellation.cancelled:
-                    raise BuildExecutionCancelled
+                    raise ImageBuildExecutionCancelled
                 stream = event.get("stream")
                 if isinstance(stream, str):
                     _append_log(log, stream)
@@ -404,12 +404,12 @@ class DockerImageBuilder(ImageBuilder):
                         "image_build_failed", retryable=False, log_content=_log_content(log)
                     )
             if cancellation.cancelled:
-                raise BuildExecutionCancelled
+                raise ImageBuildExecutionCancelled
             digest: str | None = None
             push_output = self._push_stream(repository=image, tag=tag, cancellation=cancellation)
             for event in push_output:
                 if cancellation.cancelled:
-                    raise BuildExecutionCancelled
+                    raise ImageBuildExecutionCancelled
                 if event.get("error"):
                     raise ImageBuildFailure(
                         "artifact_publish_failed", retryable=True, log_content=_log_content(log)
@@ -421,16 +421,16 @@ class DockerImageBuilder(ImageBuilder):
                 raise ImageBuildFailure(
                     "artifact_digest_missing", retryable=True, log_content=_log_content(log)
                 )
-            return BuildExecutionOutput(
+            return ImageBuildExecutionOutput(
                 PublishedImage(self._registry, repository, digest), _log_content(log)
             )
         except ImageBuildFailure:
             raise
-        except BuildExecutionCancelled:
+        except ImageBuildExecutionCancelled:
             raise
         except Exception as error:
             if cancellation.cancelled:
-                raise BuildExecutionCancelled from error
+                raise ImageBuildExecutionCancelled from error
             # Docker responses may include source text, remote details or secret values.
             raise ImageBuildFailure(
                 "image_build_provider_unavailable",

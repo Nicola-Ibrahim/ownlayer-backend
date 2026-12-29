@@ -6,9 +6,9 @@ from typing import Literal, cast
 from hub.domain.delivery.image_build import ImageBuild, ImageBuildExecutionStrategy
 from worker.errors import WorkerFailure
 from worker.jobs.builds.contracts import (
-    CustomerWorkflowBuildProvider,
-    ExternalBuildObservation,
-    ExternalBuildProviderFailure,
+    CustomerWorkflowImageBuildProvider,
+    ExternalImageBuildObservation,
+    ExternalImageBuildProviderFailure,
 )
 from worker.jobs.source_control.contracts import GitHubExecutionContextReader, GitHubInstallation
 from worker.providers.github.contracts import (
@@ -28,7 +28,7 @@ _NON_RETRYABLE_ACCESS_ERRORS = {
 }
 
 
-class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
+class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
     def __init__(
         self,
         access: GitHubExecutionContextReader,
@@ -58,13 +58,13 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                 },
             )
         except WorkerFailure as error:
-            raise ExternalBuildProviderFailure(
+            raise ExternalImageBuildProviderFailure(
                 "customer_workflow_dispatch_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure"},
                 side_effect_may_have_started=True,
             ) from error
 
-    async def observe(self, build: ImageBuild) -> ExternalBuildObservation:
+    async def observe(self, build: ImageBuild) -> ExternalImageBuildObservation:
         self._require_customer_build(build)
         slug, _, credential = await self._provider_access(build)
         workflow_id = await self._workflow_id(credential, slug)
@@ -83,7 +83,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                 )
             )
             if not matching_runs:
-                return ExternalBuildObservation.from_provider(
+                return ExternalImageBuildObservation.from_provider(
                     run_id=None,
                     status="not_found",
                     image_digest=None,
@@ -95,14 +95,14 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                     Literal["queued", "in_progress", "awaiting_result"],
                     run.status if run.status in {"queued", "in_progress"} else "awaiting_result",
                 )
-                return ExternalBuildObservation.from_provider(
+                return ExternalImageBuildObservation.from_provider(
                     run_id=run.id,
                     status=status,
                     image_digest=None,
                     observed_at=datetime.now(UTC),
                 )
             if run.conclusion != "success":
-                return ExternalBuildObservation.from_provider(
+                return ExternalImageBuildObservation.from_provider(
                     run_id=run.id,
                     status="failed",
                     image_digest=None,
@@ -134,18 +134,18 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
             reference = None if outcome is None else outcome.developers_hub
             image_digest = None if reference is None else reference.image_digest
             if image_digest is None:
-                return ExternalBuildObservation.from_provider(
+                return ExternalImageBuildObservation.from_provider(
                     run_id=run.id,
                     status="awaiting_result",
                     image_digest=None,
                     observed_at=datetime.now(UTC),
                 )
             if build.service_configuration is None:
-                raise ExternalBuildProviderFailure(
+                raise ExternalImageBuildProviderFailure(
                     "build_service_configuration_missing",
                     retryable=False,
                 )
-            return ExternalBuildObservation.from_provider(
+            return ExternalImageBuildObservation.from_provider(
                 run_id=run.id,
                 status="succeeded",
                 image_digest=image_digest,
@@ -156,7 +156,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                 ),
             )
         except WorkerFailure as error:
-            raise ExternalBuildProviderFailure(
+            raise ExternalImageBuildProviderFailure(
                 "customer_workflow_observation_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure"},
             ) from error
@@ -198,7 +198,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
             await self._github.cancel_workflow(credential, slug, run.id)
             return False
         except WorkerFailure as error:
-            raise ExternalBuildProviderFailure(
+            raise ExternalImageBuildProviderFailure(
                 "customer_workflow_cancellation_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure", "not_found"},
             ) from error
@@ -214,7 +214,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                 GitHubInstallation(access.installation_id),
             )
         except WorkerFailure as error:
-            raise ExternalBuildProviderFailure(
+            raise ExternalImageBuildProviderFailure(
                 error.code,
                 retryable=error.code not in _NON_RETRYABLE_ACCESS_ERRORS,
             ) from error
@@ -223,7 +223,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
         try:
             workflows = await self._github.list_workflows(credential, repository_slug)
         except WorkerFailure as error:
-            raise ExternalBuildProviderFailure(
+            raise ExternalImageBuildProviderFailure(
                 "customer_workflow_discovery_failed",
                 retryable=error.kind in {"unavailable", "upstream_failure"},
             ) from error
@@ -236,10 +236,14 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
             None,
         )
         if workflow is None:
-            raise ExternalBuildProviderFailure("customer_workflow_not_configured", retryable=False)
+            raise ExternalImageBuildProviderFailure(
+                "customer_workflow_not_configured", retryable=False
+            )
         return workflow.id
 
     @staticmethod
     def _require_customer_build(build: ImageBuild) -> None:
         if build.execution_strategy is not ImageBuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS:
-            raise ExternalBuildProviderFailure("build_execution_strategy_mismatch", retryable=False)
+            raise ExternalImageBuildProviderFailure(
+                "build_execution_strategy_mismatch", retryable=False
+            )

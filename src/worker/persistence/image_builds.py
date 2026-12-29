@@ -28,14 +28,14 @@ from hub.messages.delivery import image_build, preview_deploy, workflow_image_bu
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.builds.contracts import (
-    BuildClaim,
-    BuildClaimCandidate,
-    BuildExecutionQueue,
-    BuildTransitionCandidate,
+    ImageBuildClaim,
+    ImageBuildClaimCandidate,
+    ImageBuildExecutionQueue,
+    ImageBuildTransitionCandidate,
 )
 
 
-class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
+class SQLAlchemyImageBuildExecutionQueue(ImageBuildExecutionQueue):
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
@@ -44,7 +44,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
 
     async def claim_candidate(
         self, *, build_id: UUID, generation: int
-    ) -> BuildClaimCandidate | None:
+    ) -> ImageBuildClaimCandidate | None:
         async with self._sessions() as session, session.begin():
             now = await database_now(session)
             row = await session.scalar(
@@ -78,15 +78,15 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 if environment_row is None
                 else await reconstruct_environment_instance(session, environment_row)
             )
-            return BuildClaimCandidate(build, now, environment)
+            return ImageBuildClaimCandidate(build, now, environment)
 
     async def persist_claim(
         self,
         *,
-        expected: BuildClaimCandidate,
+        expected: ImageBuildClaimCandidate,
         build: ImageBuild,
         environment: EnvironmentInstance | None = None,
-    ) -> BuildClaim | None:
+    ) -> ImageBuildClaim | None:
         async with self._sessions() as session, session.begin():
             row = await session.scalar(
                 select(ImageBuildRow)
@@ -152,9 +152,11 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
             if environment is not None:
                 assert environment_row is not None
                 apply_environment_instance_state(environment, environment_row)
-            return BuildClaim(build, build.claim_token)
+            return ImageBuildClaim(build, build.claim_token)
 
-    async def transition_candidate(self, claim: BuildClaim) -> BuildTransitionCandidate | None:
+    async def transition_candidate(
+        self, claim: ImageBuildClaim
+    ) -> ImageBuildTransitionCandidate | None:
         async with self._sessions() as session, session.begin():
             row = await self._locked_claim(session, claim)
             if row is None:
@@ -166,13 +168,13 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
                 if environment_row is None
                 else await reconstruct_environment_instance(session, environment_row)
             )
-            return BuildTransitionCandidate(image_build_from_row(row), now, environment)
+            return ImageBuildTransitionCandidate(image_build_from_row(row), now, environment)
 
     async def persist_transition(
         self,
         *,
-        claim: BuildClaim,
-        expected: BuildTransitionCandidate,
+        claim: ImageBuildClaim,
+        expected: ImageBuildTransitionCandidate,
         build: ImageBuild,
         retry_at: datetime | None,
         environment: EnvironmentInstance | None = None,
@@ -280,7 +282,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
 
     async def external_candidate(
         self, *, build_id: UUID, generation: int
-    ) -> BuildTransitionCandidate | None:
+    ) -> ImageBuildTransitionCandidate | None:
         async with self._sessions() as session, session.begin():
             row = await session.scalar(
                 select(ImageBuildRow)
@@ -298,12 +300,12 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
             if row is None:
                 return None
             now = await database_now(session)
-            return BuildTransitionCandidate(image_build_from_row(row), now)
+            return ImageBuildTransitionCandidate(image_build_from_row(row), now)
 
     async def persist_external_transition(
         self,
         *,
-        expected: BuildTransitionCandidate,
+        expected: ImageBuildTransitionCandidate,
         build: ImageBuild,
         next_observation_at: datetime | None,
     ) -> bool:
@@ -368,7 +370,7 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
 
     async def external_cancellation_candidate(
         self, *, build_id: UUID, generation: int
-    ) -> BuildTransitionCandidate | None:
+    ) -> ImageBuildTransitionCandidate | None:
         async with self._sessions() as session, session.begin():
             row = await session.scalar(
                 select(ImageBuildRow)
@@ -385,10 +387,12 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
             )
             if row is None:
                 return None
-            return BuildTransitionCandidate(image_build_from_row(row), await database_now(session))
+            return ImageBuildTransitionCandidate(
+                image_build_from_row(row), await database_now(session)
+            )
 
     async def persist_external_cancellation(
-        self, *, expected: BuildTransitionCandidate, build: ImageBuild
+        self, *, expected: ImageBuildTransitionCandidate, build: ImageBuild
     ) -> bool:
         async with self._sessions() as session, session.begin():
             row = await session.scalar(
@@ -435,7 +439,9 @@ class SQLAlchemyBuildExecutionQueue(BuildExecutionQueue):
             )
             return tuple((build_id, int(generation)) for build_id, generation in rows)
 
-    async def _locked_claim(self, session: AsyncSession, claim: BuildClaim) -> ImageBuildRow | None:
+    async def _locked_claim(
+        self, session: AsyncSession, claim: ImageBuildClaim
+    ) -> ImageBuildRow | None:
         row = await session.scalar(
             select(ImageBuildRow)
             .where(

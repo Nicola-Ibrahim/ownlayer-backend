@@ -47,11 +47,11 @@ from worker.composition import (
 )
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
-    BuildExecutionQueue,
-    BuildSourceProvider,
+    ImageBuildExecutionQueue,
+    ImageBuildSourceProvider,
 )
-from worker.jobs.builds.customer_workflow import CustomerWorkflowBuildJob
-from worker.jobs.deployments.contracts import DeploymentExecutionQueue
+from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
+from worker.jobs.deployments.contracts import ApplicationDeploymentExecutionQueue
 from worker.jobs.deployments.deploy import DeployApplicationJob
 from worker.jobs.deployments.maintenance import (
     CleanupPullRequestPreviewsJob,
@@ -59,7 +59,7 @@ from worker.jobs.deployments.maintenance import (
     PreviewCleanupExecution,
     SweepClosedPullRequestPreviewsJob,
 )
-from worker.jobs.deployments.preview import RecoverPreviewDeploymentsJob
+from worker.jobs.deployments.preview import RecoverPreviewApplicationDeploymentsJob
 from worker.jobs.resources.contracts import ProvisioningQueue
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.provision import ProvisionResourceJob
@@ -292,9 +292,12 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
         )
         await start_worker(container)
         assert isinstance(await container.get(AsyncEngine), AsyncEngine)
-        assert isinstance(await container.get(BuildExecutionQueue), BuildExecutionQueue)
-        assert isinstance(await container.get(DeploymentExecutionQueue), DeploymentExecutionQueue)
-        assert isinstance(await container.get(BuildSourceProvider), BuildSourceProvider)
+        assert isinstance(await container.get(ImageBuildExecutionQueue), ImageBuildExecutionQueue)
+        assert isinstance(
+            await container.get(ApplicationDeploymentExecutionQueue),
+            ApplicationDeploymentExecutionQueue,
+        )
+        assert isinstance(await container.get(ImageBuildSourceProvider), ImageBuildSourceProvider)
         async with container(scope=Scope.REQUEST) as request_container:
             assert isinstance(await request_container.get(TaskiqSettings), TaskiqSettings)
             assert isinstance(
@@ -303,8 +306,8 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
             )
             assert isinstance(await request_container.get(BuildImageJob), BuildImageJob)
             assert isinstance(
-                await request_container.get(CustomerWorkflowBuildJob),
-                CustomerWorkflowBuildJob,
+                await request_container.get(CustomerWorkflowImageBuildJob),
+                CustomerWorkflowImageBuildJob,
             )
             assert isinstance(
                 await request_container.get(DeployApplicationJob), DeployApplicationJob
@@ -325,8 +328,8 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
                 SweepClosedPullRequestPreviewsJob,
             )
             assert isinstance(
-                await request_container.get(RecoverPreviewDeploymentsJob),
-                RecoverPreviewDeploymentsJob,
+                await request_container.get(RecoverPreviewApplicationDeploymentsJob),
+                RecoverPreviewApplicationDeploymentsJob,
             )
             assert await request_container.get(ProvisionResourceJob | None) is None
             assert await request_container.get(ReconcileResourceProvidersJob | None) is None

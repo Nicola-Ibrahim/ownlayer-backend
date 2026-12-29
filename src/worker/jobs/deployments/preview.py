@@ -5,20 +5,22 @@ from uuid import UUID
 
 from hub.domain.resources.target import InfrastructureTarget, TargetCapability
 from worker.jobs.deployments.contracts import (
-    PreviewDeploymentExecution,
-    PreviewDeploymentScheduled,
+    PreviewApplicationDeploymentExecution,
+    PreviewApplicationDeploymentScheduled,
 )
 from worker.jobs.outbox_contracts import OutboxRecovery
 
 
 class DeployPreviewJob:
-    def __init__(self, execution: PreviewDeploymentExecution, target: InfrastructureTarget) -> None:
+    def __init__(
+        self, execution: PreviewApplicationDeploymentExecution, target: InfrastructureTarget
+    ) -> None:
         self._execution = execution
         self._target = target
 
     async def execute(
         self, *, project_id: UUID, environment_id: UUID, build_id: UUID
-    ) -> PreviewDeploymentScheduled | None:
+    ) -> PreviewApplicationDeploymentScheduled | None:
         self._target.require(TargetCapability.CONTAINER_DEPLOYMENT)
         return await self._execution.schedule(
             project_id=project_id,
@@ -28,8 +30,10 @@ class DeployPreviewJob:
         )
 
 
-class RecoverPreviewDeploymentsJob:
-    def __init__(self, execution: PreviewDeploymentExecution, recovery: OutboxRecovery) -> None:
+class RecoverPreviewApplicationDeploymentsJob:
+    def __init__(
+        self, execution: PreviewApplicationDeploymentExecution, recovery: OutboxRecovery
+    ) -> None:
         self._execution = execution
         self._recovery = recovery
 

@@ -3,8 +3,8 @@
 from hub.domain.delivery.image_build import ImageBuild
 from worker.errors import WorkerFailure
 from worker.jobs.builds.contracts import (
-    BuildSourceFailure,
-    BuildSourceProvider,
+    ImageBuildSourceFailure,
+    ImageBuildSourceProvider,
 )
 from worker.jobs.source_control.contracts import GitHubExecutionContextReader, GitHubInstallation
 from worker.providers.github.contracts import GitHubSourceArchive, GitHubSourceProvider
@@ -18,7 +18,7 @@ _NON_RETRYABLE_SOURCE_ERRORS = {
 }
 
 
-class GitHubBuildSourceProvider(BuildSourceProvider):
+class GitHubImageBuildSourceProvider(ImageBuildSourceProvider):
     def __init__(
         self,
         access: GitHubExecutionContextReader,
@@ -34,7 +34,7 @@ class GitHubBuildSourceProvider(BuildSourceProvider):
                 repository_id=build.repository_id,
             )
         except WorkerFailure as error:
-            raise BuildSourceFailure(
+            raise ImageBuildSourceFailure(
                 "source_access_unavailable",
                 retryable=error.code not in _NON_RETRYABLE_SOURCE_ERRORS,
             ) from error
@@ -46,10 +46,10 @@ class GitHubBuildSourceProvider(BuildSourceProvider):
                 build.source_revision,
             )
         except WorkerFailure as error:
-            raise BuildSourceFailure(
+            raise ImageBuildSourceFailure(
                 "source_provider_unavailable",
                 retryable=error.kind in {"unavailable", "upstream_failure"},
             ) from error
         if archive.source_revision != build.source_revision:
-            raise BuildSourceFailure("source_revision_mismatch", retryable=False)
+            raise ImageBuildSourceFailure("source_revision_mismatch", retryable=False)
         return archive

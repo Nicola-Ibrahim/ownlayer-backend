@@ -80,7 +80,7 @@ class CustomerWorkflowDeploymentProvider(ABC):
 
 
 @dataclass(frozen=True, slots=True)
-class DeploymentClaim:
+class ApplicationDeploymentClaim:
     deployment: ApplicationDeployment
     claim_token: UUID
 
@@ -93,13 +93,13 @@ class DeploymentClaim:
 
 
 @dataclass(frozen=True, slots=True)
-class DeploymentClaimCandidate:
+class ApplicationDeploymentClaimCandidate:
     deployment: ApplicationDeployment
     observed_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
-class DeploymentTransitionCandidate:
+class ApplicationDeploymentTransitionCandidate:
     deployment: ApplicationDeployment
     observed_at: datetime
     environment: EnvironmentInstance | None = None
@@ -108,30 +108,30 @@ class DeploymentTransitionCandidate:
     active_release: ActiveServiceRelease | None = None
 
 
-class DeploymentExecutionQueue(ABC):
+class ApplicationDeploymentExecutionQueue(ABC):
     """Durable worker claims with database fencing and short transactions."""
 
     @abstractmethod
     async def claim_candidate(
         self, *, deployment_id: UUID, generation: int
-    ) -> DeploymentClaimCandidate | None: ...
+    ) -> ApplicationDeploymentClaimCandidate | None: ...
 
     @abstractmethod
     async def persist_claim(
-        self, *, expected: DeploymentClaimCandidate, deployment: ApplicationDeployment
-    ) -> DeploymentClaim | None: ...
+        self, *, expected: ApplicationDeploymentClaimCandidate, deployment: ApplicationDeployment
+    ) -> ApplicationDeploymentClaim | None: ...
 
     @abstractmethod
     async def transition_candidate(
-        self, claim: DeploymentClaim
-    ) -> DeploymentTransitionCandidate | None: ...
+        self, claim: ApplicationDeploymentClaim
+    ) -> ApplicationDeploymentTransitionCandidate | None: ...
 
     @abstractmethod
     async def persist_transition(
         self,
         *,
-        claim: DeploymentClaim,
-        expected: DeploymentTransitionCandidate,
+        claim: ApplicationDeploymentClaim,
+        expected: ApplicationDeploymentTransitionCandidate,
         deployment: ApplicationDeployment,
         available_at: datetime | None,
         environment: EnvironmentInstance | None = None,
@@ -144,13 +144,13 @@ class DeploymentExecutionQueue(ABC):
     @abstractmethod
     async def external_candidate(
         self, *, deployment_id: UUID, generation: int
-    ) -> DeploymentTransitionCandidate | None: ...
+    ) -> ApplicationDeploymentTransitionCandidate | None: ...
 
     @abstractmethod
     async def persist_external_transition(
         self,
         *,
-        expected: DeploymentTransitionCandidate,
+        expected: ApplicationDeploymentTransitionCandidate,
         deployment: ApplicationDeployment,
         next_observation_at: datetime | None,
         active_release: ActiveServiceRelease | None = None,
@@ -163,7 +163,7 @@ class DeploymentExecutionQueue(ABC):
     ) -> tuple[tuple[UUID, int], ...]: ...
 
 
-class PreviewDeploymentScheduled(BaseModel):
+class PreviewApplicationDeploymentScheduled(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     deployment_id: UUID
@@ -172,7 +172,7 @@ class PreviewDeploymentScheduled(BaseModel):
     generation: int
 
 
-class PreviewDeploymentExecution(ABC):
+class PreviewApplicationDeploymentExecution(ABC):
     @abstractmethod
     async def schedule(
         self,
@@ -181,7 +181,7 @@ class PreviewDeploymentExecution(ABC):
         environment_id: UUID,
         build_id: UUID,
         target: InfrastructureTarget,
-    ) -> PreviewDeploymentScheduled | None: ...
+    ) -> PreviewApplicationDeploymentScheduled | None: ...
 
     @abstractmethod
     async def recoverable(self, *, now: datetime, limit: int) -> tuple[ExecutionMessage, ...]: ...

@@ -12,8 +12,8 @@ from hub.messages.delivery import (
 )
 from worker.brokers import application_broker as broker
 from worker.jobs.builds.build_image import BuildImageJob
-from worker.jobs.builds.customer_workflow import CustomerWorkflowBuildJob
-from worker.jobs.builds.recovery import RecoverBuildExecutionsJob
+from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
+from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
 from worker.settings import TaskiqSettings
 
 BUILD_RECOVERY_TASK = "image.build.recover.v1"
@@ -30,7 +30,7 @@ async def process_build(build_id: UUID, generation: int, worker: FromDishka[Buil
 async def process_customer_build(
     build_id: UUID,
     generation: int,
-    worker: FromDishka[CustomerWorkflowBuildJob],
+    worker: FromDishka[CustomerWorkflowImageBuildJob],
     version: int | None = None,
 ) -> None:
     await worker.execute(build_id=build_id, generation=generation, version=version)
@@ -39,7 +39,7 @@ async def process_customer_build(
 @broker.task(task_name=IMAGE_BUILD_CANCEL_TOPIC, retry_on_error=True, max_retries=5, delay=5)
 @inject(patch_module=True)
 async def cancel_customer_build(
-    build_id: UUID, generation: int, worker: FromDishka[CustomerWorkflowBuildJob]
+    build_id: UUID, generation: int, worker: FromDishka[CustomerWorkflowImageBuildJob]
 ) -> None:
     await worker.cancel(build_id=build_id, generation=generation)
 
@@ -53,7 +53,7 @@ async def cancel_customer_build(
 )
 @inject(patch_module=True)
 async def recover_builds(
-    handler: FromDishka[RecoverBuildExecutionsJob],
+    handler: FromDishka[RecoverImageBuildExecutionsJob],
     settings: FromDishka[TaskiqSettings],
 ) -> int:
     return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))

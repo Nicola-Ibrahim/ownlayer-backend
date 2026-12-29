@@ -12,14 +12,14 @@ from hub.messages.delivery import (
 )
 from worker.brokers import application_broker as broker
 from worker.jobs.deployments.customer_workflow import (
-    CustomerWorkflowDeploymentJob,
+    CustomerWorkflowApplicationDeploymentJob,
 )
 from worker.jobs.deployments.deploy import DeployApplicationJob
 from worker.jobs.deployments.preview import (
     DeployPreviewJob,
-    RecoverPreviewDeploymentsJob,
+    RecoverPreviewApplicationDeploymentsJob,
 )
-from worker.jobs.deployments.recovery import RecoverDeploymentExecutionsJob
+from worker.jobs.deployments.recovery import RecoverApplicationDeploymentExecutionsJob
 from worker.settings import TaskiqSettings
 
 DEPLOYMENT_RECOVERY_TASK = "application.deploy.recover.v1"
@@ -46,7 +46,7 @@ async def process_deployment(
 async def process_customer_deployment(
     deployment_id: UUID,
     generation: int,
-    worker: FromDishka[CustomerWorkflowDeploymentJob],
+    worker: FromDishka[CustomerWorkflowApplicationDeploymentJob],
     version: int | None = None,
 ) -> None:
     await worker.execute(deployment_id=deployment_id, generation=generation, version=version)
@@ -61,7 +61,7 @@ async def process_customer_deployment(
 )
 @inject(patch_module=True)
 async def recover_deployments(
-    handler: FromDishka[RecoverDeploymentExecutionsJob],
+    handler: FromDishka[RecoverApplicationDeploymentExecutionsJob],
     settings: FromDishka[TaskiqSettings],
 ) -> int:
     return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))
@@ -91,7 +91,7 @@ async def deploy_preview(
 )
 @inject(patch_module=True)
 async def recover_preview_deployments(
-    handler: FromDishka[RecoverPreviewDeploymentsJob],
+    handler: FromDishka[RecoverPreviewApplicationDeploymentsJob],
     settings: FromDishka[TaskiqSettings],
 ) -> int:
     return await handler.execute(

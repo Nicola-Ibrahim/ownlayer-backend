@@ -17,23 +17,23 @@ from hub.domain.resources.target import (
 )
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
-    BuildExecutionQueue,
-    BuildSourceProvider,
-    CustomerWorkflowBuildProvider,
+    CustomerWorkflowImageBuildProvider,
     ImageBuilder,
+    ImageBuildExecutionQueue,
+    ImageBuildSourceProvider,
 )
-from worker.jobs.builds.customer_workflow import CustomerWorkflowBuildJob
-from worker.jobs.builds.recovery import RecoverBuildExecutionsJob
+from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
+from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
 from worker.jobs.deployments.contracts import (
+    ApplicationDeploymentExecutionQueue,
     ContainerDeploymentProvider,
     CustomerWorkflowDeploymentProvider,
     DeploymentEffectGuard,
-    DeploymentExecutionQueue,
     DeploymentRuntimeEnvironmentReader,
-    PreviewDeploymentExecution,
+    PreviewApplicationDeploymentExecution,
 )
 from worker.jobs.deployments.customer_workflow import (
-    CustomerWorkflowDeploymentJob,
+    CustomerWorkflowApplicationDeploymentJob,
 )
 from worker.jobs.deployments.deploy import DeployApplicationJob
 from worker.jobs.deployments.maintenance import (
@@ -44,9 +44,9 @@ from worker.jobs.deployments.maintenance import (
 )
 from worker.jobs.deployments.preview import (
     DeployPreviewJob,
-    RecoverPreviewDeploymentsJob,
+    RecoverPreviewApplicationDeploymentsJob,
 )
-from worker.jobs.deployments.recovery import RecoverDeploymentExecutionsJob
+from worker.jobs.deployments.recovery import RecoverApplicationDeploymentExecutionsJob
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
 from worker.jobs.hosting.contracts import HostingConfigurationRenderer, HostingDeliveryExecution
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
@@ -93,7 +93,7 @@ from worker.jobs.source_control.recover_preparations import RecoverSourcePrepara
 from worker.jobs.terraform.contracts import TerraformExecutor
 from worker.jobs.terraform.execute import ExecuteTerraformJob
 from worker.persistence.application_deployments import (
-    SQLAlchemyDeploymentExecutionQueue,
+    SQLAlchemyApplicationDeploymentExecutionQueue,
 )
 from worker.persistence.effect_guards import (
     PostgresDeploymentEffectGuard,
@@ -102,7 +102,7 @@ from worker.persistence.effect_guards import (
 from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
 from worker.persistence.github_access import SQLAlchemyGitHubExecutionReader
 from worker.persistence.hosting import SQLAlchemyHostingDeliveryExecution
-from worker.persistence.image_builds import SQLAlchemyBuildExecutionQueue
+from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionQueue
 from worker.persistence.infrastructure import (
     SQLAlchemyServerConfigurationExecution,
     SQLAlchemyServerVerificationExecution,
@@ -133,10 +133,10 @@ from worker.providers.docker.registry_auth import (
     StaticRegistryAuthenticator,
     aws_ecr_registry_identity,
 )
-from worker.providers.github.actions_build import GitHubActionsBuildProvider
+from worker.providers.github.actions_build import GitHubActionsImageBuildProvider
 from worker.providers.github.actions_deployment import GitHubActionsDeploymentProvider
 from worker.providers.github.archive import ZipSourceArchiveInspector
-from worker.providers.github.build_source import GitHubBuildSourceProvider
+from worker.providers.github.build_source import GitHubImageBuildSourceProvider
 from worker.providers.github.builds import GitHubBuilds
 from worker.providers.github.client import GitHubClient
 from worker.providers.github.configuration import GitHubConfiguration
@@ -187,8 +187,10 @@ class ApplicationWorkerProvider(Provider):
     )
 
     recover_resource_operations = provide(RecoverResourceOperationsJob, scope=Scope.REQUEST)
-    recover_build_executions = provide(RecoverBuildExecutionsJob, scope=Scope.REQUEST)
-    recover_deployment_executions = provide(RecoverDeploymentExecutionsJob, scope=Scope.REQUEST)
+    recover_build_executions = provide(RecoverImageBuildExecutionsJob, scope=Scope.REQUEST)
+    recover_deployment_executions = provide(
+        RecoverApplicationDeploymentExecutionsJob, scope=Scope.REQUEST
+    )
     recover_source_preparations = provide(RecoverSourcePreparationsJob, scope=Scope.REQUEST)
 
     @provide(scope=Scope.APP)
@@ -269,19 +271,19 @@ class ApplicationWorkerProvider(Provider):
         return ApplicationDeploymentRetryPolicy()
 
     build_execution_queue = provide(
-        SQLAlchemyBuildExecutionQueue,
-        provides=BuildExecutionQueue,
+        SQLAlchemyImageBuildExecutionQueue,
+        provides=ImageBuildExecutionQueue,
         scope=Scope.APP,
     )
 
     deployment_execution_queue = provide(
-        SQLAlchemyDeploymentExecutionQueue,
-        provides=DeploymentExecutionQueue,
+        SQLAlchemyApplicationDeploymentExecutionQueue,
+        provides=ApplicationDeploymentExecutionQueue,
         scope=Scope.APP,
     )
     preview_deployment_execution = alias(
-        DeploymentExecutionQueue,
-        provides=PreviewDeploymentExecution,
+        ApplicationDeploymentExecutionQueue,
+        provides=PreviewApplicationDeploymentExecution,
     )
 
     source_preparation_execution_queue = provide(
@@ -413,11 +415,11 @@ class ApplicationWorkerProvider(Provider):
     )
 
     build_source_provider = provide(
-        GitHubBuildSourceProvider, provides=BuildSourceProvider, scope=Scope.APP
+        GitHubImageBuildSourceProvider, provides=ImageBuildSourceProvider, scope=Scope.APP
     )
     customer_workflow_build_provider = provide(
-        GitHubActionsBuildProvider,
-        provides=CustomerWorkflowBuildProvider,
+        GitHubActionsImageBuildProvider,
+        provides=CustomerWorkflowImageBuildProvider,
         scope=Scope.APP,
     )
     customer_workflow_deployment_provider = provide(
@@ -429,8 +431,8 @@ class ApplicationWorkerProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def build_worker_handler(
         self,
-        queue: BuildExecutionQueue,
-        source: BuildSourceProvider,
+        queue: ImageBuildExecutionQueue,
+        source: ImageBuildSourceProvider,
         builder: ImageBuilder | None,
         retry_policy: ImageBuildRetryPolicy,
         settings: BackendSettings,
@@ -443,12 +445,12 @@ class ApplicationWorkerProvider(Provider):
             execution_timeout_seconds=settings.build_execution_timeout_seconds,
         )
 
-    customer_workflow_build_worker = provide(CustomerWorkflowBuildJob, scope=Scope.REQUEST)
+    customer_workflow_build_worker = provide(CustomerWorkflowImageBuildJob, scope=Scope.REQUEST)
 
     @provide(scope=Scope.REQUEST)
     def deployment_worker_handler(
         self,
-        queue: DeploymentExecutionQueue,
+        queue: ApplicationDeploymentExecutionQueue,
         provider: ContainerDeploymentProvider | None,
         effect_guard: DeploymentEffectGuard,
         retry_policy: ApplicationDeploymentRetryPolicy,
@@ -459,7 +461,7 @@ class ApplicationWorkerProvider(Provider):
         )
 
     customer_workflow_deployment_worker = provide(
-        CustomerWorkflowDeploymentJob, scope=Scope.REQUEST
+        CustomerWorkflowApplicationDeploymentJob, scope=Scope.REQUEST
     )
 
     source_preparation_worker = provide(PrepareSourceJob, scope=Scope.REQUEST)
@@ -785,7 +787,7 @@ class WorkerExecutionProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def preview_deployment_handler(
         self,
-        execution: PreviewDeploymentExecution,
+        execution: PreviewApplicationDeploymentExecution,
         target: InfrastructureTarget,
     ) -> DeployPreviewJob:
         return DeployPreviewJob(execution=execution, target=target)
@@ -793,10 +795,10 @@ class WorkerExecutionProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def recover_preview_deployments_handler(
         self,
-        execution: PreviewDeploymentExecution,
+        execution: PreviewApplicationDeploymentExecution,
         recovery: OutboxRecovery,
-    ) -> RecoverPreviewDeploymentsJob:
-        return RecoverPreviewDeploymentsJob(execution, recovery)
+    ) -> RecoverPreviewApplicationDeploymentsJob:
+        return RecoverPreviewApplicationDeploymentsJob(execution, recovery)
 
 
 class InfrastructureWorkerProvider(Provider):

@@ -3,12 +3,12 @@
 from datetime import timedelta
 
 from hub.messages.delivery import cancel_workflow_image_build, image_build, workflow_image_build
-from worker.jobs.builds.contracts import BuildExecutionQueue
+from worker.jobs.builds.contracts import ImageBuildExecutionQueue
 from worker.jobs.outbox_contracts import OutboxRecovery
 
 
-class RecoverBuildExecutionsJob:
-    def __init__(self, queue: BuildExecutionQueue, outbox: OutboxRecovery) -> None:
+class RecoverImageBuildExecutionsJob:
+    def __init__(self, queue: ImageBuildExecutionQueue, outbox: OutboxRecovery) -> None:
         self._queue = queue
         self._outbox = outbox
 

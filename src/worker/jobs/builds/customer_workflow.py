@@ -7,21 +7,21 @@ from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.image_build import ImageBuild, ImageBuildStatus
 from hub.domain.errors import TransitionViolation
 from worker.jobs.builds.contracts import (
-    BuildExecutionQueue,
-    BuildTransitionCandidate,
-    CustomerWorkflowBuildProvider,
-    ExternalBuildProviderFailure,
+    CustomerWorkflowImageBuildProvider,
+    ExternalImageBuildProviderFailure,
+    ImageBuildExecutionQueue,
+    ImageBuildTransitionCandidate,
 )
 
 _POLL_INTERVAL = timedelta(seconds=15)
 _RUN_VISIBILITY_TIMEOUT = timedelta(minutes=10)
 
 
-class CustomerWorkflowBuildJob:
+class CustomerWorkflowImageBuildJob:
     def __init__(
         self,
-        queue: BuildExecutionQueue,
-        provider: CustomerWorkflowBuildProvider,
+        queue: ImageBuildExecutionQueue,
+        provider: CustomerWorkflowImageBuildProvider,
     ) -> None:
         self._queue = queue
         self._provider = provider
@@ -57,14 +57,14 @@ class CustomerWorkflowBuildJob:
                         generation=generation,
                         run_id=run_id,
                     )
-            except ExternalBuildProviderFailure as error:
+            except ExternalImageBuildProviderFailure as error:
                 if not error.side_effect_may_have_started:
                     await self._fail_unobserved(started, error.code)
             return True
 
         try:
             observation = await self._provider.observe(build)
-        except ExternalBuildProviderFailure as error:
+        except ExternalImageBuildProviderFailure as error:
             if not error.retryable:
                 failed = (
                     build.fail_external(
@@ -191,7 +191,7 @@ class CustomerWorkflowBuildJob:
         self,
         build: ImageBuild,
         failure_code: str,
-        candidate: BuildTransitionCandidate | None = None,
+        candidate: ImageBuildTransitionCandidate | None = None,
     ) -> None:
         if candidate is None:
             candidate = await self._queue.external_candidate(

@@ -45,16 +45,18 @@ from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.errors import WorkerFailure
 from worker.jobs.deployments.contracts import (
-    DeploymentClaim,
-    DeploymentClaimCandidate,
-    DeploymentExecutionQueue,
-    DeploymentTransitionCandidate,
-    PreviewDeploymentExecution,
-    PreviewDeploymentScheduled,
+    ApplicationDeploymentClaim,
+    ApplicationDeploymentClaimCandidate,
+    ApplicationDeploymentExecutionQueue,
+    ApplicationDeploymentTransitionCandidate,
+    PreviewApplicationDeploymentExecution,
+    PreviewApplicationDeploymentScheduled,
 )
 
 
-class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploymentExecution):
+class SQLAlchemyApplicationDeploymentExecutionQueue(
+    ApplicationDeploymentExecutionQueue, PreviewApplicationDeploymentExecution
+):
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
 
@@ -65,7 +67,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
         environment_id: UUID,
         build_id: UUID,
         target: InfrastructureTarget,
-    ) -> PreviewDeploymentScheduled | None:
+    ) -> PreviewApplicationDeploymentScheduled | None:
         async with self._sessions() as session, session.begin():
             environment_row = await session.scalar(
                 select(EnvironmentInstanceRow)
@@ -131,7 +133,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
                     or existing.specification != environment.deployment_specification
                 ):
                     return None
-                return PreviewDeploymentScheduled(
+                return PreviewApplicationDeploymentScheduled(
                     deployment_id=existing.id,
                     environment_id=environment.id,
                     status=existing.status,
@@ -229,7 +231,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
                 message_id=message.message_id,
                 available_at=now,
             )
-            return PreviewDeploymentScheduled(
+            return PreviewApplicationDeploymentScheduled(
                 deployment_id=deployment.id,
                 environment_id=environment.id,
                 status=deployment.status,
@@ -271,7 +273,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
 
     async def claim_candidate(
         self, *, deployment_id: UUID, generation: int
-    ) -> DeploymentClaimCandidate | None:
+    ) -> ApplicationDeploymentClaimCandidate | None:
         async with self._sessions() as session, session.begin():
             now = await database_now(session)
             row = await session.scalar(
@@ -310,11 +312,11 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
             deployment = application_deployment_from_row(row)
             if deployment.claim_expires_at is not None and deployment.claim_expires_at > now:
                 return None
-            return DeploymentClaimCandidate(deployment, now)
+            return ApplicationDeploymentClaimCandidate(deployment, now)
 
     async def persist_claim(
-        self, *, expected: DeploymentClaimCandidate, deployment: ApplicationDeployment
-    ) -> DeploymentClaim | None:
+        self, *, expected: ApplicationDeploymentClaimCandidate, deployment: ApplicationDeployment
+    ) -> ApplicationDeploymentClaim | None:
         async with self._sessions() as session, session.begin():
             row = await session.scalar(
                 select(ApplicationDeploymentRow)
@@ -346,11 +348,11 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
             ):
                 return None
             self._apply(deployment, row)
-            return DeploymentClaim(deployment, deployment.claim_token)
+            return ApplicationDeploymentClaim(deployment, deployment.claim_token)
 
     async def transition_candidate(
-        self, claim: DeploymentClaim
-    ) -> DeploymentTransitionCandidate | None:
+        self, claim: ApplicationDeploymentClaim
+    ) -> ApplicationDeploymentTransitionCandidate | None:
         async with self._sessions() as session, session.begin():
             row = await self._locked_claim(session, claim)
             if row is None:
@@ -367,15 +369,15 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
             if environment_row is None:
                 return None
             environment = await reconstruct_environment_instance(session, environment_row)
-            return DeploymentTransitionCandidate(
+            return ApplicationDeploymentTransitionCandidate(
                 application_deployment_from_row(row), now, environment
             )
 
     async def persist_transition(
         self,
         *,
-        claim: DeploymentClaim,
-        expected: DeploymentTransitionCandidate,
+        claim: ApplicationDeploymentClaim,
+        expected: ApplicationDeploymentTransitionCandidate,
         deployment: ApplicationDeployment,
         available_at: datetime | None,
         environment: EnvironmentInstance | None = None,
@@ -513,7 +515,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
 
     async def external_candidate(
         self, *, deployment_id: UUID, generation: int
-    ) -> DeploymentTransitionCandidate | None:
+    ) -> ApplicationDeploymentTransitionCandidate | None:
         async with self._sessions() as session, session.begin():
             row = await session.scalar(
                 select(ApplicationDeploymentRow)
@@ -546,7 +548,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
                     ProjectOnboardingRow.project_id == row.project_id
                 )
             )
-            return DeploymentTransitionCandidate(
+            return ApplicationDeploymentTransitionCandidate(
                 application_deployment_from_row(row),
                 await database_now(session),
                 service_id=build_service_id,
@@ -568,7 +570,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
     async def persist_external_transition(
         self,
         *,
-        expected: DeploymentTransitionCandidate,
+        expected: ApplicationDeploymentTransitionCandidate,
         deployment: ApplicationDeployment,
         next_observation_at: datetime | None,
         active_release: ActiveServiceRelease | None = None,
@@ -733,7 +735,7 @@ class SQLAlchemyDeploymentExecutionQueue(DeploymentExecutionQueue, PreviewDeploy
             return tuple((deployment_id, int(generation)) for deployment_id, generation in rows)
 
     async def _locked_claim(
-        self, session: AsyncSession, claim: DeploymentClaim
+        self, session: AsyncSession, claim: ApplicationDeploymentClaim
     ) -> ApplicationDeploymentRow | None:
         row = await session.scalar(
             select(ApplicationDeploymentRow)

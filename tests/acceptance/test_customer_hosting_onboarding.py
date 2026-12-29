@@ -79,16 +79,16 @@ from hub.messages import ExecutionMessage
 from hub.messages.delivery import configure_hosting_delivery, publish_hosting_configuration
 from identity.contracts import AuthenticatedPrincipal
 from worker.jobs.builds.contracts import (
-    BuildTransitionCandidate,
-    ExternalBuildObservation,
+    ExternalImageBuildObservation,
+    ImageBuildTransitionCandidate,
 )
-from worker.jobs.builds.customer_workflow import CustomerWorkflowBuildJob
+from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
 from worker.jobs.deployments.contracts import (
-    DeploymentTransitionCandidate,
+    ApplicationDeploymentTransitionCandidate,
     ExternalDeploymentObservation,
 )
 from worker.jobs.deployments.customer_workflow import (
-    CustomerWorkflowDeploymentJob,
+    CustomerWorkflowApplicationDeploymentJob,
 )
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
 from worker.jobs.hosting.contracts import (
@@ -426,7 +426,7 @@ class BuildQueue:
         build = self.scenario.build
         if build is None or (build.id, build.generation) != (build_id, generation):
             return None
-        return BuildTransitionCandidate(build=build, observed_at=self.scenario.delivery_time)
+        return ImageBuildTransitionCandidate(build=build, observed_at=self.scenario.delivery_time)
 
     async def persist_external_transition(self, *, expected, build, next_observation_at):
         if self.scenario.build != expected.build:
@@ -449,7 +449,7 @@ class CustomerBuildProviderFake:
     async def observe(self, build):
         assert any(item.id == build.id for item in self.scenario.dispatched_builds)
         assert build.external_workflow_run_id == "501"
-        return ExternalBuildObservation.from_provider(
+        return ExternalImageBuildObservation.from_provider(
             run_id="501",
             status="succeeded",
             image_digest="sha256:" + "c" * 64,
@@ -507,7 +507,7 @@ class DeploymentQueue:
         if deployment is None or deployment.generation != generation:
             return None
         environment_id = deployment.project_environment_id
-        return DeploymentTransitionCandidate(
+        return ApplicationDeploymentTransitionCandidate(
             deployment=deployment,
             observed_at=self.scenario.delivery_time,
             service_id=self.scenario.service.id,
@@ -1055,7 +1055,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert build_result.source_commit_sha == COMMIT
         assert scenario.scheduled_delivery[0] == build_result.build_id
 
-        build_worker = CustomerWorkflowBuildJob(
+        build_worker = CustomerWorkflowImageBuildJob(
             BuildQueue(scenario), CustomerBuildProviderFake(scenario)
         )
         assert await build_worker.execute(
@@ -1086,7 +1086,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
                 idempotency_key="hosting-persistent-1",
             )
         )
-        deployment_worker = CustomerWorkflowDeploymentJob(
+        deployment_worker = CustomerWorkflowApplicationDeploymentJob(
             DeploymentQueue(scenario), CustomerDeploymentProviderFake(scenario)
         )
         assert await deployment_worker.execute(

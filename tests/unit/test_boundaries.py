@@ -468,7 +468,7 @@ def test_worker_job_boundary_denies_orm_and_persistence_imports():
     sources = {
         "worker.jobs.probe": (
             "from sqlalchemy import select\n"
-            "from worker.persistence.image_builds import SQLAlchemyBuildExecutionQueue",
+            "from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionQueue",
             False,
         )
     }
@@ -477,7 +477,7 @@ def test_worker_job_boundary_denies_orm_and_persistence_imports():
         "worker.jobs.probe -> sqlalchemy",
         "worker.jobs.probe -> sqlalchemy.select",
         "worker.jobs.probe -> worker.persistence.image_builds",
-        "worker.jobs.probe -> worker.persistence.image_builds.SQLAlchemyBuildExecutionQueue",
+        "worker.jobs.probe -> worker.persistence.image_builds.SQLAlchemyImageBuildExecutionQueue",
     }
 
 

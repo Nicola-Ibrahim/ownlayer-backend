@@ -12,11 +12,11 @@ from hub.messages.delivery import (
     preview_deploy,
 )
 from hub.messages.source_control import SOURCE_PREPARATION_TOPIC
-from worker.jobs.builds.recovery import RecoverBuildExecutionsJob
+from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
 from worker.jobs.deployments.preview import (
-    RecoverPreviewDeploymentsJob,
+    RecoverPreviewApplicationDeploymentsJob,
 )
-from worker.jobs.deployments.recovery import RecoverDeploymentExecutionsJob
+from worker.jobs.deployments.recovery import RecoverApplicationDeploymentExecutionsJob
 from worker.jobs.source_control.recover_preparations import RecoverSourcePreparationsJob
 
 
@@ -44,7 +44,7 @@ def test_build_recovery_rearms_internal_external_and_cancellation_messages() -> 
 
     outbox = _Outbox()
     result = asyncio.run(
-        RecoverBuildExecutionsJob(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
+        RecoverImageBuildExecutionsJob(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
     )
 
     assert result == 3
@@ -70,7 +70,9 @@ def test_deployment_recovery_uses_execution_strategy_topics() -> None:
 
     outbox = _Outbox()
     result = asyncio.run(
-        RecoverDeploymentExecutionsJob(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
+        RecoverApplicationDeploymentExecutionsJob(Queue(), outbox).execute(
+            cooldown=timedelta(seconds=30)
+        )
     )
 
     assert result == 2
@@ -114,7 +116,7 @@ def test_preview_recovery_only_rearms_ready_unexpired_instances() -> None:
 
     outbox = _Outbox()
     result = asyncio.run(
-        RecoverPreviewDeploymentsJob(PreviewExecution(), outbox).execute(
+        RecoverPreviewApplicationDeploymentsJob(PreviewExecution(), outbox).execute(
             now=now,
             cooldown=timedelta(seconds=30),
             limit=10,

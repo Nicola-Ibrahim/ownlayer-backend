@@ -13,14 +13,14 @@ from hub.domain.delivery.application_deployment import (
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.errors import TransitionViolation
 from worker.jobs.deployments.contracts import (
+    ApplicationDeploymentClaim,
+    ApplicationDeploymentExecutionQueue,
+    ApplicationDeploymentTransitionCandidate,
     ContainerDeploymentProvider,
-    DeploymentClaim,
     DeploymentEffectGuard,
-    DeploymentExecutionQueue,
     DeploymentProviderFailure,
     DeploymentRuntimeEnvironment,
     DeploymentRuntimeEnvironmentReader,
-    DeploymentTransitionCandidate,
 )
 
 _CLAIM_DURATION = timedelta(seconds=60)
@@ -39,7 +39,7 @@ _URL_CREDENTIAL = re.compile(r"(?i)(://[^:/@\s]+:)[^/@\s]+(@)")
 class DeployApplicationJob:
     def __init__(
         self,
-        queue: DeploymentExecutionQueue,
+        queue: ApplicationDeploymentExecutionQueue,
         provider: ContainerDeploymentProvider | None,
         retry_policy: ApplicationDeploymentRetryPolicy,
         effect_guard: DeploymentEffectGuard,
@@ -66,7 +66,9 @@ class DeployApplicationJob:
                 heartbeat.cancel()
                 await asyncio.gather(heartbeat, return_exceptions=True)
 
-    async def _process_claim(self, claim: DeploymentClaim, claim_lost: asyncio.Event) -> bool:
+    async def _process_claim(
+        self, claim: ApplicationDeploymentClaim, claim_lost: asyncio.Event
+    ) -> bool:
         deployment = claim.deployment
         assert deployment.environment_id is not None
         runtime_environment: DeploymentRuntimeEnvironment | None = None
@@ -267,7 +269,9 @@ class DeployApplicationJob:
                 )
             return True
 
-    async def _heartbeat(self, claim: DeploymentClaim, claim_lost: asyncio.Event) -> None:
+    async def _heartbeat(
+        self, claim: ApplicationDeploymentClaim, claim_lost: asyncio.Event
+    ) -> None:
         while True:
             await asyncio.sleep(20)
             candidate = await self._candidate(claim)
@@ -288,7 +292,9 @@ class DeployApplicationJob:
                 claim_lost.set()
                 return
 
-    async def _claim(self, *, deployment_id: UUID, generation: int) -> DeploymentClaim | None:
+    async def _claim(
+        self, *, deployment_id: UUID, generation: int
+    ) -> ApplicationDeploymentClaim | None:
         for _ in range(3):
             candidate = await self._queue.claim_candidate(
                 deployment_id=deployment_id, generation=generation
@@ -328,13 +334,15 @@ class DeployApplicationJob:
                 return claim
         return None
 
-    async def _candidate(self, claim: DeploymentClaim) -> DeploymentTransitionCandidate | None:
+    async def _candidate(
+        self, claim: ApplicationDeploymentClaim
+    ) -> ApplicationDeploymentTransitionCandidate | None:
         return await self._queue.transition_candidate(claim)
 
     async def _persist(
         self,
-        claim: DeploymentClaim,
-        candidate: DeploymentTransitionCandidate,
+        claim: ApplicationDeploymentClaim,
+        candidate: ApplicationDeploymentTransitionCandidate,
         deployment: ApplicationDeployment,
         *,
         available_at: datetime | None,
@@ -380,7 +388,7 @@ class DeployApplicationJob:
 
     async def _fail(
         self,
-        claim: DeploymentClaim,
+        claim: ApplicationDeploymentClaim,
         failure_code: str,
         *,
         retryable: bool,
@@ -399,8 +407,8 @@ class DeployApplicationJob:
 
     async def _fail_candidate(
         self,
-        claim: DeploymentClaim,
-        candidate: DeploymentTransitionCandidate,
+        claim: ApplicationDeploymentClaim,
+        candidate: ApplicationDeploymentTransitionCandidate,
         failure_code: str,
         *,
         retryable: bool,
@@ -454,7 +462,7 @@ class DeployApplicationJob:
             log_content=log_content,
         )
 
-    async def _release_for_cleanup(self, claim: DeploymentClaim) -> bool:
+    async def _release_for_cleanup(self, claim: ApplicationDeploymentClaim) -> bool:
         candidate = await self._candidate(claim)
         if candidate is None:
             return False

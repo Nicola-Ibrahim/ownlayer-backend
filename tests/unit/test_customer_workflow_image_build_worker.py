@@ -12,10 +12,10 @@ from hub.domain.delivery.specification import (
     DeploymentSpecification,
 )
 from worker.jobs.builds.contracts import (
-    BuildTransitionCandidate,
-    ExternalBuildObservation,
+    ExternalImageBuildObservation,
+    ImageBuildTransitionCandidate,
 )
-from worker.jobs.builds.customer_workflow import CustomerWorkflowBuildJob
+from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 IMAGE_DIGEST = "sha256:" + "b" * 64
@@ -63,7 +63,7 @@ class QueueFake:
             or self.value.status not in {ImageBuildStatus.QUEUED, ImageBuildStatus.RUNNING}
         ):
             return None
-        return BuildTransitionCandidate(self.value, self.observed_at)
+        return ImageBuildTransitionCandidate(self.value, self.observed_at)
 
     async def persist_external_transition(self, *, expected, build, next_observation_at):
         if self.value != expected.build:
@@ -80,7 +80,7 @@ class QueueFake:
             or self.value.external_cancel_confirmed_at is not None
         ):
             return None
-        return BuildTransitionCandidate(self.value, self.observed_at)
+        return ImageBuildTransitionCandidate(self.value, self.observed_at)
 
     async def persist_external_cancellation(self, *, expected, build):
         if self.value != expected.build:
@@ -122,7 +122,7 @@ def test_customer_build_is_persisted_before_workflow_dispatch_and_poll_is_durabl
     provider = ProviderFake()
 
     processed = asyncio.run(
-        CustomerWorkflowBuildJob(queue, provider).execute(
+        CustomerWorkflowImageBuildJob(queue, provider).execute(
             build_id=accepted.id,
             generation=accepted.generation,
         )
@@ -141,7 +141,7 @@ def test_customer_build_succeeds_only_from_correlated_immutable_artifact_observa
     accepted = build().start_external(generation=1, now=NOW + timedelta(seconds=1))
     queue = QueueFake(accepted, NOW + timedelta(seconds=20))
     provider = ProviderFake(
-        ExternalBuildObservation.from_provider(
+        ExternalImageBuildObservation.from_provider(
             run_id="98765",
             status="succeeded",
             image_digest=IMAGE_DIGEST,
@@ -151,7 +151,7 @@ def test_customer_build_succeeds_only_from_correlated_immutable_artifact_observa
     )
 
     processed = asyncio.run(
-        CustomerWorkflowBuildJob(queue, provider).execute(
+        CustomerWorkflowImageBuildJob(queue, provider).execute(
             build_id=accepted.id,
             generation=accepted.generation,
         )
@@ -170,7 +170,7 @@ def test_unobserved_workflow_times_out_without_claiming_success():
     started = build().start_external(generation=1, now=NOW)
     queue = QueueFake(started, NOW + timedelta(minutes=11))
     provider = ProviderFake(
-        ExternalBuildObservation.from_provider(
+        ExternalImageBuildObservation.from_provider(
             run_id=None,
             status="not_found",
             image_digest=None,
@@ -179,7 +179,7 @@ def test_unobserved_workflow_times_out_without_claiming_success():
     )
 
     asyncio.run(
-        CustomerWorkflowBuildJob(queue, provider).execute(
+        CustomerWorkflowImageBuildJob(queue, provider).execute(
             build_id=started.id,
             generation=started.generation,
         )
@@ -196,7 +196,7 @@ def test_external_build_cancellation_is_confirmed_only_after_provider_terminal_s
     cancelled = started.cancel(generation=1, now=NOW + timedelta(seconds=1))
     queue = QueueFake(cancelled, NOW + timedelta(seconds=2))
     provider = ProviderFake(cancellation_confirmed=False)
-    worker = CustomerWorkflowBuildJob(queue, provider)
+    worker = CustomerWorkflowImageBuildJob(queue, provider)
 
     pending = asyncio.run(worker.cancel(build_id=cancelled.id, generation=cancelled.generation))
     assert pending

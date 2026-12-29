@@ -11,9 +11,9 @@ from hub.domain.errors import DomainError, TransitionViolation
 from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.services.active_release import ActiveServiceRelease
 from worker.jobs.deployments.contracts import (
+    ApplicationDeploymentExecutionQueue,
+    ApplicationDeploymentTransitionCandidate,
     CustomerWorkflowDeploymentProvider,
-    DeploymentExecutionQueue,
-    DeploymentTransitionCandidate,
     ExternalDeploymentProviderFailure,
 )
 
@@ -21,10 +21,10 @@ _POLL_INTERVAL = timedelta(seconds=15)
 _RUN_VISIBILITY_TIMEOUT = timedelta(minutes=10)
 
 
-class CustomerWorkflowDeploymentJob:
+class CustomerWorkflowApplicationDeploymentJob:
     def __init__(
         self,
-        queue: DeploymentExecutionQueue,
+        queue: ApplicationDeploymentExecutionQueue,
         provider: CustomerWorkflowDeploymentProvider,
     ) -> None:
         self._queue = queue
@@ -170,7 +170,7 @@ class CustomerWorkflowDeploymentJob:
         )
 
     async def _continue_candidate(
-        self, candidate: DeploymentTransitionCandidate, next_observation_at: datetime
+        self, candidate: ApplicationDeploymentTransitionCandidate, next_observation_at: datetime
     ) -> bool:
         deployment = candidate.deployment.continue_external_observation(
             next_observation_at=next_observation_at
@@ -182,7 +182,7 @@ class CustomerWorkflowDeploymentJob:
         )
 
     async def _fail_candidate(
-        self, candidate: DeploymentTransitionCandidate, failure_code: str
+        self, candidate: ApplicationDeploymentTransitionCandidate, failure_code: str
     ) -> bool:
         deployment = candidate.deployment.fail_external(
             failure_code=failure_code,

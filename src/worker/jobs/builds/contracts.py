@@ -31,11 +31,11 @@ class ImageBuildFailure(Exception):
         super().__init__(code)
 
 
-class BuildExecutionCancelled(Exception):
+class ImageBuildExecutionCancelled(Exception):
     """The durable worker claim was revoked while provider work was running."""
 
 
-class BuildCancellation:
+class ImageBuildCancellation:
     """Thread-safe cancellation signal with a callback for interrupting blocking I/O."""
 
     def __init__(self) -> None:
@@ -69,7 +69,7 @@ class BuildCancellation:
         callback()
 
 
-class BuildSourceFailure(Exception):
+class ImageBuildSourceFailure(Exception):
     """Safe source-provider failure without token, URL, or response-body details."""
 
     def __init__(self, code: str, *, retryable: bool) -> None:
@@ -81,12 +81,12 @@ class BuildSourceFailure(Exception):
 class ImageBuilder(ABC):
     @abstractmethod
     async def build_and_publish(
-        self, build: ImageBuild, source_archive: bytes, cancellation: BuildCancellation
-    ) -> BuildExecutionOutput: ...
+        self, build: ImageBuild, source_archive: bytes, cancellation: ImageBuildCancellation
+    ) -> ImageBuildExecutionOutput: ...
 
 
 @dataclass(frozen=True, slots=True)
-class BuildExecutionOutput:
+class ImageBuildExecutionOutput:
     image: PublishedImage
     log_content: str = field(repr=False)
 
@@ -100,7 +100,7 @@ class BuildExecutionOutput:
 
 
 @dataclass(frozen=True, slots=True)
-class BuildClaim:
+class ImageBuildClaim:
     build: ImageBuild
     claim_token: UUID
 
@@ -110,45 +110,47 @@ class BuildClaim:
 
 
 @dataclass(frozen=True, slots=True)
-class BuildTransitionCandidate:
+class ImageBuildTransitionCandidate:
     build: ImageBuild
     observed_at: datetime
     environment: EnvironmentInstance | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class BuildClaimCandidate:
+class ImageBuildClaimCandidate:
     build: ImageBuild
     observed_at: datetime
     environment: EnvironmentInstance | None = None
 
 
-class BuildExecutionQueue(ABC):
+class ImageBuildExecutionQueue(ABC):
     """Durable worker claims with database-backed fencing and short transactions."""
 
     @abstractmethod
     async def claim_candidate(
         self, *, build_id: UUID, generation: int
-    ) -> BuildClaimCandidate | None: ...
+    ) -> ImageBuildClaimCandidate | None: ...
 
     @abstractmethod
     async def persist_claim(
         self,
         *,
-        expected: BuildClaimCandidate,
+        expected: ImageBuildClaimCandidate,
         build: ImageBuild,
         environment: EnvironmentInstance | None = None,
-    ) -> BuildClaim | None: ...
+    ) -> ImageBuildClaim | None: ...
 
     @abstractmethod
-    async def transition_candidate(self, claim: BuildClaim) -> BuildTransitionCandidate | None: ...
+    async def transition_candidate(
+        self, claim: ImageBuildClaim
+    ) -> ImageBuildTransitionCandidate | None: ...
 
     @abstractmethod
     async def persist_transition(
         self,
         *,
-        claim: BuildClaim,
-        expected: BuildTransitionCandidate,
+        claim: ImageBuildClaim,
+        expected: ImageBuildTransitionCandidate,
         build: ImageBuild,
         retry_at: datetime | None,
         environment: EnvironmentInstance | None = None,
@@ -162,13 +164,13 @@ class BuildExecutionQueue(ABC):
     @abstractmethod
     async def external_candidate(
         self, *, build_id: UUID, generation: int
-    ) -> BuildTransitionCandidate | None: ...
+    ) -> ImageBuildTransitionCandidate | None: ...
 
     @abstractmethod
     async def persist_external_transition(
         self,
         *,
-        expected: BuildTransitionCandidate,
+        expected: ImageBuildTransitionCandidate,
         build: ImageBuild,
         next_observation_at: datetime | None,
     ) -> bool: ...
@@ -181,11 +183,11 @@ class BuildExecutionQueue(ABC):
     @abstractmethod
     async def external_cancellation_candidate(
         self, *, build_id: UUID, generation: int
-    ) -> BuildTransitionCandidate | None: ...
+    ) -> ImageBuildTransitionCandidate | None: ...
 
     @abstractmethod
     async def persist_external_cancellation(
-        self, *, expected: BuildTransitionCandidate, build: ImageBuild
+        self, *, expected: ImageBuildTransitionCandidate, build: ImageBuild
     ) -> bool: ...
 
     @abstractmethod
@@ -194,12 +196,12 @@ class BuildExecutionQueue(ABC):
     ) -> tuple[tuple[UUID, int], ...]: ...
 
 
-class BuildSourceProvider(ABC):
+class ImageBuildSourceProvider(ABC):
     @abstractmethod
     async def source_archive(self, build: ImageBuild) -> GitHubSourceArchive: ...
 
 
-class ExternalBuildObservation(BaseModel):
+class ExternalImageBuildObservation(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     run_id: str | None = Field(default=None, pattern=r"^[0-9]{1,20}$")
@@ -219,7 +221,7 @@ class ExternalBuildObservation(BaseModel):
         image_digest: str | None,
         observed_at: datetime,
         image_repository: str | None = None,
-    ) -> ExternalBuildObservation:
+    ) -> ExternalImageBuildObservation:
         if observed_at.tzinfo is None or observed_at.utcoffset() is None:
             raise ValueError("An external build observation requires an aware timestamp")
         if status == "succeeded" and (
@@ -245,14 +247,14 @@ class ExternalBuildObservation(BaseModel):
         )
 
 
-class CustomerWorkflowBuildProvider(ABC):
+class CustomerWorkflowImageBuildProvider(ABC):
     """Dispatch and observe customer-owned build workflows outside transactions."""
 
     @abstractmethod
     async def dispatch(self, build: ImageBuild) -> str | None: ...
 
     @abstractmethod
-    async def observe(self, build: ImageBuild) -> ExternalBuildObservation: ...
+    async def observe(self, build: ImageBuild) -> ExternalImageBuildObservation: ...
 
     @abstractmethod
     async def cancel(self, build: ImageBuild) -> bool:
@@ -260,7 +262,7 @@ class CustomerWorkflowBuildProvider(ABC):
         ...
 
 
-class ExternalBuildProviderFailure(Exception):
+class ExternalImageBuildProviderFailure(Exception):
     """Safe provider failure data for customer-owned build execution."""
 
     def __init__(

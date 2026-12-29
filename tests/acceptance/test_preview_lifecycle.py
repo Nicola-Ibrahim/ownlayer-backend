@@ -67,18 +67,18 @@ from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC
 from identity.contracts import AuthenticatedPrincipal
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
-    BuildClaim,
-    BuildClaimCandidate,
-    BuildExecutionOutput,
-    BuildTransitionCandidate,
+    ImageBuildClaim,
+    ImageBuildClaimCandidate,
+    ImageBuildExecutionOutput,
+    ImageBuildTransitionCandidate,
     PublishedImage,
 )
 from worker.jobs.deployments.contracts import (
-    DeploymentClaim,
-    DeploymentClaimCandidate,
+    ApplicationDeploymentClaim,
+    ApplicationDeploymentClaimCandidate,
+    ApplicationDeploymentTransitionCandidate,
     DeploymentRuntimeEnvironment,
-    DeploymentTransitionCandidate,
-    PreviewDeploymentScheduled,
+    PreviewApplicationDeploymentScheduled,
 )
 from worker.jobs.deployments.deploy import DeployApplicationJob
 from worker.jobs.deployments.preview import (
@@ -350,18 +350,18 @@ class PreviewScenario:
     async def claim_candidate(self, *, build_id, generation):
         if self.build is None or self.build.id != build_id or self.build.generation != generation:
             return None
-        return BuildClaimCandidate(self.build, self.observed_at(), self.environment)
+        return ImageBuildClaimCandidate(self.build, self.observed_at(), self.environment)
 
     async def persist_claim(self, *, expected, build, environment):
         self.build = build
         if environment is not None:
             self.environment = environment
-        return BuildClaim(build, build.claim_token)
+        return ImageBuildClaim(build, build.claim_token)
 
     async def transition_candidate(self, claim):
         if self.build is None or self.build.claim_token != claim.claim_token:
             return None
-        return BuildTransitionCandidate(self.build, self.observed_at(), self.environment)
+        return ImageBuildTransitionCandidate(self.build, self.observed_at(), self.environment)
 
     async def persist_transition(self, *, build, environment=None, **_kwargs):
         self.build = build
@@ -389,17 +389,19 @@ class PreviewScenario:
             generation,
         ):
             return None
-        return DeploymentClaimCandidate(deployment, self.observed_at())
+        return ApplicationDeploymentClaimCandidate(deployment, self.observed_at())
 
     async def persist_deployment_claim(self, *, deployment, **_kwargs):
         self.deployment = deployment
-        return DeploymentClaim(deployment, deployment.claim_token)
+        return ApplicationDeploymentClaim(deployment, deployment.claim_token)
 
     async def deployment_transition_candidate(self, claim):
         deployment = self.deployment
         if deployment is None or deployment.claim_token != claim.claim_token:
             return None
-        return DeploymentTransitionCandidate(deployment, self.observed_at(), self.environment)
+        return ApplicationDeploymentTransitionCandidate(
+            deployment, self.observed_at(), self.environment
+        )
 
     async def persist_deployment_transition(self, *, deployment, environment=None, **_kwargs):
         self.deployment = deployment
@@ -475,7 +477,7 @@ class PreviewExecutionFake:
             ),
             available_at=now,
         )
-        return PreviewDeploymentScheduled(
+        return PreviewApplicationDeploymentScheduled(
             deployment_id=deployment.id,
             environment_id=environment.id,
             status=deployment.status,
@@ -493,7 +495,7 @@ class SourceProviderFake:
 
 class ImageBuilderFake:
     async def build_and_publish(self, build, _archive, _cancellation):
-        return BuildExecutionOutput(
+        return ImageBuildExecutionOutput(
             PublishedImage(
                 "registry.example.test",
                 f"projects/{build.project_id.hex}/repositories/{build.repository_id.hex}",

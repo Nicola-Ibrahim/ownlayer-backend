@@ -32,7 +32,7 @@ from hub.domain.resources.target import (
     TargetCapability,
 )
 from worker.errors import WorkerFailure
-from worker.jobs.deployments.contracts import PreviewDeploymentScheduled
+from worker.jobs.deployments.contracts import PreviewApplicationDeploymentScheduled
 from worker.jobs.deployments.preview import (
     DeployPreviewJob,
 )
@@ -88,7 +88,7 @@ class Repositories:
                 or existing.specification != environment.deployment_specification
             ):
                 return None
-            return PreviewDeploymentScheduled(
+            return PreviewApplicationDeploymentScheduled(
                 deployment_id=existing.id,
                 environment_id=environment.id,
                 status=existing.status,
@@ -120,7 +120,7 @@ class Repositories:
         )
         self.deployments[deployment.id] = deployment
         self.scheduled.append((deployment.id, deployment.generation, now))
-        return PreviewDeploymentScheduled(
+        return PreviewApplicationDeploymentScheduled(
             deployment_id=deployment.id,
             environment_id=environment.id,
             status=deployment.status,

@@ -30,16 +30,16 @@ from hub.domain.resources.target import (
 )
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
-    BuildClaim,
-    BuildClaimCandidate,
-    BuildExecutionCancelled,
-    BuildExecutionOutput,
-    BuildSourceFailure,
-    BuildTransitionCandidate,
+    ImageBuildClaim,
+    ImageBuildClaimCandidate,
+    ImageBuildExecutionCancelled,
+    ImageBuildExecutionOutput,
     ImageBuildFailure,
+    ImageBuildSourceFailure,
+    ImageBuildTransitionCandidate,
     PublishedImage,
 )
-from worker.persistence.image_builds import SQLAlchemyBuildExecutionQueue
+from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionQueue
 from worker.providers.github.contracts import GitHubSourceArchive
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
@@ -87,7 +87,7 @@ class _BuildQueueSessions:
 
 def test_hub_managed_worker_claim_query_excludes_customer_workflow_builds():
     session = _BuildQueueSession()
-    queue = SQLAlchemyBuildExecutionQueue(_BuildQueueSessions(session))
+    queue = SQLAlchemyImageBuildExecutionQueue(_BuildQueueSessions(session))
 
     candidate = asyncio.run(queue.claim_candidate(build_id=uuid4(), generation=1))
 
@@ -100,7 +100,7 @@ def test_hub_managed_worker_claim_query_excludes_customer_workflow_builds():
 
 def test_hub_managed_worker_recovery_query_excludes_customer_workflow_builds():
     session = _BuildQueueSession()
-    queue = SQLAlchemyBuildExecutionQueue(_BuildQueueSessions(session))
+    queue = SQLAlchemyImageBuildExecutionQueue(_BuildQueueSessions(session))
 
     recoverable = asyncio.run(queue.recoverable_builds())
 
@@ -135,8 +135,10 @@ def build() -> ImageBuild:
 
 class QueueFake:
     def __init__(self, build: ImageBuild | None) -> None:
-        self.claim_candidate_value = BuildClaimCandidate(build, NOW) if build is not None else None
-        self.claim_value: BuildClaim | None = None
+        self.claim_candidate_value = (
+            ImageBuildClaimCandidate(build, NOW) if build is not None else None
+        )
+        self.claim_value: ImageBuildClaim | None = None
         self.transitions: list[tuple[ImageBuild, datetime | None, str | None]] = []
         self.transition_options: list[dict] = []
         self.environment = None
@@ -147,7 +149,7 @@ class QueueFake:
     async def persist_claim(self, *, build, **_kwargs):
         assert build.claim_token is not None
         self.environment = _kwargs.get("environment") or self.environment
-        self.claim_value = BuildClaim(build, build.claim_token)
+        self.claim_value = ImageBuildClaim(build, build.claim_token)
         return self.claim_value
 
     async def transition_candidate(self, _claim):
@@ -155,7 +157,7 @@ class QueueFake:
             return None
         assert self.claim_value.build.started_at is not None
         observed_at = self.claim_value.build.started_at + timedelta(seconds=2)
-        return BuildTransitionCandidate(self.claim_value.build, observed_at, self.environment)
+        return ImageBuildTransitionCandidate(self.claim_value.build, observed_at, self.environment)
 
     async def persist_transition(self, *, build, retry_at, **_kwargs):
         self.transitions.append((build, retry_at, _kwargs.get("build_log")))
@@ -191,7 +193,7 @@ class BuilderFake:
         self.calls += 1
         if self.error is not None:
             raise self.error
-        return BuildExecutionOutput(
+        return ImageBuildExecutionOutput(
             PublishedImage("ghcr.io", "projects/p/repositories/r", "sha256:" + "b" * 64),
             "Step 1/2\\nSuccessfully built image\\n",
         )
@@ -246,7 +248,7 @@ def test_worker_applies_a_deadline_to_source_retrieval_and_records_retryable_tim
 
         async def _record_failure(
             self,
-            claim: BuildClaim,
+            claim: ImageBuildClaim,
             failure_code: str,
             *,
             retryable: bool = False,
@@ -284,7 +286,7 @@ def test_worker_discards_cancelled_provider_execution_without_recording_failure(
     accepted = build()
     queue = QueueFake(accepted)
     source = SourceFake()
-    builder = BuilderFake(error=BuildExecutionCancelled())
+    builder = BuilderFake(error=ImageBuildExecutionCancelled())
 
     processed = asyncio.run(
         BuildImageJob(queue, source, builder, ImageBuildRetryPolicy()).execute(
@@ -328,7 +330,7 @@ def test_preview_build_lifecycle_is_committed_with_build_claim_and_completion():
         expires_at=NOW + timedelta(hours=1),
     )
     queue = QueueFake(accepted)
-    queue.claim_candidate_value = BuildClaimCandidate(accepted, NOW, environment)
+    queue.claim_candidate_value = ImageBuildClaimCandidate(accepted, NOW, environment)
     worker = BuildImageJob(queue, SourceFake(), BuilderFake(), ImageBuildRetryPolicy())
 
     asyncio.run(worker.execute(build_id=accepted.id, generation=accepted.generation))
@@ -379,7 +381,7 @@ def test_preview_build_completion_hands_off_when_resource_was_ready_first():
         now=NOW - timedelta(seconds=1),
     )
     queue = QueueFake(accepted)
-    queue.claim_candidate_value = BuildClaimCandidate(accepted, NOW, environment)
+    queue.claim_candidate_value = ImageBuildClaimCandidate(accepted, NOW, environment)
     worker = BuildImageJob(queue, SourceFake(), BuilderFake(), ImageBuildRetryPolicy())
 
     asyncio.run(worker.execute(build_id=accepted.id, generation=accepted.generation))
@@ -409,7 +411,7 @@ def test_preview_build_finishing_after_expiry_completes_and_expires_environment(
         expires_at=NOW + timedelta(seconds=1),
     )
     queue = QueueFake(accepted)
-    queue.claim_candidate_value = BuildClaimCandidate(accepted, NOW, environment)
+    queue.claim_candidate_value = ImageBuildClaimCandidate(accepted, NOW, environment)
     worker = BuildImageJob(queue, SourceFake(), BuilderFake(), ImageBuildRetryPolicy())
 
     asyncio.run(worker.execute(build_id=accepted.id, generation=accepted.generation))
@@ -461,7 +463,7 @@ def test_worker_handler_reclaims_a_lease_expired_build_through_domain_behavior()
         now=NOW + timedelta(seconds=1),
     )
     queue = QueueFake(running)
-    queue.claim_candidate_value = BuildClaimCandidate(running, NOW + timedelta(seconds=3))
+    queue.claim_candidate_value = ImageBuildClaimCandidate(running, NOW + timedelta(seconds=3))
     worker = BuildImageJob(queue, SourceFake(), BuilderFake(), ImageBuildRetryPolicy())
 
     claim = asyncio.run(worker._claim(build_id=running.id, generation=running.generation))
@@ -494,7 +496,9 @@ def test_worker_refuses_source_that_does_not_match_the_accepted_commit():
 def test_worker_uses_safe_provider_failures_and_bounded_retry_decision():
     accepted = build()
     queue = QueueFake(accepted)
-    source = SourceFake(error=BuildSourceFailure("source_provider_unavailable", retryable=True))
+    source = SourceFake(
+        error=ImageBuildSourceFailure("source_provider_unavailable", retryable=True)
+    )
 
     asyncio.run(
         BuildImageJob(queue, source, BuilderFake(), ImageBuildRetryPolicy()).execute(

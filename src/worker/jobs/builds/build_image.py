@@ -9,15 +9,15 @@ from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.image_build import ImageBuildRetryPolicy, ImageBuildStatus
 from hub.domain.errors import TransitionViolation
 from worker.jobs.builds.contracts import (
-    BuildCancellation,
-    BuildClaim,
-    BuildExecutionCancelled,
-    BuildExecutionOutput,
-    BuildExecutionQueue,
-    BuildSourceFailure,
-    BuildSourceProvider,
+    ImageBuildCancellation,
+    ImageBuildClaim,
     ImageBuilder,
+    ImageBuildExecutionCancelled,
+    ImageBuildExecutionOutput,
+    ImageBuildExecutionQueue,
     ImageBuildFailure,
+    ImageBuildSourceFailure,
+    ImageBuildSourceProvider,
 )
 
 _CLAIM_DURATION = timedelta(seconds=45)
@@ -26,8 +26,8 @@ _CLAIM_DURATION = timedelta(seconds=45)
 class BuildImageJob:
     def __init__(
         self,
-        queue: BuildExecutionQueue,
-        source: BuildSourceProvider,
+        queue: ImageBuildExecutionQueue,
+        source: ImageBuildSourceProvider,
         builder: ImageBuilder | None,
         retry_policy: ImageBuildRetryPolicy,
         *,
@@ -54,7 +54,7 @@ class BuildImageJob:
             return True
 
         claim_lost = asyncio.Event()
-        cancellation = BuildCancellation()
+        cancellation = ImageBuildCancellation()
         heartbeat = asyncio.create_task(self._heartbeat(claim, claim_lost, cancellation))
         try:
             async with asyncio.timeout(self.execution_timeout_seconds):
@@ -80,7 +80,7 @@ class BuildImageJob:
                     retryable=True,
                 )
             return True
-        except BuildExecutionCancelled:
+        except ImageBuildExecutionCancelled:
             return True
         except ImageBuildFailure as error:
             if cancellation.cancelled:
@@ -92,7 +92,7 @@ class BuildImageJob:
                 build_log=error.log_content,
             )
             return True
-        except BuildSourceFailure as error:
+        except ImageBuildSourceFailure as error:
             if cancellation.cancelled:
                 return True
             await self._record_failure(claim, error.code, retryable=error.retryable)
@@ -107,7 +107,7 @@ class BuildImageJob:
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
 
-    async def _claim(self, *, build_id: UUID, generation: int) -> BuildClaim | None:
+    async def _claim(self, *, build_id: UUID, generation: int) -> ImageBuildClaim | None:
         provider_reference = f"docker-build:{build_id}:{generation}"
         for _ in range(3):
             candidate = await self.queue.claim_candidate(
@@ -159,9 +159,9 @@ class BuildImageJob:
 
     async def _heartbeat(
         self,
-        claim: BuildClaim,
+        claim: ImageBuildClaim,
         claim_lost: asyncio.Event,
-        cancellation: BuildCancellation,
+        cancellation: ImageBuildCancellation,
     ) -> None:
         while True:
             await asyncio.sleep(10)
@@ -170,7 +170,7 @@ class BuildImageJob:
                 cancellation.cancel()
                 return
 
-    async def _renew_claim(self, claim: BuildClaim) -> bool:
+    async def _renew_claim(self, claim: ImageBuildClaim) -> bool:
         candidate = await self.queue.transition_candidate(claim)
         if candidate is None:
             return False
@@ -190,7 +190,9 @@ class BuildImageJob:
             retry_at=None,
         )
 
-    async def _record_success(self, claim: BuildClaim, output: BuildExecutionOutput) -> bool:
+    async def _record_success(
+        self, claim: ImageBuildClaim, output: ImageBuildExecutionOutput
+    ) -> bool:
         candidate = await self.queue.transition_candidate(claim)
         if candidate is None:
             return False
@@ -247,7 +249,7 @@ class BuildImageJob:
 
     async def _record_failure(
         self,
-        claim: BuildClaim,
+        claim: ImageBuildClaim,
         failure_code: str,
         *,
         retryable: bool = False,
