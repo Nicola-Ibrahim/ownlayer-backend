@@ -122,6 +122,27 @@ def _create_http_app(
         if app.openapi_schema is not None:
             return app.openapi_schema
         schema = default_openapi()
+        # Keep the existing public schema component name while the domain enum
+        # uses its more precise internal name, ImageBuildStatus.
+        components = schema.get("components")
+        if isinstance(components, dict):
+            schemas = components.get("schemas")
+            if isinstance(schemas, dict) and "ImageBuildStatus" in schemas:
+                schemas["BuildStatus"] = schemas.pop("ImageBuildStatus")
+                if isinstance(schemas["BuildStatus"], dict):
+                    schemas["BuildStatus"]["title"] = "BuildStatus"
+
+                def preserve_build_status_schema_name(value: object) -> None:
+                    if isinstance(value, dict):
+                        if value.get("$ref") == "#/components/schemas/ImageBuildStatus":
+                            value["$ref"] = "#/components/schemas/BuildStatus"
+                        for nested in value.values():
+                            preserve_build_status_schema_name(nested)
+                    elif isinstance(value, list):
+                        for nested in value:
+                            preserve_build_status_schema_name(nested)
+
+                preserve_build_status_schema_name(schema)
         paths = schema.get("paths", {})
         if isinstance(paths, dict):
             for path, path_item in paths.items():

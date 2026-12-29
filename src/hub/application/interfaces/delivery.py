@@ -10,15 +10,17 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.domain.delivery.build import Build, BuildCapacity
-from hub.domain.delivery.deployment import (
-    Deployment,
-    DeploymentCapacity,
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentCapacity,
 )
+from hub.domain.delivery.image_build import ImageBuild, ImageBuildCapacity
 from hub.domain.resources.capacity import Capacity
 
 if TYPE_CHECKING:
-    from hub.application.delivery.deployments.get_deployment import ManagedDeploymentResult
+    from hub.application.delivery.deployments.get_application_deployment import (
+        GetApplicationDeploymentResult,
+    )
 
 
 class GitHubPullRequest(BaseModel):
@@ -138,25 +140,25 @@ class GitHubDeployment(BaseModel):
 
 
 @dataclass(frozen=True, slots=True)
-class BuildRequestAttempt:
-    build: Build
+class ImageBuildRequestAttempt:
+    build: ImageBuild
     replayed: bool
 
 
 @dataclass(frozen=True, slots=True)
-class DeploymentRequestAttempt:
-    deployment: Deployment
+class ApplicationDeploymentRequestAttempt:
+    deployment: ApplicationDeployment
     replayed: bool
     request_fingerprint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class BuildRetryAttempt:
+class ImageBuildRetryAttempt:
     generation: int
     replayed: bool
 
 
-class BuildRepository(ABC):
+class ImageBuildRepository(ABC):
     @abstractmethod
     async def get_logs(
         self, *, project_id: UUID, repository_id: UUID, build_id: UUID
@@ -166,20 +168,22 @@ class BuildRepository(ABC):
     async def current_time(self) -> datetime: ...
 
     @abstractmethod
-    async def lock_build_capacity(self, *, target_id: str, capacity: Capacity) -> BuildCapacity: ...
+    async def lock_build_capacity(
+        self, *, target_id: str, capacity: Capacity
+    ) -> ImageBuildCapacity: ...
 
     @abstractmethod
     async def get(
         self, *, project_id: UUID, repository_id: UUID, build_id: UUID
-    ) -> Build | None: ...
+    ) -> ImageBuild | None: ...
 
     @abstractmethod
-    async def get_in_project(self, *, project_id: UUID, build_id: UUID) -> Build | None: ...
+    async def get_in_project(self, *, project_id: UUID, build_id: UUID) -> ImageBuild | None: ...
 
     @abstractmethod
     async def get_in_project_for_update(
         self, *, project_id: UUID, build_id: UUID
-    ) -> Build | None: ...
+    ) -> ImageBuild | None: ...
 
     @abstractmethod
     async def list(
@@ -189,48 +193,48 @@ class BuildRepository(ABC):
         repository_id: UUID,
         after: tuple[datetime, UUID] | None,
         limit: int,
-    ) -> tuple[Build, ...]: ...
+    ) -> tuple[ImageBuild, ...]: ...
 
     @abstractmethod
-    async def add(self, build: Build) -> None: ...
+    async def add(self, build: ImageBuild) -> None: ...
 
     @abstractmethod
     async def find_idempotent_request(
         self, *, project_id: UUID, requester_id: UUID, key: str
-    ) -> BuildRequestAttempt | None: ...
+    ) -> ImageBuildRequestAttempt | None: ...
 
     @abstractmethod
     async def add_idempotent_request(
         self,
         *,
-        build: Build,
+        build: ImageBuild,
         requester_id: UUID,
         key: str,
-    ) -> BuildRequestAttempt: ...
+    ) -> ImageBuildRequestAttempt: ...
 
     @abstractmethod
     async def find_retry_request(
         self, *, project_id: UUID, build_id: UUID, requester_id: UUID, key: str
-    ) -> BuildRetryAttempt | None: ...
+    ) -> ImageBuildRetryAttempt | None: ...
 
     @abstractmethod
     async def save_retry_request(
         self,
         *,
-        build: Build,
+        build: ImageBuild,
         requester_id: UUID,
         key: str,
-    ) -> BuildRetryAttempt | None: ...
+    ) -> ImageBuildRetryAttempt | None: ...
 
     @abstractmethod
-    async def save(self, build: Build) -> bool: ...
+    async def save(self, build: ImageBuild) -> bool: ...
 
 
-class DeploymentRepository(ABC):
+class ApplicationDeploymentRepository(ABC):
     @abstractmethod
     async def get_result(
         self, *, project_id: UUID, deployment_id: UUID
-    ) -> ManagedDeploymentResult | None: ...
+    ) -> GetApplicationDeploymentResult | None: ...
 
     @abstractmethod
     async def list_results(
@@ -240,7 +244,7 @@ class DeploymentRepository(ABC):
         repository_id: UUID,
         after: tuple[datetime, UUID] | None,
         limit: int,
-    ) -> tuple[ManagedDeploymentResult, ...]: ...
+    ) -> tuple[GetApplicationDeploymentResult, ...]: ...
 
     @abstractmethod
     async def get_logs(
@@ -251,29 +255,33 @@ class DeploymentRepository(ABC):
     async def current_time(self) -> datetime: ...
 
     @abstractmethod
-    async def lock_capacity(self, *, target_id: str, capacity: Capacity) -> DeploymentCapacity: ...
+    async def lock_capacity(
+        self, *, target_id: str, capacity: Capacity
+    ) -> ApplicationDeploymentCapacity: ...
 
     @abstractmethod
-    async def get(self, *, project_id: UUID, deployment_id: UUID) -> Deployment | None: ...
+    async def get(
+        self, *, project_id: UUID, deployment_id: UUID
+    ) -> ApplicationDeployment | None: ...
 
     @abstractmethod
-    async def add(self, deployment: Deployment) -> None: ...
+    async def add(self, deployment: ApplicationDeployment) -> None: ...
 
     @abstractmethod
     async def find_idempotent_request(
         self, *, project_id: UUID, requester_id: UUID, kind: str, key: str
-    ) -> DeploymentRequestAttempt | None: ...
+    ) -> ApplicationDeploymentRequestAttempt | None: ...
 
     @abstractmethod
     async def add_idempotent_request(
         self,
         *,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         requester_id: UUID,
         kind: str,
         key: str,
         request_fingerprint: str | None = None,
-    ) -> DeploymentRequestAttempt: ...
+    ) -> ApplicationDeploymentRequestAttempt: ...
 
     @abstractmethod
-    async def save(self, deployment: Deployment) -> bool: ...
+    async def save(self, deployment: ApplicationDeployment) -> bool: ...

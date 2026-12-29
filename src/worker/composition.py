@@ -8,8 +8,12 @@ from dishka.integrations.taskiq import TaskiqProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend_settings import BackendSettings
-from hub.infra.persistence.delivery import build_models as _build_models
-from hub.infra.persistence.delivery import deployment_models as _deployment_models
+from hub.infra.persistence.delivery.application_deployment_models import (
+    ApplicationDeploymentRow as _application_deployment_models,
+)
+from hub.infra.persistence.delivery.image_build_models import (
+    ImageBuildRow as _image_build_models,
+)
 from hub.infra.persistence.environments import models as _environments
 from hub.infra.persistence.infrastructure import models as _infrastructure
 from hub.infra.persistence.onboarding import models as _onboarding
@@ -60,8 +64,8 @@ def make_worker_container(
     """Compose dependencies for one independently configured worker role."""
     # Register only Worker-owned persistence dependencies and schema-only Identity rows.
     _ = (
-        _build_models,
-        _deployment_models,
+        _image_build_models,
+        _application_deployment_models,
         _environments,
         _infrastructure,
         _onboarding,

@@ -2,8 +2,10 @@
 
 from sqlalchemy import MetaData
 
-from hub.infra.persistence.delivery import build_models as _build_models
-from hub.infra.persistence.delivery import deployment_models as _deployment_models
+from hub.infra.persistence.delivery.application_deployment_models import (
+    ApplicationDeploymentRow as _application_deployment_models,
+)
+from hub.infra.persistence.delivery.image_build_models import ImageBuildRow as _image_build_models
 from hub.infra.persistence.environments import models as _environments
 from hub.infra.persistence.infrastructure import models as _infrastructure
 from hub.infra.persistence.onboarding import models as _onboarding
@@ -23,8 +25,8 @@ from shared.outbox import model as _outbox_models
 def registered_metadata() -> MetaData:
     """Return all application tables after importing their authoritative mappings."""
     _ = (
-        _build_models,
-        _deployment_models,
+        _image_build_models,
+        _application_deployment_models,
         _environments,
         _infrastructure,
         _onboarding,

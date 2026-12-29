@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
-from hub.domain.delivery.build import Build, BuildExecutionStrategy
+from hub.domain.delivery.image_build import ImageBuild, ImageBuildExecutionStrategy
 from worker.errors import WorkerFailure
 from worker.jobs.builds.contracts import (
     CustomerWorkflowBuildProvider,
@@ -39,7 +39,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
         self._github = github
         self._deployments = deployments
 
-    async def dispatch(self, build: Build) -> str | None:
+    async def dispatch(self, build: ImageBuild) -> str | None:
         self._require_customer_build(build)
         slug, default_branch, credential = await self._provider_access(build)
         workflow_id = await self._workflow_id(credential, slug)
@@ -64,7 +64,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                 side_effect_may_have_started=True,
             ) from error
 
-    async def observe(self, build: Build) -> ExternalBuildObservation:
+    async def observe(self, build: ImageBuild) -> ExternalBuildObservation:
         self._require_customer_build(build)
         slug, _, credential = await self._provider_access(build)
         workflow_id = await self._workflow_id(credential, slug)
@@ -161,7 +161,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                 retryable=error.kind in {"unavailable", "upstream_failure"},
             ) from error
 
-    async def cancel(self, build: Build) -> bool:
+    async def cancel(self, build: ImageBuild) -> bool:
         self._require_customer_build(build)
         slug, _, credential = await self._provider_access(build)
         workflow_id = await self._workflow_id(credential, slug)
@@ -203,7 +203,7 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
                 retryable=error.kind in {"unavailable", "upstream_failure", "not_found"},
             ) from error
 
-    async def _provider_access(self, build: Build) -> tuple[str, str, GitHubInstallation]:
+    async def _provider_access(self, build: ImageBuild) -> tuple[str, str, GitHubInstallation]:
         try:
             access = await self._access.repository(
                 project_id=build.project_id, repository_id=build.repository_id
@@ -240,6 +240,6 @@ class GitHubActionsBuildProvider(CustomerWorkflowBuildProvider):
         return workflow.id
 
     @staticmethod
-    def _require_customer_build(build: Build) -> None:
-        if build.execution_strategy is not BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS:
+    def _require_customer_build(build: ImageBuild) -> None:
+        if build.execution_strategy is not ImageBuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS:
             raise ExternalBuildProviderFailure("build_execution_strategy_mismatch", retryable=False)

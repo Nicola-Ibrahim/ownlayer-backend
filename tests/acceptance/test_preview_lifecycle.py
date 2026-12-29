@@ -20,9 +20,9 @@ from hub.application.environments.request_preview_environment import (
     RequestPreviewEnvironmentHandler,
 )
 from hub.application.interfaces.delivery import (
-    BuildCapacity,
-    DeploymentCapacity,
+    ApplicationDeploymentCapacity,
     GitHubPullRequest,
+    ImageBuildCapacity,
 )
 from hub.application.interfaces.source_control import (
     GitHubInstallation,
@@ -30,14 +30,14 @@ from hub.application.interfaces.source_control import (
 )
 from hub.application.resources.catalog import ApprovedResourceCatalog, PostgresOption
 from hub.application.resources.request_resource import AcceptedResourceRequest
-from hub.domain.delivery.build import Build, BuildRetryPolicy
-from hub.domain.delivery.deployment import (
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentExecutionStrategy,
+    ApplicationDeploymentRetryPolicy,
+    ApplicationDeploymentStatus,
     ApplicationEndpoint,
-    Deployment,
-    DeploymentExecutionStrategy,
-    DeploymentRetryPolicy,
-    DeploymentStatus,
 )
+from hub.domain.delivery.image_build import ImageBuild, ImageBuildRetryPolicy
 from hub.domain.environments.instance import (
     EnvironmentDependency,
     EnvironmentInstance,
@@ -260,10 +260,10 @@ class PreviewScenario:
 
     async def lock_build_capacity(self, *, target_id, capacity):
         assert target_id == self.build_target.id
-        return BuildCapacity(active_builds=0, maximum_builds=capacity.resources)
+        return ImageBuildCapacity(active_builds=0, maximum_builds=capacity.resources)
 
     async def add(self, aggregate):
-        if isinstance(aggregate, Build):
+        if isinstance(aggregate, ImageBuild):
             self.build = aggregate
         elif isinstance(aggregate, EnvironmentInstance):
             self.environment = aggregate
@@ -271,7 +271,7 @@ class PreviewScenario:
             self.deployment = aggregate
 
     async def save(self, aggregate):
-        if isinstance(aggregate, Build):
+        if isinstance(aggregate, ImageBuild):
             if self.build is None or aggregate.id != self.build.id:
                 return False
             self.build = aggregate
@@ -371,7 +371,7 @@ class PreviewScenario:
 
     async def lock_capacity(self, *, target_id, capacity):
         assert target_id == self.runtime_target.id
-        return DeploymentCapacity(0, 0, 0, capacity)
+        return ApplicationDeploymentCapacity(0, 0, 0, capacity)
 
     async def schedule_deployment(self, deployment_id, generation, *, available_at):
         self.deployment_scheduled.append((deployment_id, generation, available_at))
@@ -451,7 +451,7 @@ class PreviewExecutionFake:
             return None
         capacity = await scenario.lock_capacity(target_id=target.id, capacity=target.capacity)
         capacity.require_available(environment.deployment_specification.resources)
-        deployment = Deployment.request(
+        deployment = ApplicationDeployment.request(
             deployment_id=uuid4(),
             environment_id=environment.id,
             environment_project_id=environment.project_id,
@@ -469,7 +469,7 @@ class PreviewExecutionFake:
                 workflow_application_deploy(deployment.id, deployment.generation)
                 if (
                     deployment.execution_strategy
-                    is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                    is ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
                 )
                 else application_deploy(deployment.id, deployment.generation)
             ),
@@ -633,7 +633,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         scenario,
         SourceProviderFake(),
         ImageBuilderFake(),
-        BuildRetryPolicy(),
+        ImageBuildRetryPolicy(),
     )
     assert asyncio.run(
         build_worker.execute(build_id=accepted.build_id, generation=accepted.build_generation)
@@ -659,7 +659,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     deployment_worker = DeployApplicationJob(
         DeploymentQueueFake(scenario),
         provider,
-        DeploymentRetryPolicy(),
+        ApplicationDeploymentRetryPolicy(),
         AllowDeploymentEffectFake(),
         RuntimeEnvironmentFake(),
     )
@@ -669,7 +669,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
             generation=scheduled.generation,
         )
     )
-    assert scenario.deployment.status is DeploymentStatus.READY
+    assert scenario.deployment.status is ApplicationDeploymentStatus.READY
     assert scenario.environment.status is EnvironmentInstanceStatus.READY
     assert scenario.deployment.public_endpoint.url == "https://preview.example.test"
 
@@ -690,7 +690,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     )
     assert cleanup_result.status is EnvironmentInstanceStatus.DELETING
     assert scenario.resource.status is ResourceStatus.DELETING
-    assert scenario.deployment.status is DeploymentStatus.DELETING
+    assert scenario.deployment.status is ApplicationDeploymentStatus.DELETING
     assert len(scenario.resource_scheduled) == 1
     assert scenario.resource_scheduled[0][0] == scenario.resource_operation.id
 
@@ -716,7 +716,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         )
     )
     assert provider.deleted
-    assert scenario.deployment.status is DeploymentStatus.DELETED
+    assert scenario.deployment.status is ApplicationDeploymentStatus.DELETED
     assert scenario.environment.status is EnvironmentInstanceStatus.DELETED
 
 
@@ -751,7 +751,7 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
         scenario,
         SourceProviderFake(),
         ImageBuilderFake(),
-        BuildRetryPolicy(),
+        ImageBuildRetryPolicy(),
     )
     assert asyncio.run(
         worker.execute(build_id=accepted.build_id, generation=accepted.build_generation)

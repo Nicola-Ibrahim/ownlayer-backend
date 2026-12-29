@@ -6,14 +6,17 @@ from io import BytesIO
 from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from hub.application.delivery.builds.request_build import RequestBuildCommand, RequestBuildHandler
-from hub.application.delivery.deployments.promote_deployment import (
-    PromoteDeploymentCommand,
-    PromoteDeploymentHandler,
+from hub.application.delivery.deployments.promote_application_deployment import (
+    PromoteApplicationDeploymentCommand,
+    PromoteApplicationDeploymentHandler,
 )
-from hub.application.delivery.deployments.request_persistent_deployment import (
-    RequestPersistentDeploymentCommand,
-    RequestPersistentDeploymentHandler,
+from hub.application.delivery.deployments.request_persistent_application_deployment import (
+    RequestPersistentApplicationDeploymentCommand,
+    RequestPersistentApplicationDeploymentHandler,
+)
+from hub.application.delivery.image_builds.request_image_build import (
+    RequestImageBuildCommand,
+    RequestImageBuildHandler,
 )
 from hub.application.hosting.accept_merged_configuration import (
     AcceptMergedConfigurationCommand,
@@ -36,11 +39,11 @@ from hub.application.infrastructure.servers.configure_server import (
     ConfigureServerHandler,
 )
 from hub.application.interfaces.delivery import (
-    BuildRequestAttempt,
-    DeploymentRequestAttempt,
+    ApplicationDeploymentRequestAttempt,
     GitHubCommit,
     GitHubPullRequest,
     GitHubPullRequestReviewStatus,
+    ImageBuildRequestAttempt,
 )
 from hub.application.interfaces.infrastructure import SshDeploymentKeyPair, SshPrivateKey
 from hub.application.interfaces.source_control import (
@@ -52,7 +55,10 @@ from hub.application.source_control.source.request_source_preparation import (
     RequestSourcePreparationCommand,
     RequestSourcePreparationHandler,
 )
-from hub.domain.delivery.deployment import ApplicationEndpoint, DeploymentStatus
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeploymentStatus,
+    ApplicationEndpoint,
+)
 from hub.domain.hosting.blueprint import FASTAPI_VPS_POSTGRESQL_V1_2
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.domain.infrastructure.server import CustomerServerStatus, CustomerVps, VpsInspection
@@ -392,7 +398,7 @@ class BuildStore:
 
     async def add_idempotent_request(self, *, build, requester_id, key):
         self.scenario.build = build
-        return BuildRequestAttempt(build, False)
+        return ImageBuildRequestAttempt(build, False)
 
 
 class DeliveryScheduler:
@@ -477,10 +483,10 @@ class DeploymentStore:
         if existing is not None:
             return existing
         self.scenario.deployments[deployment.id] = deployment
-        created = DeploymentRequestAttempt(
+        created = ApplicationDeploymentRequestAttempt(
             deployment, False, request_fingerprint=request_fingerprint
         )
-        self._requests[scope] = DeploymentRequestAttempt(
+        self._requests[scope] = ApplicationDeploymentRequestAttempt(
             deployment, True, request_fingerprint=request_fingerprint
         )
         return created
@@ -1028,7 +1034,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
 
         builds = BuildStore(scenario)
         scheduler = DeliveryScheduler(scenario)
-        request_build = RequestBuildHandler(
+        request_build = RequestImageBuildHandler(
             builds,
             IntegrationStore(scenario),
             ServiceStore(scenario),
@@ -1038,7 +1044,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             principal=AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
         build_result = await request_build.execute(
-            RequestBuildCommand(
+            RequestImageBuildCommand(
                 project_id=scenario.project_id,
                 repository_id=scenario.repository_id,
                 service_id=scenario.service.id,
@@ -1064,7 +1070,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert build.source_revision.commit_sha == inspected.result.source_revision.commit_sha
 
         deployments = DeploymentStore(scenario)
-        deployment_request = RequestPersistentDeploymentHandler(
+        deployment_request = RequestPersistentApplicationDeploymentHandler(
             ProjectStore(scenario),
             builds,
             deployments,
@@ -1073,7 +1079,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
         development_request = await deployment_request.execute(
-            RequestPersistentDeploymentCommand(
+            RequestPersistentApplicationDeploymentCommand(
                 project_id=scenario.project_id,
                 build_id=build.id,
                 environment_id=scenario.development_id,
@@ -1093,10 +1099,10 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             generation=development_request.generation,
         )
         development_deployment = scenario.deployments[development_request.deployment_id]
-        assert development_deployment.status is DeploymentStatus.READY
+        assert development_deployment.status is ApplicationDeploymentStatus.READY
         assert development_deployment.artifact == build.deployable_artifact
 
-        promote = PromoteDeploymentHandler(
+        promote = PromoteApplicationDeploymentHandler(
             ProjectStore(scenario),
             builds,
             deployments,
@@ -1105,7 +1111,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
         production_request = await promote.execute(
-            PromoteDeploymentCommand(
+            PromoteApplicationDeploymentCommand(
                 project_id=scenario.project_id,
                 deployment_id=development_deployment.id,
                 production_environment_id=scenario.production_id,
@@ -1125,7 +1131,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             generation=production_request.generation,
         )
         production_deployment = scenario.deployments[production_request.deployment_id]
-        assert production_deployment.status is DeploymentStatus.READY
+        assert production_deployment.status is ApplicationDeploymentStatus.READY
         assert production_deployment.artifact == development_deployment.artifact
         assert scenario.active_releases[scenario.production_id].deployment_id == (
             production_deployment.id

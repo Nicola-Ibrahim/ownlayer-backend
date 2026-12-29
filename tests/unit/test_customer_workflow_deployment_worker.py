@@ -4,13 +4,13 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.build import Build
-from hub.domain.delivery.deployment import (
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentStatus,
     ApplicationEndpoint,
-    Deployment,
-    DeploymentStatus,
 )
+from hub.domain.delivery.artifact import OciImageArtifact
+from hub.domain.delivery.image_build import ImageBuild
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -38,7 +38,7 @@ from worker.jobs.deployments.customer_workflow import (
 NOW = datetime(2026, 12, 14, 12, tzinfo=UTC)
 
 
-def requested_deployment() -> Deployment:
+def requested_deployment() -> ApplicationDeployment:
     project_id, repository_id, service_id = uuid4(), uuid4(), uuid4()
     configuration = DeploymentSpecification(
         service_name="api",
@@ -53,7 +53,7 @@ def requested_deployment() -> Deployment:
         preview_lifetime_hours=None,
         target_id="customer-vps",
     )
-    build = Build.accept_customer_workflow(
+    build = ImageBuild.accept_customer_workflow(
         build_id=uuid4(),
         project_id=project_id,
         repository_id=repository_id,
@@ -92,7 +92,7 @@ def requested_deployment() -> Deployment:
         server_id=uuid4(),
         domain=EnvironmentDomain("api.example.com"),
     )
-    return Deployment.request_customer_workflow(
+    return ApplicationDeployment.request_customer_workflow(
         deployment_id=uuid4(),
         environment=environment,
         build=completed,
@@ -103,7 +103,7 @@ def requested_deployment() -> Deployment:
 class QueueFake:
     def __init__(
         self,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         onboarding: ProjectOnboarding | None = None,
         active_release: ActiveServiceRelease | None = None,
     ):
@@ -125,9 +125,9 @@ class QueueFake:
             or self.deployment.generation != generation
             or self.deployment.status
             not in {
-                DeploymentStatus.REQUESTED,
-                DeploymentStatus.DEPLOYING,
-                DeploymentStatus.VERIFYING,
+                ApplicationDeploymentStatus.REQUESTED,
+                ApplicationDeploymentStatus.DEPLOYING,
+                ApplicationDeploymentStatus.VERIFYING,
             }
         ):
             return None
@@ -157,8 +157,8 @@ class ProviderFake:
     def __init__(self, observation=None, error=None):
         self.observation = observation
         self.error = error
-        self.dispatched: list[Deployment] = []
-        self.observed: list[Deployment] = []
+        self.dispatched: list[ApplicationDeployment] = []
+        self.observed: list[ApplicationDeployment] = []
 
     async def dispatch(self, deployment):
         self.dispatched.append(deployment)
@@ -186,7 +186,7 @@ def test_deployment_is_persisted_before_external_dispatch_and_poll_is_durable():
     )
 
     assert processed
-    assert queue.deployment.status is DeploymentStatus.DEPLOYING
+    assert queue.deployment.status is ApplicationDeploymentStatus.DEPLOYING
     assert queue.deployment.version == 3
     assert queue.deployment.external_workflow_run_id == "9001"
     assert queue.deployment.next_observation_at == NOW + timedelta(seconds=20)
@@ -218,7 +218,7 @@ def test_success_requires_external_run_and_verified_public_health_outcome():
     )
 
     assert processed
-    assert queue.deployment.status is DeploymentStatus.READY
+    assert queue.deployment.status is ApplicationDeploymentStatus.READY
     assert queue.deployment.external_workflow_run_id == "9876"
     assert queue.deployment.public_endpoint == endpoint
     assert queue.deployment.next_observation_at is None
@@ -259,7 +259,7 @@ def test_delayed_older_deployment_cannot_replace_newer_active_release():
     )
 
     assert processed
-    assert queue.deployment.status is DeploymentStatus.READY
+    assert queue.deployment.status is ApplicationDeploymentStatus.READY
     assert queue.active_releases == []
 
 
@@ -322,7 +322,7 @@ def test_verified_production_deployment_records_onboarding_completion():
     )
 
     assert processed
-    assert queue.deployment.status is DeploymentStatus.READY
+    assert queue.deployment.status is ApplicationDeploymentStatus.READY
     assert queue.onboarding is not None
     assert queue.onboarding.completed_at == queue.deployment.ready_at
     assert queue.onboarding.completion_deployment_id == queue.deployment.id
@@ -344,7 +344,7 @@ def test_terminal_provider_failure_is_persisted_without_a_public_endpoint():
     )
 
     assert processed
-    assert queue.deployment.status is DeploymentStatus.FAILED
+    assert queue.deployment.status is ApplicationDeploymentStatus.FAILED
     assert queue.deployment.failure_code == "workflow_configuration_invalid"
     assert queue.deployment.public_endpoint is None
     assert queue.scheduled == [None]

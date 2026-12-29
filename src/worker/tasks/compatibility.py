@@ -85,4 +85,7 @@ def register_legacy_task_aliases(role: WorkerRole | None = None) -> None:
             target = broker.local_task_registry.get(canonical_name)
             if target is None or legacy_name in broker.local_task_registry:
                 continue
-            broker.task(task_name=legacy_name)(target.original_func)
+            execution_labels = {
+                name: value for name, value in target.labels.items() if name != "schedule"
+            }
+            broker.task(task_name=legacy_name, **execution_labels)(target.original_func)

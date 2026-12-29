@@ -3,13 +3,17 @@
 from datetime import datetime
 from uuid import UUID
 
-from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.build import Build, BuildExecutionStrategy, BuildStatus
-from hub.domain.delivery.deployment import (
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentExecutionStrategy,
+    ApplicationDeploymentStatus,
     ApplicationEndpoint,
-    Deployment,
-    DeploymentExecutionStrategy,
-    DeploymentStatus,
+)
+from hub.domain.delivery.artifact import OciImageArtifact
+from hub.domain.delivery.image_build import (
+    ImageBuild,
+    ImageBuildExecutionStrategy,
+    ImageBuildStatus,
 )
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
@@ -20,11 +24,11 @@ from hub.domain.delivery.specification import (
     RuntimeVariable,
     SecretReference,
 )
-from hub.infra.persistence.delivery.build_models import BuildRow
-from hub.infra.persistence.delivery.deployment_models import DeploymentRow
+from hub.infra.persistence.delivery.application_deployment_models import ApplicationDeploymentRow
+from hub.infra.persistence.delivery.image_build_models import ImageBuildRow
 
 
-def build_from_row(row: BuildRow) -> Build:
+def image_build_from_row(row: ImageBuildRow) -> ImageBuild:
     artifact = None
     if row.artifact_id is not None:
         if (
@@ -47,12 +51,12 @@ def build_from_row(row: BuildRow) -> Build:
             digest=row.artifact_digest,
             created_at=row.artifact_created_at,
         )
-    return Build(
+    return ImageBuild(
         id=row.id,
         project_id=row.project_id,
         repository_id=row.repository_id,
         target_id=row.target_id,
-        execution_strategy=BuildExecutionStrategy(row.execution_strategy),
+        execution_strategy=ImageBuildExecutionStrategy(row.execution_strategy),
         external_workflow_run_id=row.external_workflow_run_id,
         external_cancel_confirmed_at=row.external_cancel_confirmed_at,
         source_revision=SourceRevision(row.source_commit_sha),
@@ -60,7 +64,7 @@ def build_from_row(row: BuildRow) -> Build:
         architecture=row.architecture,
         dockerfile_path=row.dockerfile_path,
         build_context=row.build_context,
-        status=BuildStatus(row.status),
+        status=ImageBuildStatus(row.status),
         generation=row.generation,
         version=row.version,
         attempts=row.attempts,
@@ -82,7 +86,7 @@ def build_from_row(row: BuildRow) -> Build:
     )
 
 
-def apply_build_lifecycle(row: BuildRow, build: Build) -> None:
+def apply_image_build_lifecycle(row: ImageBuildRow, build: ImageBuild) -> None:
     """Apply mutable aggregate lifecycle fields; accepted source identity stays fixed."""
     artifact = build.artifact
     row.status = build.status.value
@@ -105,8 +109,8 @@ def apply_build_lifecycle(row: BuildRow, build: Build) -> None:
     row.artifact_created_at = artifact.created_at if artifact is not None else None
 
 
-def build_row_from_state(build: Build) -> BuildRow:
-    row = BuildRow(
+def image_build_row_from_state(build: ImageBuild) -> ImageBuildRow:
+    row = ImageBuildRow(
         id=build.id,
         project_id=build.project_id,
         repository_id=build.repository_id,
@@ -138,7 +142,7 @@ def build_row_from_state(build: Build) -> BuildRow:
             else None
         ),
     )
-    apply_build_lifecycle(row, build)
+    apply_image_build_lifecycle(row, build)
     return row
 
 
@@ -261,13 +265,13 @@ def specification_to_data(specification: DeploymentSpecification) -> dict[str, o
     }
 
 
-def deployment_from_row(row: DeploymentRow) -> Deployment:
+def application_deployment_from_row(row: ApplicationDeploymentRow) -> ApplicationDeployment:
     artifact = row.artifact
     if not isinstance(artifact, dict):
         raise ValueError("Persisted deployment artifact is malformed.")
     if (row.endpoint_url is None) != (row.routing_reference is None):
         raise ValueError("Persisted deployment endpoint is incomplete.")
-    return Deployment(
+    return ApplicationDeployment(
         id=row.id,
         project_id=row.project_id,
         environment_id=row.environment_id,
@@ -289,7 +293,7 @@ def deployment_from_row(row: DeploymentRow) -> Deployment:
         ),
         target_id=row.target_id,
         specification=specification_from_data(row.specification),
-        status=DeploymentStatus(row.status),
+        status=ApplicationDeploymentStatus(row.status),
         generation=row.generation,
         version=row.version,
         attempts=row.attempts,
@@ -309,15 +313,17 @@ def deployment_from_row(row: DeploymentRow) -> Deployment:
             else None
         ),
         failure_code=row.failure_code,
-        execution_strategy=DeploymentExecutionStrategy(row.execution_strategy),
+        execution_strategy=ApplicationDeploymentExecutionStrategy(row.execution_strategy),
         external_workflow_run_id=row.external_workflow_run_id,
         next_observation_at=row.next_observation_at,
     )
 
 
-def deployment_row_from_state(deployment: Deployment) -> DeploymentRow:
+def application_deployment_row_from_state(
+    deployment: ApplicationDeployment,
+) -> ApplicationDeploymentRow:
     artifact = deployment.artifact
-    return DeploymentRow(
+    return ApplicationDeploymentRow(
         id=deployment.id,
         project_id=deployment.project_id,
         environment_id=deployment.environment_id,

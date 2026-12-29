@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.authorization import authorization_facts
-from hub.infra.persistence.delivery.build_models import BuildRow
-from hub.infra.persistence.delivery.deployment_models import DeploymentRow
+from hub.infra.persistence.delivery.application_deployment_models import ApplicationDeploymentRow
+from hub.infra.persistence.delivery.image_build_models import ImageBuildRow
 from hub.infra.persistence.environments.models import EnvironmentInstanceRow
 from hub.infra.persistence.infrastructure.models import (
     AwsCustomerConnectionRow,
@@ -158,8 +158,8 @@ class SQLAlchemyAuthorizationRepository(AuthorizationRepository):
             return cast(
                 UUID | None,
                 await self._session.scalar(
-                    select(DeploymentRow.project_id)
-                    .where(DeploymentRow.id == deployment_id)
+                    select(ApplicationDeploymentRow.project_id)
+                    .where(ApplicationDeploymentRow.id == deployment_id)
                     .with_for_update(read=True)
                 ),
             )
@@ -168,7 +168,7 @@ class SQLAlchemyAuthorizationRepository(AuthorizationRepository):
             return cast(
                 UUID | None,
                 await self._session.scalar(
-                    select(BuildRow.project_id).where(BuildRow.id == build_id)
+                    select(ImageBuildRow.project_id).where(ImageBuildRow.id == build_id)
                 ),
             )
         instance_id = self._uuid_attr(operation, "instance_id")
@@ -454,16 +454,19 @@ class SQLAlchemyAuthorizationRepository(AuthorizationRepository):
         deployment_id = self._uuid_attr(operation, "deployment_id")
         if deployment_id is not None:
             exists = await self._session.scalar(
-                select(DeploymentRow.id)
-                .where(DeploymentRow.id == deployment_id, DeploymentRow.project_id == project_id)
+                select(ApplicationDeploymentRow.id)
+                .where(
+                    ApplicationDeploymentRow.id == deployment_id,
+                    ApplicationDeploymentRow.project_id == project_id,
+                )
                 .with_for_update(read=True)
             )
             return replace(facts, target_exists=exists is not None)
         build_id = self._uuid_attr(operation, "build_id")
         if build_id is not None:
             exists = await self._session.scalar(
-                select(BuildRow.id)
-                .where(BuildRow.id == build_id, BuildRow.project_id == project_id)
+                select(ImageBuildRow.id)
+                .where(ImageBuildRow.id == build_id, ImageBuildRow.project_id == project_id)
                 .with_for_update(read=True)
             )
             return replace(facts, target_exists=exists is not None)
@@ -528,7 +531,10 @@ class SQLAlchemyAuthorizationRepository(AuthorizationRepository):
     async def _repository_id_for(
         self,
         row_type: (
-            type[SourcePreparationRow] | type[ServiceRow] | type[DeploymentRow] | type[BuildRow]
+            type[SourcePreparationRow]
+            | type[ServiceRow]
+            | type[ApplicationDeploymentRow]
+            | type[ImageBuildRow]
         ),
         project_id: UUID,
         target_id: UUID,
@@ -557,10 +563,10 @@ class SQLAlchemyAuthorizationRepository(AuthorizationRepository):
     async def _repository_for_deployment(
         self, project_id: UUID, deployment_id: UUID
     ) -> UUID | None:
-        return await self._repository_id_for(DeploymentRow, project_id, deployment_id)
+        return await self._repository_id_for(ApplicationDeploymentRow, project_id, deployment_id)
 
     async def _repository_for_build(self, project_id: UUID, build_id: UUID) -> UUID | None:
-        return await self._repository_id_for(BuildRow, project_id, build_id)
+        return await self._repository_id_for(ImageBuildRow, project_id, build_id)
 
     async def _repository_access(
         self, project_id: UUID, repository_id: UUID, user_id: UUID

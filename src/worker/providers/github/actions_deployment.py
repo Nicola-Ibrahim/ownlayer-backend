@@ -3,10 +3,10 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
-from hub.domain.delivery.deployment import (
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentExecutionStrategy,
     ApplicationEndpoint,
-    Deployment,
-    DeploymentExecutionStrategy,
 )
 from hub.domain.projects.environment import Environment
 from worker.errors import WorkerFailure
@@ -40,7 +40,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
         self._github = github
         self._deployments = deployments
 
-    async def dispatch(self, deployment: Deployment) -> str | None:
+    async def dispatch(self, deployment: ApplicationDeployment) -> str | None:
         self._require_customer_deployment(deployment)
         (
             slug,
@@ -76,7 +76,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                 side_effect_may_have_started=True,
             ) from error
 
-    async def observe(self, deployment: Deployment) -> ExternalDeploymentObservation:
+    async def observe(self, deployment: ApplicationDeployment) -> ExternalDeploymentObservation:
         self._require_customer_deployment(deployment)
         slug, _, credential, environment, configuration_commit_sha = await self._provider_access(
             deployment
@@ -189,7 +189,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
             ) from error
 
     async def _provider_access(
-        self, deployment: Deployment
+        self, deployment: ApplicationDeployment
     ) -> tuple[str, str, GitHubInstallation, Environment, str]:
         if deployment.project_environment_id is None:
             raise ExternalDeploymentProviderFailure(
@@ -237,9 +237,10 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
         return workflow.id
 
     @staticmethod
-    def _require_customer_deployment(deployment: Deployment) -> None:
+    def _require_customer_deployment(deployment: ApplicationDeployment) -> None:
         if (
-            deployment.execution_strategy is not DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+            deployment.execution_strategy
+            is not ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
             or deployment.project_environment_id is None
         ):
             raise ExternalDeploymentProviderFailure(

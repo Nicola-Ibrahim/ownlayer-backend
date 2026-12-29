@@ -13,7 +13,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.domain.delivery.build import Build
+from hub.domain.delivery.image_build import ImageBuild
 from hub.domain.environments.instance import EnvironmentInstance
 from worker.providers.github.contracts import GitHubSourceArchive
 
@@ -81,7 +81,7 @@ class BuildSourceFailure(Exception):
 class ImageBuilder(ABC):
     @abstractmethod
     async def build_and_publish(
-        self, build: Build, source_archive: bytes, cancellation: BuildCancellation
+        self, build: ImageBuild, source_archive: bytes, cancellation: BuildCancellation
     ) -> BuildExecutionOutput: ...
 
 
@@ -101,7 +101,7 @@ class BuildExecutionOutput:
 
 @dataclass(frozen=True, slots=True)
 class BuildClaim:
-    build: Build
+    build: ImageBuild
     claim_token: UUID
 
     def __post_init__(self) -> None:
@@ -111,14 +111,14 @@ class BuildClaim:
 
 @dataclass(frozen=True, slots=True)
 class BuildTransitionCandidate:
-    build: Build
+    build: ImageBuild
     observed_at: datetime
     environment: EnvironmentInstance | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class BuildClaimCandidate:
-    build: Build
+    build: ImageBuild
     observed_at: datetime
     environment: EnvironmentInstance | None = None
 
@@ -136,7 +136,7 @@ class BuildExecutionQueue(ABC):
         self,
         *,
         expected: BuildClaimCandidate,
-        build: Build,
+        build: ImageBuild,
         environment: EnvironmentInstance | None = None,
     ) -> BuildClaim | None: ...
 
@@ -149,7 +149,7 @@ class BuildExecutionQueue(ABC):
         *,
         claim: BuildClaim,
         expected: BuildTransitionCandidate,
-        build: Build,
+        build: ImageBuild,
         retry_at: datetime | None,
         environment: EnvironmentInstance | None = None,
         build_log: str | None = None,
@@ -169,7 +169,7 @@ class BuildExecutionQueue(ABC):
         self,
         *,
         expected: BuildTransitionCandidate,
-        build: Build,
+        build: ImageBuild,
         next_observation_at: datetime | None,
     ) -> bool: ...
 
@@ -185,7 +185,7 @@ class BuildExecutionQueue(ABC):
 
     @abstractmethod
     async def persist_external_cancellation(
-        self, *, expected: BuildTransitionCandidate, build: Build
+        self, *, expected: BuildTransitionCandidate, build: ImageBuild
     ) -> bool: ...
 
     @abstractmethod
@@ -196,7 +196,7 @@ class BuildExecutionQueue(ABC):
 
 class BuildSourceProvider(ABC):
     @abstractmethod
-    async def source_archive(self, build: Build) -> GitHubSourceArchive: ...
+    async def source_archive(self, build: ImageBuild) -> GitHubSourceArchive: ...
 
 
 class ExternalBuildObservation(BaseModel):
@@ -249,13 +249,13 @@ class CustomerWorkflowBuildProvider(ABC):
     """Dispatch and observe customer-owned build workflows outside transactions."""
 
     @abstractmethod
-    async def dispatch(self, build: Build) -> str | None: ...
+    async def dispatch(self, build: ImageBuild) -> str | None: ...
 
     @abstractmethod
-    async def observe(self, build: Build) -> ExternalBuildObservation: ...
+    async def observe(self, build: ImageBuild) -> ExternalBuildObservation: ...
 
     @abstractmethod
-    async def cancel(self, build: Build) -> bool:
+    async def cancel(self, build: ImageBuild) -> bool:
         """Cancel an active provider run; return true only after a terminal observation."""
         ...
 

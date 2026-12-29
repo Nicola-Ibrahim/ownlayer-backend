@@ -5,9 +5,12 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentCapacity,
+)
 from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.build import Build, BuildStatus
-from hub.domain.delivery.deployment import Deployment, DeploymentCapacity
+from hub.domain.delivery.image_build import ImageBuild, ImageBuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -71,7 +74,7 @@ class Repositories:
             except TransitionViolation:
                 return None
             return None
-        if build.status is not BuildStatus.SUCCEEDED:
+        if build.status is not ImageBuildStatus.SUCCEEDED:
             return None
         deployment_id = uuid5(
             NAMESPACE_URL,
@@ -97,13 +100,13 @@ class Repositories:
             raise WorkerFailure(
                 "deployment_target_unavailable", "Target mismatch", kind="unavailable"
             )
-        DeploymentCapacity(0, 0, 0, target.capacity).require_available(
+        ApplicationDeploymentCapacity(0, 0, 0, target.capacity).require_available(
             environment.deployment_specification.resources
         )
         now = NOW + timedelta(seconds=5)
         if now >= environment.expires_at:
             return None
-        deployment = Deployment.request(
+        deployment = ApplicationDeployment.request(
             deployment_id=deployment_id,
             environment_id=environment.id,
             environment_project_id=environment.project_id,
@@ -137,7 +140,7 @@ def configured():
         configuration_reference="builder",
         capacity=Capacity(5, 8000, 8_000_000_000, 0),
     )
-    build = Build.accept(
+    build = ImageBuild.accept(
         build_id=build_id,
         project_id=project_id,
         repository_id=repository_id,

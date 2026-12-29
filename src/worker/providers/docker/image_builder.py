@@ -21,7 +21,7 @@ import docker  # type: ignore[import-untyped]
 from docker import auth as docker_auth
 from docker.tls import TLSConfig  # type: ignore[import-untyped]
 
-from hub.domain.delivery.build import Build
+from hub.domain.delivery.image_build import ImageBuild
 from worker.jobs.builds.contracts import (
     BuildCancellation,
     BuildExecutionCancelled,
@@ -66,7 +66,7 @@ def _log_content(log: bytearray) -> str:
     return bytes(log).decode("utf-8", errors="ignore")
 
 
-def _safe_build_context(source_archive: bytes, build: Build) -> tuple[bytes, str]:
+def _safe_build_context(source_archive: bytes, build: ImageBuild) -> tuple[bytes, str]:
     if not isinstance(source_archive, bytes) or not 1 <= len(source_archive) <= _MAX_ARCHIVE_BYTES:
         raise ImageBuildFailure("source_archive_invalid", retryable=False)
     try:
@@ -336,7 +336,7 @@ class DockerImageBuilder(ImageBuilder):
         return stream()
 
     async def build_and_publish(
-        self, build: Build, source_archive: bytes, cancellation: BuildCancellation
+        self, build: ImageBuild, source_archive: bytes, cancellation: BuildCancellation
     ) -> BuildExecutionOutput:
         task = asyncio.create_task(
             asyncio.to_thread(self._build_and_publish, build, source_archive, cancellation)
@@ -359,7 +359,10 @@ class DockerImageBuilder(ImageBuilder):
             raise
 
     def _build_and_publish(
-        self, build: Build, source_archive: bytes, cancellation: BuildCancellation | None = None
+        self,
+        build: ImageBuild,
+        source_archive: bytes,
+        cancellation: BuildCancellation | None = None,
     ) -> BuildExecutionOutput:
         cancellation = cancellation or BuildCancellation()
         if cancellation.cancelled:

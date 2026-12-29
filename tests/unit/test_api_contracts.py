@@ -897,6 +897,18 @@ def test_openapi_documents_unique_operations_browser_csrf_and_standard_errors():
         "services",
         "health",
     }
+    schemas = schema["components"]["schemas"]
+    assert schemas["PreviewEnvironmentAcceptedView"]["properties"]["build_status"] == {
+        "$ref": "#/components/schemas/BuildStatus"
+    }
+    assert schemas["BuildStatus"]["enum"] == [
+        "queued",
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled",
+    ]
+    assert "ImageBuildStatus" not in schemas
     operations = [
         operation
         for path_item in schema["paths"].values()

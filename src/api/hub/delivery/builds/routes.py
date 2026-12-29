@@ -27,12 +27,12 @@ from api.hub.delivery.builds.schemas import (
     BuildView,
 )
 from api.hub.delivery.progress import stream_delivery_progress
-from hub.application.delivery.builds.cancel_build import CancelBuildCommand
-from hub.application.delivery.builds.get_build import GetBuildQuery
-from hub.application.delivery.builds.get_build_logs import GetBuildLogsQuery
-from hub.application.delivery.builds.list_builds import ListBuildsQuery
-from hub.application.delivery.builds.request_build import RequestBuildCommand
-from hub.application.delivery.builds.retry_build import RetryBuildCommand
+from hub.application.delivery.image_builds.cancel_image_build import CancelImageBuildCommand
+from hub.application.delivery.image_builds.get_image_build import GetImageBuildQuery
+from hub.application.delivery.image_builds.get_image_build_logs import GetImageBuildLogsQuery
+from hub.application.delivery.image_builds.list_image_builds import ListImageBuildsQuery
+from hub.application.delivery.image_builds.request_image_build import RequestImageBuildCommand
+from hub.application.delivery.image_builds.retry_image_build import RetryImageBuildCommand
 from hub.contracts import HubFacade
 
 router = APIRouter()
@@ -55,7 +55,7 @@ async def list_builds(
     cursor: PageCursor = None,
 ) -> BuildPage:
     after = decode_cursor(cursor, parse_cursor_timestamp, UUID)
-    query = ListBuildsQuery(
+    query = ListImageBuildsQuery(
         project_id=project_id,
         repository_id=repository_id,
         limit=limit,
@@ -88,7 +88,7 @@ async def get_build(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> BuildView:
-    query = GetBuildQuery(
+    query = GetImageBuildQuery(
         project_id=project_id,
         build_id=build_id,
     )
@@ -111,7 +111,7 @@ async def get_build_logs(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> BuildLogsView:
-    query = GetBuildLogsQuery(
+    query = GetImageBuildLogsQuery(
         project_id=project_id,
         build_id=build_id,
     )
@@ -140,7 +140,7 @@ async def cancel_build(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> BuildActionView:
-    command = CancelBuildCommand(
+    command = CancelImageBuildCommand(
         project_id=project_id,
         build_id=build_id,
     )
@@ -185,7 +185,7 @@ async def retry_build(
         ),
     ],
 ) -> BuildActionView:
-    command = RetryBuildCommand(
+    command = RetryImageBuildCommand(
         project_id=project_id,
         build_id=build_id,
         idempotency_key=idempotency_key,
@@ -231,7 +231,7 @@ async def request_build(
         ),
     ],
 ) -> BuildAcceptedView:
-    command = RequestBuildCommand(
+    command = RequestImageBuildCommand(
         project_id=project_id,
         repository_id=body.repository_id,
         service_id=body.service_id,
@@ -280,7 +280,7 @@ async def stream_build_events(
     module: FromDishka[HubFacade],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:
-    query = GetBuildQuery(project_id=project_id, build_id=build_id)
+    query = GetImageBuildQuery(project_id=project_id, build_id=build_id)
 
     async def fetch_snapshot() -> BuildView:
         result = await module.query(query)

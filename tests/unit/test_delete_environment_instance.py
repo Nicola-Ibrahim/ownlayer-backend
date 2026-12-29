@@ -9,15 +9,15 @@ from hub.application.environments.delete_instance import (
     DeleteEnvironmentInstanceHandler,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.domain.delivery.build import BuildStatus
+from hub.domain.delivery.image_build import ImageBuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.environments.instance import (
     EnvironmentDependency,
     EnvironmentInstance,
 )
 from hub.domain.projects.environment import Environment, EnvironmentName
-from tests.unit.test_build_worker import build as queued_build
-from tests.unit.test_deployment_worker import NOW, requested_deployment
+from tests.unit.test_application_deployment_worker import NOW, requested_deployment
+from tests.unit.test_image_build_worker import build as queued_build
 
 
 class EnvironmentRepositoryFake:
@@ -333,7 +333,7 @@ def test_delete_environment_cancels_an_unclaimed_build():
     )
 
     assert builds.saved is not None
-    assert builds.saved.status is BuildStatus.CANCELLED
+    assert builds.saved.status is ImageBuildStatus.CANCELLED
     assert result.status.value == "deleted"
 
 
@@ -379,5 +379,5 @@ def test_delete_environment_cancels_a_running_build_before_cleanup():
     )
     assert result.status.value == "deleted"
     assert builds.saved is not None
-    assert builds.saved.status is BuildStatus.CANCELLED
+    assert builds.saved.status is ImageBuildStatus.CANCELLED
     assert environments.saved is not None

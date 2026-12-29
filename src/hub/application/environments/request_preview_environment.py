@@ -7,7 +7,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hub.application.interfaces.delivery import (
-    BuildRepository,
+    ImageBuildRepository,
 )
 from hub.application.interfaces.environments import (
     EnvironmentInstanceRepository,
@@ -28,7 +28,11 @@ from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
 )
-from hub.domain.delivery.build import Build, BuildExecutionStrategy, BuildStatus
+from hub.domain.delivery.image_build import (
+    ImageBuild,
+    ImageBuildExecutionStrategy,
+    ImageBuildStatus,
+)
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -57,7 +61,7 @@ class PreviewEnvironmentAccepted(BaseModel):
     build_id: UUID
     pull_request_number: int
     source_commit_sha: str
-    build_status: BuildStatus
+    build_status: ImageBuildStatus
     build_generation: int
     status: EnvironmentInstanceStatus
     expires_at: datetime
@@ -159,7 +163,7 @@ class PreviewEnvironmentAcceptance:
         self,
         projects: ProjectRepository,
         environments: EnvironmentInstanceRepository,
-        builds: BuildRepository,
+        builds: ImageBuildRepository,
         outbox: TransactionalOutbox,
         resource_request: ResourceRequestOperation,
         catalog: ApprovedResourceCatalog,
@@ -350,7 +354,7 @@ class PreviewEnvironmentAcceptance:
                 expires_at=expires_at,
             ),
         )
-        build = Build.accept(
+        build = ImageBuild.accept(
             build_id=build_id,
             project_id=command.project_id,
             repository_id=command.repository_id,
@@ -366,7 +370,7 @@ class PreviewEnvironmentAcceptance:
         await self._outbox.schedule(
             (
                 workflow_image_build(build.id, build.generation, version=None)
-                if build.execution_strategy is BuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                if build.execution_strategy is ImageBuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
                 else image_build(build.id, build.generation)
             ),
             available_at=now,
@@ -451,7 +455,7 @@ class PreviewEnvironmentAcceptance:
 
     @staticmethod
     def _accepted(
-        instance: EnvironmentInstance, build: Build, pull_request_number: int
+        instance: EnvironmentInstance, build: ImageBuild, pull_request_number: int
     ) -> PreviewEnvironmentAccepted:
         return PreviewEnvironmentAccepted(
             environment_id=instance.id,

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.domain.delivery.deployment import Deployment
+from hub.domain.delivery.application_deployment import ApplicationDeployment
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
 from hub.domain.errors import ResourceNotReady
 from hub.infra.persistence.environments.mapping import environment_instance_from_rows
@@ -39,7 +39,7 @@ class SQLAlchemyDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentR
     async def resolve(
         self,
         *,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         environment: EnvironmentInstance | None,
     ) -> DeploymentRuntimeEnvironment:
         if (

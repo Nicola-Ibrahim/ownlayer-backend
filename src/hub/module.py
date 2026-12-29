@@ -10,8 +10,8 @@ from backend_settings import BackendSettings
 from hub.application.environments.request_preview_environment import PreviewEnvironmentAcceptance
 from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.application.interfaces.delivery import (
-    BuildRepository,
-    DeploymentRepository,
+    ApplicationDeploymentRepository,
+    ImageBuildRepository,
 )
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.infrastructure import (
@@ -55,7 +55,7 @@ from hub.application.resources.get_resource_operation import OperationProgressRe
 from hub.application.resources.request_resource import ResourceRequestOperation
 from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
-from hub.domain.delivery.build import BuildRetryPolicy
+from hub.domain.delivery.image_build import ImageBuildRetryPolicy
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
 from hub.infra.facade import HubFacade
 from hub.infra.github.authorization import GitHubAuthorization
@@ -69,8 +69,10 @@ from hub.infra.infrastructure.aws_connection import AwsCustomerAccountVerifier
 from hub.infra.infrastructure.openssh import OpenSshVpsVerifier
 from hub.infra.operation_progress import CurrentOperationProgressReader
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
-from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
+from hub.infra.persistence.delivery.application_deployments import (
+    SQLAlchemyApplicationDeploymentRepository,
+)
+from hub.infra.persistence.delivery.image_builds import SQLAlchemyImageBuildRepository
 from hub.infra.persistence.environments.repository import SQLAlchemyEnvironmentInstanceRepository
 from hub.infra.persistence.infrastructure.aws import (
     SQLAlchemyAwsCustomerConnectionRepository,
@@ -168,8 +170,8 @@ class HubModule(Provider):
         return settings.build_target_id
 
     @provide(scope=Scope.APP)
-    def build_retry_policy(self) -> BuildRetryPolicy:
-        return BuildRetryPolicy()
+    def build_retry_policy(self) -> ImageBuildRetryPolicy:
+        return ImageBuildRetryPolicy()
 
     @provide(scope=Scope.APP)
     def project_quota_policy(self) -> ProjectQuotaConfiguration:
@@ -315,14 +317,14 @@ class HubModule(Provider):
     )
 
     build_repository = provide(
-        SQLAlchemyBuildRepository,
-        provides=BuildRepository,
+        SQLAlchemyImageBuildRepository,
+        provides=ImageBuildRepository,
         scope=Scope.ACTION,
     )
 
     deployment_repository = provide(
-        SQLAlchemyDeploymentRepository,
-        provides=DeploymentRepository,
+        SQLAlchemyApplicationDeploymentRepository,
+        provides=ApplicationDeploymentRepository,
         scope=Scope.ACTION,
     )
 

@@ -10,11 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
-from hub.application.delivery.builds.get_build import GetBuildQuery
-from hub.application.delivery.deployments.delete_deployment import DeleteDeploymentCommand
+from hub.application.delivery.deployments.delete_application_deployment import (
+    DeleteApplicationDeploymentCommand,
+)
+from hub.application.delivery.image_builds.get_image_build import GetImageBuildQuery
+from hub.domain.delivery.application_deployment import ApplicationDeployment, ApplicationEndpoint
 from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.build import Build
-from hub.domain.delivery.deployment import ApplicationEndpoint, Deployment
+from hub.domain.delivery.image_build import ImageBuild
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -37,9 +39,13 @@ from hub.domain.resources.target import (
     TargetCapability,
 )
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
-from hub.infra.persistence.delivery.builds import SQLAlchemyBuildRepository
-from hub.infra.persistence.delivery.deployment_models import DeploymentExecutionLogRow
-from hub.infra.persistence.delivery.deployments import SQLAlchemyDeploymentRepository
+from hub.infra.persistence.delivery.application_deployment_models import (
+    ApplicationDeploymentExecutionLogRow,
+)
+from hub.infra.persistence.delivery.application_deployments import (
+    SQLAlchemyApplicationDeploymentRepository,
+)
+from hub.infra.persistence.delivery.image_builds import SQLAlchemyImageBuildRepository
 from hub.infra.persistence.environments.repository import (
     SQLAlchemyEnvironmentInstanceRepository,
 )
@@ -121,7 +127,7 @@ def test_worker_environment_cleanup_cancels_running_build_atomically(postgres_en
         configuration_reference="CLEANUP_BUILDER",
         capacity=Capacity(2, 4000, 4_000_000_000, 10_000_000_000),
     )
-    build = Build.accept(
+    build = ImageBuild.accept(
         build_id=uuid4(),
         project_id=project_id,
         repository_id=repository_id,
@@ -151,9 +157,9 @@ def test_worker_environment_cleanup_cancels_running_build_atomically(postgres_en
     ).start_build(generation=1, now=now + timedelta(seconds=1))
     database = async_engine_for(postgres_engine)
 
-    async def cancel_and_read() -> tuple[Build, EnvironmentInstance]:
+    async def cancel_and_read() -> tuple[ImageBuild, EnvironmentInstance]:
         async with AsyncSession(database) as session, session.begin():
-            builds = SQLAlchemyBuildRepository(session)
+            builds = SQLAlchemyImageBuildRepository(session)
             environments = SQLAlchemyEnvironmentInstanceRepository(session)
             await builds.add(build)
             await environments.add(environment)
@@ -163,7 +169,7 @@ def test_worker_environment_cleanup_cancels_running_build_atomically(postgres_en
             environment_id=environment.id,
         )
         async with AsyncSession(database) as session:
-            builds = SQLAlchemyBuildRepository(session)
+            builds = SQLAlchemyImageBuildRepository(session)
             environments = SQLAlchemyEnvironmentInstanceRepository(session)
             cancelled = await builds.get(
                 project_id=project_id,
@@ -257,7 +263,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
         configuration_reference="BUILD_TARGET",
         capacity=Capacity(5, 8000, 8_000_000_000, 50_000_000_000),
     )
-    build = Build.accept(
+    build = ImageBuild.accept(
         build_id=uuid4(),
         project_id=project_id,
         repository_id=repository_id,
@@ -336,7 +342,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
         preview_lifetime_hours=24,
         target_id=execution_target.id,
     )
-    deployment = Deployment.request(
+    deployment = ApplicationDeployment.request(
         deployment_id=deployment_id,
         environment_id=environment_id,
         environment_project_id=project_id,
@@ -349,9 +355,9 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
 
     async def persist() -> None:
         async with AsyncSession(database) as session, session.begin():
-            builds = SQLAlchemyBuildRepository(session)
+            builds = SQLAlchemyImageBuildRepository(session)
             environments = SQLAlchemyEnvironmentInstanceRepository(session)
-            deployments = SQLAlchemyDeploymentRepository(session)
+            deployments = SQLAlchemyApplicationDeploymentRepository(session)
             await builds.add(build)
             await environments.add(environment)
             await deployments.add(deployment)
@@ -380,7 +386,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             )
             authorization_facts = await authorization_repository.read(
                 subject_id=user_id,
-                operation=DeleteDeploymentCommand(
+                operation=DeleteApplicationDeploymentCommand(
                     project_id=project_id,
                     deployment_id=deployment_id,
                 ),
@@ -393,14 +399,14 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
 
             build_facts = await authorization_repository.read(
                 subject_id=user_id,
-                operation=GetBuildQuery(project_id=project_id, build_id=build.id),
+                operation=GetImageBuildQuery(project_id=project_id, build_id=build.id),
             )
             assert build_facts.project_id == project_id
             assert build_facts.repository_role == "editor"
             assert build_facts.target_exists is True
             cross_project_build_facts = await authorization_repository.read(
                 subject_id=user_id,
-                operation=GetBuildQuery(project_id=uuid4(), build_id=build.id),
+                operation=GetImageBuildQuery(project_id=uuid4(), build_id=build.id),
             )
             assert cross_project_build_facts.project_id == project_id
             assert cross_project_build_facts.requested_project_id != project_id
@@ -409,7 +415,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
 
             cross_project_facts = await authorization_repository.read(
                 subject_id=user_id,
-                operation=DeleteDeploymentCommand(
+                operation=DeleteApplicationDeploymentCommand(
                     project_id=uuid4(),
                     deployment_id=deployment_id,
                 ),
@@ -456,7 +462,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             )
             assert await environments.save(environment_state)
             session.add(
-                DeploymentExecutionLogRow(
+                ApplicationDeploymentExecutionLogRow(
                     deployment_id=deployment_id,
                     generation=deployment_state.generation,
                     content="application started\n",
@@ -467,10 +473,10 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             restored_environment = await SQLAlchemyEnvironmentInstanceRepository(session).get(
                 project_id=project_id, instance_id=environment_id
             )
-            restored_deployment = await SQLAlchemyDeploymentRepository(session).get(
+            restored_deployment = await SQLAlchemyApplicationDeploymentRepository(session).get(
                 project_id=project_id, deployment_id=deployment_id
             )
-            deployment_reader = SQLAlchemyDeploymentRepository(session)
+            deployment_reader = SQLAlchemyApplicationDeploymentRepository(session)
             managed_result = await deployment_reader.get_result(
                 project_id=project_id,
                 deployment_id=deployment_id,
@@ -521,7 +527,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
                 is None
             )
             assert (
-                await SQLAlchemyDeploymentRepository(session).get(
+                await SQLAlchemyApplicationDeploymentRepository(session).get(
                     project_id=uuid4(), deployment_id=deployment_id
                 )
                 is None

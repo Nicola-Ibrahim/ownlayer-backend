@@ -4,7 +4,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from hub.domain.delivery.deployment import Deployment, DeploymentExecutionStrategy, DeploymentStatus
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentExecutionStrategy,
+    ApplicationDeploymentStatus,
+)
 from hub.domain.errors import DomainError
 
 
@@ -39,12 +43,14 @@ class ActiveServiceRelease:
             raise DomainError("Active release timestamps must be timezone aware.")
 
     @classmethod
-    def verify(cls, *, deployment: Deployment, service_id: UUID) -> "ActiveServiceRelease":
+    def verify(
+        cls, *, deployment: ApplicationDeployment, service_id: UUID
+    ) -> "ActiveServiceRelease":
         if (
-            not isinstance(deployment, Deployment)
-            or deployment.status is not DeploymentStatus.READY
+            not isinstance(deployment, ApplicationDeployment)
+            or deployment.status is not ApplicationDeploymentStatus.READY
             or deployment.execution_strategy
-            is not DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+            is not ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
             or deployment.project_environment_id is None
             or deployment.ready_at is None
         ):

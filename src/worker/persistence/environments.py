@@ -6,19 +6,22 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.domain.delivery.build import BuildStatus
-from hub.domain.delivery.deployment import DeploymentExecutionStrategy, DeploymentStatus
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeploymentExecutionStrategy,
+    ApplicationDeploymentStatus,
+)
+from hub.domain.delivery.image_build import ImageBuildStatus
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.resource import ResourceStatus
 from hub.domain.source_control.connection import SourceControlProvider
-from hub.infra.persistence.delivery.build_models import BuildRow
-from hub.infra.persistence.delivery.deployment_models import DeploymentRow
+from hub.infra.persistence.delivery.application_deployment_models import ApplicationDeploymentRow
+from hub.infra.persistence.delivery.image_build_models import ImageBuildRow
 from hub.infra.persistence.delivery.mapping import (
-    apply_build_lifecycle,
-    build_from_row,
-    deployment_from_row,
-    deployment_row_from_state,
+    application_deployment_from_row,
+    application_deployment_row_from_state,
+    apply_image_build_lifecycle,
+    image_build_from_row,
 )
 from hub.infra.persistence.environments.mapping import (
     apply_environment_instance_state,
@@ -198,11 +201,11 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                         kind="conflict",
                     )
                 build_row = await session.scalar(
-                    select(BuildRow)
+                    select(ImageBuildRow)
                     .where(
-                        BuildRow.project_id == project_id,
-                        BuildRow.repository_id == instance.source_repository_id,
-                        BuildRow.id == instance.build_id,
+                        ImageBuildRow.project_id == project_id,
+                        ImageBuildRow.repository_id == instance.source_repository_id,
+                        ImageBuildRow.id == instance.build_id,
                     )
                     .with_for_update()
                 )
@@ -212,7 +215,7 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                         "Environment build was not found",
                         kind="not_found",
                     )
-                build = build_from_row(build_row)
+                build = image_build_from_row(build_row)
                 if (
                     build.project_id != instance.project_id
                     or build.repository_id != instance.source_repository_id
@@ -223,10 +226,10 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                         "Environment build was not found",
                         kind="not_found",
                     )
-                if build.status in {BuildStatus.QUEUED, BuildStatus.RUNNING}:
+                if build.status in {ImageBuildStatus.QUEUED, ImageBuildStatus.RUNNING}:
                     now = await database_now(session, clock="wall")
                     cancelled = build.cancel(generation=build.generation, now=now)
-                    apply_build_lifecycle(build_row, cancelled)
+                    apply_image_build_lifecycle(build_row, cancelled)
             now = await database_now(session, clock="wall")
             try:
                 updated = instance.request_cleanup(now=now)
@@ -302,10 +305,10 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
 
             for deployment_id in instance.deployment_ids:
                 deployment_row = await session.scalar(
-                    select(DeploymentRow)
+                    select(ApplicationDeploymentRow)
                     .where(
-                        DeploymentRow.project_id == project_id,
-                        DeploymentRow.id == deployment_id,
+                        ApplicationDeploymentRow.project_id == project_id,
+                        ApplicationDeploymentRow.id == deployment_id,
                     )
                     .with_for_update()
                 )
@@ -315,14 +318,14 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                         "Environment instance was not found",
                         kind="not_found",
                     )
-                deployment = deployment_from_row(deployment_row)
+                deployment = application_deployment_from_row(deployment_row)
                 if deployment.project_id != project_id or deployment.environment_id != instance.id:
                     raise WorkerFailure(
                         "environment_instance_not_found",
                         "Environment instance was not found",
                         kind="not_found",
                     )
-                if deployment.status is DeploymentStatus.DELETED:
+                if deployment.status is ApplicationDeploymentStatus.DELETED:
                     updated = updated.confirm_deployment_cleanup(
                         generation=updated.generation,
                         deployment_id=deployment_id,
@@ -332,9 +335,9 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                         now=now,
                     )
                     continue
-                if deployment.status is not DeploymentStatus.DELETING:
+                if deployment.status is not ApplicationDeploymentStatus.DELETING:
                     deleting = deployment.request_deletion(now=now)
-                    state = deployment_row_from_state(deleting)
+                    state = application_deployment_row_from_state(deleting)
                     for field in (
                         "status",
                         "generation",
@@ -347,7 +350,7 @@ class SQLAlchemyPreviewCleanupExecution(PreviewCleanupExecution):
                     deployment_message = (
                         workflow_application_deploy(deleting.id, deleting.generation, version=None)
                         if deleting.execution_strategy
-                        is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                        is ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
                         else application_deploy(deleting.id, deleting.generation)
                     )
                     await enqueue_outbox_message(

@@ -160,7 +160,7 @@ def _reader_and_session(deployment):
 
 
 def _secret_deployment():
-    from tests.unit.test_deployment_worker import requested_deployment
+    from tests.unit.test_application_deployment_worker import requested_deployment
 
     deployment = requested_deployment()
     variables = (

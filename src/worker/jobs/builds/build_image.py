@@ -6,7 +6,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.build import BuildRetryPolicy, BuildStatus
+from hub.domain.delivery.image_build import ImageBuildRetryPolicy, ImageBuildStatus
 from hub.domain.errors import TransitionViolation
 from worker.jobs.builds.contracts import (
     BuildCancellation,
@@ -29,7 +29,7 @@ class BuildImageJob:
         queue: BuildExecutionQueue,
         source: BuildSourceProvider,
         builder: ImageBuilder | None,
-        retry_policy: BuildRetryPolicy,
+        retry_policy: ImageBuildRetryPolicy,
         *,
         execution_timeout_seconds: int = 1800,
     ) -> None:
@@ -119,7 +119,7 @@ class BuildImageJob:
             claim_token = uuid4()
             claim_expires_at = candidate.observed_at + _CLAIM_DURATION
             try:
-                if candidate.build.status is BuildStatus.QUEUED:
+                if candidate.build.status is ImageBuildStatus.QUEUED:
                     build = candidate.build.start(
                         generation=generation,
                         provider_reference=provider_reference,
@@ -231,7 +231,7 @@ class BuildImageJob:
             except TransitionViolation:
                 return False
         preview_deployment_handoff = (
-            completed.status is BuildStatus.SUCCEEDED
+            completed.status is ImageBuildStatus.SUCCEEDED
             and environment is not None
             and environment.preview_deployment_is_ready
         )

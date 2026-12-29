@@ -6,8 +6,8 @@ from dishka import Provider, Scope, alias, provide
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from backend_settings import BackendSettings
-from hub.domain.delivery.build import BuildRetryPolicy
-from hub.domain.delivery.deployment import DeploymentRetryPolicy
+from hub.domain.delivery.application_deployment import ApplicationDeploymentRetryPolicy
+from hub.domain.delivery.image_build import ImageBuildRetryPolicy
 from hub.domain.resources.capacity import Capacity
 from hub.domain.resources.operation import OperationRetryPolicy
 from hub.domain.resources.target import (
@@ -92,8 +92,7 @@ from worker.jobs.source_control.recover_external_operations import (
 from worker.jobs.source_control.recover_preparations import RecoverSourcePreparationsJob
 from worker.jobs.terraform.contracts import TerraformExecutor
 from worker.jobs.terraform.execute import ExecuteTerraformJob
-from worker.persistence.builds import SQLAlchemyBuildExecutionQueue
-from worker.persistence.deployments import (
+from worker.persistence.application_deployments import (
     SQLAlchemyDeploymentExecutionQueue,
 )
 from worker.persistence.effect_guards import (
@@ -103,6 +102,7 @@ from worker.persistence.effect_guards import (
 from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
 from worker.persistence.github_access import SQLAlchemyGitHubExecutionReader
 from worker.persistence.hosting import SQLAlchemyHostingDeliveryExecution
+from worker.persistence.image_builds import SQLAlchemyBuildExecutionQueue
 from worker.persistence.infrastructure import (
     SQLAlchemyServerConfigurationExecution,
     SQLAlchemyServerVerificationExecution,
@@ -261,12 +261,12 @@ class ApplicationWorkerProvider(Provider):
         return OperationRetryPolicy()
 
     @provide(scope=Scope.APP)
-    def build_retry_policy(self) -> BuildRetryPolicy:
-        return BuildRetryPolicy()
+    def build_retry_policy(self) -> ImageBuildRetryPolicy:
+        return ImageBuildRetryPolicy()
 
     @provide(scope=Scope.APP)
-    def deployment_retry_policy(self) -> DeploymentRetryPolicy:
-        return DeploymentRetryPolicy()
+    def deployment_retry_policy(self) -> ApplicationDeploymentRetryPolicy:
+        return ApplicationDeploymentRetryPolicy()
 
     build_execution_queue = provide(
         SQLAlchemyBuildExecutionQueue,
@@ -432,7 +432,7 @@ class ApplicationWorkerProvider(Provider):
         queue: BuildExecutionQueue,
         source: BuildSourceProvider,
         builder: ImageBuilder | None,
-        retry_policy: BuildRetryPolicy,
+        retry_policy: ImageBuildRetryPolicy,
         settings: BackendSettings,
     ) -> BuildImageJob:
         return BuildImageJob(
@@ -451,7 +451,7 @@ class ApplicationWorkerProvider(Provider):
         queue: DeploymentExecutionQueue,
         provider: ContainerDeploymentProvider | None,
         effect_guard: DeploymentEffectGuard,
-        retry_policy: DeploymentRetryPolicy,
+        retry_policy: ApplicationDeploymentRetryPolicy,
         runtime_environment: DeploymentRuntimeEnvironmentReader,
     ) -> DeployApplicationJob:
         return DeployApplicationJob(

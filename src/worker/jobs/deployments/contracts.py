@@ -12,10 +12,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.domain.delivery.deployment import (
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentStatus,
     ApplicationEndpoint,
-    Deployment,
-    DeploymentStatus,
 )
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.hosting.onboarding import ProjectOnboarding
@@ -73,15 +73,15 @@ class CustomerWorkflowDeploymentProvider(ABC):
     """Dispatch and observe customer-owned deployment workflows outside transactions."""
 
     @abstractmethod
-    async def dispatch(self, deployment: Deployment) -> str | None: ...
+    async def dispatch(self, deployment: ApplicationDeployment) -> str | None: ...
 
     @abstractmethod
-    async def observe(self, deployment: Deployment) -> ExternalDeploymentObservation: ...
+    async def observe(self, deployment: ApplicationDeployment) -> ExternalDeploymentObservation: ...
 
 
 @dataclass(frozen=True, slots=True)
 class DeploymentClaim:
-    deployment: Deployment
+    deployment: ApplicationDeployment
     claim_token: UUID
 
     def __post_init__(self) -> None:
@@ -94,13 +94,13 @@ class DeploymentClaim:
 
 @dataclass(frozen=True, slots=True)
 class DeploymentClaimCandidate:
-    deployment: Deployment
+    deployment: ApplicationDeployment
     observed_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
 class DeploymentTransitionCandidate:
-    deployment: Deployment
+    deployment: ApplicationDeployment
     observed_at: datetime
     environment: EnvironmentInstance | None = None
     service_id: UUID | None = None
@@ -118,7 +118,7 @@ class DeploymentExecutionQueue(ABC):
 
     @abstractmethod
     async def persist_claim(
-        self, *, expected: DeploymentClaimCandidate, deployment: Deployment
+        self, *, expected: DeploymentClaimCandidate, deployment: ApplicationDeployment
     ) -> DeploymentClaim | None: ...
 
     @abstractmethod
@@ -132,7 +132,7 @@ class DeploymentExecutionQueue(ABC):
         *,
         claim: DeploymentClaim,
         expected: DeploymentTransitionCandidate,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         available_at: datetime | None,
         environment: EnvironmentInstance | None = None,
         log_content: str | None = None,
@@ -151,7 +151,7 @@ class DeploymentExecutionQueue(ABC):
         self,
         *,
         expected: DeploymentTransitionCandidate,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         next_observation_at: datetime | None,
         active_release: ActiveServiceRelease | None = None,
         onboarding: ProjectOnboarding | None = None,
@@ -168,7 +168,7 @@ class PreviewDeploymentScheduled(BaseModel):
 
     deployment_id: UUID
     environment_id: UUID
-    status: DeploymentStatus
+    status: ApplicationDeploymentStatus
     generation: int
 
 
@@ -246,7 +246,7 @@ class DeploymentRuntimeEnvironmentReader(ABC):
     async def resolve(
         self,
         *,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         environment: EnvironmentInstance | None,
     ) -> DeploymentRuntimeEnvironment: ...
 
@@ -286,17 +286,17 @@ class ExternalDeploymentProviderFailure(Exception):
 class ContainerDeploymentProvider(ABC):
     @abstractmethod
     async def deploy(
-        self, deployment: Deployment, runtime_environment: DeploymentRuntimeEnvironment
+        self, deployment: ApplicationDeployment, runtime_environment: DeploymentRuntimeEnvironment
     ) -> ApplicationEndpoint: ...
 
     @abstractmethod
-    async def healthy(self, deployment: Deployment) -> bool: ...
+    async def healthy(self, deployment: ApplicationDeployment) -> bool: ...
 
     @abstractmethod
-    async def retire_superseded(self, deployment: Deployment) -> bool: ...
+    async def retire_superseded(self, deployment: ApplicationDeployment) -> bool: ...
 
     @abstractmethod
-    async def delete(self, deployment: Deployment) -> bool: ...
+    async def delete(self, deployment: ApplicationDeployment) -> bool: ...
 
     @abstractmethod
-    async def logs(self, deployment: Deployment) -> str: ...
+    async def logs(self, deployment: ApplicationDeployment) -> str: ...

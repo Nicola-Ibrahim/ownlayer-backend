@@ -21,7 +21,7 @@ from hub.application.interfaces.source_control import (
 )
 from hub.application.resources.catalog import ApprovedResourceCatalog, PostgresOption
 from hub.application.shared.errors import HubApplicationError
-from hub.domain.delivery.build import BuildStatus
+from hub.domain.delivery.image_build import ImageBuildStatus
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.projects.environment import EnvironmentName
 from hub.domain.projects.project import Project, ProjectName
@@ -264,7 +264,7 @@ def test_preview_request_resolves_open_pull_request_and_schedules_exact_commit_b
     assert instance.source_repository_id == command.repository_id
     assert instance.source_revision.commit_sha == build.source_revision.commit_sha
     assert instance.status is EnvironmentInstanceStatus.REQUESTED
-    assert build.status is BuildStatus.QUEUED
+    assert build.status is ImageBuildStatus.QUEUED
     assert store.scheduled == [(build.id, 1, NOW)]
 
 

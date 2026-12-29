@@ -5,7 +5,11 @@ import re
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from hub.domain.delivery.deployment import Deployment, DeploymentRetryPolicy, DeploymentStatus
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentRetryPolicy,
+    ApplicationDeploymentStatus,
+)
 from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.errors import TransitionViolation
 from worker.jobs.deployments.contracts import (
@@ -37,7 +41,7 @@ class DeployApplicationJob:
         self,
         queue: DeploymentExecutionQueue,
         provider: ContainerDeploymentProvider | None,
-        retry_policy: DeploymentRetryPolicy,
+        retry_policy: ApplicationDeploymentRetryPolicy,
         effect_guard: DeploymentEffectGuard,
         runtime_environment: DeploymentRuntimeEnvironmentReader,
     ) -> None:
@@ -67,19 +71,19 @@ class DeployApplicationJob:
         assert deployment.environment_id is not None
         runtime_environment: DeploymentRuntimeEnvironment | None = None
         if self._provider is None:
-            if deployment.status is DeploymentStatus.DELETING:
+            if deployment.status is ApplicationDeploymentStatus.DELETING:
                 await self._release_for_cleanup(claim)
             else:
                 await self._fail(claim, "deployment_provider_unavailable", retryable=False)
             return True
         try:
-            if deployment.status is DeploymentStatus.DEPLOYING:
+            if deployment.status is ApplicationDeploymentStatus.DEPLOYING:
                 candidate = await self._candidate(claim)
                 if candidate is None:
                     return True
                 deployment = candidate.deployment
                 assert deployment.environment_id is not None
-                if deployment.status is DeploymentStatus.DEPLOYING:
+                if deployment.status is ApplicationDeploymentStatus.DEPLOYING:
                     runtime_environment = await self._runtime_environment.resolve(
                         deployment=deployment,
                         environment=candidate.environment,
@@ -111,7 +115,7 @@ class DeployApplicationJob:
                 return True
             deployment = candidate.deployment
             assert deployment.environment_id is not None
-            if deployment.status is DeploymentStatus.VERIFYING:
+            if deployment.status is ApplicationDeploymentStatus.VERIFYING:
                 healthy = await self._provider.healthy(deployment)
                 if claim_lost.is_set():
                     return True
@@ -190,7 +194,7 @@ class DeployApplicationJob:
                     log_content=log_content,
                 )
                 return True
-            if deployment.status is DeploymentStatus.DELETING:
+            if deployment.status is ApplicationDeploymentStatus.DELETING:
                 absent = await self._provider.delete(deployment)
                 if claim_lost.is_set():
                     return True
@@ -239,7 +243,7 @@ class DeployApplicationJob:
                 return True
             return True
         except DeploymentProviderFailure as error:
-            if deployment.status is DeploymentStatus.DELETING:
+            if deployment.status is ApplicationDeploymentStatus.DELETING:
                 await self._release_for_cleanup(claim)
             else:
                 log_content = await self._safe_logs(deployment, runtime_environment)
@@ -251,7 +255,7 @@ class DeployApplicationJob:
                 )
             return True
         except Exception:
-            if deployment.status is DeploymentStatus.DELETING:
+            if deployment.status is ApplicationDeploymentStatus.DELETING:
                 await self._release_for_cleanup(claim)
             else:
                 log_content = await self._safe_logs(deployment, runtime_environment)
@@ -295,7 +299,7 @@ class DeployApplicationJob:
             token = uuid4()
             expires_at = candidate.observed_at + _CLAIM_DURATION
             try:
-                if deployment.status is DeploymentStatus.REQUESTED:
+                if deployment.status is ApplicationDeploymentStatus.REQUESTED:
                     transitioned = deployment.start(
                         generation=generation,
                         provider_reference=f"devhub:{deployment.id}",
@@ -303,7 +307,7 @@ class DeployApplicationJob:
                         claim_expires_at=expires_at,
                         now=candidate.observed_at,
                     )
-                elif deployment.status is DeploymentStatus.DELETING:
+                elif deployment.status is ApplicationDeploymentStatus.DELETING:
                     transitioned = deployment.claim_cleanup(
                         generation=generation,
                         claim_token=token,
@@ -331,7 +335,7 @@ class DeployApplicationJob:
         self,
         claim: DeploymentClaim,
         candidate: DeploymentTransitionCandidate,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         *,
         available_at: datetime | None,
         environment: EnvironmentInstance | None = None,
@@ -348,7 +352,7 @@ class DeployApplicationJob:
 
     async def _safe_logs(
         self,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         runtime_environment: DeploymentRuntimeEnvironment | None,
     ) -> str | None:
         if self._provider is None or runtime_environment is None:
@@ -470,7 +474,7 @@ class DeployApplicationJob:
         )
 
     @staticmethod
-    def _health_timed_out(deployment: Deployment, now: datetime) -> bool:
+    def _health_timed_out(deployment: ApplicationDeployment, now: datetime) -> bool:
         return deployment.started_at is not None and now >= deployment.started_at + timedelta(
             seconds=deployment.specification.health_check.timeout_seconds
         )

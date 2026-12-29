@@ -6,15 +6,18 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.delivery import (
-    BuildRepository,
-    DeploymentRepository,
+    ApplicationDeploymentRepository,
+    ImageBuildRepository,
 )
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.shared.errors import HubApplicationError
-from hub.domain.delivery.build import BuildStatus
-from hub.domain.delivery.deployment import DeploymentExecutionStrategy, DeploymentStatus
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeploymentExecutionStrategy,
+    ApplicationDeploymentStatus,
+)
+from hub.domain.delivery.image_build import ImageBuildStatus
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.resource import ResourceStatus
@@ -46,9 +49,9 @@ class DeleteEnvironmentInstanceHandler:
     def __init__(
         self,
         environments: EnvironmentInstanceRepository,
-        builds: BuildRepository,
+        builds: ImageBuildRepository,
         resources: ResourceRepository,
-        deployments: DeploymentRepository,
+        deployments: ApplicationDeploymentRepository,
         outbox: TransactionalOutbox,
     ) -> None:
         self._environments = environments
@@ -97,7 +100,7 @@ class DeleteEnvironmentInstanceHandler:
                     "Environment build was not found",
                     kind="not_found",
                 )
-            if build.status in {BuildStatus.QUEUED, BuildStatus.RUNNING}:
+            if build.status in {ImageBuildStatus.QUEUED, ImageBuildStatus.RUNNING}:
                 now = await self._builds.current_time()
                 cancelled = build.cancel(generation=build.generation, now=now)
                 if not await self._builds.save(cancelled):
@@ -169,7 +172,7 @@ class DeleteEnvironmentInstanceHandler:
                     "Environment instance was not found",
                     kind="not_found",
                 )
-            if deployment.status is DeploymentStatus.DELETED:
+            if deployment.status is ApplicationDeploymentStatus.DELETED:
                 updated = updated.confirm_deployment_cleanup(
                     generation=updated.generation,
                     deployment_id=deployment_id,
@@ -179,7 +182,7 @@ class DeleteEnvironmentInstanceHandler:
                     now=now,
                 )
                 continue
-            if deployment.status is not DeploymentStatus.DELETING:
+            if deployment.status is not ApplicationDeploymentStatus.DELETING:
                 deleting_deployment = deployment.request_deletion(now=now)
                 if not await self._deployments.save(deleting_deployment):
                     raise HubApplicationError(
@@ -193,7 +196,7 @@ class DeleteEnvironmentInstanceHandler:
                             deleting_deployment.id, deleting_deployment.generation, version=None
                         )
                         if deleting_deployment.execution_strategy
-                        is DeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
+                        is ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
                         else application_deploy(
                             deleting_deployment.id, deleting_deployment.generation
                         )

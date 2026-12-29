@@ -18,7 +18,7 @@ import httpx
 from docker.errors import NotFound  # type: ignore[import-untyped]
 from docker.tls import TLSConfig  # type: ignore[import-untyped]
 
-from hub.domain.delivery.deployment import ApplicationEndpoint, Deployment
+from hub.domain.delivery.application_deployment import ApplicationDeployment, ApplicationEndpoint
 from worker.jobs.deployments.contracts import (
     ContainerDeploymentProvider,
     DeploymentDatabaseNetwork,
@@ -183,7 +183,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
 
     async def deploy(
         self,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         runtime_environment: DeploymentRuntimeEnvironment,
     ) -> ApplicationEndpoint:
         if deployment.target_id != self._target_id:
@@ -231,7 +231,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
 
     def _deploy(
         self,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         runtime_environment: dict[str, str],
         database_networks: tuple[DeploymentDatabaseNetwork, ...] = (),
     ) -> ApplicationEndpoint:
@@ -318,7 +318,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
             raise
         return ApplicationEndpoint(f"https://{route_host}", route_reference)
 
-    def _deployment_labels(self, deployment: Deployment) -> dict[str, str]:
+    def _deployment_labels(self, deployment: ApplicationDeployment) -> dict[str, str]:
         route_reference = hmac.new(
             self._routing_key,
             f"{deployment.id}:{deployment.generation}".encode("ascii"),
@@ -354,7 +354,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
             ),
         }
 
-    async def healthy(self, deployment: Deployment) -> bool:
+    async def healthy(self, deployment: ApplicationDeployment) -> bool:
         endpoint = deployment.endpoint
         if endpoint is None:
             return False
@@ -394,7 +394,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
         except httpx.HTTPError:
             return False
 
-    def _verify_running_isolation(self, deployment: Deployment) -> bool:
+    def _verify_running_isolation(self, deployment: ApplicationDeployment) -> bool:
         name = f"devhub-deploy-{deployment.id.hex}-{deployment.generation}"
         container = self._existing_container(name)
         if container is None:
@@ -446,7 +446,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
             raise DeploymentProviderFailure("deployment_network_not_isolated", retryable=False)
         return bool(container.status == "running")
 
-    async def retire_superseded(self, deployment: Deployment) -> bool:
+    async def retire_superseded(self, deployment: ApplicationDeployment) -> bool:
         try:
             await self._threaded(self._remove_old_generations, deployment)
             return True
@@ -455,7 +455,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
                 "deployment_cleanup_unavailable", retryable=True
             ) from error
 
-    async def delete(self, deployment: Deployment) -> bool:
+    async def delete(self, deployment: ApplicationDeployment) -> bool:
         try:
             return await self._threaded(self._delete, deployment)
         except Exception as error:
@@ -463,7 +463,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
                 "deployment_cleanup_unavailable", retryable=True
             ) from error
 
-    async def logs(self, deployment: Deployment) -> str:
+    async def logs(self, deployment: ApplicationDeployment) -> str:
         if deployment.target_id != self._target_id:
             raise DeploymentProviderFailure("deployment_target_unavailable", retryable=False)
         try:
@@ -475,7 +475,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
                 "deployment_logs_unavailable", retryable=True
             ) from error
 
-    def _logs(self, deployment: Deployment) -> str:
+    def _logs(self, deployment: ApplicationDeployment) -> str:
         name = f"devhub-deploy-{deployment.id.hex}-{deployment.generation}"
         container = self._existing_container(name)
         if container is None:
@@ -546,7 +546,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
         encoded = normalized.encode("utf-8", errors="replace")
         return encoded[-_MAX_DEPLOYMENT_LOG_BYTES:].decode("utf-8", errors="ignore")
 
-    def _delete(self, deployment: Deployment) -> bool:
+    def _delete(self, deployment: ApplicationDeployment) -> bool:
         filters = {"label": f"{_DEPLOYMENT}={deployment.id}"}
         containers = self._owned_containers(deployment, filters)
         networks = self._owned_networks(deployment, filters)
@@ -562,7 +562,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
             deployment, filters
         )
 
-    def _remove_old_generations(self, deployment: Deployment) -> None:
+    def _remove_old_generations(self, deployment: ApplicationDeployment) -> None:
         filters = {"label": f"{_DEPLOYMENT}={deployment.id}"}
         containers = self._owned_containers(deployment, filters)
         networks = self._owned_networks(deployment, filters)
@@ -578,7 +578,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
                 network.remove()
 
     def _owned_containers(
-        self, deployment: Deployment, filters: dict[str, str]
+        self, deployment: ApplicationDeployment, filters: dict[str, str]
     ) -> list[tuple[Any, int]]:
         owned = []
         for container in self._client.containers.list(all=True, filters=filters):
@@ -592,7 +592,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
         return owned
 
     def _owned_networks(
-        self, deployment: Deployment, filters: dict[str, str]
+        self, deployment: ApplicationDeployment, filters: dict[str, str]
     ) -> list[tuple[Any, int]]:
         owned = []
         for network in self._client.networks.list(filters=filters):
@@ -604,7 +604,9 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
             owned.append((network, generation))
         return owned
 
-    def _managed_generation(self, deployment: Deployment, *, name: object, labels: Any) -> int:
+    def _managed_generation(
+        self, deployment: ApplicationDeployment, *, name: object, labels: Any
+    ) -> int:
         if not isinstance(labels, dict):
             raise DeploymentProviderFailure("deployment_ownership_conflict", retryable=False)
         try:
@@ -631,7 +633,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
     def _connect_database_networks(
         self,
         network_name: str,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         dependencies: tuple[DeploymentDatabaseNetwork, ...],
     ) -> None:
         if not dependencies:
@@ -748,7 +750,9 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
         if entry is None or f"postgres-{resource_id.hex}" not in (entry.get("Aliases") or ()):
             raise DeploymentProviderFailure("deployment_dependency_unavailable", retryable=False)
 
-    def _disconnect_database_networks(self, network: Any, deployment: Deployment) -> None:
+    def _disconnect_database_networks(
+        self, network: Any, deployment: ApplicationDeployment
+    ) -> None:
         network.reload()
         attributes = network.attrs or {}
         network_name = getattr(network, "name", None) or attributes.get("Name")
@@ -800,7 +804,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
     def _verify_container(
         self,
         container: Any,
-        deployment: Deployment,
+        deployment: ApplicationDeployment,
         labels: dict[str, str],
         runtime_environment: dict[str, str] | None,
     ) -> None:

@@ -9,7 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.composition import make_api_container
 from backend_settings import BackendSettings
-from hub.application.interfaces.delivery import BuildRepository, DeploymentRepository
+from hub.application.interfaces.delivery import (
+    ApplicationDeploymentRepository,
+    ImageBuildRepository,
+)
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.interfaces.projects import ProjectMembershipRepository, ProjectRepository
@@ -59,8 +62,8 @@ def test_every_platform_handler_resolves_in_operation_scope_without_database_io(
                 assert not hasattr(hub_facade, "execute_internal")
 
                 for repository in (
-                    BuildRepository,
-                    DeploymentRepository,
+                    ImageBuildRepository,
+                    ApplicationDeploymentRepository,
                     EnvironmentInstanceRepository,
                     ProjectRepository,
                     OrganizationRepository,

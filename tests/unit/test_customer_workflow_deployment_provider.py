@@ -11,9 +11,9 @@ from hub.application.interfaces.delivery import (
     GitHubWorkflow,
     GitHubWorkflowRun,
 )
+from hub.domain.delivery.application_deployment import ApplicationDeployment
 from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.build import Build
-from hub.domain.delivery.deployment import Deployment
+from hub.domain.delivery.image_build import ImageBuild
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -37,7 +37,7 @@ IMAGE_DIGEST = "sha256:" + "e" * 64
 CONFIGURATION_SHA = "c" * 40
 
 
-def customer_deployment() -> tuple[Deployment, Environment]:
+def customer_deployment() -> tuple[ApplicationDeployment, Environment]:
     project_id, repository_id, service_id = uuid4(), uuid4(), uuid4()
     configuration = DeploymentSpecification(
         service_name="api",
@@ -52,7 +52,7 @@ def customer_deployment() -> tuple[Deployment, Environment]:
         preview_lifetime_hours=None,
         target_id="customer-vps",
     )
-    build = Build.accept_customer_workflow(
+    build = ImageBuild.accept_customer_workflow(
         build_id=uuid4(),
         project_id=project_id,
         repository_id=repository_id,
@@ -88,7 +88,7 @@ def customer_deployment() -> tuple[Deployment, Environment]:
         maximum_lifetime_seconds=None,
         lifetime=EnvironmentLifetime.PERSISTENT,
     ).assign_customer_server(server_id=uuid4(), domain=EnvironmentDomain("api.example.com"))
-    deployment = Deployment.request_customer_workflow(
+    deployment = ApplicationDeployment.request_customer_workflow(
         deployment_id=uuid4(),
         environment=environment,
         build=completed,

@@ -385,18 +385,15 @@ def test_packaged_stack():
             api = run(compose + ["ps", "-q", "api"])
             seed_fixture = r"""
 import asyncio, json, os
-from datetime import UTC, datetime
-from pathlib import Path
 from uuid import uuid4
 from api.composition import make_api_container
-from hub.application.projects.bootstrap_project_admin import BootstrapProjectAdminCommand
-from hub.contracts import HubFacade
 from hub.infra.persistence.organizations.models import (
     OrganizationMembershipRow,
     OrganizationRow,
 )
 from hub.domain.projects.project import Project, ProjectName
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
+from hub.infra.persistence.projects.models import ProjectMembershipRow
 from hub.infra.persistence.projects.repository import SQLAlchemyProjectRepository
 from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
 from identity.application.users.create_user import CreateUserCommand
@@ -442,16 +439,14 @@ async def seed():
                 await SQLAlchemyResourceRepository(session).initialize_project_quota(
                     project.id, ProjectQuotaConfiguration().default_capacity
                 )
-            hub = await request_scope.get(HubFacade)
-            bootstrap = await hub._execute_internal(
-                BootstrapProjectAdminCommand(
-                    user_id=user_id,
-                    project_id=project.id,
-                    now=datetime.now(UTC),
+                session.add(
+                    ProjectMembershipRow(
+                        organization_id=organization_id,
+                        project_id=project.id,
+                        user_id=user_id,
+                        role="admin",
+                    )
                 )
-            )
-            if bootstrap.is_fail:
-                raise bootstrap.failure.error
         print(
             json.dumps({"project_id": str(project.id), "user_id": str(user_id)})
         )
@@ -490,9 +485,9 @@ asyncio.run(seed())
 import asyncio, secrets
 from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
-from hub.application.interfaces.provisioning import (
+from worker.jobs.resources.contracts import (
     DatabaseCredentials,
-    ProvisioningJob,
+    DatabaseProvisioningJob,
 )
 from worker.providers.docker.postgres import (
     DockerPostgresProvider,
@@ -514,7 +509,7 @@ async def probe():
         database_settings.database_connect_timeout,
     )
     try:
-        job = ProvisioningJob(
+        job = DatabaseProvisioningJob(
             uuid4(),
             uuid4(),
             backend_settings.installation_id,

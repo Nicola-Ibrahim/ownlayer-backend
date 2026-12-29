@@ -4,7 +4,7 @@ from datetime import timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.build import Build, BuildStatus
+from hub.domain.delivery.image_build import ImageBuild, ImageBuildStatus
 from hub.domain.errors import TransitionViolation
 from worker.jobs.builds.contracts import (
     BuildExecutionQueue,
@@ -38,7 +38,7 @@ class CustomerWorkflowBuildJob:
 
         build = candidate.build
         now = candidate.observed_at
-        if build.status is BuildStatus.QUEUED:
+        if build.status is ImageBuildStatus.QUEUED:
             try:
                 started = build.start_external(generation=generation, now=now)
             except TransitionViolation:
@@ -189,7 +189,7 @@ class CustomerWorkflowBuildJob:
 
     async def _fail_unobserved(
         self,
-        build: Build,
+        build: ImageBuild,
         failure_code: str,
         candidate: BuildTransitionCandidate | None = None,
     ) -> None:

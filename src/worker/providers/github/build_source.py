@@ -1,6 +1,6 @@
 """Read connector-scoped source in a short database phase, then call GitHub."""
 
-from hub.domain.delivery.build import Build
+from hub.domain.delivery.image_build import ImageBuild
 from worker.errors import WorkerFailure
 from worker.jobs.builds.contracts import (
     BuildSourceFailure,
@@ -27,7 +27,7 @@ class GitHubBuildSourceProvider(BuildSourceProvider):
         self._access = access
         self._github = github
 
-    async def source_archive(self, build: Build) -> GitHubSourceArchive:
+    async def source_archive(self, build: ImageBuild) -> GitHubSourceArchive:
         try:
             access = await self._access.repository(
                 project_id=build.project_id,

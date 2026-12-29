@@ -3,7 +3,10 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from hub.domain.delivery.deployment import Deployment, DeploymentStatus
+from hub.domain.delivery.application_deployment import (
+    ApplicationDeployment,
+    ApplicationDeploymentStatus,
+)
 from hub.domain.errors import DomainError, TransitionViolation
 from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.services.active_release import ActiveServiceRelease
@@ -40,7 +43,7 @@ class CustomerWorkflowDeploymentJob:
 
         deployment = candidate.deployment
         now = candidate.observed_at
-        if deployment.status is DeploymentStatus.REQUESTED:
+        if deployment.status is ApplicationDeploymentStatus.REQUESTED:
             try:
                 started = deployment.start_external(generation=generation, now=now)
                 started = started.continue_external_observation(
@@ -91,7 +94,7 @@ class CustomerWorkflowDeploymentJob:
                     failure_code="service_identity_missing", now=observed_at
                 )
             else:
-                if updated.status is DeploymentStatus.DEPLOYING:
+                if updated.status is ApplicationDeploymentStatus.DEPLOYING:
                     updated = updated.record_external_endpoint(
                         endpoint=observation.endpoint,
                         now=observed_at,
@@ -191,7 +194,7 @@ class CustomerWorkflowDeploymentJob:
             next_observation_at=None,
         )
 
-    async def _fail_current(self, deployment: Deployment, failure_code: str) -> bool:
+    async def _fail_current(self, deployment: ApplicationDeployment, failure_code: str) -> bool:
         candidate = await self._queue.external_candidate(
             deployment_id=deployment.id,
             generation=deployment.generation,

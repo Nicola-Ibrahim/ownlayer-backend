@@ -33,22 +33,32 @@ from api.hub.delivery.deployments.schemas import (
     PromoteDeploymentRequest,
 )
 from api.hub.delivery.progress import stream_delivery_progress
-from hub.application.delivery.deployments.delete_deployment import DeleteDeploymentCommand
-from hub.application.delivery.deployments.get_deployment import GetDeploymentQuery
-from hub.application.delivery.deployments.get_deployment_logs import GetDeploymentLogsQuery
+from hub.application.delivery.deployments.delete_application_deployment import (
+    DeleteApplicationDeploymentCommand,
+)
+from hub.application.delivery.deployments.get_application_deployment import (
+    GetApplicationDeploymentQuery,
+)
+from hub.application.delivery.deployments.get_application_deployment_logs import (
+    GetApplicationDeploymentLogsQuery,
+)
 from hub.application.delivery.deployments.get_provider_deployment import GetProviderDeploymentQuery
-from hub.application.delivery.deployments.list_deployments import ListDeploymentsQuery
+from hub.application.delivery.deployments.list_application_deployments import (
+    ListApplicationDeploymentsQuery,
+)
 from hub.application.delivery.deployments.list_provider_deployments import (
     ListProviderDeploymentsQuery,
 )
-from hub.application.delivery.deployments.promote_deployment import PromoteDeploymentCommand
-from hub.application.delivery.deployments.request_persistent_deployment import (
-    RequestPersistentDeploymentCommand,
+from hub.application.delivery.deployments.promote_application_deployment import (
+    PromoteApplicationDeploymentCommand,
 )
-from hub.application.delivery.deployments.request_preview_deployment import (
-    DeploymentAccepted,
-    DeploymentVariableInput,
-    RequestPreviewDeploymentCommand,
+from hub.application.delivery.deployments.request_persistent_application_deployment import (
+    RequestPersistentApplicationDeploymentCommand,
+)
+from hub.application.delivery.deployments.request_preview_application_deployment import (
+    ApplicationDeploymentAccepted,
+    ApplicationDeploymentVariableInput,
+    RequestPreviewApplicationDeploymentCommand,
 )
 from hub.contracts import HubFacade
 from shared.mediator import Command
@@ -73,7 +83,7 @@ async def list_deployments(
     cursor: PageCursor = None,
 ) -> ManagedDeploymentPage:
     after = decode_cursor(cursor, parse_cursor_timestamp, UUID)
-    query = ListDeploymentsQuery(
+    query = ListApplicationDeploymentsQuery(
         project_id=project_id,
         repository_id=repository_id,
         limit=limit,
@@ -106,7 +116,7 @@ async def get_deployment(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> ManagedDeploymentView:
-    query = GetDeploymentQuery(
+    query = GetApplicationDeploymentQuery(
         project_id=project_id,
         deployment_id=deployment_id,
     )
@@ -130,7 +140,7 @@ async def get_deployment_logs(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentLogsView:
-    query = GetDeploymentLogsQuery(
+    query = GetApplicationDeploymentLogsQuery(
         project_id=project_id,
         deployment_id=deployment_id,
     )
@@ -160,7 +170,7 @@ async def delete_deployment(
     _credentials: Credentials,
     module: FromDishka[HubFacade],
 ) -> DeploymentDeletionView:
-    command = DeleteDeploymentCommand(project_id=project_id, deployment_id=deployment_id)
+    command = DeleteApplicationDeploymentCommand(project_id=project_id, deployment_id=deployment_id)
     result = await module.execute(command)
     value = result.on_match(lambda item: item, raise_application_error)
     status_url, events_url = progress_urls(
@@ -207,9 +217,9 @@ async def request_deployment(
         ),
     ],
 ) -> DeploymentAcceptedView:
-    command: Command[DeploymentAccepted]
+    command: Command[ApplicationDeploymentAccepted]
     if isinstance(request, PreviewDeploymentRequest):
-        command = RequestPreviewDeploymentCommand(
+        command = RequestPreviewApplicationDeploymentCommand(
             project_id=project_id,
             build_id=request.build_id,
             environment_id=request.environment_id,
@@ -222,11 +232,12 @@ async def request_deployment(
             cpu_millis=request.cpu_millis,
             memory_bytes=request.memory_bytes,
             environment=tuple(
-                DeploymentVariableInput(**item.model_dump()) for item in request.environment
+                ApplicationDeploymentVariableInput(**item.model_dump())
+                for item in request.environment
             ),
         )
     else:
-        command = RequestPersistentDeploymentCommand(
+        command = RequestPersistentApplicationDeploymentCommand(
             project_id=project_id,
             build_id=request.build_id,
             environment_id=request.environment_id,
@@ -276,7 +287,7 @@ async def promote_deployment(
         ),
     ],
 ) -> DeploymentAcceptedView:
-    command = PromoteDeploymentCommand(
+    command = PromoteApplicationDeploymentCommand(
         project_id=project_id,
         deployment_id=deployment_id,
         production_environment_id=request.production_environment_id,
@@ -382,7 +393,7 @@ async def stream_deployment_events(
     module: FromDishka[HubFacade],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:
-    query = GetDeploymentQuery(
+    query = GetApplicationDeploymentQuery(
         project_id=project_id,
         deployment_id=deployment_id,
     )

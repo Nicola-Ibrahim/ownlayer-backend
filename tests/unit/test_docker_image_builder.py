@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
-from hub.domain.delivery.build import Build
+from hub.domain.delivery.image_build import ImageBuild
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.resources.capacity import Capacity
 from hub.domain.resources.target import (
@@ -34,7 +34,7 @@ from worker.providers.docker.registry_auth import RegistryCredentials, StaticReg
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
 
 
-def build() -> Build:
+def build() -> ImageBuild:
     target = InfrastructureTarget(
         id="isolated-builder",
         name="Isolated builder",
@@ -44,7 +44,7 @@ def build() -> Build:
         configuration_reference="BACKEND_BUILD_DOCKER_URL",
         capacity=Capacity(5, 8000, 8_000_000_000, 50_000_000_000),
     )
-    return Build.accept(
+    return ImageBuild.accept(
         build_id=uuid4(),
         project_id=uuid4(),
         repository_id=uuid4(),

@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from api.core.schemas import Contract
-from hub.domain.delivery.build import BuildStatus
+from hub.domain.delivery.image_build import ImageBuildStatus
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 
 
@@ -91,7 +91,7 @@ class PreviewEnvironmentAcceptedView(Contract):
     build_id: UUID
     pull_request_number: int
     source_commit_sha: str
-    build_status: BuildStatus
+    build_status: ImageBuildStatus
     build_generation: int
     status: EnvironmentInstanceStatus
     expires_at: datetime
