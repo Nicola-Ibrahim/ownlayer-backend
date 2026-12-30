@@ -129,27 +129,3 @@ resource "aws_security_group" "managed_database" {
     security_groups = [aws_security_group.platform.id]
   }
 }
-
-resource "aws_security_group" "managed_redis" {
-  count       = var.enable_managed_services ? 1 : 0
-  name        = "${var.name_prefix}-managed-redis"
-  description = "TLS Redis reachable only from the platform host security group."
-  vpc_id      = aws_vpc.platform.id
-  tags        = local.common_tags
-
-  ingress {
-    description     = "TLS Redis from the platform host only"
-    from_port       = 6379
-    to_port         = 6379
-    protocol        = "tcp"
-    security_groups = [aws_security_group.platform.id]
-  }
-
-  ingress {
-    description = "Redis replication within the managed Redis security group"
-    from_port   = 6379
-    to_port     = 6379
-    protocol    = "tcp"
-    self        = true
-  }
-}

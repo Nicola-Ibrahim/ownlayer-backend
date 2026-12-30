@@ -164,7 +164,7 @@ sequenceDiagram
     participant Hub as HubFacade and handler
     participant DB as PostgreSQL
     participant Relay as Outbox relay
-    participant Redis as Redis Streams
+    participant RabbitMQ as RabbitMQ
     participant TaskIQ
     participant Worker as Subscriber and execution handler
     participant Provider as Provider adapter
@@ -174,8 +174,8 @@ sequenceDiagram
     DB-->>API: Commit
     API-->>Browser: 202 Accepted with status/events URLs
     Relay->>DB: Claim committed outbox message
-    Relay->>Redis: Publish message
-    Redis->>TaskIQ: Deliver stream message
+    Relay->>RabbitMQ: Confirm and route message
+    RabbitMQ->>TaskIQ: Deliver queue message
     TaskIQ->>Worker: Invoke subscriber
     Worker->>Provider: Execute provisioning
     Provider-->>Worker: Execution outcome

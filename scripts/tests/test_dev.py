@@ -78,7 +78,8 @@ class DeveloperCommandTests(unittest.TestCase):
             'BACKEND_TERRAFORM_EXECUTION_ENABLED="$terraform_enabled" '
             'BACKEND_LOCAL_PROVIDER_ENABLED="$local_enabled" '
             "POSTGRES_DB=platform POSTGRES_USER=platform POSTGRES_PASSWORD=postgres-test-password "
-            "API_PORT=8000 POSTGRES_IMAGE=postgres:16.6 REDIS_IMAGE=redis:7.4-alpine "
+            "API_PORT=8000 POSTGRES_IMAGE=postgres:16.6 "
+            "RABBITMQ_IMAGE=rabbitmq:4.2-management-alpine "
             'API_FRONTEND_ORIGIN="${DOPPLER_TEST_FRONTEND_ORIGIN:-https://frontend.test}" '
             'BACKEND_GITHUB_APP_ID="${DOPPLER_TEST_GITHUB_APP_ID:-test-github-app}" '
             'exec "$@"\n'
@@ -317,10 +318,12 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertNotIn("DOPPLER_TOKEN", compose)
         self.assertIn("  DATABASE_URL:\n", compose)
         self.assertIn("  BACKEND_TOKEN_PEPPER:\n", compose)
-        self.assertIn("  TASKIQ_REDIS_URL:\n", compose)
+        self.assertIn("  TASKIQ_AMQP_URL:\n", compose)
         self.assertNotIn("${DATABASE_URL", compose)
         self.assertNotIn("${BACKEND_TOKEN_PEPPER", compose)
-        self.assertNotIn("${TASKIQ_REDIS_URL", compose)
+        self.assertNotIn("${TASKIQ_AMQP_URL", compose)
+        self.assertIn("  rabbitmq:", compose)
+        self.assertNotIn("  redis:", compose)
         self.assertNotIn('user: "0:0"', compose)
         self.assertNotIn("cap_add:", compose)
         self.assertNotIn("SETUID", compose)
@@ -336,11 +339,12 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertNotIn("terraform", api_dockerfile.lower())
         self.assertNotIn("ansible-core", api_dockerfile.lower())
         self.assertNotIn("openssh-client", api_dockerfile)
-        self.assertNotIn("process-healthcheck.py", api_dockerfile)
+        self.assertIn("process-healthcheck.py", api_dockerfile)
         self.assertIn("openssh-client", worker_dockerfile)
         self.assertNotIn("unzip", worker_dockerfile)
         self.assertNotIn("util-linux", worker_dockerfile)
-        self.assertNotIn("alembic.ini", worker_dockerfile)
+        self.assertNotIn("COPY alembic.ini", worker_dockerfile)
+        self.assertIn("COPY worker-alembic.ini", worker_dockerfile)
         self.assertNotIn("COPY migrations", worker_dockerfile)
         self.assertIn("--no-editable", api_dockerfile)
         self.assertIn("--no-editable", worker_dockerfile)
@@ -351,11 +355,22 @@ class DeveloperCommandTests(unittest.TestCase):
         for anchor in (
             "x-database-environment",
             "x-taskiq-environment",
-            "x-backend-environment",
             "x-worker-github-environment",
             "x-api-environment",
         ):
             self.assertTrue(all(value is None for value in compose[anchor].values()), anchor)
+        backend_environment = compose["x-backend-environment"]
+        self.assertEqual(
+            backend_environment["BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED"],
+            "${WORKER_SERVER_VERIFICATION_ENABLED:-false}",
+        )
+        self.assertTrue(
+            all(
+                value is None
+                for name, value in backend_environment.items()
+                if name != "BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED"
+            )
+        )
 
         services = compose["services"]
         api = services["api"]["environment"]

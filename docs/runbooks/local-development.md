@@ -77,8 +77,16 @@ curl -fsS http://127.0.0.1:8000/health/ready
 curl -fsS http://127.0.0.1:8000/health/authorization
 ```
 
-Use `scripts/db.sh psql` for a database shell. `scripts/dev.sh down` preserves PostgreSQL and Redis
-volumes.
+Use `scripts/db.sh psql` for a database shell. `scripts/dev.sh down` preserves PostgreSQL and
+RabbitMQ volumes.
+
+## Redis cutover
+
+Compose now starts RabbitMQ and does not remove older Docker volumes. Before changing an existing
+runtime, stop Redis publishers and consumers, inspect stream entries and delayed tasks, and drain or
+explicitly account for every outstanding message and operation. The cutover does not copy Redis
+messages into RabbitMQ. Keep the existing `task_queue_data` volume until the drain is verified; do
+not run `docker compose down --volumes` as part of this migration.
 
 ## Local GitHub App
 

@@ -10,7 +10,7 @@
 | [Bounded contexts](architecture/bounded-contexts.md) | Identity and Hub ownership |
 | [Application execution](architecture/application-execution.md) | Facades, Mediator, scopes, and transactions |
 | [Authorization](architecture/authorization.md) | Sessions, trusted facts, and OPA |
-| [Asynchronous processing](architecture/asynchronous-processing.md) | Outbox, Redis Streams, TaskIQ, workers, and SSE |
+| [Asynchronous processing](architecture/asynchronous-processing.md) | Outbox, RabbitMQ, TaskIQ, workers, and SSE |
 | [Data model](architecture/data-model.md) | Selected persistence relationships |
 
 ## Infrastructure

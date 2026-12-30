@@ -85,7 +85,7 @@ def make_worker_container(
     database_config = database_settings or DatabaseSettings()  # type: ignore[call-arg]
     context: dict[type[object], object] = {
         DatabaseSettings: database_config,
-        TaskiqSettings: taskiq_settings or TaskiqSettings(),  # type: ignore[call-arg]
+        TaskiqSettings: taskiq_settings or TaskiqSettings(),
         ServerVerificationWorkerSettings: ServerVerificationWorkerSettings(),
         ExternalDatabase: ExternalDatabase(engine),
     }
@@ -134,7 +134,7 @@ def make_execution_container(
     if DatabaseSettings not in context:
         context[DatabaseSettings] = DatabaseSettings()  # type: ignore[call-arg]
     if TaskiqSettings not in context:
-        context[TaskiqSettings] = TaskiqSettings()  # type: ignore[call-arg]
+        context[TaskiqSettings] = TaskiqSettings()
     if ExternalDatabase not in context:
         context[ExternalDatabase] = ExternalDatabase()
     return make_async_container(

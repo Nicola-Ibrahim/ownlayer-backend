@@ -1,4 +1,4 @@
-"""Publish the Worker-owned verification result outbox to its dedicated stream."""
+"""Publish the Worker-owned verification result outbox to its RabbitMQ route."""
 
 import asyncio
 from collections.abc import Mapping
@@ -30,7 +30,7 @@ class ResultPublisher:
 
 async def run() -> None:
     database = WorkerDatabaseSettings()  # type: ignore[call-arg]
-    queue = TaskiqSettings()  # type: ignore[call-arg]
+    queue = TaskiqSettings()
     engine = create_async_database_engine(database.database_url.get_secret_value())
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     relay = OutboxRelay(

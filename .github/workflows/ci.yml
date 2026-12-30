@@ -101,8 +101,20 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4.2-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: taskiq_test
+          RABBITMQ_DEFAULT_PASS: taskiq-test-password
+        ports: ["5672:5672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       PLATFORM_TEST_DATABASE_URL: postgresql+psycopg://postgres@127.0.0.1:5432/devops_hub_test
+      PLATFORM_RABBITMQ_URL: amqp://taskiq_test:taskiq-test-password@127.0.0.1:5672/
       PLATFORM_TEST_DOCKER_URL: unix:///var/run/docker.sock
       BACKEND_ENVIRONMENT: test
       BACKEND_TOKEN_PEPPER: ci-test-backend-token-pepper-at-least-32-characters
@@ -130,13 +142,10 @@ jobs:
       DATABASE_MAX_OVERFLOW: "5"
       DATABASE_POOL_TIMEOUT: "30"
       DATABASE_POOL_RECYCLE_SECONDS: "1800"
-      TASKIQ_REDIS_URL: redis://redis:6379/0
-      TASKIQ_QUEUE_NAME: devops-hub:tasks
-      TASKIQ_CONSUMER_GROUP: devops-hub-workers
-      TASKIQ_MAX_CONNECTIONS: "20"
-      TASKIQ_STREAM_MAX_LENGTH: "100000"
-      TASKIQ_IDLE_TIMEOUT_MS: "3600000"
-      TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS: "30"
+      TASKIQ_AMQP_URL: amqp://taskiq_test:taskiq-test-password@localhost:5672/
+      TASKIQ_PREFETCH_COUNT: "10"
+      TASKIQ_RESULT_RETRY_LIMIT: "5"
+      TASKIQ_RESULT_RETRY_DELAY_SECONDS: "5"
       TASKIQ_OUTBOX_BATCH_SIZE: "100"
       TASKIQ_OUTBOX_LEASE_SECONDS: "60"
       TASKIQ_OUTBOX_RETRY_DELAY_SECONDS: "5"

@@ -294,12 +294,12 @@ def violation(module, target):
                 "shared.db.settings.DatabaseSettings",
             }:
                 return False
-            if module in {"api.internal_asgi", "api.result_consumer"} and other in {
+            if module == "api.internal_asgi" and other in {
                 "alembic",
                 "dishka",
                 "sqlalchemy",
                 "taskiq",
-                "taskiq_redis",
+                "taskiq_aio_pika",
             }:
                 return False
             if module in {
@@ -310,6 +310,15 @@ def violation(module, target):
                 "shared.db.settings",
                 "shared.db.settings.DatabaseSettings",
             }:
+                return False
+            if module == "api.result_consumer" and (
+                target == "shared.db.errors"
+                or target.startswith("shared.db.errors.")
+                or target == "shared.messaging.rabbitmq"
+                or target.startswith("shared.messaging.rabbitmq.")
+                or target == "sqlalchemy.ext.asyncio"
+                or target.startswith("sqlalchemy.ext.asyncio.")
+            ):
                 return False
             if module == "api.core.providers" and target in {
                 "sqlalchemy.ext.asyncio",
@@ -509,13 +518,7 @@ def test_worker_task_loader_has_no_forbidden_runtime_dependencies():
 import importlib.abc,os,sys
 sys.path.insert(0,sys.argv[1])
 os.environ.update({
-    'TASKIQ_REDIS_URL': 'redis://127.0.0.1:6379/0',
-    'TASKIQ_QUEUE_NAME': 'boundary-test:tasks',
-    'TASKIQ_CONSUMER_GROUP': 'boundary-test-workers',
-    'TASKIQ_MAX_CONNECTIONS': '2',
-    'TASKIQ_STREAM_MAX_LENGTH': '1000',
-    'TASKIQ_IDLE_TIMEOUT_MS': '1000',
-    'TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS': '5',
+    'TASKIQ_AMQP_URL': 'amqp://test:test@rabbitmq:5672/',
 })
 forbidden=('hub.application','hub.integrations','hub.module','identity.application','identity.infra.repositories')
 class DenyForbidden(importlib.abc.MetaPathFinder):

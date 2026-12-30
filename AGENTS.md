@@ -5,7 +5,7 @@
 - Python 3.12+, FastAPI, Pydantic, uv
 - PostgreSQL, SQLAlchemy 2, Alembic
 - Dishka, Mediator, OPA
-- Redis, Taskiq
+- RabbitMQ, Taskiq
 - Docker, Docker Compose v5.8.1, Doppler
 - pytest, Ruff, mypy
 - GitHub Actions, GHCR, Terraform

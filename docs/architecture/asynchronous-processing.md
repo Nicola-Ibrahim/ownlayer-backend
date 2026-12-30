@@ -5,16 +5,16 @@
 ```mermaid
 flowchart LR
     API["Facade / command handler"] -->|Aggregate state and outbox in one transaction| PG[("PostgreSQL")]
-    Relay["Outbox relay"] -->|Claim committed messages| PG
-    Relay -->|Publish| Redis[("Redis Streams")]
-    Redis --> General["Application TaskIQ workers"]
-    Redis --> Infra["Provisioning TaskIQ workers"]
+    Relay["Command outbox relay"] -->|Claim committed messages| PG
+    Relay -->|Confirmed routed publish| RabbitMQ[("RabbitMQ command exchange")]
+    RabbitMQ --> AppQueue["Application command queue"] --> General["Application TaskIQ workers"]
+    RabbitMQ --> InfraQueue["Infrastructure command queue"] --> Infra["Provisioning TaskIQ workers"]
     General -->|Short state transactions| PG
     Infra -->|Short state transactions| PG
     General -->|External effect| Providers["GitHub / Docker / registry"]
     Infra -->|External effect| Customer["Customer VPS / AWS"]
-    Scheduler["Application scheduler"] --> Redis
-    InfraScheduler["Provisioning scheduler"] --> Redis
+    Scheduler["Application scheduler"] --> RabbitMQ
+    InfraScheduler["Provisioning scheduler"] --> RabbitMQ
 ```
 
 The API commits business state and a required outbox message atomically. The independent relay
@@ -22,6 +22,15 @@ claims committed rows, publishes them to the application or provisioning broker,
 result. It needs database and broker settings, not customer-provider credentials. Schedulers invoke
 periodic maintenance and recovery handlers. Those handlers persist retry messages when needed; the
 relay publishes the resulting outbox rows.
+
+RabbitMQ uses one durable direct exchange and three durable quorum queues: application commands,
+infrastructure commands, and verification results. Application and provisioning workers consume
+only their own command queue; the Backend result consumer is the only result-queue consumer. TaskIQ
+publishes persistent messages with publisher confirms. The outbox relay marks a message published
+only after confirmation and successful routing. Temporary result-consumer failures use a durable
+TTL retry queue; invalid results go to the dead-letter queue. Quorum work and delay queues use
+at-least-once dead-lettering with `reject-publish`, so TTL delivery and terminal dead-lettering
+retain their source message until RabbitMQ confirms transfer to the target queue.
 
 ## Atomic resource acceptance
 

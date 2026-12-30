@@ -14,9 +14,11 @@ flowchart TB
     Frontend --> API["Ownlayer API: Identity and Hub"]
     API --> DB[("PostgreSQL")]
     API --> OPA["OPA"]
-    DB --> Relay["Outbox relay"] --> Redis[("Redis Streams")]
-    Redis --> General["Application worker"]
-    Redis --> Infra["Isolated provisioning worker"]
+    DB --> Relay["Command outbox relay"] --> RabbitMQ[("RabbitMQ command exchange")]
+    RabbitMQ --> General["Application queue / worker"]
+    RabbitMQ --> Infra["Infrastructure queue / worker"]
+    Infra --> ResultOutbox["Worker result outbox relay"] --> Results[("RabbitMQ result queue")]
+    Results --> ResultConsumer["Backend result consumer"] --> DB
     API --> GitHub
     General --> GitHub["GitHub"]
     Infra --> Customer["Customer VPS / AWS"]
@@ -30,12 +32,12 @@ flowchart TB
 - Durable resource and infrastructure operations, including optional provider integrations.
 
 The system has a Python modular monolith with Identity and Hub bounded contexts. API, OPA,
-PostgreSQL, Redis, worker roles, relay, and schedulers run as separate processes or containers.
+PostgreSQL, RabbitMQ, worker roles, relays, and schedulers run as separate processes or containers.
 See the [system overview](docs/architecture/system-overview.md).
 
 ## Technology
 
-Python 3.12 · FastAPI · Pydantic · SQLAlchemy · PostgreSQL · Dishka · Mediator · OPA · Redis ·
+Python 3.12 · FastAPI · Pydantic · SQLAlchemy · PostgreSQL · Dishka · Mediator · OPA · RabbitMQ ·
 TaskIQ · Docker · Terraform · GitHub Actions
 
 ## Quick start
@@ -57,7 +59,7 @@ settings, optional execution profiles, migrations, and startup failures.
 | Command | Purpose |
 | --- | --- |
 | `scripts/dev.sh status` | Inspect local services |
-| `scripts/dev.sh down` | Stop services and preserve local volumes |
+| `scripts/dev.sh down` | Stop services and preserve PostgreSQL and RabbitMQ volumes |
 | `scripts/db.sh psql` | Open the local PostgreSQL shell |
 | `scripts/db.sh upgrade --yes` | Apply database migrations |
 

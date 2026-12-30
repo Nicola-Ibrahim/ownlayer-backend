@@ -24,6 +24,7 @@ COPY --from=build /app/.venv /app/.venv
 COPY alembic.ini /app/alembic.ini
 COPY migrations /app/migrations
 COPY --chmod=0755 scripts/docker/migrate.sh /usr/local/bin/ownlayer-migrate
+COPY --chmod=0755 scripts/docker/process-healthcheck.py /usr/local/bin/ownlayer-process-healthcheck
 USER 10001:10001
 EXPOSE 8000
 CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]

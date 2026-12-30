@@ -210,7 +210,7 @@ async def make_outbox_relay() -> tuple[AsyncContainer, OutboxRelay, TaskiqSettin
             ExternalDatabase: ExternalDatabase(),
         },
     )
-    settings = TaskiqSettings()  # type: ignore[call-arg]
+    settings = TaskiqSettings()
     load_task_modules()
     publisher = TaskiqOutboxPublisher(find_execution_task)
 

@@ -56,9 +56,23 @@ def test_packaged_stack():
         path = Path(scratch)
         path.chmod(0o700)
         password = secrets.token_hex(24)
+        worker_database_password = secrets.token_hex(24)
+        worker_migration_password = secrets.token_hex(24)
+        rabbitmq_password = secrets.token_hex(24)
         values = {
             "postgres_password": password,
+            "rabbitmq_password": rabbitmq_password,
             "platform_database_url": f"postgresql+psycopg://platform:{password}@postgres:5432/platform",
+            "worker_database_password": worker_database_password,
+            "worker_database_url": (
+                f"postgresql+psycopg://worker_runtime:{worker_database_password}"
+                "@postgres:5432/worker"
+            ),
+            "worker_migration_password": worker_migration_password,
+            "worker_migration_database_url": (
+                f"postgresql+psycopg://worker_migrator:{worker_migration_password}"
+                "@postgres:5432/worker"
+            ),
             "platform_token_pepper": secrets.token_hex(48),
             "platform_installation_id": installation,
             "platform_resource_encryption_key": base64.urlsafe_b64encode(os.urandom(32)).decode(),
@@ -114,13 +128,13 @@ def test_packaged_stack():
                 "DATABASE_MAX_OVERFLOW": "5",
                 "DATABASE_POOL_TIMEOUT": "30",
                 "DATABASE_POOL_RECYCLE_SECONDS": "1800",
-                "TASKIQ_REDIS_URL": "redis://redis:6379/0",
+                "WORKER_DATABASE_URL": values["worker_database_url"],
+                "WORKER_MIGRATION_DATABASE_URL": values["worker_migration_database_url"],
+                "TASKIQ_AMQP_URL": f"amqp://ownlayer:{rabbitmq_password}@rabbitmq:5672/%2f",
                 "TASKIQ_QUEUE_NAME": "devops-hub:tasks",
-                "TASKIQ_CONSUMER_GROUP": "devops-hub-workers",
-                "TASKIQ_MAX_CONNECTIONS": "20",
-                "TASKIQ_STREAM_MAX_LENGTH": "100000",
-                "TASKIQ_IDLE_TIMEOUT_MS": "3600000",
-                "TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS": "30",
+                "TASKIQ_PREFETCH_COUNT": "10",
+                "TASKIQ_RESULT_RETRY_LIMIT": "5",
+                "TASKIQ_RESULT_RETRY_DELAY_SECONDS": "5",
                 "TASKIQ_OUTBOX_BATCH_SIZE": "100",
                 "TASKIQ_OUTBOX_LEASE_SECONDS": "60",
                 "TASKIQ_OUTBOX_RETRY_DELAY_SECONDS": "5",
@@ -133,7 +147,9 @@ def test_packaged_stack():
                 "WORKER_IMAGE": "ownlayer/worker:local",
                 "OPA_IMAGE": "ownlayer/opa:local",
                 "POSTGRES_IMAGE": "postgres:16.6",
-                "REDIS_IMAGE": "redis:7.4-alpine",
+                "RABBITMQ_IMAGE": "rabbitmq:4.2-management-alpine",
+                "RABBITMQ_DEFAULT_USER": "ownlayer",
+                "RABBITMQ_DEFAULT_PASS": rabbitmq_password,
             }
         )
         docker_cli = ["docker", "--host", docker_url]
@@ -198,14 +214,31 @@ def test_packaged_stack():
             ),
             "WORKER_ROLE": "provisioning",
         }
+        model["services"]["worker-migrate"]["environment"] = {
+            "WORKER_DATABASE_URL": "${WORKER_MIGRATION_DATABASE_URL}"
+        }
+        model["services"]["server-verification-result-relay"]["environment"] = {
+            **direct_environment("TASKIQ_"),
+            "WORKER_DATABASE_URL": "${WORKER_DATABASE_URL}",
+        }
+        result_consumer_environment = direct_environment("BACKEND_", "DATABASE_", "TASKIQ_")
+        result_consumer_environment.update(
+            {
+                "BACKEND_INSTALLATION_ID": "",
+                "BACKEND_RESOURCE_KEY": "",
+                "BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED": "false",
+            }
+        )
+        model["services"]["backend-result-consumer"]["environment"] = result_consumer_environment
+        assert result_consumer_environment["BACKEND_RESOURCE_KEY"] == ""
+        assert result_consumer_environment["BACKEND_INSTALLATION_ID"] == ""
         # The acceptance project is isolated on the Docker network and never
         # connects through the host. Do not claim the developer PostgreSQL port.
         model["services"]["postgres"].pop("ports", None)
         assert "ports" not in model["services"]["postgres"]
-        model["services"]["redis"].pop("ports", None)
-        assert "ports" not in model["services"]["redis"]
+        assert "ports" not in model["services"]["rabbitmq"]
         # Use the packaged Taskiq worker with the explicitly selected Docker
-        # socket; Redis remains private to this isolated Compose project.
+        # socket; RabbitMQ remains private to this isolated Compose project.
         model["services"]["worker"]["volumes"] = [
             {
                 "type": "bind",
@@ -229,8 +262,11 @@ def test_packaged_stack():
                 "outbox-relay",
                 "provisioning-worker",
                 "provisioning-scheduler",
+                "server-verification-result-relay",
             }:
                 service["image"] = worker_image
+            if name == "backend-result-consumer":
+                service["image"] = api_image
             if name == "opa":
                 service["image"] = opa_image
         for name in ("migrate", "api"):
@@ -241,8 +277,10 @@ def test_packaged_stack():
             "outbox-relay",
             "provisioning-worker",
             "provisioning-scheduler",
+            "server-verification-result-relay",
         ):
             assert model["services"][name]["image"] == worker_image
+        assert model["services"]["backend-result-consumer"]["image"] == api_image
         assert model["services"]["opa"]["image"] == opa_image
         override = path / "compose.json"
         override.write_text(json.dumps(model))
@@ -304,13 +342,60 @@ def test_packaged_stack():
                     "--wait-timeout",
                     "90",
                     "postgres",
-                    "redis",
+                    "rabbitmq",
+                ]
+            )
+            postgres = run(compose + ["ps", "-q", "postgres"])
+            database_setup = subprocess.run(
+                [
+                    *docker_cli,
+                    "exec",
+                    "-i",
+                    postgres,
+                    "psql",
+                    "--set=ON_ERROR_STOP=1",
+                    "--username=platform",
+                    "--dbname=platform",
+                ],
+                cwd=path,
+                env=env,
+                input=(
+                    f"CREATE ROLE worker_runtime LOGIN PASSWORD '{worker_database_password}';\n"
+                    f"CREATE ROLE worker_migrator LOGIN PASSWORD '{worker_migration_password}';\n"
+                    "CREATE DATABASE worker OWNER worker_migrator;\n"
+                    "GRANT CONNECT ON DATABASE worker TO worker_runtime;\n"
+                    "\\connect worker\n"
+                    "GRANT USAGE ON SCHEMA public TO worker_runtime;\n"
+                    "ALTER DEFAULT PRIVILEGES FOR ROLE worker_migrator IN SCHEMA public "
+                    "GRANT ALL ON TABLES TO worker_runtime;\n"
+                    "ALTER DEFAULT PRIVILEGES FOR ROLE worker_migrator IN SCHEMA public "
+                    "GRANT ALL ON SEQUENCES TO worker_runtime;\n"
+                ),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if database_setup.returncode:
+                raise RuntimeError("Isolated Worker database setup failed")
+            run(
+                compose
+                + [
+                    "up",
+                    "-d",
+                    "--no-build",
+                    "--wait",
+                    "--wait-timeout",
+                    "90",
+                    "postgres",
+                    "rabbitmq",
                     "api",
                     "worker",
                     "scheduler",
                     "outbox-relay",
                     "provisioning-worker",
                     "provisioning-scheduler",
+                    "server-verification-result-relay",
+                    "backend-result-consumer",
                 ]
             )
             image_assets = subprocess.run(

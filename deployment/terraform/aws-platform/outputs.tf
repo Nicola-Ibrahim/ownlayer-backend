@@ -44,7 +44,7 @@ output "github_deploy_role_arn" {
 }
 
 output "managed_services_enabled" {
-  description = "Whether private RDS PostgreSQL and ElastiCache Redis resources were requested."
+  description = "Whether a private RDS PostgreSQL instance was requested."
   value       = var.enable_managed_services
 }
 
@@ -79,11 +79,6 @@ output "managed_database_url_template" {
     "postgresql+psycopg://${aws_db_instance.platform[0].username}@${aws_db_instance.platform[0].address}:${aws_db_instance.platform[0].port}/${aws_db_instance.platform[0].db_name}?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt",
     null
   )
-}
-
-output "managed_redis_url" {
-  description = "Private TLS Redis URL for TASKIQ_REDIS_URL."
-  value       = try("rediss://${aws_elasticache_replication_group.platform[0].primary_endpoint_address}:${aws_elasticache_replication_group.platform[0].port}/0", null)
 }
 
 output "host_cloudwatch_log_group" {

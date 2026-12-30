@@ -38,17 +38,17 @@ flowchart TB
     OPAImage -.->|runs as| OPA
 
     Relay["Outbox relay process"] -->|Claim committed outbox rows| DB
-    Relay -->|Publish durable tasks| Redis[("Redis Streams / TaskIQ")]
-    Redis --> Choice{"Choose one application worker"}
+    Relay -->|Publish durable tasks| RabbitMQ[("RabbitMQ command exchange")]
+    RabbitMQ --> Choice{"Choose one application worker"}
     Choice -->|Default local stack| General["Application worker process"]
     Choice -->|local-docker profile; worker scaled to zero| LocalDocker["Alternative local Docker worker process"]
     WorkerImage -.->|runs as| General
     WorkerImage -.->|runs as| LocalDocker
     LocalDocker -->|Explicit host Docker socket mount| HostDocker["Host Docker Engine"]
 
-    Redis -->|Optional infrastructure profile| Provisioning["Provisioning worker process"]
-    AppScheduler["Application scheduler process"] -->|Schedule tasks| Redis
-    InfraScheduler["Optional provisioning scheduler process"] -->|Schedule tasks| Redis
+    RabbitMQ -->|Infrastructure command queue| Provisioning["Provisioning worker process"]
+    AppScheduler["Application scheduler process"] -->|Schedule tasks| RabbitMQ
+    InfraScheduler["Optional provisioning scheduler process"] -->|Schedule tasks| RabbitMQ
     WorkerImage -.->|runs as| Provisioning
     WorkerImage -.->|runs as| Relay
     WorkerImage -.->|runs as| AppScheduler
@@ -62,7 +62,7 @@ flowchart TB
     classDef runtime fill:#172b42,stroke:#60a5fa,color:#f1f5f9
     classDef data fill:#17342e,stroke:#4ade80,color:#f1f5f9
     class API,Migration,OPA,Relay,General,LocalDocker,Provisioning,AppScheduler,InfraScheduler runtime
-    class DB,Redis data
+    class DB,RabbitMQ data
 ```
 
 Identity and Hub are logical components inside the API process. The default application worker

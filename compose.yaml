@@ -37,15 +37,12 @@ x-database-environment: &database-environment
   DATABASE_POOL_RECYCLE_SECONDS:
 
 x-taskiq-environment: &taskiq-environment
-  TASKIQ_REDIS_URL:
+  TASKIQ_AMQP_URL:
   TASKIQ_QUEUE_NAME:
-  TASKIQ_CONSUMER_GROUP:
   TASKIQ_RESULT_QUEUE_NAME:
-  TASKIQ_RESULT_CONSUMER_GROUP:
-  TASKIQ_MAX_CONNECTIONS:
-  TASKIQ_STREAM_MAX_LENGTH:
-  TASKIQ_IDLE_TIMEOUT_MS:
-  TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS:
+  TASKIQ_PREFETCH_COUNT:
+  TASKIQ_RESULT_RETRY_LIMIT:
+  TASKIQ_RESULT_RETRY_DELAY_SECONDS:
   TASKIQ_OUTBOX_BATCH_SIZE:
   TASKIQ_OUTBOX_LEASE_SECONDS:
   TASKIQ_OUTBOX_RETRY_DELAY_SECONDS:
@@ -142,18 +139,16 @@ services:
       timeout: 3s
       retries: 10
 
-  redis:
-    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4.2-management-alpine}
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    environment:
+      RABBITMQ_DEFAULT_USER:
+      RABBITMQ_DEFAULT_PASS:
     volumes:
-      - task_queue_data:/data
-    ports:
-      - target: 6379
-        published: ${TASKIQ_REDIS_HOST_PORT:-6379}
-        host_ip: 127.0.0.1
+      - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -197,7 +192,7 @@ services:
   api:
     <<: [*process, *api-image]
     environment:
-      <<: [*backend-environment, *database-environment, *taskiq-environment, *api-environment]
+      <<: [*backend-environment, *database-environment, *api-environment]
     stop_grace_period: 30s
     ports:
       - target: 8000
@@ -233,7 +228,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      redis:
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
@@ -258,7 +253,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      redis:
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
@@ -276,7 +271,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      redis:
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "worker.relay"]
@@ -293,7 +288,7 @@ services:
     stop_grace_period: 30s
     command: *scheduler-command
     depends_on:
-      redis:
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
@@ -324,7 +319,7 @@ services:
         condition: service_completed_successfully
       worker-migrate:
         condition: service_completed_successfully
-      redis:
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
@@ -355,7 +350,7 @@ services:
     depends_on:
       worker-migrate:
         condition: service_completed_successfully
-      redis:
+      rabbitmq:
         condition: service_healthy
 
   backend-result-consumer:
@@ -367,16 +362,21 @@ services:
       BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED: "false"
       BACKEND_RESOURCE_KEY: ""
       BACKEND_INSTALLATION_ID: ""
-      TASKIQ_RESULT_QUEUE_NAME:
-      TASKIQ_RESULT_CONSUMER_GROUP:
-    command: ["taskiq", "worker", "api.result_consumer:broker"]
+    command: ["python", "-m", "api.result_consumer"]
+    stop_grace_period: 30s
     depends_on:
       opa:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-      redis:
+      rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "api.result_consumer"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 
   internal-execution-api:
     <<: [*process, *api-image]
@@ -407,7 +407,7 @@ services:
     stop_grace_period: 30s
     command: *scheduler-command
     depends_on:
-      redis:
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
@@ -418,4 +418,4 @@ services:
 
 volumes:
   control_plane_data:
-  task_queue_data:
+  rabbitmq_data:

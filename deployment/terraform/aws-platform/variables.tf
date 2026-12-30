@@ -89,7 +89,7 @@ variable "docker_data_disk_gib" {
 }
 
 variable "enable_managed_services" {
-  description = "Create private RDS PostgreSQL and TLS-enabled ElastiCache Redis instead of relying only on Compose services."
+  description = "Create private RDS PostgreSQL instead of relying only on Compose services."
   type        = bool
   default     = false
 }
@@ -148,18 +148,6 @@ variable "managed_database_backup_retention_days" {
     condition     = var.managed_database_backup_retention_days >= 1 && var.managed_database_backup_retention_days <= 35
     error_message = "managed_database_backup_retention_days must be between 1 and 35."
   }
-}
-
-variable "managed_redis_node_type" {
-  description = "ElastiCache node type for the optional staging broker."
-  type        = string
-  default     = "cache.t4g.small"
-}
-
-variable "managed_redis_version" {
-  description = "Redis OSS engine version for the optional staging broker."
-  type        = string
-  default     = "7.1"
 }
 
 variable "customer_aws_role_arns" {

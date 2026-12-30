@@ -302,16 +302,16 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         "migrate",
         "opa",
         "postgres",
-        "redis",
+        "rabbitmq",
         "worker-migrate",
         "server-verification-result-relay",
         "backend-result-consumer",
         "internal-execution-api",
     }
     assert compose["name"] == "devops-hub"
-    assert set(compose["volumes"]) == {"control_plane_data", "task_queue_data"}
+    assert set(compose["volumes"]) == {"control_plane_data", "rabbitmq_data"}
     assert services["postgres"]["volumes"] == ["control_plane_data:/var/lib/postgresql/data"]
-    assert services["redis"]["volumes"] == ["task_queue_data:/data"]
+    assert services["rabbitmq"]["volumes"] == ["rabbitmq_data:/var/lib/rabbitmq"]
     assert services["provisioning-worker"]["profiles"] == ["infrastructure"]
     assert services["provisioning-scheduler"]["profiles"] == ["infrastructure"]
     for service_name in (

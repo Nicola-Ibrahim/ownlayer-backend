@@ -16,12 +16,6 @@ resource "aws_cloudwatch_log_group" "postgresql_upgrade" {
   tags              = local.common_tags
 }
 
-resource "aws_cloudwatch_log_group" "redis_slow_log" {
-  name              = "/aws/elasticache/${var.name_prefix}-broker/slow-log"
-  retention_in_days = 30
-  tags              = local.common_tags
-}
-
 resource "aws_ssm_parameter" "host_monitoring" {
   name        = "AmazonCloudWatch-${var.name_prefix}-host"
   description = "Non-secret CloudWatch Agent configuration for the Ownlayer staging host."
@@ -156,27 +150,4 @@ resource "aws_cloudwatch_metric_alarm" "database_cpu" {
   alarm_actions       = var.alarm_sns_topic_arn == null ? [] : [var.alarm_sns_topic_arn]
   ok_actions          = var.alarm_sns_topic_arn == null ? [] : [var.alarm_sns_topic_arn]
   tags                = local.common_tags
-}
-
-resource "aws_cloudwatch_metric_alarm" "redis_cpu" {
-  count = var.enable_managed_services ? 1 : 0
-
-  alarm_name          = "${var.name_prefix}-redis-engine-cpu-high"
-  alarm_description   = "A managed Redis node CPU has remained above 80 percent."
-  namespace           = "AWS/ElastiCache"
-  metric_name         = "EngineCPUUtilization"
-  statistic           = "Average"
-  period              = 300
-  evaluation_periods  = 3
-  datapoints_to_alarm = 2
-  threshold           = 80
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    ReplicationGroupId = aws_elasticache_replication_group.platform[0].id
-    Role               = "Primary"
-  }
-  alarm_actions = var.alarm_sns_topic_arn == null ? [] : [var.alarm_sns_topic_arn]
-  ok_actions    = var.alarm_sns_topic_arn == null ? [] : [var.alarm_sns_topic_arn]
-  tags          = local.common_tags
 }

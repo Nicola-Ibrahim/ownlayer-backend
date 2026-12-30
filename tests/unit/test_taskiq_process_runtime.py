@@ -13,7 +13,8 @@ import pytest
 from dishka import Scope
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncEngine
-from taskiq_redis import ListRedisScheduleSource, RedisStreamBroker
+from taskiq.schedule_sources import LabelScheduleSource
+from taskiq_aio_pika import AioPikaBroker, QueueType
 
 from hub.domain.delivery.application_deployment import ApplicationDeploymentExecutionStrategy
 from hub.domain.delivery.image_build import ImageBuildExecutionStrategy
@@ -136,12 +137,7 @@ def _isolated_environment() -> dict[str, str]:
             "API_ALLOWED_ORIGINS": '["http://localhost:3000","http://127.0.0.1:3000"]',
             "API_TRUSTED_HOSTS": "[]",
             "API_COOKIE_SECURE": "true",
-            "TASKIQ_QUEUE_NAME": "devops-hub:tasks",
-            "TASKIQ_CONSUMER_GROUP": "devops-hub-workers",
-            "TASKIQ_MAX_CONNECTIONS": "20",
-            "TASKIQ_STREAM_MAX_LENGTH": "100000",
-            "TASKIQ_IDLE_TIMEOUT_MS": "3600000",
-            "TASKIQ_RECLAIM_LOCK_TIMEOUT_SECONDS": "30",
+            "TASKIQ_AMQP_URL": "amqp://test:test@rabbitmq:5672/",
             "TASKIQ_OUTBOX_BATCH_SIZE": "100",
             "TASKIQ_OUTBOX_LEASE_SECONDS": "60",
             "TASKIQ_OUTBOX_RETRY_DELAY_SECONDS": "5",
@@ -151,7 +147,6 @@ def _isolated_environment() -> dict[str, str]:
             "TASKIQ_RETRY_MAX_DELAY_SECONDS": "120",
         }
     )
-    environment["TASKIQ_REDIS_URL"] = "redis://127.0.0.1:6379/15"
     # Deliberately omit BACKEND_TOKEN_PEPPER: the worker does not need API credentials.
     environment.pop("BACKEND_TOKEN_PEPPER", None)
     return environment
@@ -239,7 +234,7 @@ assert not forbidden, f'Other worker pool task modules loaded: {forbidden}'
     )
 
 
-def test_api_app_lifecycle_does_not_load_taskiq_or_redis() -> None:
+def test_api_app_lifecycle_does_not_load_taskiq_or_rabbitmq() -> None:
     script = """
 import sys
 sys.path.insert(0,sys.argv[1])
@@ -258,7 +253,7 @@ with TestClient(app):
 forbidden = [
     name for name in sys.modules
     if name == 'taskiq' or name.startswith('taskiq.')
-    or name == 'taskiq_redis' or name.startswith('taskiq_redis.')
+    or name == 'taskiq_aio_pika' or name.startswith('taskiq_aio_pika.')
     or name == 'worker.relay'
     or name.startswith('worker.relay.')
     or name == 'dishka.integrations.taskiq'
@@ -274,13 +269,6 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
             WorkerBackendSettings(),
             database_settings=DatabaseSettings(database_url=DATABASE_URL),
             taskiq_settings=TaskiqSettings(
-                redis_url="redis://127.0.0.1:6379/0",
-                queue_name="test",
-                consumer_group="test",
-                max_connections=4,
-                stream_max_length=1_000,
-                idle_timeout_ms=1_000,
-                reclaim_lock_timeout_seconds=10,
                 outbox_batch_size=10,
                 outbox_lease_seconds=30,
                 outbox_retry_delay_seconds=1,
@@ -530,15 +518,16 @@ def test_terraform_outbox_recovery_uses_a_new_dispatch_generation() -> None:
     assert first["id"] != recovered["id"]
 
 
-def test_shared_stream_broker_and_scheduler_register_subdomain_tasks() -> None:
+def test_shared_rabbitmq_broker_and_scheduler_register_subdomain_tasks() -> None:
     from worker.tasks import load_task_modules
 
     load_task_modules()
     _ = _build_tasks, _deployment_tasks, _infrastructure_tasks
     _ = _resource_tasks
     _ = _source_control_tasks
-    assert isinstance(broker, RedisStreamBroker)
-    assert isinstance(scheduler.sources[0], ListRedisScheduleSource)
+    assert isinstance(broker, AioPikaBroker)
+    assert isinstance(scheduler.sources[0], LabelScheduleSource)
+    assert broker._task_queues[0].type is QueueType.QUORUM
     assert broker.find_task(RESOURCE_OPERATION_TOPIC) is not None
     assert broker.find_task(RESOURCE_OPERATION_RECOVERY_TASK) is not None
     assert broker.find_task(RESOURCE_PROVIDER_RECONCILIATION_TASK) is not None
@@ -562,10 +551,10 @@ def test_shared_stream_broker_and_scheduler_register_subdomain_tasks() -> None:
     assert broker.find_task(SOURCE_PREPARATION_RECOVERY_TASK) is not None
 
 
-def test_customer_vps_verification_uses_its_own_stream_and_registered_task() -> None:
+def test_customer_vps_verification_uses_its_own_rabbitmq_queue_and_task() -> None:
     _ = _infrastructure_tasks
-    assert infrastructure_broker.queue_name != broker.queue_name
-    assert infrastructure_broker.consumer_group_name != broker.consumer_group_name
+    assert infrastructure_broker._task_queues[0].name != broker._task_queues[0].name
+    assert infrastructure_broker._task_queues[0].type is QueueType.QUORUM
     assert infrastructure_broker.find_task(SERVER_VERIFY_V2_TOPIC) is not None
 
 

@@ -1,4 +1,4 @@
-"""Redis Streams and TaskIQ runtime settings."""
+"""Worker execution settings."""
 
 import os
 from enum import StrEnum
@@ -295,19 +295,6 @@ class TaskiqSettings(BaseSettings):
         populate_by_name=True,
     )
 
-    redis_url: SecretStr
-    queue_name: str = Field(min_length=1, max_length=128)
-    consumer_group: str = Field(min_length=1, max_length=128)
-    result_queue_name: str = Field(
-        default="server-verification-results", min_length=1, max_length=128
-    )
-    result_consumer_group: str = Field(
-        default="backend-server-verification-results", min_length=1, max_length=128
-    )
-    max_connections: int = Field(ge=2, le=500)
-    stream_max_length: int = Field(ge=1_000, le=10_000_000)
-    idle_timeout_ms: int = Field(ge=1_000, le=86_400_000)
-    reclaim_lock_timeout_seconds: float = Field(gt=0, le=300)
     outbox_batch_size: int = Field(default=100, ge=1, le=1000)
     outbox_lease_seconds: int = Field(default=60, ge=1, le=3600)
     outbox_retry_delay_seconds: int = Field(default=5, ge=1, le=3600)

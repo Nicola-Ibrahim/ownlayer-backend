@@ -31,7 +31,7 @@ one Backend transaction. The provisioning Worker persists claims, leases, attemp
 provider observations only in its separate database. It obtains a short lived context from the
 private authenticated API, performs the bounded SSH check, and writes its result to a Worker outbox
 in the same transaction as the execution outcome. The result relay publishes to the dedicated
-results stream. The Backend consumer applies accepted progress or terminal outcomes through
+RabbitMQ result queue. The Backend consumer applies accepted progress or terminal outcomes through
 `HubFacade` in one Backend transaction and acknowledges only after that succeeds.
 
 Backend owns server identity/version, encrypted credentials, operation identity and visible status.
@@ -43,16 +43,16 @@ release. Do not remove its key or handler until all of these are true:
 
 1. No Backend verification row is `pending` or `running` from the v1 era.
 2. No unpublished Backend outbox row has topic `server.verify.v1`.
-3. The infrastructure Redis stream has no queued v1 verification message or pending consumer-group
-   entry, and the old worker has drained its in-flight claims.
+3. The RabbitMQ infrastructure command queue has no queued v1 verification message, and the old
+   worker has drained its in-flight claims.
 4. No Worker v2 result outbox row is unpublished and the Backend result consumer has no pending
-   result entries.
+   RabbitMQ result deliveries.
 5. Backend and Worker migrations are applied and the v2 context endpoint, service token, TLS in
    non-development environments, database grants, relays and consumer are healthy.
 
-Use the existing server verification rows and outboxes plus Redis stream/group inspection to verify
-the drain. Do not reset a database, delete messages, migrate active claims, or disable the v1 worker
-as part of this phase. Legacy columns remain until a later approved cleanup after the v1 drain.
+Use the existing server verification rows and outboxes plus RabbitMQ queue inspection to verify the
+drain. Do not reset a database, delete messages, migrate active claims, or disable the v1 worker as
+part of this phase. Legacy columns remain until a later approved cleanup after the v1 drain.
 
 ## Non-production customer hosting acceptance
 

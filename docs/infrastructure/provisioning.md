@@ -7,7 +7,7 @@ Ansible assets live in [`src/worker/templates`](../../src/worker/templates/).
 ## VPS registration and verification
 
 Each accepted operation commits its state and outbox message together. The relay publishes to
-Redis Streams and TaskIQ invokes the provisioning handler as shown in the
+RabbitMQ routes the confirmed command to TaskIQ and invokes the provisioning handler as shown in the
 [durable message flow](../architecture/asynchronous-processing.md#durable-message-flow). The
 sequences below focus on operation-specific provider effects and state changes.
 
@@ -23,7 +23,7 @@ sequenceDiagram
     API->>PG: Save server and encrypted key
     Admin->>API: Request verification
     API->>PG: Commit operation and outbox message
-    Note over API,T: Relay publishes through Redis Streams and TaskIQ delivers the operation ID
+    Note over API,T: Relay confirms and routes the operation ID to the infrastructure RabbitMQ queue
     T->>H: Execute verification use case
     H->>PG: Claim operation in short transaction
     H->>VPS: Pin IP, verify host key, inspect
@@ -60,7 +60,7 @@ sequenceDiagram
     participant VPS
     Admin->>API: Request approved configuration
     API->>PG: Commit operation and outbox message
-    Note over API,T: Relay publishes through Redis Streams and TaskIQ delivers the operation ID
+    Note over API,T: Relay confirms and routes the operation ID to the infrastructure RabbitMQ queue
     T->>H: Execute configuration use case
     H->>PG: Claim operation in short transaction
     H->>VPS: Run pinned Ansible playbook outside transaction
@@ -83,7 +83,7 @@ sequenceDiagram
     API->>PG: Persist verified connection
     Admin->>API: Request blueprint plan
     API->>PG: Commit run and outbox message
-    Note over API,T: Relay publishes through Redis Streams and TaskIQ delivers the run ID
+    Note over API,T: Relay confirms and routes the run ID to the infrastructure RabbitMQ queue
     T->>H: Execute plan use case
     H->>PG: Claim run in short transaction
     H->>AWS: Assume customer role with short-lived credentials
@@ -106,7 +106,7 @@ sequenceDiagram
     API->>PG: Persist approval
     Admin->>API: Apply approved plan
     API->>PG: Commit apply run and outbox message
-    Note over API,T: Relay publishes through Redis Streams and TaskIQ delivers the run ID
+    Note over API,T: Relay confirms and routes the run ID to the infrastructure RabbitMQ queue
     T->>H: Execute apply use case
     H->>PG: Claim run in short transaction
     H->>AWS: Download saved plan and verify digest

@@ -102,8 +102,7 @@ resource "aws_iam_role_policy" "host_monitoring" {
         Resource = [
           "${aws_cloudwatch_log_group.host.arn}:*",
           "${aws_cloudwatch_log_group.postgresql.arn}:*",
-          "${aws_cloudwatch_log_group.postgresql_upgrade.arn}:*",
-          "${aws_cloudwatch_log_group.redis_slow_log.arn}:*"
+          "${aws_cloudwatch_log_group.postgresql_upgrade.arn}:*"
         ]
       },
       {

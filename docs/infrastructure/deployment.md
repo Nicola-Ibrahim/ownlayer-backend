@@ -33,16 +33,16 @@ flowchart LR
     API --> PG
     API --> GitHub["GitHub"]
     Relay["Independent outbox relay"] -->|Claim committed rows| PG
-    Relay -->|Publish durable tasks| Redis[("Local Redis Streams / TaskIQ")]
-    Redis --> Choice{"Exactly one application worker"}
+    Relay -->|Publish durable tasks| RabbitMQ[("Local RabbitMQ / TaskIQ")]
+    RabbitMQ --> Choice{"Exactly one application worker"}
     Choice -->|Default stack| Worker["Default application worker"]
     Choice -->|local-docker profile; scales worker to zero| LocalDocker["Alternative local Docker worker"]
     WorkerImage -.->|runs as| Worker
     WorkerImage -.->|runs as| LocalDocker
     LocalDocker -->|Explicit host socket mount| HostDocker["Host Docker Engine"]
-    AppScheduler["Application scheduler"] -->|Schedule tasks| Redis
-    Redis -->|Optional infrastructure profile| Provisioning["Provisioning worker"]
-    InfraScheduler["Provisioning scheduler"] -->|Optional infrastructure profile; schedule tasks| Redis
+    AppScheduler["Application scheduler"] -->|Schedule tasks| RabbitMQ
+    RabbitMQ -->|Infrastructure command queue| Provisioning["Provisioning worker"]
+    InfraScheduler["Provisioning scheduler"] -->|Schedule tasks| RabbitMQ
     WorkerImage -.->|runs as| Relay
     WorkerImage -.->|runs as| AppScheduler
     WorkerImage -.->|runs as| Provisioning
@@ -60,7 +60,7 @@ OPA images. The one-shot migration container uses the API image with a migration
 default application worker and local Docker worker are mutually exclusive; the supported
 `--local-docker` startup scales the default `worker` service to zero and mounts the host Docker
 socket only into the alternative worker. Relay and each scheduler are independent containers using
-the shared Worker image. PostgreSQL and Redis are local containers with persistent volumes.
+the shared Worker image. PostgreSQL and RabbitMQ are local containers with persistent volumes.
 See the [local runbook](../runbooks/local-development.md).
 
 ## Proposed AWS-native runtime
@@ -76,13 +76,13 @@ flowchart LR
             API["API: authenticated requests, credential registration/encryption, and enabled connection verification"] --> OPA["OPA: policy evaluation configuration"]
             API --> DB[("Managed PostgreSQL")]
             Relay["Outbox relay: database + broker settings"] --> DB
-            Relay --> Redis[("Managed Redis Streams")]
+            Relay --> RabbitMQ[("Managed RabbitMQ")]
             General["Application worker pool: enabled application/resource provider configuration"] --> DB
             Infra["Provisioning worker pool: approved customer infrastructure credentials"] --> DB
-            Redis --> General
-            Redis --> Infra
-            AppScheduler["Application scheduler: broker settings"] --> Redis
-            InfraScheduler["Provisioning scheduler: broker settings"] --> Redis
+            RabbitMQ --> General
+            RabbitMQ --> Infra
+            AppScheduler["Application scheduler: broker settings"] --> RabbitMQ
+            InfraScheduler["Provisioning scheduler: broker settings"] --> RabbitMQ
             DB -.->|Protected backups| Storage["Object storage"]
         end
         Ingress --> API
@@ -123,10 +123,13 @@ injected independently of image builds; no container-side Doppler integration is
 ## Transitional EC2 configuration
 
 [`deployment/terraform/aws-platform`](../../deployment/terraform/aws-platform/) retains a
-single-host EC2 configuration with encrypted EBS, ECR, S3 state bootstrap and backup resources, IAM/OIDC, and
-optional private RDS/Redis. It is legacy/transitional, not the AWS-native target. The configuration
-exists, but no live deployment is claimed. CI runs format and backend-free validation; releases do
-not deploy it and no ordinary workflow applies Terraform.
+single-host EC2 configuration with encrypted EBS, ECR, S3 state bootstrap and backup resources,
+IAM/OIDC, and optional private RDS. RabbitMQ is external to this transitional Terraform root and
+must be supplied through runtime configuration. Its former ElastiCache broker resource has been
+removed from code; existing Terraform state and Redis data must be drained and inspected before
+any apply that could destroy that resource. The configuration exists, but no live deployment is
+claimed. CI runs format and backend-free validation; releases do not deploy it and no ordinary
+workflow applies Terraform.
 
 Terraform apply is an operator-controlled infrastructure lifecycle. Review an account-specific
 plan, cost, IAM trust, network rules, state, and data-volume consequences, then approve and apply
