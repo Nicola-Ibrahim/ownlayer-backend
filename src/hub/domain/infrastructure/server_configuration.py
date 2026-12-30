@@ -7,7 +7,6 @@ from enum import StrEnum
 from uuid import UUID
 
 from hub.domain.errors import DomainError
-from hub.domain.execution.claim import claim_is_current, claim_is_expired
 from hub.domain.execution.policy import linear_retry_delay
 
 _ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
@@ -17,7 +16,6 @@ _TERMINAL = frozenset({"succeeded", "failed", "cancelled"})
 
 class ServerConfigurationStatus(StrEnum):
     PENDING = "pending"
-    RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -35,8 +33,6 @@ class ServerConfigurationOperation:
     next_attempt_at: datetime
     deadline_at: datetime
     dispatch_generation: int = 0
-    claim_token: UUID | None = None
-    claim_expires_at: datetime | None = None
     completed_at: datetime | None = None
     error_code: str | None = None
     deployment_public_key: str | None = None
@@ -96,12 +92,6 @@ class ServerConfigurationOperation:
             _aware(value)
         if self.deadline_at <= self.created_at:
             raise DomainError("Server configuration deadline is invalid.")
-        if self.claim_token is not None and not isinstance(self.claim_token, UUID):
-            raise DomainError("Server configuration claim token is invalid.")
-        if self.claim_expires_at is not None:
-            _aware(self.claim_expires_at)
-        if (self.claim_token is None) != (self.claim_expires_at is None):
-            raise DomainError("Server configuration claim state is incomplete.")
         if self.completed_at is not None:
             _aware(self.completed_at)
         if self.error_code is not None and not _ERROR_CODE.fullmatch(self.error_code):
@@ -114,70 +104,6 @@ class ServerConfigurationOperation:
             raise DomainError("Server deployment public key is invalid.")
         if (self.status.value in _TERMINAL) != (self.completed_at is not None):
             raise DomainError("Server configuration completion state is inconsistent.")
-        if (self.status is ServerConfigurationStatus.RUNNING) != (self.claim_token is not None):
-            raise DomainError("Server configuration claim state is inconsistent.")
-
-    def claim(
-        self, *, token: UUID, now: datetime, duration: timedelta
-    ) -> ServerConfigurationOperation:
-        _aware(now)
-        reclaimable = self.status is ServerConfigurationStatus.RUNNING and claim_is_expired(
-            claim_expires_at=self.claim_expires_at, now=now
-        )
-        if (
-            not isinstance(token, UUID)
-            or not isinstance(duration, timedelta)
-            or duration <= timedelta(0)
-            or (self.status is not ServerConfigurationStatus.PENDING and not reclaimable)
-            or self.next_attempt_at > now
-            or self.deadline_at <= now
-            or self.attempts >= 3
-        ):
-            raise DomainError("Server configuration operation is not eligible to run.")
-        return replace(
-            self,
-            status=ServerConfigurationStatus.RUNNING,
-            attempts=self.attempts + 1,
-            claim_token=token,
-            claim_expires_at=now + duration,
-            error_code=None,
-        )
-
-    def succeed(self, *, token: UUID, now: datetime) -> ServerConfigurationOperation:
-        self._require_claim(token, now)
-        return replace(
-            self,
-            status=ServerConfigurationStatus.SUCCEEDED,
-            claim_token=None,
-            claim_expires_at=None,
-            completed_at=now,
-            error_code=None,
-        )
-
-    def fail(
-        self, *, token: UUID, now: datetime, error_code: str, retryable: bool
-    ) -> ServerConfigurationOperation:
-        self._require_claim(token, now)
-        if not isinstance(error_code, str) or not _ERROR_CODE.fullmatch(error_code):
-            raise DomainError("Server configuration error code is invalid.")
-        retry_at = now + linear_retry_delay(
-            attempts=self.attempts,
-            step=timedelta(seconds=30),
-            maximum_delay=timedelta(seconds=120),
-        )
-        can_retry = retryable and self.attempts < 3 and retry_at < self.deadline_at
-        return replace(
-            self,
-            status=(
-                ServerConfigurationStatus.PENDING if can_retry else ServerConfigurationStatus.FAILED
-            ),
-            next_attempt_at=retry_at if can_retry else self.next_attempt_at,
-            claim_token=None,
-            claim_expires_at=None,
-            completed_at=None if can_retry else now,
-            error_code=error_code,
-            dispatch_generation=self.dispatch_generation + int(can_retry),
-        )
 
     def cancel(self, *, now: datetime) -> ServerConfigurationOperation:
         _aware(now)
@@ -186,61 +112,77 @@ class ServerConfigurationOperation:
         return replace(
             self,
             status=ServerConfigurationStatus.CANCELLED,
-            claim_token=None,
-            claim_expires_at=None,
             completed_at=now,
         )
 
-    def expire(self, *, now: datetime) -> ServerConfigurationOperation:
+    def apply_worker_result(
+        self,
+        *,
+        generation: int,
+        expected_server_version: int,
+        attempt: int,
+        outcome: str,
+        error_code: str | None,
+        now: datetime,
+    ) -> ServerConfigurationOperation:
+        """Apply a Worker observation after Backend generation and server fencing."""
         _aware(now)
-        if self.status.value in _TERMINAL:
-            return self
-        if self.status is ServerConfigurationStatus.RUNNING and (
-            not claim_is_expired(claim_expires_at=self.claim_expires_at, now=now)
-        ):
-            raise DomainError("An active server configuration claim cannot expire yet.")
-        if self.deadline_at > now and self.attempts < 3:
-            raise DomainError("Server configuration is still eligible to run.")
-        return replace(
-            self,
-            status=ServerConfigurationStatus.FAILED,
-            claim_token=None,
-            claim_expires_at=None,
-            completed_at=now,
-            error_code="deadline_expired" if self.deadline_at <= now else "attempts_exhausted",
-        )
-
-    def rearm(self, *, now: datetime) -> ServerConfigurationOperation:
-        _aware(now)
-        if self.status is ServerConfigurationStatus.RUNNING and (
-            not claim_is_expired(claim_expires_at=self.claim_expires_at, now=now)
-        ):
-            raise DomainError("An active server configuration claim cannot be rearmed.")
         if (
-            self.status
-            not in {ServerConfigurationStatus.PENDING, ServerConfigurationStatus.RUNNING}
-            or self.deadline_at <= now
-            or self.attempts >= 3
+            generation != self.dispatch_generation
+            or expected_server_version != self.expected_server_version
+            or isinstance(attempt, bool)
+            or not isinstance(attempt, int)
+            or not 0 <= attempt <= 3
+            or now < self.created_at
         ):
-            raise DomainError("Server configuration is not recoverable.")
+            raise DomainError("Server configuration Worker result is stale or invalid.")
+        if self.status in {
+            ServerConfigurationStatus.SUCCEEDED,
+            ServerConfigurationStatus.FAILED,
+            ServerConfigurationStatus.CANCELLED,
+        }:
+            return self
+        if self.status is not ServerConfigurationStatus.PENDING:
+            raise DomainError("Server configuration result has no pending operation.")
+        if outcome not in {"retry_scheduled", "succeeded", "failed"}:
+            raise DomainError("Server configuration Worker outcome is invalid.")
+        if outcome in {"retry_scheduled", "failed"} and (
+            error_code is None or not _ERROR_CODE.fullmatch(error_code)
+        ):
+            raise DomainError("Server configuration Worker error code is invalid.")
+        if outcome == "succeeded" and error_code is not None:
+            raise DomainError("Successful server configuration cannot have an error code.")
+        if attempt < self.attempts:
+            raise DomainError("Server configuration Worker result attempt is stale.")
+        if outcome == "retry_scheduled":
+            delay = linear_retry_delay(
+                attempts=attempt,
+                step=timedelta(seconds=30),
+                maximum_delay=timedelta(seconds=120),
+            )
+            retry_at = now + delay
+            if attempt >= 3 or retry_at >= self.deadline_at:
+                outcome = "failed"
+                error_code = "attempts_exhausted" if attempt >= 3 else "deadline_expired"
+            else:
+                return replace(
+                    self,
+                    status=ServerConfigurationStatus.PENDING,
+                    attempts=attempt,
+                    next_attempt_at=retry_at,
+                    error_code=error_code,
+                )
         return replace(
             self,
-            status=ServerConfigurationStatus.PENDING,
-            next_attempt_at=now,
-            dispatch_generation=self.dispatch_generation + 1,
-            claim_token=None,
-            claim_expires_at=None,
+            status=(
+                ServerConfigurationStatus.SUCCEEDED
+                if outcome == "succeeded"
+                else ServerConfigurationStatus.FAILED
+            ),
+            attempts=attempt,
+            completed_at=now,
+            error_code=error_code,
         )
-
-    def _require_claim(self, token: UUID, now: datetime) -> None:
-        _aware(now)
-        if self.status is not ServerConfigurationStatus.RUNNING or not claim_is_current(
-            claim_token=self.claim_token,
-            claim_expires_at=self.claim_expires_at,
-            token=token,
-            now=now,
-        ):
-            raise DomainError("Server configuration claim is no longer current.")
 
 
 def _aware(value: datetime) -> None:

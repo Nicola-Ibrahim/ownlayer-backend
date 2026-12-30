@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import load_only
 
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
@@ -210,7 +211,25 @@ class SQLAlchemyHostingDeliveryExecution(HostingDeliveryExecution):
                 onboarding.parameters.production_server_id,
             ):
                 server_row = await session.scalar(
-                    select(CustomerVpsRow).where(
+                    select(CustomerVpsRow)
+                    .options(
+                        load_only(
+                            CustomerVpsRow.id,
+                            CustomerVpsRow.organization_id,
+                            CustomerVpsRow.name,
+                            CustomerVpsRow.hostname,
+                            CustomerVpsRow.port,
+                            CustomerVpsRow.username,
+                            CustomerVpsRow.host_key_fingerprint,
+                            CustomerVpsRow.status,
+                            CustomerVpsRow.version,
+                            CustomerVpsRow.created_at,
+                            CustomerVpsRow.verified_at,
+                            CustomerVpsRow.inspection,
+                            raiseload=True,
+                        )
+                    )
+                    .where(
                         CustomerVpsRow.organization_id == project.organization_id,
                         CustomerVpsRow.id == server_id,
                     )
@@ -229,8 +248,8 @@ class SQLAlchemyHostingDeliveryExecution(HostingDeliveryExecution):
                 resolved.append(
                     HostingServerConfiguration(
                         server=server_from_row(server_row),
-                        credential_ciphertext=server_row.credential_ciphertext,
-                        credential_key_id=server_row.credential_key_id,
+                        operation_id=None if operation is None else operation.id,
+                        generation=None if operation is None else operation.dispatch_generation,
                         status=(
                             None
                             if operation is None

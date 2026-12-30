@@ -1,267 +1,140 @@
-"""Durable customer Terraform plan and apply orchestration."""
+"""Execute a fenced Terraform stage using a short lived Backend context."""
 
-from datetime import datetime, timedelta
-from uuid import UUID, uuid4
+import httpx
+from pydantic import BaseModel, ConfigDict, SecretStr
 
-from hub.domain.errors import DomainError
-from hub.domain.execution.claim import claim_is_expired
-from hub.domain.infrastructure.aws_connection import AwsConnectionStatus
-from hub.domain.infrastructure.terraform_run import (
-    TerraformRun,
-    TerraformRunStage,
-    TerraformRunStatus,
-)
 from ownlayer_contracts.infrastructure import (
-    apply_customer_terraform,
-    plan_customer_terraform,
+    TerraformExecutionCommand,
+    TerraformExecutionContext,
+    TerraformExecutionContextRequest,
 )
 from worker.jobs.terraform.contracts import (
+    TerraformContextReader,
     TerraformExecution,
     TerraformExecutor,
     TerraformExecutorError,
+    terraform_worker_inputs,
 )
 
-# The provider adapter allows at most two Terraform commands with 40-minute
-# timeouts and bounded output inspection. The claim exceeds that maximum.
-_CLAIM_DURATION = timedelta(minutes=100)
+
+class ExecuteTerraformResult(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    accepted: bool
+    outcome: str
+    attempt: int
+
+
+class TerraformExecutionContextReader(TerraformContextReader):
+    def __init__(self, base_url: str, token: SecretStr) -> None:
+        self._url = f"{base_url.rstrip('/')}/internal/terraform-executions/context"
+        self._token = token
+
+    async def get(self, command: TerraformExecutionCommand) -> TerraformExecutionContext:
+        request = TerraformExecutionContextRequest.model_validate(command.model_dump(mode="python"))
+        timeout = httpx.Timeout(5.0, connect=2.0)
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            response = await client.post(
+                self._url,
+                json=request.model_dump(mode="json"),
+                headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
+            )
+            response.raise_for_status()
+            return TerraformExecutionContext.model_validate_json(response.content)
 
 
 class ExecuteTerraformJob:
-    def __init__(self, execution: TerraformExecution, executor: TerraformExecutor) -> None:
+    def __init__(
+        self,
+        execution: TerraformExecution,
+        context_reader: TerraformContextReader,
+        executor: TerraformExecutor,
+    ) -> None:
         self._execution = execution
+        self._context = context_reader
         self._executor = executor
 
-    async def execute(self, run_id: UUID, stage: TerraformRunStage) -> None:
-        candidate = await self._execution.load(run_id)
-        if candidate is None or candidate.stack is None:
-            return
-        run, stack, connection = candidate.run, candidate.stack, candidate.connection
-        expected_status = (
-            TerraformRunStatus.PENDING
-            if stage is TerraformRunStage.PLAN
-            else TerraformRunStatus.APPROVED
-        )
-        if run.status is not expected_status:
-            return
-        now = candidate.observed_at
-        if (
-            connection is None
-            or connection.status is not AwsConnectionStatus.VERIFIED
-            or run.stack_revision != stack.revision
-        ):
-            try:
-                stale = run.stale(now=now)
-            except DomainError:
-                return
-            await self._execution.persist(
-                expected=run,
-                run=stale,
-                expected_stack_version=stack.version,
+    async def execute(self, command: TerraformExecutionCommand) -> ExecuteTerraformResult:
+        try:
+            context = await self._context.get(command)
+            self._validate_context(command, context)
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code >= 500:
+                raise RuntimeError(
+                    "Backend Terraform context is temporarily unavailable"
+                ) from error
+            return ExecuteTerraformResult(
+                accepted=False,
+                outcome="ignored",
+                attempt=0,
             )
-            return
+        except (httpx.HTTPError, TimeoutError) as error:
+            raise RuntimeError("Backend Terraform context is temporarily unavailable") from error
 
-        claim_token = uuid4()
-        try:
-            if stage is TerraformRunStage.PLAN:
-                claimed = run.claim(token=claim_token, now=now, duration=_CLAIM_DURATION)
-                applying_stack = None
-            else:
-                claimed = run.begin_apply(token=claim_token, now=now, duration=_CLAIM_DURATION)
-                applying_stack = stack.begin_apply(
-                    run_id=run.id,
-                    connection=connection,
-                    now=now,
-                )
-        except DomainError:
-            return
-        if not await self._execution.persist(
-            expected=run,
-            run=claimed,
-            expected_stack_version=stack.version,
-            expected_connection_version=(connection.version if connection is not None else None),
-            stack=applying_stack,
-        ):
-            return
-        claimed_stack_version = (
-            applying_stack.version if applying_stack is not None else stack.version
-        )
+        accepted = await self._execution.accept(command, context.connection_version)
+        if accepted is None:
+            return ExecuteTerraformResult(accepted=False, outcome="conflict", attempt=0)
+        claim = await self._execution.claim(command)
+        if claim is None:
+            return ExecuteTerraformResult(accepted=accepted, outcome="ignored", attempt=0)
 
+        connection, stack, run = terraform_worker_inputs(context)
         try:
-            if stage is TerraformRunStage.PLAN:
+            if command.stage == "plan":
                 plan = await self._executor.plan(connection, stack, run)
-                outputs = None
+                result: dict[str, object] = {
+                    "plan_digest": plan.digest,
+                    "plan_storage_key": plan.storage_key,
+                    "plan_summary": plan.summary,
+                }
             else:
-                plan = None
+                if context.plan_digest is None or not context.approved:
+                    raise ValueError("Backend did not authorize the approved Terraform plan")
                 outputs = await self._executor.apply(connection, stack, run)
+                result = {"plan_digest": context.plan_digest, "outputs": outputs}
         except TerraformExecutorError as error:
-            await self._fail(run_id, claim_token, stage, error.error_code)
-            return
+            persisted = await self._execution.finish(
+                claim,
+                outcome="failed",
+                error_code=error.error_code,
+            )
+            return ExecuteTerraformResult(
+                accepted=accepted,
+                outcome="failed" if persisted else "ignored",
+                attempt=claim.attempt,
+            )
         except Exception:
-            await self._fail(run_id, claim_token, stage, "execution_failed")
-            return
+            persisted = await self._execution.finish(
+                claim, outcome="failed", error_code="execution_failed"
+            )
+            return ExecuteTerraformResult(
+                accepted=accepted,
+                outcome="failed" if persisted else "ignored",
+                attempt=claim.attempt,
+            )
 
-        current = await self._execution.load(run_id)
-        if current is None or current.run.claim_token != claim_token:
-            return
-        if (
-            current.stack is None
-            or current.stack.version != claimed_stack_version
-            or current.stack.revision != current.run.stack_revision
-            or current.connection is None
-            or connection is None
-            or current.connection.version != connection.version
-            or current.connection.status is not AwsConnectionStatus.VERIFIED
-        ):
-            await self._fail(run_id, claim_token, stage, "execution_state_changed")
-            return
-        try:
-            if stage is TerraformRunStage.PLAN:
-                assert plan is not None
-                completed = current.run.persist_plan(
-                    token=claim_token,
-                    storage_key=plan.storage_key,
-                    plan_digest=plan.digest,
-                    summary=plan.summary,
-                    now=current.observed_at,
-                )
-                if current.stack is None:
-                    return
-                persisted = await self._execution.persist(
-                    expected=current.run,
-                    run=completed,
-                    expected_stack_version=current.stack.version,
-                    expected_connection_version=current.connection.version,
-                )
-                if not persisted:
-                    await self._fail(run_id, claim_token, stage, "execution_state_changed")
-                return
-            if current.stack is None or current.stack.active_run_id != current.run.id:
-                return
-            assert outputs is not None
-            completed = current.run.succeed(
-                token=claim_token,
-                outputs=outputs,
-                now=current.observed_at,
-            )
-            finished_stack = current.stack.finish_apply(
-                run_id=current.run.id,
-                succeeded=True,
-                now=current.observed_at,
-            )
-            persisted = await self._execution.persist(
-                expected=current.run,
-                run=completed,
-                expected_stack_version=current.stack.version,
-                expected_connection_version=current.connection.version,
-                stack=finished_stack,
-            )
-            if not persisted:
-                await self._fail(run_id, claim_token, stage, "execution_state_changed")
-        except DomainError:
-            return
+        persisted = await self._execution.finish(claim, outcome="succeeded", result=result)
+        return ExecuteTerraformResult(
+            accepted=accepted,
+            outcome="succeeded" if persisted else "ignored",
+            attempt=claim.attempt,
+        )
 
     async def recover_due(self, *, limit: int = 100) -> int:
-        now = await self._execution.current_time()
-        run_ids = await self._execution.recoverable_ids(now=now, limit=limit)
-        recovered = 0
-        for run_id in run_ids:
-            candidate = await self._execution.load(run_id)
-            if candidate is None or candidate.stack is None:
-                continue
-            run, stack = candidate.run, candidate.stack
-            if run.deadline_at <= now:
-                if run.status in {
-                    TerraformRunStatus.PENDING,
-                    TerraformRunStatus.PLANNED,
-                    TerraformRunStatus.APPROVED,
-                }:
-                    updated = run.stale(now=now)
-                    if stack is None:
-                        continue
-                    did_persist = await self._execution.persist(
-                        expected=run,
-                        run=updated,
-                        expected_stack_version=stack.version,
-                    )
-                elif run.status in {TerraformRunStatus.RUNNING, TerraformRunStatus.APPLYING}:
-                    did_persist = await self._expire_claim(run, now)
-                else:
-                    continue
-                recovered += int(did_persist)
-                continue
-            if run.status in {TerraformRunStatus.RUNNING, TerraformRunStatus.APPLYING}:
-                if not claim_is_expired(claim_expires_at=run.claim_expires_at, now=now):
-                    continue
-                did_persist = await self._expire_claim(run, now)
-                recovered += int(did_persist)
-                continue
-            if run.status in {TerraformRunStatus.PENDING, TerraformRunStatus.APPROVED}:
-                try:
-                    rearmed = run.rearm_dispatch(now=now)
-                except DomainError:
-                    continue
-                stage = (
-                    TerraformRunStage.PLAN
-                    if rearmed.status is TerraformRunStatus.PENDING
-                    else TerraformRunStage.APPLY
-                )
-                did_persist = await self._execution.persist(
-                    expected=run,
-                    run=rearmed,
-                    expected_stack_version=stack.version,
-                    message=(
-                        plan_customer_terraform(rearmed.id, rearmed.dispatch_generation)
-                        if stage is TerraformRunStage.PLAN
-                        else apply_customer_terraform(rearmed.id, rearmed.dispatch_generation)
-                    ),
-                    available_at=now,
-                )
-                recovered += int(did_persist)
-        return recovered
+        return await self._execution.recover_due(limit=limit)
 
-    async def _expire_claim(self, run: TerraformRun, now: datetime) -> bool:
-        if run.claim_token is None:
-            return False
-        stage = (
-            TerraformRunStage.PLAN
-            if run.status is TerraformRunStatus.RUNNING
-            else TerraformRunStage.APPLY
-        )
-        return await self._fail(run.id, run.claim_token, stage, "execution_interrupted")
-
-    async def _fail(
-        self,
-        run_id: UUID,
-        claim_token: UUID,
-        stage: TerraformRunStage,
-        error_code: str,
-    ) -> bool:
-        current = await self._execution.load(run_id)
-        if current is None or current.run.claim_token != claim_token or current.stack is None:
-            return False
-        try:
-            failed = current.run.fail(
-                token=claim_token,
-                error_code=error_code,
-                now=current.observed_at,
-            )
-            failed_stack = None
-            if stage is TerraformRunStage.APPLY and current.stack is not None:
-                if current.stack.active_run_id == current.run.id:
-                    failed_stack = current.stack.finish_apply(
-                        run_id=current.run.id,
-                        succeeded=False,
-                        now=current.observed_at,
-                    )
-        except DomainError:
-            return False
-        persisted = await self._execution.persist(
-            expected=current.run,
-            run=failed,
-            expected_stack_version=current.stack.version,
-            expected_connection_version=(
-                current.connection.version if current.connection is not None else None
-            ),
-            stack=failed_stack,
-        )
-        return persisted
+    @staticmethod
+    def _validate_context(
+        command: TerraformExecutionCommand, context: TerraformExecutionContext
+    ) -> None:
+        if (
+            context.run_id != command.run_id
+            or context.generation != command.generation
+            or context.stage != command.stage
+            or context.stack_revision != command.stack_revision
+            or context.stack_version != command.expected_stack_version
+        ):
+            raise ValueError("Backend returned a stale Terraform context")
+        if command.stage == "apply" and (
+            not context.approved or context.plan_digest is None or context.plan_storage_key is None
+        ):
+            raise ValueError("Backend did not authorize the approved Terraform plan")

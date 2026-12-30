@@ -5030,7 +5030,6 @@
       "ServerConfigurationStatus": {
         "enum": [
           "pending",
-          "running",
           "succeeded",
           "failed",
           "cancelled"

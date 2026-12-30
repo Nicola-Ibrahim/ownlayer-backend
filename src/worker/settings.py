@@ -42,10 +42,6 @@ class InfrastructureWorkerSettings(BaseSettings):
         frozen=True,
     )
 
-    customer_server_credential_key: SecretStr | None = Field(default=None, repr=False)
-    customer_server_credential_key_id: str | None = Field(
-        default=None, min_length=1, max_length=100
-    )
     customer_server_execution_enabled: bool = False
     terraform_execution_enabled: bool = False
     terraform_binary_path: Path = Path("/usr/local/bin/terraform")
@@ -56,21 +52,6 @@ class InfrastructureWorkerSettings(BaseSettings):
 
     @model_validator(mode="after")
     def valid_configuration(self) -> InfrastructureWorkerSettings:
-        if (self.customer_server_credential_key is None) != (
-            self.customer_server_credential_key_id is None
-        ):
-            raise ValueError(
-                "Customer server credential key and key ID must be configured together"
-            )
-        key_id = self.customer_server_credential_key_id
-        if key_id is not None and not all(char.isalnum() or char in "._:-" for char in key_id):
-            raise ValueError("Customer server credential key ID is invalid")
-        if self.customer_server_execution_enabled and (
-            self.customer_server_credential_key is None or key_id is None
-        ):
-            raise ValueError(
-                "Enabled customer server execution requires the credential key and key ID"
-            )
         if self.terraform_execution_enabled and (
             not self.terraform_binary_path.is_file()
             or not os.access(self.terraform_binary_path, os.X_OK)
@@ -95,6 +76,16 @@ class ServerVerificationWorkerSettings(BaseSettings):
     )
 
     enabled: bool = False
+    configuration_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED", "configuration_enabled"
+        ),
+    )
+    terraform_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("BACKEND_TERRAFORM_EXECUTION_ENABLED", "terraform_enabled"),
+    )
     environment: str = "dev"
     database_url: SecretStr | None = Field(
         default=None,
@@ -106,14 +97,15 @@ class ServerVerificationWorkerSettings(BaseSettings):
 
     @model_validator(mode="after")
     def valid_settings(self) -> ServerVerificationWorkerSettings:
-        if self.enabled and (
-            self.database_url is None
-            or self.backend_context_url is None
-            or self.backend_context_token is None
+        if (self.enabled or self.terraform_enabled) and self.database_url is None:
+            raise ValueError(
+                "Enabled server verification and Terraform execution require the Worker database"
+            )
+        if (self.enabled or self.configuration_enabled or self.terraform_enabled) and (
+            self.backend_context_url is None or self.backend_context_token is None
         ):
             raise ValueError(
-                "Enabled server verification requires its Worker database and Backend "
-                "context credentials"
+                "Enabled Worker infrastructure execution requires Backend context credentials"
             )
         if self.backend_context_url is not None and not self.backend_context_url.startswith(
             ("https://", "http://")
@@ -169,6 +161,39 @@ class WorkerBackendSettings(BackendSettings):
     github_webhook_secret: SecretStr | None = Field(
         default=None, exclude=True, validation_alias="WORKER_UNUSED_GITHUB_WEBHOOK_SECRET"
     )
+    customer_server_credential_key: SecretStr | None = Field(
+        default=None, exclude=True, validation_alias="WORKER_UNUSED_SERVER_CREDENTIAL_KEY"
+    )
+    customer_server_credential_key_id: str | None = Field(
+        default=None, exclude=True, validation_alias="WORKER_UNUSED_SERVER_CREDENTIAL_KEY_ID"
+    )
+
+    @field_validator(
+        "customer_server_credential_key", "customer_server_credential_key_id", mode="before"
+    )
+    @classmethod
+    def discard_backend_server_credential_key(cls, _value: object) -> None:
+        return None
+
+    @model_validator(mode="after")
+    def runtime_credential_configuration_is_complete(self) -> WorkerBackendSettings:
+        """Keep Worker validation while resolving server keys only through Backend context."""
+        if self.server_verification_execution_enabled and not (
+            self.customer_server_execution_enabled
+        ):
+            raise ValueError("Enabled server verification requires customer server execution")
+        if (self.aws_connection_access_key_id is None) != (
+            self.aws_connection_secret_access_key is None
+        ):
+            raise ValueError(
+                "AWS connection access key ID and secret access key must be configured together"
+            )
+        if self.aws_connection_session_token is not None and (
+            self.aws_connection_access_key_id is None
+            or self.aws_connection_secret_access_key is None
+        ):
+            raise ValueError("AWS connection session token requires access key credentials")
+        return self
 
     @classmethod
     def settings_customise_sources(

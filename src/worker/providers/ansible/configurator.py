@@ -9,12 +9,13 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from hub.domain.infrastructure.server import CustomerVps, SshPrivateKey
 from worker.jobs.servers.contracts import (
+    ConfigurableServer,
     ServerConfigurationError,
     ServerConfigurator,
     VerificationServer,
     VpsVerificationError,
+    WorkerPrivateKey,
 )
 from worker.providers.ansible.openssh import (
     AddressResolver,
@@ -48,16 +49,12 @@ class AnsibleCustomerVpsConfigurator(ServerConfigurator):
 
     async def configure(
         self,
-        server: CustomerVps,
-        private_key: SshPrivateKey,
+        server: ConfigurableServer,
+        private_key: WorkerPrivateKey,
         *,
         deployment_public_key: str | None,
     ) -> None:
-        if (
-            server.status.value != "verified"
-            or server.inspection is None
-            or not self._playbook_path.is_file()
-        ):
+        if not self._playbook_path.is_file():
             raise ServerConfigurationError("Verified customer server configuration is unavailable.")
         try:
             addresses = await self._resolver(server.hostname, server.port)
@@ -80,7 +77,7 @@ class AnsibleCustomerVpsConfigurator(ServerConfigurator):
 
     def _configure_sync(
         self,
-        server: CustomerVps,
+        server: ConfigurableServer,
         private_key: str,
         address: str,
         deployment_public_key: str | None = None,

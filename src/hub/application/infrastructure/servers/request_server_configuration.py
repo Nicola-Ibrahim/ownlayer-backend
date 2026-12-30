@@ -152,7 +152,13 @@ class RequestServerConfigurationHandler:
                 )
             return server_configuration_result(active)
         await self._outbox.schedule(
-            configure_customer_server(operation.id), available_at=operation.next_attempt_at
+            configure_customer_server(
+                operation.id,
+                operation.dispatch_generation,
+                operation.expected_server_version,
+                operation.deadline_at,
+            ),
+            available_at=operation.next_attempt_at,
         )
         return server_configuration_result(operation)
 

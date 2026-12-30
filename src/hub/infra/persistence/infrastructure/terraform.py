@@ -195,10 +195,8 @@ class SQLAlchemyTerraformRunRepository(TerraformRunRepository):
                 TerraformRunRow.status.in_(
                     (
                         TerraformRunStatus.PENDING.value,
-                        TerraformRunStatus.RUNNING.value,
                         TerraformRunStatus.PLANNED.value,
                         TerraformRunStatus.APPROVED.value,
-                        TerraformRunStatus.APPLYING.value,
                     )
                 ),
             )
@@ -253,8 +251,6 @@ def _run_values(run: TerraformRun, *, include_identity: bool = True) -> dict[str
         "created_at": run.created_at,
         "updated_at": run.updated_at,
         "deadline_at": run.deadline_at,
-        "claim_token": run.claim_token,
-        "claim_expires_at": run.claim_expires_at,
         "plan_digest": run.plan_digest,
         "plan_storage_key": run.plan_storage_key,
         "plan_summary": list(run.plan_summary) if run.plan_summary is not None else None,
@@ -283,8 +279,6 @@ def _terraform_run(row: TerraformRunRow) -> TerraformRun:
         created_at=row.created_at,
         updated_at=row.updated_at,
         deadline_at=row.deadline_at,
-        claim_token=row.claim_token,
-        claim_expires_at=row.claim_expires_at,
         plan_digest=row.plan_digest,
         plan_storage_key=row.plan_storage_key,
         plan_summary=tuple(row.plan_summary) if row.plan_summary is not None else None,

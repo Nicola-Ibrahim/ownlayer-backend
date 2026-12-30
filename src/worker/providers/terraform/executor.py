@@ -15,19 +15,13 @@ from typing import Any, cast
 
 from botocore.config import Config  # type: ignore[import-untyped]
 
-from hub.domain.infrastructure.aws_connection import (
-    AwsCustomerConnection,
-)
-from hub.domain.infrastructure.terraform_run import (
-    TerraformRun,
-)
-from hub.domain.infrastructure.terraform_stack import (
-    TerraformStack,
-)
 from worker.jobs.terraform.contracts import (
     TerraformExecutor,
     TerraformExecutorError,
     TerraformPlanArtifact,
+    TerraformWorkerConnection,
+    TerraformWorkerRun,
+    TerraformWorkerStack,
 )
 
 _AWS_CONFIG = Config(
@@ -76,17 +70,26 @@ class AwsTerraformExecutor(TerraformExecutor):
         self._session_factory = session_factory or self._default_session
 
     async def plan(
-        self, connection: AwsCustomerConnection, stack: TerraformStack, run: TerraformRun
+        self,
+        connection: TerraformWorkerConnection,
+        stack: TerraformWorkerStack,
+        run: TerraformWorkerRun,
     ) -> TerraformPlanArtifact:
         return await asyncio.to_thread(self._plan, connection, stack, run)
 
     async def apply(
-        self, connection: AwsCustomerConnection, stack: TerraformStack, run: TerraformRun
+        self,
+        connection: TerraformWorkerConnection,
+        stack: TerraformWorkerStack,
+        run: TerraformWorkerRun,
     ) -> dict[str, str]:
         return await asyncio.to_thread(self._apply, connection, stack, run)
 
     def _plan(
-        self, connection: AwsCustomerConnection, stack: TerraformStack, run: TerraformRun
+        self,
+        connection: TerraformWorkerConnection,
+        stack: TerraformWorkerStack,
+        run: TerraformWorkerRun,
     ) -> TerraformPlanArtifact:
         customer_session, account_id, encryption = self._assume_customer_role(connection)
         s3 = customer_session.client("s3", config=_AWS_CONFIG)
@@ -134,7 +137,10 @@ class AwsTerraformExecutor(TerraformExecutor):
             return TerraformPlanArtifact(storage_key=key, digest=digest, summary=summary)
 
     def _apply(
-        self, connection: AwsCustomerConnection, stack: TerraformStack, run: TerraformRun
+        self,
+        connection: TerraformWorkerConnection,
+        stack: TerraformWorkerStack,
+        run: TerraformWorkerRun,
     ) -> dict[str, str]:
         if run.plan_digest is None or run.plan_storage_key is None:
             raise TerraformExecutorError("terraform_plan_unavailable")
@@ -186,8 +192,8 @@ class AwsTerraformExecutor(TerraformExecutor):
     def _prepare_workspace(
         self,
         workspace: Path,
-        connection: AwsCustomerConnection,
-        stack: TerraformStack,
+        connection: TerraformWorkerConnection,
+        stack: TerraformWorkerStack,
         expected_bucket_owner: str,
         customer_session: Any,
         *,
@@ -421,7 +427,7 @@ class AwsTerraformExecutor(TerraformExecutor):
         }
 
     def _assume_customer_role(
-        self, connection: AwsCustomerConnection
+        self, connection: TerraformWorkerConnection
     ) -> tuple[Any, str, dict[str, str]]:
         try:
             base_session = self._session_factory(connection.region, None)
@@ -512,7 +518,7 @@ class AwsTerraformExecutor(TerraformExecutor):
             raise TerraformExecutorError("terraform_state_encryption_unavailable") from error
 
     @staticmethod
-    def _plan_key(connection: AwsCustomerConnection, run: TerraformRun) -> str:
+    def _plan_key(connection: TerraformWorkerConnection, run: TerraformWorkerRun) -> str:
         return (
             f"{connection.state_key_prefix}/terraform/{run.organization_id}/"
             f"{run.stack_id}/runs/{run.id}.tfplan"

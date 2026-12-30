@@ -26,11 +26,13 @@ from ownlayer_contracts.hosting import (
     HOSTING_DELIVERY_DISCONNECT_TOPIC,
 )
 from ownlayer_contracts.infrastructure import (
+    SERVER_CONFIGURE_RESULT_TOPIC,
     SERVER_CONFIGURE_TOPIC,
     SERVER_VERIFY_RESULT_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_APPLY_TOPIC,
     TERRAFORM_PLAN_TOPIC,
+    TERRAFORM_RESULT_TOPIC,
 )
 from ownlayer_contracts.resources import RESOURCE_OPERATION_TOPIC
 from ownlayer_contracts.source_control import (
@@ -81,7 +83,11 @@ class TaskiqCommandPublisher:
         self._infrastructure_broker = infrastructure_broker
 
     async def publish(self, topic: str, payload: Mapping[str, Any], message_id: UUID) -> None:
-        if topic == SERVER_VERIFY_RESULT_TOPIC:
+        if topic in {
+            SERVER_VERIFY_RESULT_TOPIC,
+            SERVER_CONFIGURE_RESULT_TOPIC,
+            TERRAFORM_RESULT_TOPIC,
+        }:
             raise ValueError("Backend command relay cannot publish trusted result messages")
         if topic in _INFRASTRUCTURE_TOPICS:
             broker = self._infrastructure_broker

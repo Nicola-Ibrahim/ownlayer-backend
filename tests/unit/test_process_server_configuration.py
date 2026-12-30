@@ -1,194 +1,184 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
-from hub.application.interfaces.infrastructure import SshPrivateKey
-from hub.domain.infrastructure.server import CustomerVps, VpsInspection
-from hub.domain.infrastructure.server_configuration import (
-    ServerConfigurationOperation,
-    ServerConfigurationStatus,
-)
+from pydantic import SecretStr
+
 from ownlayer_contracts.infrastructure import (
-    configure_customer_server,
+    ServerConfigurationCommand,
+    ServerConfigurationContext,
 )
-from worker.jobs.servers.configure import (
-    ConfigureServerJob,
-)
+from worker.jobs.servers.configure import ConfigureServerJob
 from worker.jobs.servers.contracts import (
-    ServerConfigurationCandidate,
+    InfrastructureClaim,
     ServerConfigurationError,
-    ServerConfigurationExecution,
 )
 
 NOW = datetime(2026, 12, 20, tzinfo=UTC)
 
 
-def _candidate() -> ServerConfigurationCandidate:
-    server = CustomerVps.register(
+def command() -> ServerConfigurationCommand:
+    return ServerConfigurationCommand(
+        operation_id=uuid4(),
+        generation=3,
+        expected_server_version=8,
+        deadline_at=NOW + timedelta(hours=2),
+    )
+
+
+def context(value: ServerConfigurationCommand) -> ServerConfigurationContext:
+    return ServerConfigurationContext(
+        operation_id=value.operation_id,
+        generation=value.generation,
+        expected_server_version=value.expected_server_version,
         server_id=uuid4(),
         organization_id=uuid4(),
-        name="Worker VPS",
         hostname="vps.example.test",
         port=22,
         username="devops",
         host_key_fingerprint="SHA256:" + "A" * 43,
-        now=NOW,
-    ).confirm_verification(
-        inspection=VpsInspection(
-            address="1.1.1.1",
-            operating_system="Linux",
-            distribution="ubuntu",
-            os_version="24.04",
-            architecture="x86_64",
-            cpu_count=2,
-            memory_bytes=1024,
-            available_storage_bytes=2048,
-            docker_version=None,
-        ),
-        now=NOW,
-    )
-    operation = ServerConfigurationOperation.request(
-        operation_id=uuid4(),
-        organization_id=server.organization_id,
-        server_id=server.id,
-        expected_server_version=server.version,
-        now=NOW,
+        management_private_key=SecretStr("-----BEGIN OPENSSH PRIVATE KEY-----\nkey\n"),
         deployment_public_key="ssh-ed25519 YWJj deployment",
     )
-    return ServerConfigurationCandidate(operation, NOW, server, b"ciphertext", "key-1")
 
 
-class Execution(ServerConfigurationExecution):
-    def __init__(
-        self,
-        candidate: ServerConfigurationCandidate,
-        *,
-        change_server_on_success: bool = False,
-    ) -> None:
-        self.candidate = candidate
-        self.messages = []
-        self.change_server_on_success = change_server_on_success
-
-    async def current_time(self):
-        return NOW
-
-    async def load(self, operation_id):
-        if self.candidate.operation.id != operation_id:
-            return None
-        return self.candidate
-
-    async def persist(
-        self,
-        *,
-        expected,
-        operation,
-        expected_server_version=None,
-        message=None,
-        available_at=None,
-    ):
-        if (
-            self.change_server_on_success
-            and operation.status is ServerConfigurationStatus.SUCCEEDED
-        ):
-            server = self.candidate.server
-            assert server is not None
-            self.candidate = ServerConfigurationCandidate(
-                self.candidate.operation,
-                self.candidate.observed_at,
-                server.rotate_deployment_credential(),
-                self.candidate.credential_ciphertext,
-                self.candidate.credential_key_id,
-            )
-        if self.candidate.operation != expected:
-            return False
-        if (
-            expected_server_version is not None
-            and self.candidate.server.version != expected_server_version
-        ):
-            return False
-        self.candidate = ServerConfigurationCandidate(
-            operation,
-            NOW,
-            self.candidate.server,
-            self.candidate.credential_ciphertext,
-            self.candidate.credential_key_id,
+class Execution:
+    def __init__(self, *, finish_result: bool = True, accepted: bool | None = True) -> None:
+        self.finish_result = finish_result
+        self.accepted = accepted
+        self.claim_value = InfrastructureClaim(
+            operation_id=uuid4(),
+            generation=3,
+            expected_version=8,
+            attempt=1,
+            stage="configure",
+            deadline_at=NOW + timedelta(hours=2),
+            claim_token=uuid4(),
+            claim_expires_at=NOW + timedelta(minutes=35),
         )
-        if message is not None:
-            self.messages.append((message, available_at))
-        return True
+        self.finished: list[tuple[str, str | None]] = []
 
-    async def recoverable_ids(self, *, now, limit):
-        return (self.candidate.operation.id,)
+    async def accept(self, _command):
+        return self.accepted
+
+    async def claim(self, command):
+        if command.operation_id != self.claim_value.operation_id:
+            self.claim_value = InfrastructureClaim(
+                operation_id=command.operation_id,
+                generation=command.generation,
+                expected_version=command.expected_server_version,
+                attempt=1,
+                stage="configure",
+                deadline_at=command.deadline_at,
+                claim_token=uuid4(),
+                claim_expires_at=NOW + timedelta(minutes=35),
+            )
+        return self.claim_value
+
+    async def finish(self, claim, *, outcome, error_code=None):
+        assert claim.claim_token == self.claim_value.claim_token
+        self.finished.append((outcome, error_code))
+        return self.finish_result
+
+    async def recover_due(self, *, limit=100):
+        return 0
 
 
-class Cipher:
-    def decrypt(self, **_kwargs):
-        return SshPrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----\nkey\n")
+class ContextReader:
+    def __init__(self, result: ServerConfigurationContext | None = None) -> None:
+        self.result = result
+
+    async def get(self, value):
+        return self.result or context(value)
 
 
 class Configurator:
     def __init__(self, failure: bool = False) -> None:
         self.failure = failure
+        self.calls = 0
 
     async def configure(self, _server, _key, *, deployment_public_key):
+        self.calls += 1
         assert deployment_public_key == "ssh-ed25519 YWJj deployment"
         if self.failure:
             raise ServerConfigurationError("safe provider error")
 
 
-def test_process_configuration_persists_success_after_external_provider_call() -> None:
+def test_process_configuration_emits_success_only_after_current_claim_finishes() -> None:
     async def run() -> None:
-        execution = Execution(_candidate())
-        handler = ConfigureServerJob(execution, Cipher(), Configurator())
+        current = command()
+        execution = Execution()
+        configurator = Configurator()
+        result = await ConfigureServerJob(execution, ContextReader(), configurator).execute(current)
 
-        await handler.execute(execution.candidate.operation.id)
-
-        assert execution.candidate.operation.status is ServerConfigurationStatus.SUCCEEDED
-        assert execution.messages == []
+        assert result.outcome == "succeeded"
+        assert result.attempt == 1
+        assert execution.finished == [("succeeded", None)]
+        assert configurator.calls == 1
 
     asyncio.run(run())
 
 
-def test_process_configuration_does_not_accept_success_after_server_version_changes() -> None:
+def test_expired_claim_cannot_persist_successful_configuration() -> None:
     async def run() -> None:
-        execution = Execution(_candidate(), change_server_on_success=True)
-        handler = ConfigureServerJob(execution, Cipher(), Configurator())
-
-        await handler.execute(execution.candidate.operation.id)
-
-        assert execution.candidate.operation.status is ServerConfigurationStatus.FAILED
-        assert execution.candidate.operation.error_code == "server_changed"
-        assert execution.candidate.server is not None
-        assert (
-            execution.candidate.server.version
-            > execution.candidate.operation.expected_server_version
+        current = command()
+        execution = Execution(finish_result=False)
+        result = await ConfigureServerJob(execution, ContextReader(), Configurator()).execute(
+            current
         )
+
+        assert result.outcome == "ignored"
+        assert execution.finished == [("succeeded", None)]
 
     asyncio.run(run())
 
 
-def test_process_configuration_persists_retry_and_message_together() -> None:
+def test_configuration_failure_is_reported_as_retryable_worker_outcome() -> None:
     async def run() -> None:
-        execution = Execution(_candidate())
-        handler = ConfigureServerJob(
-            execution,
-            Cipher(),
-            Configurator(failure=True),
+        execution = Execution()
+        result = await ConfigureServerJob(
+            execution, ContextReader(), Configurator(failure=True)
+        ).execute(command())
+
+        assert result.outcome == "retry_scheduled"
+        assert execution.finished == [("retry_scheduled", "configuration_failed")]
+
+    asyncio.run(run())
+
+
+def test_stale_configuration_command_is_not_claimed_or_executed() -> None:
+    async def run() -> None:
+        execution = Execution(accepted=None)
+        configurator = Configurator()
+        result = await ConfigureServerJob(execution, ContextReader(), configurator).execute(
+            command()
         )
 
-        await handler.execute(execution.candidate.operation.id)
+        assert result.outcome == "conflict"
+        assert configurator.calls == 0
+        assert execution.finished == []
 
-        operation = execution.candidate.operation
-        assert operation.status is ServerConfigurationStatus.PENDING
-        assert operation.dispatch_generation == 1
-        assert operation.next_attempt_at == NOW + timedelta(seconds=30)
-        assert len(execution.messages) == 1
-        message, available_at = execution.messages[0]
-        assert UUID(message.payload["operation_id"]) == operation.id
-        assert (
-            message.message_id
-            == configure_customer_server(operation.id, operation.dispatch_generation).message_id
+    asyncio.run(run())
+
+
+def test_duplicate_configuration_delivery_does_not_repeat_completed_execution() -> None:
+    class DuplicateExecution(Execution):
+        async def accept(self, _command):
+            return False
+
+        async def claim(self, _command):
+            return None
+
+    async def run() -> None:
+        execution = DuplicateExecution()
+        configurator = Configurator()
+        result = await ConfigureServerJob(execution, ContextReader(), configurator).execute(
+            command()
         )
-        assert available_at == operation.next_attempt_at
+
+        assert result.accepted is False
+        assert result.outcome == "ignored"
+        assert configurator.calls == 0
+        assert execution.finished == []
 
     asyncio.run(run())

@@ -21,8 +21,12 @@ from backend_settings import BackendSettings
 from hub.application.shared.errors import HubApplicationError
 from hub.server_verification_contracts import ServerVerificationExecution
 from ownlayer_contracts.infrastructure import (
+    SERVER_CONFIGURE_RESULT_TOPIC,
     SERVER_VERIFY_RESULT_TOPIC,
+    TERRAFORM_RESULT_TOPIC,
+    ServerConfigurationResultMessage,
     ServerVerificationResultMessage,
+    TerraformExecutionResultMessage,
 )
 from shared.db.errors import DatabaseFailure
 from shared.db.settings import DatabaseSettings
@@ -43,6 +47,14 @@ class ResultExecution(Protocol):
         self, message: ServerVerificationResultMessage
     ) -> Result[None]: ...
 
+    async def apply_server_configuration_result(
+        self, message: ServerConfigurationResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_terraform_execution_result(
+        self, message: TerraformExecutionResultMessage
+    ) -> Result[None]: ...
+
 
 class ScopedServerVerificationExecution:
     """Resolve application execution within a fresh Backend scope per delivery."""
@@ -60,19 +72,59 @@ class ScopedServerVerificationExecution:
             )
             return await execution.apply_server_verification_result(message)
 
+    async def apply_server_configuration_result(
+        self, message: ServerConfigurationResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(
+                ServerVerificationExecution,
+                await request_scope.get(ServerVerificationExecution),
+            )
+            return await execution.apply_server_configuration_result(message)
 
-def _result_message(body: bytes) -> tuple[TaskiqMessage, ServerVerificationResultMessage]:
+    async def apply_terraform_execution_result(
+        self, message: TerraformExecutionResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(
+                ServerVerificationExecution,
+                await request_scope.get(ServerVerificationExecution),
+            )
+            return await execution.apply_terraform_execution_result(message)
+
+
+ExecutionResultMessage = (
+    ServerVerificationResultMessage
+    | ServerConfigurationResultMessage
+    | TerraformExecutionResultMessage
+)
+
+
+def _result_message(body: bytes) -> tuple[TaskiqMessage, ExecutionResultMessage]:
     try:
         task = TaskiqMessage.model_validate(JSONSerializer().loadb(body))
         task.parse_labels()
-        if task.task_name != SERVER_VERIFY_RESULT_TOPIC or task.args:
-            raise InvalidResultDelivery("Unexpected server verification task envelope")
+        if (
+            task.task_name
+            not in {
+                SERVER_VERIFY_RESULT_TOPIC,
+                SERVER_CONFIGURE_RESULT_TOPIC,
+                TERRAFORM_RESULT_TOPIC,
+            }
+            or task.args
+        ):
+            raise InvalidResultDelivery("Unexpected infrastructure result task envelope")
         values = task.kwargs
         if not isinstance(values, dict):
             raise InvalidResultDelivery("Invalid server verification result payload")
-        message = ServerVerificationResultMessage.model_validate_json(
-            json.dumps(values, separators=(",", ":"))
-        )
+        payload = json.dumps(values, separators=(",", ":"))
+        message: ExecutionResultMessage
+        if task.task_name == SERVER_VERIFY_RESULT_TOPIC:
+            message = ServerVerificationResultMessage.model_validate_json(payload)
+        elif task.task_name == SERVER_CONFIGURE_RESULT_TOPIC:
+            message = ServerConfigurationResultMessage.model_validate_json(payload)
+        else:
+            message = TerraformExecutionResultMessage.model_validate_json(payload)
         return task, message
     except InvalidResultDelivery:
         raise
@@ -88,13 +140,24 @@ def _is_transient_failure(error: Exception) -> bool:
 
 async def apply_server_verification_result(
     task: TaskiqMessage,
-    message: ServerVerificationResultMessage,
+    message: ExecutionResultMessage,
     execution: ResultExecution,
 ) -> None:
     """Apply a validated result through the existing Hub application boundary."""
-    if task.task_name != SERVER_VERIFY_RESULT_TOPIC:
-        raise InvalidResultDelivery("Unexpected server verification task name")
-    result = await execution.apply_server_verification_result(message)
+    if task.task_name == SERVER_VERIFY_RESULT_TOPIC and isinstance(
+        message, ServerVerificationResultMessage
+    ):
+        result = await execution.apply_server_verification_result(message)
+    elif task.task_name == SERVER_CONFIGURE_RESULT_TOPIC and isinstance(
+        message, ServerConfigurationResultMessage
+    ):
+        result = await execution.apply_server_configuration_result(message)
+    elif task.task_name == TERRAFORM_RESULT_TOPIC and isinstance(
+        message, TerraformExecutionResultMessage
+    ):
+        result = await execution.apply_terraform_execution_result(message)
+    else:
+        raise InvalidResultDelivery("Result task name and contract do not match")
     if result.is_fail:
         error = result.failure.error
         if _is_transient_failure(error):

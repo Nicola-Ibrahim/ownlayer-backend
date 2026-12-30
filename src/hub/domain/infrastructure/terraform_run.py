@@ -22,10 +22,8 @@ def _aware(value: datetime) -> None:
 
 class TerraformRunStatus(StrEnum):
     PENDING = "pending"
-    RUNNING = "running"
     PLANNED = "planned"
     APPROVED = "approved"
-    APPLYING = "applying"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     STALE = "stale"
@@ -48,8 +46,6 @@ class TerraformRun:
     updated_at: datetime
     deadline_at: datetime
     dispatch_generation: int = 0
-    claim_token: UUID | None = None
-    claim_expires_at: datetime | None = None
     plan_digest: str | None = None
     plan_storage_key: str | None = None
     plan_summary: tuple[str, ...] | None = None
@@ -88,15 +84,6 @@ class TerraformRun:
             _aware(value)
         if self.deadline_at <= self.created_at or self.updated_at < self.created_at:
             raise DomainError("Terraform run time range is invalid.")
-        if self.claim_token is not None and not isinstance(self.claim_token, UUID):
-            raise DomainError("Terraform run claim token is invalid.")
-        if self.claim_expires_at is not None:
-            _aware(self.claim_expires_at)
-        if (self.claim_token is None) != (self.claim_expires_at is None):
-            raise DomainError("Terraform run claim state is incomplete.")
-        claimed = self.status in {TerraformRunStatus.RUNNING, TerraformRunStatus.APPLYING}
-        if claimed != (self.claim_token is not None):
-            raise DomainError("Terraform run claim state is inconsistent.")
         if self.plan_digest is not None and not re.fullmatch(r"[a-f0-9]{64}", self.plan_digest):
             raise DomainError("Terraform plan digest is invalid.")
         if (self.plan_digest is None) != (self.plan_storage_key is None):
@@ -117,7 +104,6 @@ class TerraformRun:
         if self.status is TerraformRunStatus.APPROVED and self.approved_by is None:
             raise DomainError("An approved Terraform plan requires an approver.")
         if self.status in {
-            TerraformRunStatus.APPLYING,
             TerraformRunStatus.SUCCEEDED,
         } and (self.plan_digest is None or self.approved_by is None):
             raise DomainError("Terraform apply states require an approved plan.")
@@ -171,52 +157,6 @@ class TerraformRun:
             deadline_at=now + timedelta(hours=2),
         )
 
-    def claim(self, *, token: UUID, now: datetime, duration: timedelta) -> TerraformRun:
-        _aware(now)
-        if (
-            self.status is not TerraformRunStatus.PENDING
-            or self.deadline_at <= now
-            or duration <= timedelta(0)
-        ):
-            raise DomainError("Terraform run is not eligible to execute.")
-        return replace(
-            self,
-            status=TerraformRunStatus.RUNNING,
-            attempts=self.attempts + 1,
-            claim_token=token,
-            claim_expires_at=now + duration,
-            updated_at=now,
-        )
-
-    def persist_plan(
-        self,
-        *,
-        token: UUID,
-        storage_key: str,
-        plan_digest: str,
-        summary: tuple[str, ...],
-        now: datetime,
-    ) -> TerraformRun:
-        self._require_claim(token, now, TerraformRunStatus.RUNNING)
-        if not _PLAN_KEY.fullmatch(storage_key) or not re.fullmatch(r"[a-f0-9]{64}", plan_digest):
-            raise DomainError("Terraform plan artifact reference is invalid.")
-        if (
-            not isinstance(summary, tuple)
-            or len(summary) > 500
-            or any(not isinstance(line, str) or len(line) > 500 for line in summary)
-        ):
-            raise DomainError("Terraform plan summary is invalid.")
-        return replace(
-            self,
-            status=TerraformRunStatus.PLANNED,
-            claim_token=None,
-            claim_expires_at=None,
-            plan_digest=plan_digest,
-            plan_storage_key=storage_key,
-            plan_summary=summary,
-            updated_at=now,
-        )
-
     def approve(self, *, actor_id: UUID, expected_digest: str, now: datetime) -> TerraformRun:
         _aware(now)
         if (
@@ -241,25 +181,73 @@ class TerraformRun:
             updated_at=now,
         )
 
-    def begin_apply(self, *, token: UUID, now: datetime, duration: timedelta) -> TerraformRun:
+    def apply_worker_plan_result(
+        self,
+        *,
+        generation: int,
+        stack_revision: int,
+        connection_version: int,
+        attempt: int,
+        plan_digest: str,
+        plan_storage_key: str,
+        summary: tuple[str, ...],
+        now: datetime,
+    ) -> TerraformRun:
         _aware(now)
         if (
-            self.status is not TerraformRunStatus.APPROVED
-            or self.deadline_at <= now
-            or duration <= timedelta(0)
+            self.status is not TerraformRunStatus.PENDING
+            or generation != self.dispatch_generation
+            or stack_revision != self.stack_revision
+            or connection_version < 0
+            or isinstance(attempt, bool)
+            or not isinstance(attempt, int)
+            or not 1 <= attempt <= 5
+            or now < self.created_at
         ):
-            raise DomainError("Only a current approved Terraform plan can be applied.")
+            raise DomainError("Terraform plan result is stale or invalid.")
+        if not _PLAN_KEY.fullmatch(plan_storage_key) or not re.fullmatch(
+            r"[a-f0-9]{64}", plan_digest
+        ):
+            raise DomainError("Terraform plan artifact reference is invalid.")
+        if len(summary) > 500 or any(
+            not isinstance(line, str) or len(line) > 500 for line in summary
+        ):
+            raise DomainError("Terraform plan summary exceeds supported bounds.")
         return replace(
             self,
-            status=TerraformRunStatus.APPLYING,
-            claim_token=token,
-            claim_expires_at=now + duration,
-            attempts=self.attempts + 1,
+            status=TerraformRunStatus.PLANNED,
+            attempts=attempt,
+            plan_digest=plan_digest,
+            plan_storage_key=plan_storage_key,
+            plan_summary=summary,
             updated_at=now,
         )
 
-    def succeed(self, *, token: UUID, outputs: dict[str, str], now: datetime) -> TerraformRun:
-        self._require_claim(token, now, TerraformRunStatus.APPLYING)
+    def apply_worker_apply_result(
+        self,
+        *,
+        generation: int,
+        stack_revision: int,
+        connection_version: int,
+        attempt: int,
+        expected_digest: str,
+        outputs: dict[str, str],
+        now: datetime,
+    ) -> TerraformRun:
+        _aware(now)
+        if (
+            self.status is not TerraformRunStatus.APPROVED
+            or generation != self.dispatch_generation
+            or stack_revision != self.stack_revision
+            or connection_version < 0
+            or isinstance(attempt, bool)
+            or not isinstance(attempt, int)
+            or not 1 <= attempt <= 5
+            or self.plan_digest != expected_digest
+            or self.approved_by is None
+            or now < self.created_at
+        ):
+            raise DomainError("Terraform apply result is stale or not approved.")
         allowed_outputs = {
             "vpc_id",
             "instance_id",
@@ -275,27 +263,43 @@ class TerraformRun:
         return replace(
             self,
             status=TerraformRunStatus.SUCCEEDED,
-            claim_token=None,
-            claim_expires_at=None,
+            attempts=min(5, self.attempts + attempt),
             outputs=dict(outputs),
             updated_at=now,
             completed_at=now,
         )
 
-    def fail(self, *, token: UUID, error_code: str, now: datetime) -> TerraformRun:
+    def apply_worker_failure(
+        self,
+        *,
+        generation: int,
+        stack_revision: int,
+        stage: TerraformRunStage,
+        attempt: int,
+        error_code: str,
+        now: datetime,
+    ) -> TerraformRun:
         _aware(now)
-        if self.claim_token != token or self.status not in {
-            TerraformRunStatus.RUNNING,
-            TerraformRunStatus.APPLYING,
-        }:
-            raise DomainError("Terraform failure does not own the active run.")
-        if not re.fullmatch(r"[a-z][a-z0-9_]{0,79}", error_code):
-            raise DomainError("Terraform run error code is invalid.")
+        expected_status = (
+            TerraformRunStatus.PENDING
+            if stage is TerraformRunStage.PLAN
+            else TerraformRunStatus.APPROVED
+        )
+        if (
+            self.status is not expected_status
+            or generation != self.dispatch_generation
+            or stack_revision != self.stack_revision
+            or isinstance(attempt, bool)
+            or not isinstance(attempt, int)
+            or not 0 <= attempt <= 5
+            or not re.fullmatch(r"[a-z][a-z0-9_]{0,79}", error_code)
+            or now < self.created_at
+        ):
+            raise DomainError("Terraform failure result is stale or invalid.")
         return replace(
             self,
             status=TerraformRunStatus.FAILED,
-            claim_token=None,
-            claim_expires_at=None,
+            attempts=min(5, self.attempts + attempt),
             error_code=error_code,
             updated_at=now,
             completed_at=now,
@@ -332,13 +336,3 @@ class TerraformRun:
             dispatch_generation=self.dispatch_generation + 1,
             updated_at=now,
         )
-
-    def _require_claim(self, token: UUID, now: datetime, state: TerraformRunStatus) -> None:
-        _aware(now)
-        if (
-            self.status is not state
-            or self.claim_token != token
-            or self.claim_expires_at is None
-            or self.claim_expires_at <= now
-        ):
-            raise DomainError("Terraform operation claim is missing or expired.")

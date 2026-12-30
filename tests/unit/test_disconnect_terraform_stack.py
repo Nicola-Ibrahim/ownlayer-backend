@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -69,12 +70,13 @@ class Runs:
 
 def _planned_run(stack: TerraformStack) -> TerraformRun:
     pending = TerraformRun.request_plan(run_id=uuid4(), stack=stack, now=NOW)
-    token = uuid4()
-    running = pending.claim(token=token, now=NOW, duration=timedelta(minutes=1))
-    return running.persist_plan(
-        token=token,
-        storage_key="developers-hub/plan/stack/run.tfplan",
+    return pending.apply_worker_plan_result(
+        generation=pending.dispatch_generation,
+        stack_revision=pending.stack_revision,
+        connection_version=1,
+        attempt=1,
         plan_digest="a" * 64,
+        plan_storage_key="developers-hub/plan/stack/run.tfplan",
         summary=("create aws_vpc.customer",),
         now=NOW + timedelta(seconds=1),
     )
@@ -102,11 +104,14 @@ def test_disconnect_stales_planned_run_and_preserves_customer_infrastructure() -
 
 def test_disconnect_rejects_an_in_flight_provider_operation() -> None:
     stack = _stack()
-    running = TerraformRun.request_plan(run_id=uuid4(), stack=stack, now=NOW).claim(
-        token=uuid4(), now=NOW, duration=timedelta(minutes=1)
+    approved = _planned_run(stack).approve(
+        actor_id=ACTOR_ID,
+        expected_digest="a" * 64,
+        now=NOW + timedelta(seconds=2),
     )
+    stack = replace(stack, status=TerraformStackStatus.APPLYING, active_run_id=approved.id)
     stacks = Stacks(stack)
-    runs = Runs(running)
+    runs = Runs(approved)
     handler = DisconnectTerraformStackHandler(stacks, runs)
 
     with pytest.raises(HubApplicationError) as error:

@@ -10,11 +10,25 @@ from dishka import AsyncContainer, Scope
 from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
 )
+from hub.application.infrastructure.servers.complete_server_configuration import (
+    CompleteServerConfigurationCommand,
+)
 from hub.application.infrastructure.servers.complete_server_verification import (
     CompleteServerVerificationCommand,
 )
 from hub.application.infrastructure.servers.get_server_verification_context import (
     GetServerVerificationContextCommand,
+)
+from hub.application.infrastructure.terraform.complete_terraform_apply import (
+    CompleteTerraformApplyCommand,
+)
+from hub.application.infrastructure.terraform.complete_terraform_plan import (
+    CompleteTerraformPlanCommand,
+)
+from hub.application.infrastructure.worker_execution_context import (
+    GetHostingServerCredentialContextCommand,
+    GetServerConfigurationContextCommand,
+    GetTerraformExecutionContextCommand,
 )
 from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.application.resources.get_resource_operation import OperationProgressReader
@@ -37,7 +51,15 @@ from identity.contracts import (
 )
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from ownlayer_contracts.infrastructure import (
+    HostingServerCredentialContext,
+    HostingServerCredentialContextRequest,
+    ServerConfigurationContext,
+    ServerConfigurationContextRequest,
+    ServerConfigurationResultMessage,
     ServerVerificationResultMessage,
+    TerraformExecutionContext,
+    TerraformExecutionContextRequest,
+    TerraformExecutionResultMessage,
 )
 from shared.authorization.contracts import (
     AuthenticationRequired,
@@ -98,6 +120,52 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExe
         result = await self._execute(
             CompleteServerVerificationCommand(message=message), trusted_internal=True
         )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def get_server_configuration_context(
+        self, request: ServerConfigurationContextRequest
+    ) -> Result[ServerConfigurationContext]:
+        return await self._execute(
+            GetServerConfigurationContextCommand(request=request), trusted_internal=True
+        )
+
+    async def get_hosting_server_credential_context(
+        self, request: HostingServerCredentialContextRequest
+    ) -> Result[HostingServerCredentialContext]:
+        return await self._execute(
+            GetHostingServerCredentialContextCommand(request=request), trusted_internal=True
+        )
+
+    async def get_terraform_execution_context(
+        self, request: TerraformExecutionContextRequest
+    ) -> Result[TerraformExecutionContext]:
+        return await self._execute(
+            GetTerraformExecutionContextCommand(request=request), trusted_internal=True
+        )
+
+    async def apply_server_configuration_result(
+        self, message: ServerConfigurationResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteServerConfigurationCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def apply_terraform_execution_result(
+        self, message: TerraformExecutionResultMessage
+    ) -> Result[None]:
+        handler_command = (
+            CompleteTerraformPlanCommand(message=message)
+            if message.stage == "plan"
+            else CompleteTerraformApplyCommand(message=message)
+        )
+        result = await self._execute(handler_command, trusted_internal=True)
         return result.on_match(
             lambda _: Result.ok(None),
             lambda failure: Result.fail(failure.error, details=failure.details),

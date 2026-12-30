@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -34,42 +35,43 @@ def operation() -> ServerConfigurationOperation:
     )
 
 
-def test_server_configuration_operation_has_a_bounded_claim_and_retry_lifecycle() -> None:
+def test_server_configuration_operation_applies_worker_retry_and_success_results() -> None:
     requested = operation()
-    token = uuid4()
-    claimed = requested.claim(token=token, now=NOW, duration=timedelta(minutes=20))
-
-    assert claimed.status is ServerConfigurationStatus.RUNNING
-    assert claimed.attempts == 1
-    assert claimed.claim_expires_at == NOW + timedelta(minutes=20)
-
-    failed = claimed.fail(
-        token=token,
-        now=NOW + timedelta(seconds=1),
+    retried = requested.apply_worker_result(
+        generation=requested.dispatch_generation,
+        expected_server_version=requested.expected_server_version,
+        attempt=1,
+        outcome="retry_scheduled",
         error_code="ansible_failed",
-        retryable=True,
+        now=NOW + timedelta(seconds=1),
     )
-    assert failed.status is ServerConfigurationStatus.PENDING
-    assert failed.dispatch_generation == 1
-    assert failed.next_attempt_at == NOW + timedelta(seconds=31)
+    assert retried.status is ServerConfigurationStatus.PENDING
+    assert retried.attempts == 1
+    assert retried.next_attempt_at == NOW + timedelta(seconds=31)
 
-    with pytest.raises(DomainError, match="claim is no longer current"):
-        failed.succeed(token=token, now=NOW + timedelta(seconds=32))
+    succeeded = retried.apply_worker_result(
+        generation=retried.dispatch_generation,
+        expected_server_version=retried.expected_server_version,
+        attempt=2,
+        outcome="succeeded",
+        error_code=None,
+        now=NOW + timedelta(seconds=32),
+    )
+    assert succeeded.status is ServerConfigurationStatus.SUCCEEDED
 
 
-def test_server_configuration_operation_stale_worker_cannot_complete_after_reclaim() -> None:
+def test_server_configuration_operation_rejects_stale_worker_generation() -> None:
     requested = operation()
-    first_token = uuid4()
-    first_claim = requested.claim(token=first_token, now=NOW, duration=timedelta(seconds=30))
-    reclaimed = first_claim.claim(
-        token=uuid4(),
-        now=NOW + timedelta(seconds=31),
-        duration=timedelta(minutes=20),
-    )
-
-    with pytest.raises(DomainError, match="claim is no longer current"):
-        first_claim.succeed(token=first_token, now=NOW + timedelta(seconds=32))
-    assert reclaimed.attempts == 2
+    rearmed = replace(requested, dispatch_generation=requested.dispatch_generation + 1)
+    with pytest.raises(DomainError, match="stale or invalid"):
+        rearmed.apply_worker_result(
+            generation=requested.dispatch_generation,
+            expected_server_version=requested.expected_server_version,
+            attempt=1,
+            outcome="succeeded",
+            error_code=None,
+            now=NOW + timedelta(seconds=2),
+        )
 
 
 def test_server_configuration_operation_cancels_and_expires_durably() -> None:
@@ -78,11 +80,14 @@ def test_server_configuration_operation_cancels_and_expires_durably() -> None:
     assert cancelled.status is ServerConfigurationStatus.CANCELLED
     assert cancelled.completed_at == NOW + timedelta(seconds=1)
 
-    claimed = requested.claim(token=uuid4(), now=NOW, duration=timedelta(minutes=1))
-    with pytest.raises(DomainError, match="active server configuration claim"):
-        claimed.expire(now=NOW + timedelta(seconds=10))
-
-    expired = claimed.expire(now=NOW + timedelta(hours=2))
+    expired = requested.apply_worker_result(
+        generation=requested.dispatch_generation,
+        expected_server_version=requested.expected_server_version,
+        attempt=1,
+        outcome="retry_scheduled",
+        error_code="ansible_failed",
+        now=NOW + timedelta(hours=2),
+    )
     assert expired.status is ServerConfigurationStatus.FAILED
     assert expired.error_code == "deadline_expired"
 
@@ -225,8 +230,15 @@ def test_configure_server_is_idempotent_after_a_successful_runtime_install() -> 
         ),
         now=NOW,
     )
-    succeeded = operation().claim(token=uuid4(), now=NOW, duration=timedelta(minutes=20))
-    succeeded = succeeded.succeed(token=succeeded.claim_token, now=NOW + timedelta(seconds=1))
+    pending = operation()
+    succeeded = pending.apply_worker_result(
+        generation=pending.dispatch_generation,
+        expected_server_version=pending.expected_server_version,
+        attempt=1,
+        outcome="succeeded",
+        error_code=None,
+        now=NOW + timedelta(seconds=1),
+    )
 
     class Servers:
         async def get_for_update(self, *, organization_id, server_id):

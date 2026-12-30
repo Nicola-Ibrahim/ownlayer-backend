@@ -7,21 +7,23 @@ from uuid import UUID
 from hub.domain.infrastructure.server import (
     DEPLOYMENT_SSH_USERNAME,
     CustomerServerStatus,
-    CustomerVps,
 )
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from hub.domain.source_control.connection import SourceControlProvider
 from ownlayer_contracts.hosting import (
     configure_hosting_delivery,
 )
+from ownlayer_contracts.infrastructure import (
+    HostingServerCredentialContext,
+    HostingServerCredentialContextRequest,
+)
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _error_code, _operation_error
-from worker.jobs.hosting.contracts import HostingDeliveryExecution
-from worker.jobs.outbox_contracts import OutboxRecovery
-from worker.jobs.servers.contracts import (
-    ServerCredentialCipher,
-    ServerCredentialCipherError,
+from worker.jobs.hosting.contracts import (
+    HostingDeliveryExecution,
+    HostingServerCredentialContextReader,
 )
+from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.contracts import (
     GitHubDeploymentEnvironment,
@@ -35,12 +37,12 @@ class ConfigureHostingDeliveryJob:
         self,
         execution: HostingDeliveryExecution,
         github: GitHubDeploymentProvider,
-        server_cipher: ServerCredentialCipher | None,
+        server_context: HostingServerCredentialContextReader | None,
         recovery: OutboxRecovery,
     ) -> None:
         self._execution = execution
         self._github = github
-        self._server_cipher = server_cipher
+        self._server_context = server_context
         self._recovery = recovery
 
     async def execute(self, project_id: UUID, revision: int) -> bool:
@@ -83,35 +85,41 @@ class ConfigureHostingDeliveryJob:
                 server = record.server
                 if (
                     server.status is not CustomerServerStatus.VERIFIED
-                    or record.credential_ciphertext is None
-                    or record.credential_key_id is None
                     or record.status is not ServerConfigurationStatus.SUCCEEDED
+                    or record.operation_id is None
+                    or record.generation is None
                 ):
                     raise _operation_error(
                         "server_runtime_not_configured",
                         "Server runtime is not configured",
                         "conflict",
                     )
-                if self._server_cipher is None:
+                if self._server_context is None:
                     raise _operation_error(
                         "server_credentials_unavailable",
-                        "Server credential decryption is unavailable",
+                        "Authorized server credential context is unavailable",
                         "unavailable",
                     )
-                try:
-                    private_key = self._server_cipher.decrypt(
+                credential = await self._server_context.get(
+                    HostingServerCredentialContextRequest(
+                        project_id=project.id,
+                        onboarding_revision=revision,
                         server_id=server.id,
-                        organization_id=server.organization_id,
-                        ciphertext=record.credential_ciphertext,
-                        key_id=record.credential_key_id,
+                        expected_server_version=server.version,
                     )
-                except ServerCredentialCipherError as error:
+                )
+                if (
+                    credential.project_id != project.id
+                    or credential.onboarding_revision != revision
+                    or credential.server_id != server.id
+                    or credential.expected_server_version != server.version
+                ):
                     raise _operation_error(
                         "server_credentials_unavailable",
-                        "Server credentials could not be resolved",
-                        "unavailable",
-                    ) from error
-                resolved.append((server, private_key.value))
+                        "Authorized server credentials are unavailable",
+                        "conflict",
+                    )
+                resolved.append(credential)
             if parameters.development_server_id == parameters.production_server_id:
                 raise _operation_error(
                     "distinct_customer_servers_required",
@@ -121,15 +129,13 @@ class ConfigureHostingDeliveryJob:
             delivery_environments = (
                 _environment(
                     "development",
-                    resolved[0][0],
-                    resolved[0][1],
+                    resolved[0],
                     development_environment.domain.value,
                     (),
                 ),
                 _environment(
                     "production",
-                    resolved[1][0],
-                    resolved[1][1],
+                    resolved[1],
                     production_environment.domain.value,
                     onboarding.production_reviewer_ids,
                 ),
@@ -161,8 +167,7 @@ class ConfigureHostingDeliveryJob:
 
 def _environment(
     name: Literal["development", "production"],
-    server: CustomerVps,
-    private_key: str,
+    server: HostingServerCredentialContext,
     domain: str,
     reviewer_ids: tuple[int, ...],
 ) -> GitHubDeploymentEnvironment:
@@ -174,7 +179,9 @@ def _environment(
             GitHubEnvironmentSecret("DEPLOY_SSH_HOST", server.hostname),
             GitHubEnvironmentSecret("DEPLOY_SSH_PORT", str(server.port)),
             GitHubEnvironmentSecret("DEPLOY_SSH_USER", DEPLOYMENT_SSH_USERNAME),
-            GitHubEnvironmentSecret("DEPLOY_SSH_PRIVATE_KEY", private_key),
+            GitHubEnvironmentSecret(
+                "DEPLOY_SSH_PRIVATE_KEY", server.private_key.get_secret_value()
+            ),
             GitHubEnvironmentSecret("DEPLOY_SSH_HOST_KEY_FINGERPRINT", server.host_key_fingerprint),
         ),
     )

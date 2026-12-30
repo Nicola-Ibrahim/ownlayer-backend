@@ -123,18 +123,13 @@ class ServerConfigurationOperationRow(Base):
         CheckConstraint("attempts BETWEEN 0 AND 3", name="attempts_range"),
         CheckConstraint("dispatch_generation >= 0", name="dispatch_generation_nonnegative"),
         CheckConstraint(
-            "status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')",
+            "status IN ('pending', 'succeeded', 'failed', 'cancelled')",
             name="status_valid",
         ),
         CheckConstraint("expected_server_version >= 0", name="server_version_nonnegative"),
         CheckConstraint(
-            "(status = 'running' AND claim_token IS NOT NULL AND claim_expires_at IS NOT NULL) "
-            "OR (status <> 'running' AND claim_token IS NULL AND claim_expires_at IS NULL)",
-            name="claim_state",
-        ),
-        CheckConstraint(
             "(status IN ('succeeded', 'failed', 'cancelled') AND completed_at IS NOT NULL) OR "
-            "(status IN ('pending', 'running') AND completed_at IS NULL)",
+            "(status = 'pending' AND completed_at IS NULL)",
             name="completion_state",
         ),
         ForeignKeyConstraint(
@@ -147,14 +142,14 @@ class ServerConfigurationOperationRow(Base):
             "ix_customer_vps_configurations_due",
             "next_attempt_at",
             "created_at",
-            postgresql_where=text("status IN ('pending', 'running')"),
+            postgresql_where=text("status = 'pending'"),
         ),
         Index(
             "uq_customer_vps_configuration_active",
             "organization_id",
             "server_id",
             unique=True,
-            postgresql_where=text("status IN ('pending', 'running')"),
+            postgresql_where=text("status = 'pending'"),
         ),
     )
 
@@ -168,10 +163,6 @@ class ServerConfigurationOperationRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    claim_token: Mapped[UUID | None] = mapped_column(nullable=True)
-    claim_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     deployment_public_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
@@ -263,20 +254,12 @@ class TerraformRunRow(Base):
     __tablename__ = "terraform_runs"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending', 'running', 'planned', 'approved', 'applying', "
-            "'succeeded', 'failed', 'stale')",
+            "status IN ('pending', 'planned', 'approved', 'succeeded', 'failed', 'stale')",
             name="status_valid",
         ),
         CheckConstraint("stack_revision >= 1", name="stack_revision_positive"),
         CheckConstraint("attempts BETWEEN 0 AND 5", name="attempts_range"),
         CheckConstraint("dispatch_generation >= 0", name="dispatch_generation_nonnegative"),
-        CheckConstraint(
-            "(status IN ('running', 'applying') AND claim_token IS NOT NULL "
-            "AND claim_expires_at IS NOT NULL) OR "
-            "(status NOT IN ('running', 'applying') AND claim_token IS NULL "
-            "AND claim_expires_at IS NULL)",
-            name="claim_state",
-        ),
         CheckConstraint(
             "(status IN ('succeeded', 'failed', 'stale') "
             "AND completed_at IS NOT NULL) OR "
@@ -300,7 +283,7 @@ class TerraformRunRow(Base):
             name="approval_state",
         ),
         CheckConstraint(
-            "(status NOT IN ('applying', 'succeeded') OR "
+            "(status NOT IN ('succeeded') OR "
             "(plan_digest IS NOT NULL AND approved_by IS NOT NULL))",
             name="approved_plan_required",
         ),
@@ -324,18 +307,14 @@ class TerraformRunRow(Base):
         Index(
             "ix_terraform_runs_due",
             "created_at",
-            postgresql_where=text(
-                "status IN ('pending', 'running', 'planned', 'approved', 'applying')"
-            ),
+            postgresql_where=text("status IN ('pending', 'planned', 'approved')"),
         ),
         Index(
             "uq_terraform_run_active_stack",
             "organization_id",
             "stack_id",
             unique=True,
-            postgresql_where=text(
-                "status IN ('pending', 'running', 'planned', 'approved', 'applying')"
-            ),
+            postgresql_where=text("status IN ('pending', 'planned', 'approved')"),
         ),
     )
 
@@ -349,10 +328,6 @@ class TerraformRunRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    claim_token: Mapped[UUID | None] = mapped_column(nullable=True)
-    claim_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
     plan_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     plan_storage_key: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     plan_summary: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)

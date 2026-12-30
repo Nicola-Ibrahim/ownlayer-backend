@@ -15,8 +15,14 @@ from hub.domain.infrastructure.terraform_stack import (
     AwsVpsStackConfiguration,
     TerraformStack,
 )
-from worker.jobs.terraform.contracts import TerraformExecutorError
-from worker.jobs.terraform.execute import _CLAIM_DURATION
+from worker.jobs.terraform.contracts import (
+    TERRAFORM_CLAIM_DURATION_SECONDS,
+    TerraformExecutorError,
+    TerraformWorkerConfiguration,
+    TerraformWorkerConnection,
+    TerraformWorkerRun,
+    TerraformWorkerStack,
+)
 from worker.providers.terraform.executor import (
     _COMMAND_TIMEOUT_SECONDS,
     AwsTerraformExecutor,
@@ -30,6 +36,44 @@ def _executor(tmp_path: Path) -> AwsTerraformExecutor:
         session_factory=lambda *_args, **_kwargs: None,
     )
     return executor
+
+
+def _worker_inputs(connection, stack, run):
+    return (
+        TerraformWorkerConnection(
+            id=connection.id,
+            organization_id=connection.organization_id,
+            role_arn=connection.role_arn,
+            external_id=connection.external_id,
+            region=connection.region,
+            state_bucket=connection.state_bucket,
+            state_key_prefix=connection.state_key_prefix,
+            version=connection.version,
+        ),
+        TerraformWorkerStack(
+            id=stack.id,
+            organization_id=stack.organization_id,
+            name=stack.name,
+            blueprint=stack.blueprint,
+            blueprint_version=stack.blueprint_version,
+            revision=stack.revision,
+            configuration=TerraformWorkerConfiguration(
+                ssh_public_key=stack.configuration.ssh_public_key,
+                management_cidr=stack.configuration.management_cidr,
+                network_cidr=stack.configuration.network_cidr,
+                instance_type=stack.configuration.instance_type,
+                database_storage_gib=stack.configuration.database_storage_gib,
+            ),
+        ),
+        TerraformWorkerRun(
+            id=run.id,
+            organization_id=run.organization_id,
+            stack_id=run.stack_id,
+            stack_revision=run.stack_revision,
+            plan_digest=run.plan_digest,
+            plan_storage_key=run.plan_storage_key,
+        ),
+    )
 
 
 def _plan_file(tmp_path: Path, changes: list[dict[str, object]]) -> Path:
@@ -156,7 +200,8 @@ def test_saved_plan_object_key_is_tenant_and_run_scoped() -> None:
     run = TerraformRun.request_plan(run_id=uuid4(), stack=stack, now=connection.created_at)
     executor = _executor(Path("."))
 
-    key = executor._plan_key(connection, run)
+    worker_connection, _worker_stack, worker_run = _worker_inputs(connection, stack, run)
+    key = executor._plan_key(worker_connection, worker_run)
 
     assert key.startswith(f"developers-hub/terraform/{organization_id}/{stack.id}/runs/")
     assert key.endswith(f"{run.id}.tfplan")
@@ -237,7 +282,8 @@ def test_plan_artifact_is_uploaded_with_explicit_server_side_encryption(
 
     executor._run = run_terraform  # type: ignore[method-assign]
 
-    executor._plan(connection, stack, run)
+    inputs = _worker_inputs(connection, stack, run)
+    executor._plan(*inputs)
 
     assert session.s3.upload["ServerSideEncryption"] == "aws:kms"
     uploaded_key_id = session.s3.upload["SSEKMSKeyId"]
@@ -249,7 +295,8 @@ def test_terraform_execution_claim_covers_bounded_commands_and_provider_calls() 
     maximum_commands = timedelta(seconds=2 * _COMMAND_TIMEOUT_SECONDS + 60)
     bounded_aws_calls = timedelta(minutes=15)
 
-    assert _CLAIM_DURATION > maximum_commands + bounded_aws_calls
+    claim_duration = timedelta(seconds=TERRAFORM_CLAIM_DURATION_SECONDS)
+    assert claim_duration > maximum_commands + bounded_aws_calls
 
 
 @pytest.mark.parametrize(
@@ -356,4 +403,15 @@ def test_executor_rechecks_customer_state_bucket_region_before_each_run(tmp_path
     )
 
     with pytest.raises(TerraformExecutorError, match="terraform_state_region_mismatch"):
-        executor._assume_customer_role(aws_connection)
+        executor._assume_customer_role(
+            TerraformWorkerConnection(
+                id=aws_connection.id,
+                organization_id=aws_connection.organization_id,
+                role_arn=aws_connection.role_arn,
+                external_id=aws_connection.external_id,
+                region=aws_connection.region,
+                state_bucket=aws_connection.state_bucket,
+                state_key_prefix=aws_connection.state_key_prefix,
+                version=aws_connection.version,
+            )
+        )

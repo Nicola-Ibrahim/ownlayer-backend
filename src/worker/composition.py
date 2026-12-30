@@ -53,7 +53,7 @@ from worker.settings import (
 
 
 def make_worker_container(
-    backend_settings: BackendSettings | None = None,
+    backend_settings: WorkerBackendSettings | None = None,
     *,
     role: WorkerRole | None = None,
     infrastructure_settings: InfrastructureWorkerSettings | None = None,

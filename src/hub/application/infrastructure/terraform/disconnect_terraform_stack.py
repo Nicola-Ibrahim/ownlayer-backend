@@ -16,9 +16,7 @@ from hub.application.interfaces.infrastructure import (
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
-from hub.domain.infrastructure.terraform_run import (
-    TerraformRunStatus,
-)
+from hub.domain.infrastructure.terraform_stack import TerraformStackStatus
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -53,7 +51,7 @@ class DisconnectTerraformStackHandler:
             stack_id=stack.id,
         )
         if active_run is not None:
-            if active_run.status in {TerraformRunStatus.RUNNING, TerraformRunStatus.APPLYING}:
+            if stack.status is TerraformStackStatus.APPLYING:
                 raise HubApplicationError(
                     "terraform_run_in_progress",
                     "Wait for the current Terraform provider operation before disconnecting",

@@ -107,18 +107,23 @@ def test_stack_requires_restricted_management_ingress_and_allowlisted_instance()
         )
 
 
-def test_plan_must_be_claimed_approved_by_digest_and_applied_with_same_claim() -> None:
-    terraform_stack = stack()
-    run = TerraformRun.request_plan(run_id=uuid4(), stack=terraform_stack, now=NOW)
-    token = uuid4()
-    claimed = run.claim(token=token, now=NOW + timedelta(seconds=1), duration=timedelta(minutes=5))
-    planned = claimed.persist_plan(
-        token=token,
-        storage_key="developers-hub/plan/stack/run.tfplan",
+def planned_run(run: TerraformRun) -> TerraformRun:
+    return run.apply_worker_plan_result(
+        generation=run.dispatch_generation,
+        stack_revision=run.stack_revision,
+        connection_version=CONNECTION.version,
+        attempt=1,
         plan_digest="a" * 64,
+        plan_storage_key="developers-hub/plan/stack/run.tfplan",
         summary=("+ aws_vpc.customer", "+ aws_instance.customer"),
         now=NOW + timedelta(seconds=2),
     )
+
+
+def test_plan_must_be_approved_by_digest_before_apply_result() -> None:
+    terraform_stack = stack()
+    run = TerraformRun.request_plan(run_id=uuid4(), stack=terraform_stack, now=NOW)
+    planned = planned_run(run)
     with pytest.raises(DomainError):
         planned.approve(
             actor_id=ACTOR_ID,
@@ -130,13 +135,12 @@ def test_plan_must_be_claimed_approved_by_digest_and_applied_with_same_claim() -
         expected_digest=planned.plan_digest or "",
         now=NOW + timedelta(seconds=3),
     )
-    applying = approved.begin_apply(
-        token=uuid4(),
-        now=NOW + timedelta(seconds=4),
-        duration=timedelta(minutes=20),
-    )
-    completed = applying.succeed(
-        token=applying.claim_token or uuid4(),
+    completed = approved.apply_worker_apply_result(
+        generation=approved.dispatch_generation,
+        stack_revision=approved.stack_revision,
+        connection_version=CONNECTION.version,
+        attempt=1,
+        expected_digest=approved.plan_digest or "",
         outputs={"instance_id": "i-0123456789abcdef0"},
         now=NOW + timedelta(minutes=1),
     )
@@ -147,14 +151,7 @@ def test_plan_must_be_claimed_approved_by_digest_and_applied_with_same_claim() -
 def test_stale_plan_cannot_be_applied_and_active_stack_run_is_fenced() -> None:
     terraform_stack = stack()
     run = TerraformRun.request_plan(run_id=uuid4(), stack=terraform_stack, now=NOW)
-    token = uuid4()
-    planned = run.claim(token=token, now=NOW, duration=timedelta(minutes=1)).persist_plan(
-        token=token,
-        storage_key="developers-hub/plan/stack/run.tfplan",
-        plan_digest="a" * 64,
-        summary=("+ aws_vpc.customer", "+ aws_instance.customer"),
-        now=NOW + timedelta(seconds=1),
-    )
+    planned = planned_run(run)
     approved = planned.approve(
         actor_id=ACTOR_ID,
         expected_digest=planned.plan_digest or "",
@@ -185,37 +182,25 @@ def test_dispatch_recovery_advances_idempotency_generation_only_for_queued_stage
     assert rearmed.status is TerraformRunStatus.PENDING
     assert rearmed.dispatch_generation == pending.dispatch_generation + 1
 
-    claimed = pending.claim(
-        token=uuid4(), now=NOW + timedelta(seconds=1), duration=timedelta(minutes=1)
-    )
-    with pytest.raises(DomainError):
-        claimed.rearm_dispatch(now=NOW + timedelta(seconds=2))
     with pytest.raises(DomainError):
         pending.rearm_dispatch(now=NOW + timedelta(hours=3))
 
 
 def test_succeeded_run_requires_nonempty_allowlisted_outputs() -> None:
     run = TerraformRun.request_plan(run_id=uuid4(), stack=stack(), now=NOW)
-    token = uuid4()
-    claimed = run.claim(token=token, now=NOW, duration=timedelta(minutes=1))
-    planned = claimed.persist_plan(
-        token=token,
-        storage_key="developers-hub/plan/stack/run.tfplan",
-        plan_digest="a" * 64,
-        summary=("+ aws_instance.customer",),
-        now=NOW + timedelta(seconds=1),
-    )
+    planned = planned_run(run)
     approved = planned.approve(
         actor_id=ACTOR_ID,
         expected_digest=planned.plan_digest or "",
         now=NOW + timedelta(seconds=2),
     )
-    applying = approved.begin_apply(
-        token=uuid4(), now=NOW + timedelta(seconds=3), duration=timedelta(minutes=5)
-    )
     with pytest.raises(DomainError):
-        applying.succeed(
-            token=applying.claim_token or uuid4(),
+        approved.apply_worker_apply_result(
+            generation=approved.dispatch_generation,
+            stack_revision=approved.stack_revision,
+            connection_version=CONNECTION.version,
+            attempt=1,
+            expected_digest=approved.plan_digest or "",
             outputs={},
             now=NOW + timedelta(seconds=4),
         )

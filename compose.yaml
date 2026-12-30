@@ -115,11 +115,14 @@ x-api-environment: &api-environment
   BACKEND_GITHUB_CALLBACK_URL:
   BACKEND_GITHUB_WEBHOOK_SECRET:
 
-x-verification-worker-environment: &verification-worker-environment
-  WORKER_SERVER_VERIFICATION_ENABLED:
-  WORKER_SERVER_VERIFICATION_ENVIRONMENT: ${BACKEND_ENVIRONMENT:-dev}
+x-worker-context-environment: &worker-context-environment
   WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL:
   WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_TOKEN: ${BACKEND_WORKER_EXECUTION_TOKEN:-}
+
+x-verification-worker-environment: &verification-worker-environment
+  <<: *worker-context-environment
+  WORKER_SERVER_VERIFICATION_ENABLED:
+  WORKER_SERVER_VERIFICATION_ENVIRONMENT: ${BACKEND_ENVIRONMENT:-dev}
 
 networks:
   backend_private:
@@ -251,11 +254,10 @@ services:
   worker:
     <<: [*process, *worker-image]
     environment:
-      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker]
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker, *worker-context-environment]
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       WORKER_ROLE: application
+    networks: [default, private_execution]
     stop_grace_period: 60s
     depends_on:
       migrate:
@@ -273,11 +275,10 @@ services:
     <<: [*process, *worker-image]
     profiles: [local-docker]
     environment:
-      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker]
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
+      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker, *worker-context-environment]
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       WORKER_ROLE: application
+    networks: [default, private_execution]
     stop_grace_period: 60s
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -329,17 +330,13 @@ services:
       retries: 3
       start_period: 30s
 
-  # Transitional Backend DB consumers for server configuration and Terraform
-  # still use their Backend execution repositories. Server verification uses
-  # its independent Worker database and result outbox.
+  # Independent infrastructure execution state and result outbox run in the Worker database.
   provisioning-worker:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
       <<: [*database-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
       WORKER_DATABASE_URL:
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       BACKEND_TERRAFORM_EXECUTION_ENABLED:
       WORKER_ROLE: provisioning

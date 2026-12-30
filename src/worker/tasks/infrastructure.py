@@ -1,18 +1,18 @@
 """TaskIQ registrations for isolated customer infrastructure execution."""
 
+from datetime import datetime
 from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.domain.infrastructure.terraform_run import (
-    TerraformRunStage,
-)
 from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_APPLY_TOPIC,
     TERRAFORM_PLAN_TOPIC,
+    ServerConfigurationCommand,
     ServerVerificationCommand,
+    TerraformExecutionCommand,
 )
 from worker.brokers import infrastructure_broker as broker
 from worker.jobs.servers.configure import (
@@ -40,8 +40,6 @@ async def verify_customer_server_v2(
 ) -> None:
     if handler is None:
         raise RuntimeError("Independent customer server verification is not configured")
-    from datetime import datetime
-
     await handler.execute(
         ServerVerificationCommand(
             operation_id=UUID(operation_id),
@@ -68,11 +66,20 @@ async def recover_customer_server_verifications_v2(
 @inject(patch_module=True)
 async def configure_customer_server_runtime(
     operation_id: str,
+    generation: int,
+    expected_server_version: int,
+    deadline_at: str,
     handler: FromDishka[ConfigureServerJob | None],
 ) -> None:
     if handler is None:
         raise RuntimeError("Customer server configuration is not configured")
-    await handler.execute(UUID(operation_id))
+    command = ServerConfigurationCommand(
+        operation_id=UUID(operation_id),
+        generation=generation,
+        expected_server_version=expected_server_version,
+        deadline_at=datetime.fromisoformat(deadline_at),
+    )
+    await handler.execute(command)
 
 
 @broker.task(
@@ -91,22 +98,52 @@ async def recover_customer_server_configurations(
 @inject(patch_module=True)
 async def plan_customer_terraform_stack(
     run_id: str,
+    generation: int,
+    stage: str,
+    stack_revision: int,
+    expected_stack_version: int,
+    deadline_at: str,
     handler: FromDishka[ExecuteTerraformJob | None],
 ) -> None:
     if handler is None:
         raise RuntimeError("Customer Terraform execution is disabled or unavailable")
-    await handler.execute(UUID(run_id), TerraformRunStage.PLAN)
+    command = TerraformExecutionCommand(
+        run_id=UUID(run_id),
+        generation=generation,
+        stage=stage,
+        stack_revision=stack_revision,
+        expected_stack_version=expected_stack_version,
+        deadline_at=datetime.fromisoformat(deadline_at),
+    )
+    if command.stage != "plan":
+        raise ValueError("Terraform plan task received an incompatible stage")
+    await handler.execute(command)
 
 
 @broker.task(task_name=TERRAFORM_APPLY_TOPIC)
 @inject(patch_module=True)
 async def apply_customer_terraform_stack(
     run_id: str,
+    generation: int,
+    stage: str,
+    stack_revision: int,
+    expected_stack_version: int,
+    deadline_at: str,
     handler: FromDishka[ExecuteTerraformJob | None],
 ) -> None:
     if handler is None:
         raise RuntimeError("Customer Terraform execution is disabled or unavailable")
-    await handler.execute(UUID(run_id), TerraformRunStage.APPLY)
+    command = TerraformExecutionCommand(
+        run_id=UUID(run_id),
+        generation=generation,
+        stage=stage,
+        stack_revision=stack_revision,
+        expected_stack_version=expected_stack_version,
+        deadline_at=datetime.fromisoformat(deadline_at),
+    )
+    if command.stage != "apply":
+        raise ValueError("Terraform apply task received an incompatible stage")
+    await handler.execute(command)
 
 
 @broker.task(

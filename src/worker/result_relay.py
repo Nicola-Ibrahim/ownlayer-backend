@@ -1,4 +1,4 @@
-"""Publish the Worker-owned verification result outbox to its RabbitMQ route."""
+"""Publish Worker-owned infrastructure results to their RabbitMQ route."""
 
 import asyncio
 from collections.abc import Mapping
@@ -10,8 +10,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from taskiq.kicker import AsyncKicker
 
 from ownlayer_contracts.infrastructure import (
+    SERVER_CONFIGURE_RESULT_TOPIC,
     SERVER_VERIFY_RESULT_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
+    TERRAFORM_RESULT_TOPIC,
 )
 from shared.db.engine import create_async_database_engine
 from shared.outbox.relay import OutboxRelay, serve_relay_loop
@@ -21,12 +23,16 @@ from worker.settings import TaskiqSettings, WorkerDatabaseSettings
 
 class ResultPublisher:
     async def publish(self, topic: str, payload: Mapping[str, Any], message_id: UUID) -> None:
-        if topic == SERVER_VERIFY_RESULT_TOPIC:
+        if topic in {
+            SERVER_VERIFY_RESULT_TOPIC,
+            SERVER_CONFIGURE_RESULT_TOPIC,
+            TERRAFORM_RESULT_TOPIC,
+        }:
             broker = server_verification_result_broker
         elif topic == SERVER_VERIFY_V2_TOPIC:
             broker = infrastructure_broker
         else:
-            raise ValueError("Unsupported server verification outbox topic")
+            raise ValueError("Unsupported Worker infrastructure outbox topic")
         kicker: AsyncKicker[Any, Any] = AsyncKicker(topic, broker, labels={})
         await kicker.with_task_id(str(message_id)).kiq(**dict(payload))
 

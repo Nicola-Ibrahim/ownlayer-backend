@@ -1,99 +1,108 @@
 import asyncio
-from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.domain.infrastructure.aws_connection import AwsCustomerConnection
-from hub.domain.infrastructure.terraform_run import (
-    TerraformRun,
-    TerraformRunStage,
-    TerraformRunStatus,
+from pydantic import SecretStr
+
+from ownlayer_contracts.infrastructure import (
+    TerraformExecutionCommand,
+    TerraformExecutionConfiguration,
+    TerraformExecutionContext,
 )
-from hub.domain.infrastructure.terraform_stack import AwsVpsStackConfiguration, TerraformStack
-from worker.jobs.terraform.contracts import (
-    TerraformExecution,
-    TerraformExecutionCandidate,
-    TerraformPlanArtifact,
-)
+from worker.jobs.servers.contracts import InfrastructureClaim
+from worker.jobs.terraform.contracts import TerraformExecutorError, TerraformPlanArtifact
 from worker.jobs.terraform.execute import ExecuteTerraformJob
 
 NOW = datetime(2026, 12, 20, tzinfo=UTC)
 
 
-def _candidate() -> TerraformExecutionCandidate:
-    connection = AwsCustomerConnection.register(
-        connection_id=uuid4(),
+def command(stage: str = "plan") -> TerraformExecutionCommand:
+    return TerraformExecutionCommand(
+        run_id=uuid4(),
+        generation=4,
+        stage=stage,
+        stack_revision=3,
+        expected_stack_version=12,
+        deadline_at=NOW + timedelta(hours=2),
+    )
+
+
+def context(value: TerraformExecutionCommand) -> TerraformExecutionContext:
+    return TerraformExecutionContext(
+        run_id=value.run_id,
+        generation=value.generation,
+        stage=value.stage,
         organization_id=uuid4(),
+        stack_id=uuid4(),
+        connection_id=uuid4(),
+        stack_revision=value.stack_revision,
+        stack_version=value.expected_stack_version,
+        connection_version=9,
         role_arn="arn:aws:iam::123456789012:role/DevelopersHub",
-        external_id="integration-test-terraform-role-external-id",
+        external_id=SecretStr("integration-test-terraform-role-external-id"),
         region="us-east-1",
         state_bucket="customer-terraform-state",
         state_key_prefix=f"unit/{uuid4()}",
-        now=NOW,
-    ).verify(account_id="123456789012", now=NOW)
-    stack = TerraformStack.create(
-        stack_id=uuid4(),
-        organization_id=connection.organization_id,
-        connection=connection,
-        name="unit-stack",
-        configuration=AwsVpsStackConfiguration(
+        stack_name="unit-stack",
+        blueprint="aws-fastapi-vps-postgresql",
+        blueprint_version="1.0.0",
+        configuration=TerraformExecutionConfiguration(
             ssh_public_key="ssh-ed25519 " + "A" * 48,
             management_cidr="1.1.1.1/32",
+            network_cidr="10.240.0.0/16",
+            instance_type="t3.medium",
+            database_storage_gib=100,
         ),
-        now=NOW,
+        plan_digest="a" * 64 if value.stage == "apply" else None,
+        plan_storage_key="unit/terraform.tfplan" if value.stage == "apply" else None,
+        approved=value.stage == "apply",
     )
-    run = TerraformRun.request_plan(run_id=uuid4(), stack=stack, now=NOW)
-    return TerraformExecutionCandidate(run, stack, connection, NOW)
 
 
-class Execution(TerraformExecution):
-    def __init__(self, candidate: TerraformExecutionCandidate) -> None:
-        self.candidate = candidate
-        self.messages = []
+class Execution:
+    def __init__(self, *, finish_result: bool = True) -> None:
+        self.finish_result = finish_result
+        self.accepted = []
+        self.finished: list[tuple[str, dict[str, object] | None, str | None]] = []
 
-    async def current_time(self):
-        return NOW
-
-    async def load(self, run_id):
-        if self.candidate.run.id != run_id:
-            return None
-        return self.candidate
-
-    async def recoverable_ids(self, *, now, limit):
-        return (self.candidate.run.id,)
-
-    async def persist(
-        self,
-        *,
-        expected,
-        run,
-        expected_stack_version,
-        expected_connection_version=None,
-        stack=None,
-        message=None,
-        available_at=None,
-    ):
-        current = self.candidate
-        if current.run != expected or current.stack.version != expected_stack_version:
-            return False
-        if (
-            expected_connection_version is not None
-            and current.connection.version != expected_connection_version
-        ):
-            return False
-        self.candidate = TerraformExecutionCandidate(
-            run,
-            stack if stack is not None else current.stack,
-            current.connection,
-            NOW,
-        )
-        if message is not None:
-            self.messages.append((message, available_at))
+    async def accept(self, task, connection_version):
+        self.accepted.append((task, connection_version))
         return True
+
+    async def claim(self, task):
+        return InfrastructureClaim(
+            operation_id=task.run_id,
+            generation=task.generation,
+            expected_version=9,
+            attempt=1,
+            stage=task.stage,
+            deadline_at=task.deadline_at,
+            claim_token=uuid4(),
+            claim_expires_at=NOW + timedelta(minutes=100),
+        )
+
+    async def finish(self, claim, *, outcome, result=None, error_code=None):
+        self.finished.append((outcome, result, error_code))
+        return self.finish_result
+
+    async def recover_due(self, *, limit=100):
+        return 0
+
+
+class ContextReader:
+    async def get(self, task):
+        return context(task)
 
 
 class Executor:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.plan_calls = 0
+
     async def plan(self, _connection, _stack, _run):
+        self.plan_calls += 1
+        if self.fail:
+            raise TerraformExecutorError("provider_unavailable")
         return TerraformPlanArtifact(
             storage_key="unit/terraform.tfplan",
             digest="a" * 64,
@@ -101,105 +110,91 @@ class Executor:
         )
 
     async def apply(self, _connection, _stack, _run):
+        if self.fail:
+            raise TerraformExecutorError("provider_unavailable")
         return {"vpc_id": "vpc-12345678"}
 
 
-class ConnectionChangingExecutor(Executor):
-    def __init__(self, execution: Execution) -> None:
-        self.execution = execution
-
-    def _change_connection(self) -> None:
-        current = self.execution.candidate
-        assert current.connection is not None
-        self.execution.candidate = TerraformExecutionCandidate(
-            current.run,
-            current.stack,
-            replace(current.connection, version=current.connection.version + 1),
-            NOW,
-        )
-
-    async def plan(self, _connection, _stack, _run):
-        self._change_connection()
-        return TerraformPlanArtifact(
-            storage_key="unit/terraform.tfplan",
-            digest="a" * 64,
-            summary=("create aws_vpc.customer",),
-        )
-
-    async def apply(self, _connection, _stack, _run):
-        self._change_connection()
-        return {"vpc_id": "vpc-12345678"}
-
-
-def test_terraform_plan_and_approved_apply_are_application_orchestrated() -> None:
+def test_terraform_plan_persists_provider_observation_to_worker_execution() -> None:
     async def run() -> None:
-        execution = Execution(_candidate())
-        handler = ExecuteTerraformJob(execution, Executor())
-        run_id = execution.candidate.run.id
+        task = command()
+        execution = Execution()
+        result = await ExecuteTerraformJob(execution, ContextReader(), Executor()).execute(task)
 
-        await handler.execute(run_id, TerraformRunStage.PLAN)
-
-        assert execution.candidate.run.status is TerraformRunStatus.PLANNED
-        approved = execution.candidate.run.approve(
-            actor_id=uuid4(),
-            expected_digest="a" * 64,
-            now=NOW,
-        )
-        execution.candidate = TerraformExecutionCandidate(
-            approved,
-            execution.candidate.stack,
-            execution.candidate.connection,
-            NOW,
-        )
-
-        await handler.execute(run_id, TerraformRunStage.APPLY)
-
-        assert execution.candidate.run.status is TerraformRunStatus.SUCCEEDED
-        assert execution.candidate.run.outputs == {"vpc_id": "vpc-12345678"}
-        assert execution.candidate.stack.active_run_id is None
-        assert execution.candidate.stack.status.value != "applying"
+        assert result.outcome == "succeeded"
+        assert execution.accepted[0][1] == 9
+        assert execution.finished == [
+            (
+                "succeeded",
+                {
+                    "plan_digest": "a" * 64,
+                    "plan_storage_key": "unit/terraform.tfplan",
+                    "plan_summary": ("create aws_vpc.customer",),
+                },
+                None,
+            )
+        ]
 
     asyncio.run(run())
 
 
-def test_terraform_result_is_rejected_if_connection_changes_during_provider_call() -> None:
+def test_approved_apply_reports_outputs_and_exact_approved_plan_digest() -> None:
     async def run() -> None:
-        execution = Execution(_candidate())
-        handler = ExecuteTerraformJob(execution, ConnectionChangingExecutor(execution))
+        task = command("apply")
+        execution = Execution()
+        result = await ExecuteTerraformJob(execution, ContextReader(), Executor()).execute(task)
 
-        await handler.execute(execution.candidate.run.id, TerraformRunStage.PLAN)
-
-        assert execution.candidate.run.status is TerraformRunStatus.FAILED
-        assert execution.candidate.run.error_code == "execution_state_changed"
-        assert execution.candidate.run.plan_digest is None
+        assert result.outcome == "succeeded"
+        assert execution.finished == [
+            ("succeeded", {"plan_digest": "a" * 64, "outputs": {"vpc_id": "vpc-12345678"}}, None)
+        ]
 
     asyncio.run(run())
 
 
-def test_terraform_apply_connection_change_fails_run_and_releases_stack() -> None:
+def test_provider_failure_is_reported_as_a_typed_technical_outcome() -> None:
     async def run() -> None:
-        execution = Execution(_candidate())
-        run_id = execution.candidate.run.id
-        await ExecuteTerraformJob(execution, Executor()).execute(run_id, TerraformRunStage.PLAN)
-        current = execution.candidate
-        approved = current.run.approve(
-            actor_id=uuid4(),
-            expected_digest="a" * 64,
-            now=NOW,
-        )
-        execution.candidate = TerraformExecutionCandidate(
-            approved,
-            current.stack,
-            current.connection,
-            NOW,
+        execution = Execution()
+        result = await ExecuteTerraformJob(execution, ContextReader(), Executor(fail=True)).execute(
+            command()
         )
 
-        handler = ExecuteTerraformJob(execution, ConnectionChangingExecutor(execution))
-        await handler.execute(run_id, TerraformRunStage.APPLY)
+        assert result.outcome == "failed"
+        assert execution.finished == [("failed", None, "provider_unavailable")]
 
-        assert execution.candidate.run.status is TerraformRunStatus.FAILED
-        assert execution.candidate.run.error_code == "execution_state_changed"
-        assert execution.candidate.stack.active_run_id is None
-        assert execution.candidate.stack.status.value == "failed"
+    asyncio.run(run())
+
+
+def test_expired_worker_claim_cannot_report_successful_apply() -> None:
+    async def run() -> None:
+        execution = Execution(finish_result=False)
+        result = await ExecuteTerraformJob(execution, ContextReader(), Executor()).execute(
+            command("apply")
+        )
+
+        assert result.outcome == "ignored"
+        assert execution.finished[0][0] == "succeeded"
+
+    asyncio.run(run())
+
+
+def test_duplicate_terraform_delivery_does_not_repeat_completed_plan() -> None:
+    class DuplicateExecution(Execution):
+        async def accept(self, task, connection_version):
+            self.accepted.append((task, connection_version))
+            return False
+
+        async def claim(self, _task):
+            return None
+
+    async def run() -> None:
+        execution = DuplicateExecution()
+        executor = Executor()
+        result = await ExecuteTerraformJob(execution, ContextReader(), executor).execute(command())
+
+        assert result.accepted is False
+        assert result.outcome == "ignored"
+        assert executor.plan_calls == 0
+        assert execution.finished == []
 
     asyncio.run(run())

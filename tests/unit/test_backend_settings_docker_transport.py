@@ -15,7 +15,7 @@ from hub.domain.resources.target import TargetCapability
 from hub.infra.resource_catalog import create_approved_resource_catalog
 from worker.composition import WorkerBackendSettings
 from worker.dependencies import ApplicationWorkerProvider
-from worker.settings import InfrastructureWorkerSettings
+from worker.settings import InfrastructureWorkerSettings, ServerVerificationWorkerSettings
 
 
 def values(**overrides: object) -> dict[str, object]:
@@ -146,17 +146,39 @@ def test_customer_server_credential_key_is_optional_but_paired_and_has_safe_key_
         )
 
 
-def test_infrastructure_worker_server_capability_must_have_decryption_key():
+def test_infrastructure_worker_server_capability_uses_backend_context_credentials():
     assert not InfrastructureWorkerSettings().customer_server_execution_enabled
-    key = Fernet.generate_key().decode()
     enabled = InfrastructureWorkerSettings(
         customer_server_execution_enabled=True,
-        customer_server_credential_key=key,
-        customer_server_credential_key_id="customer-ssh-v1",
     )
     assert enabled.customer_server_execution_enabled
-    with pytest.raises(ValidationError, match="requires the credential key"):
-        InfrastructureWorkerSettings(customer_server_execution_enabled=True)
+
+
+def test_application_worker_uses_backend_context_without_worker_database_credentials():
+    settings = ServerVerificationWorkerSettings(
+        configuration_enabled=True,
+        database_url=None,
+        backend_context_url="http://internal-execution-api:8081",
+        backend_context_token="worker-context-token-that-is-long-enough",
+    )
+
+    assert settings.database_url is None
+    assert settings.configuration_enabled
+    assert settings.backend_context_url == "http://internal-execution-api:8081"
+
+
+def test_worker_backend_settings_never_load_server_credential_encryption_key():
+    settings = WorkerBackendSettings(
+        **values(
+            customer_server_execution_enabled=True,
+            customer_server_credential_key=Fernet.generate_key().decode(),
+            customer_server_credential_key_id="customer-ssh-v1",
+        )
+    )
+
+    assert settings.customer_server_execution_enabled
+    assert settings.customer_server_credential_key is None
+    assert settings.customer_server_credential_key_id is None
 
 
 def test_aws_connection_credentials_are_optional_but_must_be_complete():

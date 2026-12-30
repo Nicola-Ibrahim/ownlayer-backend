@@ -54,17 +54,22 @@ encrypted management/deployment credentials, not the VPS or application.
 sequenceDiagram
     participant Admin
     participant API as API / Facade / handler
-    participant PG as PostgreSQL
+    participant BPG as Backend PostgreSQL
+    participant WPG as Worker PostgreSQL
     participant T as Provisioning TaskIQ worker
-    participant H as Configuration handler
+    participant W as Configuration execution
+    participant B as Private Backend execution API
     participant VPS
     Admin->>API: Request approved configuration
-    API->>PG: Commit operation and outbox message
-    Note over API,T: Relay confirms and routes the operation ID to the infrastructure RabbitMQ queue
-    T->>H: Execute configuration use case
-    H->>PG: Claim operation in short transaction
-    H->>VPS: Run pinned Ansible playbook outside transaction
-    H->>PG: Revalidate claim and persist bounded result
+    API->>BPG: Commit business operation and command outbox message
+    Note over API,T: Relay confirms and routes the command to the infrastructure queue
+    T->>W: Accept command and claim Worker execution record
+    W->>B: Retrieve authorized server context and SSH credential
+    B-->>W: Current operation, server version, and credential
+    W->>VPS: Run pinned Ansible playbook
+    W->>WPG: Fence claim and persist execution outcome and result outbox message
+    W-->>BPG: Result relay publishes bounded provider observation
+    Note over BPG: Backend result handler revalidates operation and versions before state change
 ```
 
 ## Terraform plan
@@ -73,23 +78,28 @@ sequenceDiagram
 sequenceDiagram
     participant Admin
     participant API as API / Facade / handler
-    participant PG as PostgreSQL
+    participant BPG as Backend PostgreSQL
+    participant WPG as Worker PostgreSQL
     participant T as Provisioning TaskIQ worker
-    participant H as Terraform handler
+    participant W as Terraform execution
+    participant B as Private Backend execution API
     participant AWS
     Admin->>API: Register role, external ID, bucket
     API->>AWS: Verify customer role and state bucket
     AWS-->>API: Verified account and bucket facts
     API->>PG: Persist verified connection
     Admin->>API: Request blueprint plan
-    API->>PG: Commit run and outbox message
-    Note over API,T: Relay confirms and routes the run ID to the infrastructure RabbitMQ queue
-    T->>H: Execute plan use case
-    H->>PG: Claim run in short transaction
-    H->>AWS: Assume customer role with short-lived credentials
-    H->>AWS: Read state and save plan to S3
-    AWS-->>H: Plan summary and actions
-    H->>PG: Revalidate versions and persist summary and digest
+    API->>BPG: Commit run and command outbox message
+    Note over API,T: Relay confirms and routes the command to the infrastructure queue
+    T->>W: Accept command and claim Worker execution record
+    W->>B: Retrieve authorized stack context and AWS credentials
+    B-->>W: Current run, stack version, and scoped credentials
+    W->>AWS: Assume customer role with short-lived credentials
+    W->>AWS: Read state and save plan to S3
+    AWS-->>W: Plan summary and actions
+    W->>WPG: Fence claim and persist result outbox message
+    W-->>BPG: Result relay publishes plan observation
+    Note over BPG: Backend checks versions and persists the plan for approval
 ```
 
 ## Terraform approval and apply
@@ -98,21 +108,26 @@ sequenceDiagram
 sequenceDiagram
     participant Admin
     participant API as API / Facade / handler
-    participant PG as PostgreSQL
+    participant BPG as Backend PostgreSQL
+    participant WPG as Worker PostgreSQL
     participant T as Provisioning TaskIQ worker
-    participant H as Terraform handler
+    participant W as Terraform execution
+    participant B as Private Backend execution API
     participant AWS
     Admin->>API: Approve plan digest and charges
-    API->>PG: Persist approval
+    API->>BPG: Persist approval
     Admin->>API: Apply approved plan
-    API->>PG: Commit apply run and outbox message
-    Note over API,T: Relay confirms and routes the run ID to the infrastructure RabbitMQ queue
-    T->>H: Execute apply use case
-    H->>PG: Claim run in short transaction
-    H->>AWS: Download saved plan and verify digest
-    H->>AWS: Apply outside database transaction
-    AWS-->>H: Apply outputs
-    H->>PG: Revalidate claim and persist result
+    API->>BPG: Commit apply command and outbox message
+    Note over API,T: Relay confirms and routes the command to the infrastructure queue
+    T->>W: Accept command and claim Worker execution record
+    W->>B: Retrieve approved plan context and AWS credentials
+    B-->>W: Current approval, digest, stack version, and scoped credentials
+    W->>AWS: Download saved plan and verify digest
+    W->>AWS: Apply approved plan
+    AWS-->>W: Apply outputs
+    W->>WPG: Fence claim and persist result outbox message
+    W-->>BPG: Result relay publishes apply observation
+    Note over BPG: Backend rechecks approval and versions before changing business state
 ```
 
 Terraform execution is feature-gated and disabled by default. Hub runs only its pinned,
@@ -120,9 +135,15 @@ version-controlled `aws-fastapi-vps-postgresql` blueprint; customer-supplied Ter
 not executed. State and saved plans remain in the customer's S3 bucket and may contain sensitive
 values. Plan approval binds to the exact digest and acknowledges AWS charges. Plans containing
 delete/replace actions or resources outside the blueprint allowlist are rejected. There is no
-destroy endpoint. An expired apply claim is not blindly repeated because AWS may already have
-changed; request a fresh plan to observe state before another approval. No live AWS integration has
-been verified.
+destroy endpoint. Worker claims fence local execution and do not establish whether an interrupted
+AWS apply changed infrastructure; request a fresh plan to observe state before another approval.
+No live AWS integration has been verified.
+
+Before deploying the Worker-owned execution schema, pause server configuration and Terraform
+requests, let active operations finish, and drain their command outbox rows and infrastructure
+RabbitMQ queues. Apply the Backend and Worker migrations with the matching application versions.
+The Backend migration refuses to continue when legacy active operations or unpublished commands
+remain; queue contents must also be checked because the database cannot inspect broker messages.
 
 ## Customer-owned build and deployment
 

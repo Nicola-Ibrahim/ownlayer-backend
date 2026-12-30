@@ -319,7 +319,7 @@ class SQLAlchemyServerConfigurationRepository(ServerConfigurationRepository):
             .values(**_configuration_values(operation))
             .on_conflict_do_nothing(
                 index_elements=["organization_id", "server_id"],
-                index_where=text("status IN ('pending', 'running')"),
+                index_where=text("status = 'pending'"),
             )
             .returning(ServerConfigurationOperationRow.id)
         )
@@ -332,12 +332,7 @@ class SQLAlchemyServerConfigurationRepository(ServerConfigurationRepository):
             select(ServerConfigurationOperationRow).where(
                 ServerConfigurationOperationRow.organization_id == organization_id,
                 ServerConfigurationOperationRow.server_id == server_id,
-                ServerConfigurationOperationRow.status.in_(
-                    (
-                        ServerConfigurationStatus.PENDING.value,
-                        ServerConfigurationStatus.RUNNING.value,
-                    )
-                ),
+                ServerConfigurationOperationRow.status == ServerConfigurationStatus.PENDING.value,
             )
         )
         return None if row is None else _configuration(row)
@@ -350,12 +345,7 @@ class SQLAlchemyServerConfigurationRepository(ServerConfigurationRepository):
             .where(
                 ServerConfigurationOperationRow.organization_id == organization_id,
                 ServerConfigurationOperationRow.server_id == server_id,
-                ServerConfigurationOperationRow.status.in_(
-                    (
-                        ServerConfigurationStatus.PENDING.value,
-                        ServerConfigurationStatus.RUNNING.value,
-                    )
-                ),
+                ServerConfigurationOperationRow.status == ServerConfigurationStatus.PENDING.value,
             )
             .with_for_update()
         )
@@ -415,8 +405,6 @@ def _configuration_values(operation: ServerConfigurationOperation) -> dict[str, 
         "created_at": operation.created_at,
         "next_attempt_at": operation.next_attempt_at,
         "deadline_at": operation.deadline_at,
-        "claim_token": operation.claim_token,
-        "claim_expires_at": operation.claim_expires_at,
         "completed_at": operation.completed_at,
         "error_code": operation.error_code,
         "deployment_public_key": operation.deployment_public_key,
@@ -435,8 +423,6 @@ def _configuration(row: ServerConfigurationOperationRow) -> ServerConfigurationO
         created_at=row.created_at,
         next_attempt_at=row.next_attempt_at,
         deadline_at=row.deadline_at,
-        claim_token=row.claim_token,
-        claim_expires_at=row.claim_expires_at,
         completed_at=row.completed_at,
         error_code=row.error_code,
         deployment_public_key=row.deployment_public_key,

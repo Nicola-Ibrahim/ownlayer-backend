@@ -89,13 +89,23 @@ def test_migrations_roundtrip_and_metadata_match(postgres_engine):
 
 def test_worker_migrations_roundtrip_and_metadata_match(postgres_engine):
     from shared.db.base import Base
-    from worker.persistence.server_verification import WorkerBase
+    from worker.persistence.base import WorkerBase
+    from worker.persistence.server_configuration import ServerConfigurationExecutionRow
+    from worker.persistence.server_verification import ServerVerificationExecutionRow
+    from worker.persistence.terraform_execution import TerraformExecutionRow
+
+    _ = ServerConfigurationExecutionRow, ServerVerificationExecutionRow, TerraformExecutionRow
 
     backend_metadata_tables = set(registered_metadata().tables)
     worker_metadata_tables = set(WorkerBase.metadata.tables)
     assert "server_verification_executions" not in backend_metadata_tables
     assert backend_metadata_tables == set(Base.metadata.tables)
-    assert worker_metadata_tables == {"outbox_messages", "server_verification_executions"}
+    assert worker_metadata_tables == {
+        "outbox_messages",
+        "server_configuration_executions",
+        "server_verification_executions",
+        "terraform_executions",
+    }
 
     schema = None
     with postgres_engine.begin() as connection:

@@ -95,10 +95,39 @@ class ApproveTerraformPlanHandler:
                 "Terraform plan is no longer available for approval",
                 kind="conflict",
             ) from error
+        expected_stack_version = stack.version
+        if stack.active_run_id is None:
+            try:
+                applying_stack = stack.begin_apply(
+                    run_id=approved.id, connection=connection, now=now
+                )
+            except DomainError as error:
+                raise HubApplicationError(
+                    "terraform_stack_unavailable",
+                    "Terraform stack cannot begin its approved apply",
+                    kind="conflict",
+                ) from error
+            if not await self._stacks.save(applying_stack, expected_version=stack.version):
+                raise HubApplicationError(
+                    "terraform_stack_changed",
+                    "Terraform stack changed while approving the plan",
+                    kind="conflict",
+                )
+            expected_stack_version = applying_stack.version
+        elif stack.active_run_id != approved.id:
+            raise HubApplicationError(
+                "terraform_stack_busy", "Terraform stack has another active run", kind="conflict"
+            )
         await self._runs.save(approved)
         if approved.status is TerraformRunStatus.APPROVED:
             await self._outbox.schedule(
-                apply_customer_terraform(approved.id, approved.dispatch_generation),
+                apply_customer_terraform(
+                    approved.id,
+                    approved.dispatch_generation,
+                    approved.stack_revision,
+                    expected_stack_version,
+                    approved.deadline_at,
+                ),
                 available_at=now,
             )
         return terraform_run_result(approved)

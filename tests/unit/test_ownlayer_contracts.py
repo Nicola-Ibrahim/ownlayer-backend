@@ -53,6 +53,8 @@ from ownlayer_contracts.source_control import (
     prepare_source,
 )
 
+_EXECUTION_DEADLINE = datetime(2026, 12, 30, tzinfo=UTC)
+
 
 def test_execution_messages_have_canonical_topics_and_json_payloads() -> None:
     project_id, environment_id, build_id, deployment_id = (UUID(int=i) for i in range(1, 5))
@@ -60,6 +62,7 @@ def test_execution_messages_have_canonical_topics_and_json_payloads() -> None:
         UUID(int=i) for i in range(5, 10)
     )
     delivery_id = UUID(int=10)
+    deadline_at = datetime(2026, 12, 30, tzinfo=UTC)
     messages = (
         (image_build(build_id, 2), IMAGE_BUILD_TOPIC, {"build_id": str(build_id), "generation": 2}),
         (
@@ -127,12 +130,39 @@ def test_execution_messages_have_canonical_topics_and_json_payloads() -> None:
             },
         ),
         (
-            configure_customer_server(operation_id, 7),
+            configure_customer_server(operation_id, 7, 0, deadline_at),
             SERVER_CONFIGURE_TOPIC,
-            {"operation_id": str(operation_id)},
+            {
+                "operation_id": str(operation_id),
+                "generation": 7,
+                "expected_server_version": 0,
+                "deadline_at": "2026-12-30T00:00:00Z",
+            },
         ),
-        (plan_customer_terraform(run_id, 8), TERRAFORM_PLAN_TOPIC, {"run_id": str(run_id)}),
-        (apply_customer_terraform(run_id, 9), TERRAFORM_APPLY_TOPIC, {"run_id": str(run_id)}),
+        (
+            plan_customer_terraform(run_id, 8, 3, 5, deadline_at),
+            TERRAFORM_PLAN_TOPIC,
+            {
+                "run_id": str(run_id),
+                "generation": 8,
+                "stage": "plan",
+                "stack_revision": 3,
+                "expected_stack_version": 5,
+                "deadline_at": "2026-12-30T00:00:00Z",
+            },
+        ),
+        (
+            apply_customer_terraform(run_id, 9, 4, 6, deadline_at),
+            TERRAFORM_APPLY_TOPIC,
+            {
+                "run_id": str(run_id),
+                "generation": 9,
+                "stage": "apply",
+                "stack_revision": 4,
+                "expected_stack_version": 6,
+                "deadline_at": "2026-12-30T00:00:00Z",
+            },
+        ),
         (
             prepare_source(preparation_id, 10),
             SOURCE_PREPARATION_TOPIC,
@@ -184,16 +214,16 @@ def test_execution_messages_have_canonical_topics_and_json_payloads() -> None:
             "developers-hub:vps-verification:v2:00000000-0000-0000-0000-000000000001:4",
         ),
         (
-            configure_customer_server(UUID(int=1), 4),
+            configure_customer_server(UUID(int=1), 4, 0, _EXECUTION_DEADLINE),
             "developers-hub:vps-configuration:00000000-0000-0000-0000-000000000001:4",
         ),
         (
-            plan_customer_terraform(UUID(int=1), 4),
-            "developers-hub:terraform:00000000-0000-0000-0000-000000000001:plan:4",
+            plan_customer_terraform(UUID(int=1), 4, 1, 3, _EXECUTION_DEADLINE),
+            "developers-hub:terraform:00000000-0000-0000-0000-000000000001:plan:4:3",
         ),
         (
-            apply_customer_terraform(UUID(int=1), 4),
-            "developers-hub:terraform:00000000-0000-0000-0000-000000000001:apply:4",
+            apply_customer_terraform(UUID(int=1), 4, 1, 3, _EXECUTION_DEADLINE),
+            "developers-hub:terraform:00000000-0000-0000-0000-000000000001:apply:4:3",
         ),
         (
             preview_deploy(UUID(int=1), UUID(int=2), UUID(int=3)),

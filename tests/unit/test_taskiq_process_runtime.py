@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 import tomllib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -481,7 +481,13 @@ def test_terraform_outbox_recovery_uses_a_new_dispatch_generation() -> None:
     async def enqueue(generation: int) -> dict[str, object]:
         session = Session()
         await SQLAlchemyOutboxWriter(session).schedule(
-            plan_customer_terraform(run_id, generation), available_at=datetime.now(UTC)
+            plan_customer_terraform(
+                run_id,
+                generation,
+                1,
+                1,
+                datetime.now(UTC) + timedelta(hours=1),
+            ),
         )
         assert session.statement is not None
         return session.statement.compile(dialect=postgresql.dialect()).params
@@ -490,7 +496,9 @@ def test_terraform_outbox_recovery_uses_a_new_dispatch_generation() -> None:
     recovered = asyncio.run(enqueue(1))
 
     assert first["topic"] == recovered["topic"]
-    assert first["payload"] == recovered["payload"]
+    assert first["payload"]["generation"] == 0
+    assert recovered["payload"]["generation"] == 1
+    assert first["payload"]["run_id"] == recovered["payload"]["run_id"]
     assert first["id"] != recovered["id"]
 
 

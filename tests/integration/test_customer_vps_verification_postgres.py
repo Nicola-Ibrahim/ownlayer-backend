@@ -257,7 +257,13 @@ def test_vps_configuration_operation_and_outbox_share_one_transaction(postgres_e
                 )
             )
             await SQLAlchemyOutboxWriter(session).schedule(
-                configure_customer_server(operation.id), available_at=operation.next_attempt_at
+                configure_customer_server(
+                    operation.id,
+                    operation.dispatch_generation,
+                    operation.expected_server_version,
+                    operation.deadline_at,
+                ),
+                available_at=operation.next_attempt_at,
             )
 
         async with AsyncSession(database) as session:

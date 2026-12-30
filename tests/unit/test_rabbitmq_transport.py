@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -20,8 +20,12 @@ from api.result_consumer import (
 )
 from hub.application.shared.errors import HubApplicationError
 from ownlayer_contracts.infrastructure import (
+    SERVER_CONFIGURE_RESULT_TOPIC,
     SERVER_CONFIGURE_TOPIC,
     SERVER_VERIFY_RESULT_TOPIC,
+    TERRAFORM_RESULT_TOPIC,
+    ServerConfigurationResultMessage,
+    TerraformExecutionResultMessage,
 )
 from ownlayer_contracts.resources import RESOURCE_OPERATION_TOPIC
 from shared.messaging import rabbitmq_permissions
@@ -91,6 +95,84 @@ def test_result_consumer_acknowledges_after_successful_durable_application() -> 
     delivery.ack.assert_awaited_once_with()
     delivery.reject.assert_not_awaited()
     publish_channel.default_exchange.publish.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("message", "task_name", "method"),
+    [
+        (
+            ServerConfigurationResultMessage(
+                operation_id=uuid4(),
+                generation=3,
+                expected_server_version=8,
+                attempt=1,
+                outcome="succeeded",
+                occurred_at=datetime.now(UTC),
+            ),
+            SERVER_CONFIGURE_RESULT_TOPIC,
+            "apply_server_configuration_result",
+        ),
+        (
+            TerraformExecutionResultMessage(
+                run_id=uuid4(),
+                generation=4,
+                stage="plan",
+                stack_revision=2,
+                stack_version=7,
+                connection_version=9,
+                attempt=1,
+                outcome="failed",
+                error_code="provider_unavailable",
+                occurred_at=datetime.now(UTC),
+            ),
+            TERRAFORM_RESULT_TOPIC,
+            "apply_terraform_execution_result",
+        ),
+    ],
+)
+def test_result_consumer_dispatches_configuration_and_terraform_contracts(
+    message, task_name, method
+) -> None:
+    task = TaskiqMessage(
+        task_id=str(uuid4()),
+        task_name=task_name,
+        labels={},
+        args=[],
+        kwargs=message.model_dump(mode="json"),
+    )
+    delivery = SimpleNamespace(
+        body=JSONSerializer().dumpb(task.model_dump(mode="json")),
+        headers={"task_id": task.task_id, "task_name": task.task_name},
+        message_id=task.task_id,
+        correlation_id=None,
+        content_type="application/json",
+        ack=AsyncMock(),
+        reject=AsyncMock(),
+    )
+
+    class Execution:
+        applied = None
+
+        async def apply_server_verification_result(self, value):
+            self.applied = value
+            return Result.ok(None)
+
+        async def apply_server_configuration_result(self, value):
+            self.applied = value
+            return Result.ok(None)
+
+        async def apply_terraform_execution_result(self, value):
+            self.applied = value
+            return Result.ok(None)
+
+    execution = Execution()
+    publish_channel = SimpleNamespace(default_exchange=SimpleNamespace(publish=AsyncMock()))
+
+    asyncio.run(consume_result_delivery(delivery, execution, publish_channel, _settings()))
+
+    assert execution.applied == message
+    delivery.ack.assert_awaited_once_with()
+    delivery.reject.assert_not_awaited()
 
 
 def test_result_consumer_dead_letters_invalid_task_envelope() -> None:

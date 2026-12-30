@@ -3,16 +3,12 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING
 from uuid import UUID
 
-from ownlayer_contracts import (
-    ExecutionMessage,
+from ownlayer_contracts.infrastructure import (
+    ServerConfigurationCommand,
+    ServerConfigurationContext,
 )
-
-if TYPE_CHECKING:
-    from hub.domain.infrastructure.server import CustomerVps, SshPrivateKey
-    from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,51 +102,54 @@ class ServerVerificationExecution(ABC):
     async def recover_due(self, *, limit: int = 100) -> int: ...
 
 
-class ServerCredentialCipherError(Exception):
-    """Credential could not be resolved using the configured Worker key."""
-
-
-class ServerCredentialCipher(ABC):
-    @abstractmethod
-    def decrypt(
-        self,
-        *,
-        server_id: UUID,
-        organization_id: UUID,
-        ciphertext: bytes,
-        key_id: str,
-    ) -> SshPrivateKey: ...
+@dataclass(frozen=True, slots=True)
+class ConfigurableServer:
+    id: UUID
+    hostname: str
+    port: int
+    username: str
+    host_key_fingerprint: str
 
 
 @dataclass(frozen=True, slots=True)
-class ServerConfigurationCandidate:
-    operation: ServerConfigurationOperation
-    observed_at: datetime
-    server: CustomerVps | None
-    credential_ciphertext: bytes | None
-    credential_key_id: str | None
+class InfrastructureClaim:
+    operation_id: UUID
+    generation: int
+    expected_version: int
+    attempt: int
+    stage: str
+    deadline_at: datetime
+    claim_token: UUID
+    claim_expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ConfigurationContextReader(ABC):
+    @abstractmethod
+    async def get(self, command: ServerConfigurationCommand) -> ServerConfigurationContext: ...
 
 
 class ServerConfigurationExecution(ABC):
     @abstractmethod
-    async def load(self, operation_id: UUID) -> ServerConfigurationCandidate | None: ...
+    async def accept(
+        self,
+        command: ServerConfigurationCommand,
+    ) -> bool | None: ...
 
     @abstractmethod
-    async def persist(
+    async def claim(self, command: ServerConfigurationCommand) -> InfrastructureClaim | None: ...
+
+    @abstractmethod
+    async def finish(
         self,
+        claim: InfrastructureClaim,
         *,
-        expected: ServerConfigurationOperation,
-        operation: ServerConfigurationOperation,
-        expected_server_version: int | None = None,
-        message: ExecutionMessage | None = None,
-        available_at: datetime | None = None,
+        outcome: str,
+        error_code: str | None = None,
     ) -> bool: ...
 
     @abstractmethod
-    async def recoverable_ids(self, *, now: datetime, limit: int) -> tuple[UUID, ...]: ...
-
-    @abstractmethod
-    async def current_time(self) -> datetime: ...
+    async def recover_due(self, *, limit: int = 100) -> int: ...
 
 
 class ServerConfigurationError(Exception):
@@ -161,8 +160,8 @@ class ServerConfigurator(ABC):
     @abstractmethod
     async def configure(
         self,
-        server: CustomerVps,
-        private_key: SshPrivateKey,
+        server: ConfigurableServer,
+        private_key: WorkerPrivateKey,
         *,
         deployment_public_key: str | None,
     ) -> None: ...

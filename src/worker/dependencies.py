@@ -50,7 +50,12 @@ from worker.jobs.deployments.preview import (
 )
 from worker.jobs.deployments.recovery import RecoverApplicationDeploymentExecutionsJob
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
-from worker.jobs.hosting.contracts import HostingConfigurationRenderer, HostingDeliveryExecution
+from worker.jobs.hosting.context import BackendHostingServerCredentialContextReader
+from worker.jobs.hosting.contracts import (
+    HostingConfigurationRenderer,
+    HostingDeliveryExecution,
+    HostingServerCredentialContextReader,
+)
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.hosting.publish_configuration import PublishHostingConfigurationJob
 from worker.jobs.hosting.recovery import RecoverHostingMutationsJob
@@ -69,12 +74,9 @@ from worker.jobs.resources.execute_operation import (
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
-from worker.jobs.servers.configure import (
-    ConfigureServerJob,
-)
+from worker.jobs.servers.configure import ConfigureServerJob, ServerConfigurationContextReader
 from worker.jobs.servers.contracts import (
     ServerConfigurator,
-    ServerCredentialCipher,
     ServerVerificationExecution,
     VpsVerificationProvider,
 )
@@ -96,7 +98,7 @@ from worker.jobs.source_control.recover_external_operations import (
 )
 from worker.jobs.source_control.recover_preparations import RecoverSourcePreparationsJob
 from worker.jobs.terraform.contracts import TerraformExecutor
-from worker.jobs.terraform.execute import ExecuteTerraformJob
+from worker.jobs.terraform.execute import ExecuteTerraformJob, TerraformExecutionContextReader
 from worker.persistence.application_deployments import (
     SQLAlchemyApplicationDeploymentExecutionRepository,
 )
@@ -108,7 +110,7 @@ from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
 from worker.persistence.github_access import SQLAlchemyGitHubExecutionReader
 from worker.persistence.hosting import SQLAlchemyHostingDeliveryExecution
 from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionRepository
-from worker.persistence.infrastructure import (
+from worker.persistence.infrastructure_execution import (
     SQLAlchemyServerConfigurationExecution,
     SQLAlchemyTerraformExecution,
 )
@@ -159,7 +161,6 @@ from worker.providers.github.source import GitHubSource
 from worker.providers.hosting.configuration_renderer import FastApiVpsHostingConfigurationRenderer
 from worker.providers.security import (
     FernetResourceCredentialCipher,
-    FernetServerCredentialCipher,
     SecureDatabaseCredentialGenerator,
 )
 from worker.providers.terraform.executor import AwsTerraformExecutor
@@ -689,19 +690,6 @@ class WorkerExecutionProvider(Provider):
     ) -> GitHubExecutionContextReader:
         return SQLAlchemyGitHubExecutionReader(sessions)
 
-    @provide(scope=Scope.APP, provides=ServerCredentialCipher | None)
-    def server_credential_cipher(self, settings: BackendSettings) -> ServerCredentialCipher | None:
-        if (
-            not settings.customer_server_execution_enabled
-            or settings.customer_server_credential_key is None
-            or settings.customer_server_credential_key_id is None
-        ):
-            return None
-        return FernetServerCredentialCipher(
-            settings.customer_server_credential_key.get_secret_value(),
-            settings.customer_server_credential_key_id,
-        )
-
     hosting_configuration_renderer = provide(
         FastApiVpsHostingConfigurationRenderer,
         provides=HostingConfigurationRenderer,
@@ -738,10 +726,15 @@ class WorkerExecutionProvider(Provider):
         self,
         execution: HostingDeliveryExecution,
         github: GitHubDeploymentProvider,
-        server_cipher: ServerCredentialCipher | None,
+        settings: ServerVerificationWorkerSettings,
         recovery: OutboxRecovery,
     ) -> ConfigureHostingDeliveryJob:
-        return ConfigureHostingDeliveryJob(execution, github, server_cipher, recovery)
+        server_context: HostingServerCredentialContextReader | None = None
+        if settings.backend_context_url is not None and settings.backend_context_token is not None:
+            server_context = BackendHostingServerCredentialContextReader(
+                settings.backend_context_url, settings.backend_context_token
+            )
+        return ConfigureHostingDeliveryJob(execution, github, server_context, recovery)
 
     @provide(scope=Scope.REQUEST)
     def hosting_delivery_disconnection_worker(
@@ -804,21 +797,6 @@ class WorkerExecutionProvider(Provider):
 class InfrastructureWorkerProvider(Provider):
     """Infrastructure-provider adapters and durable execution handlers."""
 
-    @provide(scope=Scope.APP, provides=ServerCredentialCipher | None)
-    def server_credential_cipher(
-        self, settings: InfrastructureWorkerSettings
-    ) -> ServerCredentialCipher | None:
-        if (
-            not settings.customer_server_execution_enabled
-            or settings.customer_server_credential_key is None
-            or settings.customer_server_credential_key_id is None
-        ):
-            return None
-        return FernetServerCredentialCipher(
-            settings.customer_server_credential_key.get_secret_value(),
-            settings.customer_server_credential_key_id,
-        )
-
     @provide(scope=Scope.APP, provides=VpsVerificationProvider)
     def vps_verifier(self) -> VpsVerificationProvider:
         return OpenSshVpsVerifier()
@@ -827,7 +805,10 @@ class InfrastructureWorkerProvider(Provider):
     async def server_verification_sessions(
         self, settings: ServerVerificationWorkerSettings
     ) -> AsyncIterator[async_sessionmaker[AsyncSession] | None]:
-        if not settings.enabled or settings.database_url is None:
+        if (
+            not (settings.enabled or settings.configuration_enabled or settings.terraform_enabled)
+            or settings.database_url is None
+        ):
             yield None
             return
         engine = create_async_database_engine(settings.database_url.get_secret_value())
@@ -888,18 +869,28 @@ class InfrastructureWorkerProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def server_configuration_job(
         self,
-        sessions: async_sessionmaker[AsyncSession],
+        sessions: async_sessionmaker[AsyncSession] | None,
+        worker_settings: ServerVerificationWorkerSettings,
         settings: InfrastructureWorkerSettings,
         configurator: ServerConfigurator,
-        cipher: ServerCredentialCipher | None,
     ) -> ConfigureServerJob | None:
         if not settings.customer_server_execution_enabled:
             return None
-        if cipher is None:
-            raise RuntimeError("Enabled customer server execution has no credential key")
+        if sessions is None:
+            raise RuntimeError("Enabled customer server configuration has no Worker database")
+        if (
+            worker_settings.backend_context_url is None
+            or worker_settings.backend_context_token is None
+        ):
+            raise RuntimeError(
+                "Enabled customer server configuration has no Backend context client"
+            )
         return ConfigureServerJob(
             SQLAlchemyServerConfigurationExecution(sessions),
-            cipher,
+            ServerConfigurationContextReader(
+                worker_settings.backend_context_url,
+                worker_settings.backend_context_token,
+            ),
             configurator,
         )
 
@@ -913,10 +904,25 @@ class InfrastructureWorkerProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def terraform_execution_job(
         self,
-        sessions: async_sessionmaker[AsyncSession],
+        sessions: async_sessionmaker[AsyncSession] | None,
+        worker_settings: ServerVerificationWorkerSettings,
         executor: TerraformExecutor,
         settings: InfrastructureWorkerSettings,
     ) -> ExecuteTerraformJob | None:
         if not settings.terraform_execution_enabled:
             return None
-        return ExecuteTerraformJob(SQLAlchemyTerraformExecution(sessions), executor)
+        if sessions is None:
+            raise RuntimeError("Enabled customer Terraform execution has no Worker database")
+        if (
+            worker_settings.backend_context_url is None
+            or worker_settings.backend_context_token is None
+        ):
+            raise RuntimeError("Enabled customer Terraform execution has no Backend context client")
+        return ExecuteTerraformJob(
+            SQLAlchemyTerraformExecution(sessions),
+            TerraformExecutionContextReader(
+                worker_settings.backend_context_url,
+                worker_settings.backend_context_token,
+            ),
+            executor,
+        )

@@ -4,7 +4,12 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.engine import make_url
 
-from worker.persistence.server_verification import WorkerBase
+from worker.persistence.base import WorkerBase
+from worker.persistence.server_configuration import ServerConfigurationExecutionRow
+from worker.persistence.server_verification import ServerVerificationExecutionRow
+from worker.persistence.terraform_execution import TerraformExecutionRow
+
+_ = ServerVerificationExecutionRow, ServerConfigurationExecutionRow, TerraformExecutionRow
 
 config = context.config
 target_metadata = WorkerBase.metadata

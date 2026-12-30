@@ -13,6 +13,10 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection
 from hub.domain.source_control.repository import ConnectedRepository
 from hub.domain.source_control.source_preparation import SourceInspection
+from ownlayer_contracts.infrastructure import (
+    HostingServerCredentialContext,
+    HostingServerCredentialContextRequest,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,8 +56,8 @@ class HostingConfigurationPublicationContext:
 @dataclass(frozen=True, slots=True)
 class HostingServerConfiguration:
     server: CustomerVps
-    credential_ciphertext: bytes | None
-    credential_key_id: str | None
+    operation_id: UUID | None
+    generation: int | None
     status: ServerConfigurationStatus | None
 
 
@@ -64,6 +68,13 @@ class HostingDeliveryConfigurationContext:
     repository: ConnectedRepository
     connection: SourceControlConnection
     servers: tuple[HostingServerConfiguration, HostingServerConfiguration]
+
+
+class HostingServerCredentialContextReader(ABC):
+    @abstractmethod
+    async def get(
+        self, request: HostingServerCredentialContextRequest
+    ) -> HostingServerCredentialContext: ...
 
 
 class HostingDeliveryExecution(ABC):

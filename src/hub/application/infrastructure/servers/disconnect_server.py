@@ -16,7 +16,6 @@ from hub.application.interfaces.infrastructure import (
     ServerVerificationRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
@@ -51,15 +50,6 @@ class DisconnectServerHandler:
             organization_id=command.organization_id,
             server_id=command.server_id,
         )
-        if (
-            active_configuration is not None
-            and active_configuration.status is ServerConfigurationStatus.RUNNING
-        ):
-            raise HubApplicationError(
-                "server_configuration_in_progress",
-                "Wait for server configuration to finish before disconnecting management",
-                kind="conflict",
-            )
         record = await self._servers.get_for_update(
             organization_id=command.organization_id,
             server_id=command.server_id,

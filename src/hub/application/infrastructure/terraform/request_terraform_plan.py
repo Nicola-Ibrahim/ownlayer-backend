@@ -85,7 +85,13 @@ class RequestTerraformPlanHandler:
         if active is not None:
             if active.status is TerraformRunStatus.PENDING:
                 await self._outbox.schedule(
-                    plan_customer_terraform(active.id, active.dispatch_generation),
+                    plan_customer_terraform(
+                        active.id,
+                        active.dispatch_generation,
+                        active.stack_revision,
+                        stack.version,
+                        active.deadline_at,
+                    ),
                     available_at=active.created_at,
                 )
             return terraform_run_result(active)
@@ -118,7 +124,13 @@ class RequestTerraformPlanHandler:
                 )
             return terraform_run_result(active)
         await self._outbox.schedule(
-            plan_customer_terraform(run.id, run.dispatch_generation),
+            plan_customer_terraform(
+                run.id,
+                run.dispatch_generation,
+                run.stack_revision,
+                stack.version,
+                run.deadline_at,
+            ),
             available_at=run.created_at,
         )
         return terraform_run_result(run)

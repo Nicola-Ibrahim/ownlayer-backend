@@ -83,6 +83,7 @@ from ownlayer_contracts.hosting import (
     configure_hosting_delivery,
     publish_hosting_configuration,
 )
+from ownlayer_contracts.infrastructure import HostingServerCredentialContext
 from worker.jobs.builds.contracts import (
     ExternalImageBuildObservation,
     ImageBuildTransitionCandidate,
@@ -661,12 +662,7 @@ class ServerConfigurationStore:
         operation = self.scenario.server_configurations.get(server_id)
         if operation is None or operation.organization_id != organization_id:
             return None
-        return (
-            operation
-            if operation.status
-            in {ServerConfigurationStatus.PENDING, ServerConfigurationStatus.RUNNING}
-            else None
-        )
+        return operation if operation.status is ServerConfigurationStatus.PENDING else None
 
     async def get_latest(self, *, organization_id, server_id):
         operation = self.scenario.server_configurations.get(server_id)
@@ -759,15 +755,12 @@ class HostingExecution(HostingDeliveryExecution):
             server = self.scenario.servers.get(server_id)
             if server is None:
                 return None
-            credential_ciphertext, credential_key_id = self.scenario.deployment_credentials.get(
-                server_id, (None, None)
-            )
             operation = self.scenario.server_configurations.get(server_id)
             servers.append(
                 HostingServerConfiguration(
                     server=server,
-                    credential_ciphertext=credential_ciphertext,
-                    credential_key_id=credential_key_id,
+                    operation_id=None if operation is None else operation.id,
+                    generation=None if operation is None else operation.dispatch_generation,
                     status=None if operation is None else operation.status,
                 )
             )
@@ -824,6 +817,28 @@ class DeploymentCredentialCipher:
         assert ciphertext == b"encrypted-deployment-key"
         assert key_id == self.key_id
         return SshPrivateKey("-----BEGIN OPENSSH PRIVATE KEY-----\nfixture-key\n")
+
+
+class DeploymentCredentialContextReader:
+    def __init__(self, scenario):
+        self.scenario = scenario
+
+    async def get(self, request):
+        server = self.scenario.servers[request.server_id]
+        assert request.project_id == self.scenario.project_id
+        assert request.onboarding_revision == self.scenario.onboarding.revision
+        assert request.expected_server_version == server.version
+        return HostingServerCredentialContext(
+            project_id=request.project_id,
+            onboarding_revision=request.onboarding_revision,
+            server_id=server.id,
+            expected_server_version=server.version,
+            hostname=server.hostname,
+            port=server.port,
+            username=server.username,
+            host_key_fingerprint=server.host_key_fingerprint,
+            private_key="-----BEGIN OPENSSH PRIVATE KEY-----\nfixture-key\n",
+        )
 
 
 class DeploymentKeyGenerator:
@@ -989,12 +1004,13 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             await runtime_provider.configure(
                 scenario.servers[server_id], deployment_public_key=operation.deployment_public_key
             )
-            claim = uuid4()
-            running = operation.claim(
-                token=claim, now=operation.created_at, duration=timedelta(minutes=30)
-            )
-            scenario.server_configurations[server_id] = running.succeed(
-                token=claim, now=operation.created_at + timedelta(seconds=1)
+            scenario.server_configurations[server_id] = operation.apply_worker_result(
+                generation=operation.dispatch_generation,
+                expected_server_version=operation.expected_server_version,
+                attempt=1,
+                outcome="succeeded",
+                error_code=None,
+                now=operation.created_at + timedelta(seconds=1),
             )
         assert scenario.configured_servers == [
             scenario.development_server_id,
@@ -1026,7 +1042,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         delivery_worker = ConfigureHostingDeliveryJob(
             hosting_execution,
             scenario.github,
-            DeploymentCredentialCipher(),
+            DeploymentCredentialContextReader(scenario),
             delivery_outbox,
         )
         assert await delivery_worker.execute(

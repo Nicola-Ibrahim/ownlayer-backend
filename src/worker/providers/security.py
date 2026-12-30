@@ -7,14 +7,12 @@ from uuid import UUID, uuid4
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from hub.domain.infrastructure.server import SshPrivateKey
 from worker.errors import WorkerFailure
 from worker.jobs.resources.contracts import (
     DatabaseCredentialGenerator,
     DatabaseCredentials,
     ResourceCredentialCipher,
 )
-from worker.jobs.servers.contracts import ServerCredentialCipher, ServerCredentialCipherError
 
 
 class SecureDatabaseCredentialGenerator(DatabaseCredentialGenerator):
@@ -55,53 +53,3 @@ class FernetResourceCredentialCipher(ResourceCredentialCipher):
             raise WorkerFailure(
                 "credential_invalid", "Stored credentials could not be decrypted", kind="invalid"
             ) from error
-
-
-class FernetServerCredentialCipher(ServerCredentialCipher):
-    def __init__(self, key: str, key_id: str) -> None:
-        self._fernet = Fernet(key.encode())
-        self._key_id = key_id
-
-    @property
-    def key_id(self) -> str:
-        return self._key_id
-
-    def encrypt(
-        self, *, server_id: UUID, organization_id: UUID, private_key: SshPrivateKey
-    ) -> bytes:
-        if not isinstance(private_key, SshPrivateKey):
-            raise ServerCredentialCipherError("SSH credential is invalid.")
-        payload = json.dumps(
-            {
-                "server_id": str(server_id),
-                "organization_id": str(organization_id),
-                "private_key": private_key.value,
-            }
-        )
-        return self._fernet.encrypt(payload.encode())
-
-    def decrypt(
-        self,
-        *,
-        server_id: UUID,
-        organization_id: UUID,
-        ciphertext: bytes,
-        key_id: str,
-    ) -> SshPrivateKey:
-        if key_id != self.key_id:
-            raise ServerCredentialCipherError("SSH credential key is unavailable.")
-        try:
-            payload = json.loads(self._fernet.decrypt(ciphertext))
-        except (InvalidToken, ValueError, TypeError) as error:
-            raise ServerCredentialCipherError("SSH credential cannot be decrypted.") from error
-        if (
-            not isinstance(payload, dict)
-            or payload.get("server_id") != str(server_id)
-            or payload.get("organization_id") != str(organization_id)
-            or not isinstance(payload.get("private_key"), str)
-        ):
-            raise ServerCredentialCipherError("SSH credential binding is invalid.")
-        try:
-            return SshPrivateKey(payload["private_key"])
-        except ValueError as error:
-            raise ServerCredentialCipherError("SSH credential is invalid.") from error
