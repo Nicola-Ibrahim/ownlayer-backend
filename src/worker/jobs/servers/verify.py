@@ -64,6 +64,25 @@ class VerifyServerJob:
         execution = await self._execution.claim(command.operation_id, command.generation)
         if execution is None:
             return VerifyServerResult(accepted=accepted, outcome="ignored", attempt=0)
+
+        async def finish(
+            outcome: str,
+            *,
+            error_code: str | None = None,
+            observations: dict[str, object] | None = None,
+        ) -> VerifyServerResult:
+            persisted = await self._execution.finish(
+                execution,
+                outcome=outcome,
+                error_code=error_code,
+                observations=observations,
+            )
+            return VerifyServerResult(
+                accepted=accepted,
+                outcome=outcome if persisted else "ignored",
+                attempt=execution.attempts,
+            )
+
         try:
             context = await self._context.get(
                 ServerVerificationContextRequest(
@@ -89,39 +108,14 @@ class VerifyServerJob:
             )
             retryable = error.response.status_code >= 500
             outcome = "retry_scheduled" if retryable else "failed"
-            await self._execution.finish(execution, outcome=outcome, error_code=code)
-            return VerifyServerResult(
-                accepted=accepted, outcome=outcome, attempt=execution.attempts
-            )
+            return await finish(outcome, error_code=code)
         except httpx.HTTPError, TimeoutError:
             outcome = "retry_scheduled"
-            await self._execution.finish(
-                execution, outcome=outcome, error_code="context_unavailable"
-            )
-            return VerifyServerResult(
-                accepted=accepted, outcome=outcome, attempt=execution.attempts
-            )
+            return await finish(outcome, error_code="context_unavailable")
         except VpsVerificationError:
             outcome = "retry_scheduled"
-            await self._execution.finish(
-                execution, outcome=outcome, error_code="connectivity_failed"
-            )
-            return VerifyServerResult(
-                accepted=accepted, outcome=outcome, attempt=execution.attempts
-            )
+            return await finish(outcome, error_code="connectivity_failed")
         except Exception:
             outcome = "retry_scheduled"
-            await self._execution.finish(
-                execution, outcome=outcome, error_code="verification_error"
-            )
-            return VerifyServerResult(
-                accepted=accepted, outcome=outcome, attempt=execution.attempts
-            )
-        await self._execution.finish(
-            execution,
-            outcome="succeeded",
-            observations=observation.as_payload(),
-        )
-        return VerifyServerResult(
-            accepted=accepted, outcome="succeeded", attempt=execution.attempts
-        )
+            return await finish(outcome, error_code="verification_error")
+        return await finish("succeeded", observations=observation.as_payload())

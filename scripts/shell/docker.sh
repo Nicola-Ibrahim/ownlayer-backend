@@ -21,7 +21,7 @@ require_local_docker() {
 
 compose_start_lock_acquire() {
   local project lock_path project_key owner owner_pid owner_start current_start attempt
-  project="${DEVOPS_HUB_PROJECT:-devops-hub}"
+  project="${OWNLAYER_PROJECT:-ownlayer}"
   project_key="${project//[^[:alnum:]_-]/_}"
   lock_path="${TMPDIR:-/tmp}/ownlayer-compose-up-${project_key}.lock"
   current_start="$(ps -p "$$" -o lstart= 2>/dev/null | tr -s ' ' | sed 's/^ //;s/ $//' || true)"
@@ -70,7 +70,7 @@ compose_command() {
   local -a command
   shift 4
   command=(docker compose --env-file /dev/null --file "$REPO_ROOT/compose.yaml"
-    --project-directory "$REPO_ROOT" --project-name "${DEVOPS_HUB_PROJECT:-devops-hub}")
+    --project-directory "$REPO_ROOT" --project-name "${OWNLAYER_PROJECT:-ownlayer}")
   command=(env COMPOSE_DISABLE_ENV_FILE=true API_IMAGE="$api_image" WORKER_IMAGE="$worker_image"
     OPA_IMAGE="$opa_image" DOCKER_SOCKET_GID="$docker_socket_gid" "${command[@]}")
   "${command[@]}" "$@"
@@ -94,7 +94,7 @@ local_compose() (
     env COMPOSE_DISABLE_ENV_FILE=true API_IMAGE="$api_image" WORKER_IMAGE="$worker_image"
     OPA_IMAGE="$opa_image" DOCKER_SOCKET_GID="$docker_socket_gid"
     docker compose --env-file /dev/null --file "$REPO_ROOT/compose.yaml"
-    --project-directory "$REPO_ROOT" --project-name "${DEVOPS_HUB_PROJECT:-devops-hub}")
+    --project-directory "$REPO_ROOT" --project-name "${OWNLAYER_PROJECT:-ownlayer}")
   "${command[@]}" "$@"
 )
 
@@ -115,21 +115,21 @@ normalize_feature_flag() {
 }
 
 docker_project_containers() {
-  docker ps -aq --filter "label=com.docker.compose.project=${DEVOPS_HUB_PROJECT:-devops-hub}" "$@"
+  docker ps -aq --filter "label=com.docker.compose.project=${OWNLAYER_PROJECT:-ownlayer}" "$@"
 }
 
 docker_project_down() {
   local containers running_containers networks
   containers="$(docker_project_containers)" || return $?
   running_containers="$(docker ps -q \
-    --filter "label=com.docker.compose.project=${DEVOPS_HUB_PROJECT:-devops-hub}")" || return $?
+    --filter "label=com.docker.compose.project=${OWNLAYER_PROJECT:-ownlayer}")" || return $?
   if [[ -n "$running_containers" ]]; then
     docker stop --time 60 $running_containers >/dev/null || return $?
   fi
   if [[ -n "$containers" ]]; then
     docker rm $containers >/dev/null || return $?
   fi
-  networks="$(docker network ls -q --filter "label=com.docker.compose.project=${DEVOPS_HUB_PROJECT:-devops-hub}")" || return $?
+  networks="$(docker network ls -q --filter "label=com.docker.compose.project=${OWNLAYER_PROJECT:-ownlayer}")" || return $?
   if [[ -n "$networks" ]]; then
     docker network rm $networks >/dev/null || return $?
   fi
@@ -137,7 +137,7 @@ docker_project_down() {
 
 docker_project_status() {
   local project
-  project="${DEVOPS_HUB_PROJECT:-devops-hub}"
+  project="${OWNLAYER_PROJECT:-ownlayer}"
   docker ps -a --filter "label=com.docker.compose.project=${project}" \
     --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 }
@@ -155,7 +155,7 @@ docker_service_logs() {
 configured_docker_start() {
   local with_infrastructure="$1" with_local_docker="$2" build_images="$3"
   local api_image="$4" worker_image="$5" opa_image="$6" socket_gid="$7"
-  local build_option=--build server_enabled terraform_enabled local_enabled
+  local build_option=--build server_enabled terraform_enabled local_enabled verification_enabled
   server_enabled="$(normalize_feature_flag "${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}")" || {
     fail 'BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED is invalid in the Doppler dev config.'
     return 1
@@ -168,10 +168,33 @@ configured_docker_start() {
     fail 'BACKEND_LOCAL_PROVIDER_ENABLED is invalid in the Doppler dev config.'
     return 1
   }
+  verification_enabled="$(normalize_feature_flag "${WORKER_SERVER_VERIFICATION_ENABLED:-false}")" || {
+    fail 'WORKER_SERVER_VERIFICATION_ENABLED is invalid in the Doppler dev config.'
+    return 1
+  }
   if [[ "$with_infrastructure" != true ]] &&
-    { infrastructure_enabled "$server_enabled" || infrastructure_enabled "$terraform_enabled"; }; then
+    {
+      infrastructure_enabled "$server_enabled" ||
+        infrastructure_enabled "$terraform_enabled" ||
+        infrastructure_enabled "$verification_enabled"
+    }; then
     fail 'Doppler enables customer infrastructure execution. Start with `scripts/dev.sh up --infrastructure`.'
     return 1
+  fi
+  if infrastructure_enabled "$verification_enabled"; then
+    local setting
+    for setting in \
+      WORKER_DATABASE_URL \
+      WORKER_MIGRATION_DATABASE_URL \
+      WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL \
+      BACKEND_WORKER_EXECUTION_TOKEN \
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY \
+      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID; do
+      if [[ -z "${!setting:-}" ]]; then
+        fail "WORKER_SERVER_VERIFICATION_ENABLED requires $setting in the Doppler dev config."
+        return 1
+      fi
+    done
   fi
   if infrastructure_enabled "$local_enabled"; then
     if [[ "$with_local_docker" != true ]]; then

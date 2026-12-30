@@ -93,7 +93,7 @@ async def request_resource(
 ) -> AcceptedResourceOperation:
     command = RequestResourceProvisioningCommand(
         project_id=project_id,
-        request=_RESOURCE_REQUEST_INPUT.validate_python(body, from_attributes=True),
+        request=_RESOURCE_REQUEST_INPUT.validate_python(body.model_dump(mode="python")),
         idempotency_key=idempotency_key,
     )
     result = await module.execute(command)

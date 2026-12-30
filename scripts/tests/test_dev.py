@@ -74,9 +74,23 @@ class DeveloperCommandTests(unittest.TestCase):
             '  server_enabled="${DOPPLER_TEST_CUSTOMER_SERVER_ENABLED:-false}"\n'
             '  terraform_enabled="${DOPPLER_TEST_TERRAFORM_ENABLED:-false}"\n'
             '  local_enabled="${DOPPLER_TEST_LOCAL_PROVIDER_ENABLED:-false}"\n'
+            '  verification_enabled="${DOPPLER_TEST_SERVER_VERIFICATION_ENABLED:-false}"\n'
             '  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED="$server_enabled" '
             'BACKEND_TERRAFORM_EXECUTION_ENABLED="$terraform_enabled" '
+            'WORKER_SERVER_VERIFICATION_ENABLED="$verification_enabled" '
             'BACKEND_LOCAL_PROVIDER_ENABLED="$local_enabled" '
+            'WORKER_DATABASE_URL="${DOPPLER_TEST_WORKER_DATABASE_URL:-'
+            'postgresql+psycopg://worker:test@db/worker}" '
+            'WORKER_MIGRATION_DATABASE_URL="${DOPPLER_TEST_WORKER_MIGRATION_DATABASE_URL:-'
+            'postgresql+psycopg://worker_migrator:test@db/worker}" '
+            'WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL="${DOPPLER_TEST_CONTEXT_URL:-'
+            'http://api:8000}" '
+            'BACKEND_WORKER_EXECUTION_TOKEN="${DOPPLER_TEST_CONTEXT_TOKEN-'
+            'worker-test-token-12345678901234567890}" '
+            'BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY="${DOPPLER_TEST_CREDENTIAL_KEY:-'
+            'credential-test-key}" '
+            'BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID="${DOPPLER_TEST_CREDENTIAL_KEY_ID:-'
+            'acceptance}" '
             "POSTGRES_DB=platform POSTGRES_USER=platform POSTGRES_PASSWORD=postgres-test-password "
             "API_PORT=8000 POSTGRES_IMAGE=postgres:16.6 "
             "RABBITMQ_IMAGE=rabbitmq:4.2-management-alpine "
@@ -170,7 +184,7 @@ class DeveloperCommandTests(unittest.TestCase):
             stderr=subprocess.PIPE,
             start_new_session=True,
         )
-        lock_dir = self.root / "tmp/ownlayer-compose-up-devops-hub.lock"
+        lock_dir = self.root / "tmp/ownlayer-compose-up-ownlayer.lock"
         deadline = time.monotonic() + 2
         while not lock_dir.is_symlink() and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -186,7 +200,7 @@ class DeveloperCommandTests(unittest.TestCase):
         first = subprocess.Popen(
             ["bash", str(self.root / "scripts/dev.sh"), "up"],
             cwd="/",
-            env=dict(self.env, DOPPLER_TEST_RUN_DELAY="1", DEVOPS_HUB_PROJECT="project-one"),
+            env=dict(self.env, DOPPLER_TEST_RUN_DELAY="1", OWNLAYER_PROJECT="project-one"),
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -196,14 +210,14 @@ class DeveloperCommandTests(unittest.TestCase):
         while not first_lock.is_symlink() and time.monotonic() < deadline:
             time.sleep(0.01)
         self.assertTrue(first_lock.is_symlink())
-        second = self.run_command("up", DEVOPS_HUB_PROJECT="project-two")
+        second = self.run_command("up", OWNLAYER_PROJECT="project-two")
         self.assertEqual(second.returncode, 0, second.stderr)
         stdout, stderr = first.communicate(timeout=5)
         self.assertEqual(first.returncode, 0, stdout + stderr)
         self.assertFalse(first_lock.exists())
 
     def test_new_start_clears_an_interrupted_process_lock(self):
-        lock = self.root / "tmp/ownlayer-compose-up-devops-hub.lock"
+        lock = self.root / "tmp/ownlayer-compose-up-ownlayer.lock"
         lock.symlink_to("99999999:interrupted-process")
         result = self.run_command("up")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -214,7 +228,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.log.read_text()
         self.assertIn(
-            "--project-name devops-hub up --build",
+            "--project-name ownlayer up --build",
             calls,
         )
         self.assertIn(
@@ -233,7 +247,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("COMPOSE_DISABLE_ENV_FILE=true", doppler_calls)
         self.assertEqual(self.run_command("down").returncode, 0)
         self.assertIn(
-            "label=com.docker.compose.project=devops-hub",
+            "label=com.docker.compose.project=ownlayer",
             self.log.read_text(),
         )
         self.assertIn("stop --time 60 test-container", self.log.read_text())
@@ -246,7 +260,7 @@ class DeveloperCommandTests(unittest.TestCase):
         result = self.run_command("status")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
-            "label=com.docker.compose.project=devops-hub",
+            "label=com.docker.compose.project=ownlayer",
             self.log.read_text(),
         )
         self.assertIn("test-container", result.stdout)
@@ -267,7 +281,7 @@ class DeveloperCommandTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.log.read_text()
-        self.assertIn("--project-name devops-hub up --no-build", calls)
+        self.assertIn("--project-name ownlayer up --no-build", calls)
         self.assertIn(
             "local-images:ghcr.io/acme/ownlayer-api@sha256:api-digest:"
             "ghcr.io/acme/ownlayer-worker@sha256:worker-digest:"
@@ -400,6 +414,10 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertNotIn("BACKEND_GITHUB_APP_PRIVATE_KEY", provisioning)
         self.assertNotIn("BACKEND_ENVIRONMENT", provisioning)
         self.assertIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", provisioning)
+        verification_environment = services["provisioning-worker"]["environment"]
+        self.assertIn("WORKER_SERVER_VERIFICATION_ENABLED", verification_environment)
+        self.assertIn("WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL", verification_environment)
+        self.assertIn("WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_TOKEN", verification_environment)
         self.assertNotIn("BACKEND_", " ".join(relay))
         self.assertNotIn("API_", " ".join(relay))
         self.assertNotIn("BACKEND_", " ".join(scheduler))
@@ -450,6 +468,7 @@ class DeveloperCommandTests(unittest.TestCase):
             {"DOPPLER_TEST_TERRAFORM_ENABLED": "1"},
             {"DOPPLER_TEST_TERRAFORM_ENABLED": "yes"},
             {"DOPPLER_TEST_CUSTOMER_SERVER_ENABLED": "on"},
+            {"DOPPLER_TEST_SERVER_VERIFICATION_ENABLED": "true"},
         ):
             self.log.unlink(missing_ok=True)
             result = self.run_command("up", **setting)
@@ -460,6 +479,17 @@ class DeveloperCommandTests(unittest.TestCase):
             result = self.run_command("up", "--infrastructure", **setting)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("--profile infrastructure up --build", self.log.read_text())
+
+    def test_server_verification_requires_its_runtime_configuration(self):
+        result = self.run_command(
+            "up",
+            "--infrastructure",
+            DOPPLER_TEST_SERVER_VERIFICATION_ENABLED="true",
+            DOPPLER_TEST_CONTEXT_TOKEN="",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("BACKEND_WORKER_EXECUTION_TOKEN", result.stderr)
+        self.assert_compose_not_started()
 
     def test_clean_is_preview_first_and_refuses_symlink(self):
         cache = self.root / ".pytest_cache"
@@ -564,7 +594,7 @@ class DeveloperCommandTests(unittest.TestCase):
             + str(self.root / "compose.yaml")
             + " --project-directory "
             + str(self.root)
-            + " --project-name devops-hub up --build",
+            + " --project-name ownlayer up --build",
             self.log.read_text(),
             (self.command_log.read_text() if self.command_log.exists() else "") + result.stderr,
         )

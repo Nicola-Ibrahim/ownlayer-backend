@@ -40,13 +40,13 @@ def downgrade() -> None:
     if v2_operations:
         raise RuntimeError("Cannot downgrade while v2 server verification operations exist")
     op.drop_constraint(
-        "ck_customer_vps_verifications_execution_protocol_valid",
+        op.f("ck_customer_vps_verifications_execution_protocol_valid"),
         "customer_vps_verifications",
         type_="check",
     )
     op.drop_column("customer_vps_verifications", "execution_protocol")
     op.drop_constraint(
-        "ck_customer_vps_verifications_claim_state",
+        op.f("ck_customer_vps_verifications_claim_state"),
         "customer_vps_verifications",
         type_="check",
     )

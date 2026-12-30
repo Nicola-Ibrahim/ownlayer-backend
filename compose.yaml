@@ -1,4 +1,4 @@
-name: devops-hub
+name: ownlayer
 
 x-process: &process
   restart: unless-stopped
@@ -297,10 +297,9 @@ services:
       retries: 3
       start_period: 30s
 
-  # Transitional Backend DB consumers: server.configure.v1, server.verify.v1, and
-  # terraform plan/apply still use SQLAlchemyServerConfigurationExecution,
-  # SQLAlchemyServerVerificationExecution, and SQLAlchemyTerraformExecution.
-  # V2 server verification uses WORKER_DATABASE_URL exclusively.
+  # Transitional Backend DB consumers for server configuration and Terraform
+  # still use their Backend execution repositories. Server verification uses
+  # its independent Worker database and result outbox.
   provisioning-worker:
     <<: [*process, *worker-image]
     profiles: [infrastructure]

@@ -24,7 +24,7 @@ if ! age --decrypt --identity "${identity_file}" "${archive}" | docker run --rm 
   exit 1
 fi
 
-secret_dir="$(mktemp -d "${TMPDIR:-/tmp}/devops-hub-restore.XXXXXX")"
+secret_dir="$(mktemp -d "${TMPDIR:-/tmp}/ownlayer-restore.XXXXXX")"
 umask 077
 container_name=""
 

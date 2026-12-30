@@ -353,7 +353,8 @@
           "principal"
         ],
         "title": "BrowserIdentityResponse",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       },
       "BrowserPrincipalIdentityResponse": {
         "properties": {
@@ -373,7 +374,8 @@
           "session_id"
         ],
         "title": "BrowserPrincipalIdentityResponse",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       },
       "BrowserPrincipalResponse": {
         "properties": {
@@ -393,7 +395,8 @@
           "session_id"
         ],
         "title": "BrowserPrincipalResponse",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       },
       "BrowserSessionResponse": {
         "properties": {
@@ -410,7 +413,8 @@
           "principal"
         ],
         "title": "BrowserSessionResponse",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       },
       "BuildAcceptedView": {
         "additionalProperties": false,
@@ -2514,7 +2518,8 @@
           "absolute_expires_at"
         ],
         "title": "LoginResponse",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       },
       "LogoutAllResponse": {
         "properties": {
@@ -2527,7 +2532,8 @@
           "revoked"
         ],
         "title": "LogoutAllResponse",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       },
       "ManagedDeploymentPage": {
         "additionalProperties": false,
@@ -5366,7 +5372,8 @@
           "next_cursor"
         ],
         "title": "SessionPageResponse",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       },
       "SessionResponse": {
         "properties": {
@@ -5409,7 +5416,8 @@
           "current"
         ],
         "title": "SessionResponse",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       },
       "SourceControlConnectionPage": {
         "additionalProperties": false,

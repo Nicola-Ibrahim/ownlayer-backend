@@ -5,10 +5,13 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
 from taskiq import TaskiqMessage
 from taskiq.serializers import JSONSerializer
 
 from api.result_consumer import (
+    InvalidResultDelivery,
+    _result_message,
     consume_result_delivery,
     declare_result_topology,
 )
@@ -90,6 +93,54 @@ def test_result_consumer_dead_letters_invalid_task_envelope() -> None:
     delivery.reject.assert_awaited_once_with(requeue=False)
     delivery.ack.assert_not_awaited()
     publish_channel.default_exchange.publish.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("operation_id", "not-a-uuid"),
+        ("generation", True),
+        ("attempt", -1),
+        ("occurred_at", "2026-12-30T12:00:00"),
+        ("outcome", "succeeded"),
+        (
+            "observations",
+            {
+                "address": "8.8.8.8",
+                "operating_system": "Linux",
+                "distribution": "debian",
+                "os_version": "12",
+                "architecture": "x86_64",
+                "cpu_count": 2,
+                "memory_bytes": 1024,
+                "available_storage_bytes": 2048,
+                "docker_version": None,
+            },
+        ),
+    ],
+)
+def test_result_consumer_rejects_malformed_result_payloads(field, value) -> None:
+    task = TaskiqMessage(
+        task_id="result-operation-invalid",
+        task_name=SERVER_VERIFY_RESULT_TOPIC,
+        labels={},
+        args=[],
+        kwargs={
+            "operation_id": "049dc8c2-f321-4ef7-9995-9f02311c813d",
+            "generation": 2,
+            "expected_server_version": 3,
+            "outcome": "failed",
+            "attempt": 1,
+            "occurred_at": "2026-12-30T12:00:00+00:00",
+            "error_code": "probe_failed",
+            "observations": None,
+        },
+    )
+    task.kwargs[field] = value
+    body = JSONSerializer().dumpb(task.model_dump(mode="json"))
+
+    with pytest.raises(InvalidResultDelivery):
+        _result_message(body)
 
 
 def test_temporary_backend_failure_is_republished_to_confirmed_delay_queue_before_ack() -> None:

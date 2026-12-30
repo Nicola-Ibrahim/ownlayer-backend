@@ -308,7 +308,7 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         "backend-result-consumer",
         "internal-execution-api",
     }
-    assert compose["name"] == "devops-hub"
+    assert compose["name"] == "ownlayer"
     assert set(compose["volumes"]) == {"control_plane_data", "rabbitmq_data"}
     assert services["postgres"]["volumes"] == ["control_plane_data:/var/lib/postgresql/data"]
     assert services["rabbitmq"]["volumes"] == ["rabbitmq_data:/var/lib/rabbitmq"]

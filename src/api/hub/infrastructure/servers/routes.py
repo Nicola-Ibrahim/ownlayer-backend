@@ -142,7 +142,7 @@ async def verify_server(
     status_url, events_url = progress_urls(
         request,
         status_route_name="get_server_verification_execution",
-        events_route_name="stream_server_verification_execution_events",
+        events_route_name="stream_server_verification_events",
         path_parameters={
             "organization_id": organization_id,
             "server_id": server_id,

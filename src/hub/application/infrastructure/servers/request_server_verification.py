@@ -67,12 +67,6 @@ class RequestServerVerificationHandler:
                 "Customer server execution is not enabled",
                 kind="unavailable",
             )
-        server = await self._servers.get(
-            organization_id=command.organization_id,
-            server_id=command.server_id,
-        )
-        if server is None:
-            raise HubApplicationError("not_found", "Server was not found", kind="not_found")
         record = await self._servers.get_for_update(
             organization_id=command.organization_id,
             server_id=command.server_id,

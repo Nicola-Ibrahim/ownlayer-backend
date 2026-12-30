@@ -1,11 +1,11 @@
 """Backend-owned RabbitMQ consumer for verification result deliveries."""
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Protocol, cast
-from uuid import UUID
 
 import aio_pika
 from aio_pika import DeliveryMode, ExchangeType, Message
@@ -26,8 +26,6 @@ from backend_settings import BackendSettings
 from hub.application.shared.errors import HubApplicationError
 from hub.messages.infrastructure import (
     SERVER_VERIFY_RESULT_TOPIC,
-    ServerVerificationObservations,
-    ServerVerificationOutcome,
     ServerVerificationResultMessage,
 )
 from hub.server_verification_contracts import ServerVerificationExecution
@@ -80,19 +78,10 @@ def _result_message(body: bytes) -> tuple[TaskiqMessage, ServerVerificationResul
         if task.task_name != SERVER_VERIFY_RESULT_TOPIC or task.args:
             raise InvalidResultDelivery("Unexpected server verification task envelope")
         values = task.kwargs
-        message = ServerVerificationResultMessage(
-            operation_id=UUID(str(values["operation_id"])),
-            generation=int(values["generation"]),
-            expected_server_version=int(values["expected_server_version"]),
-            outcome=ServerVerificationOutcome(str(values["outcome"])),
-            attempt=int(values["attempt"]),
-            occurred_at=datetime.fromisoformat(str(values["occurred_at"])),
-            error_code=(None if values.get("error_code") is None else str(values["error_code"])),
-            observations=(
-                None
-                if values.get("observations") is None
-                else ServerVerificationObservations.model_validate(values["observations"])
-            ),
+        if not isinstance(values, dict):
+            raise InvalidResultDelivery("Invalid server verification result payload")
+        message = ServerVerificationResultMessage.model_validate_json(
+            json.dumps(values, separators=(",", ":"))
         )
         return task, message
     except InvalidResultDelivery:

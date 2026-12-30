@@ -33,7 +33,7 @@
   notify: reload nginx
   become: true
 
-- name: Enable DevOps Hub Nginx site
+- name: Enable Ownlayer Nginx site
   ansible.builtin.file:
     src: /etc/nginx/sites-available/devops-hub
     dest: /etc/nginx/sites-enabled/devops-hub

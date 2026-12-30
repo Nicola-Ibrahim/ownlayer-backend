@@ -15,7 +15,7 @@ def prepare(directory: Path) -> str:
     )
     with os.fdopen(descriptor, "w", encoding="utf-8") as output:
         output.write(secrets.token_hex(32) + "\n")
-    return "devops-hub-restore-" + secrets.token_hex(6)
+    return "ownlayer-restore-" + secrets.token_hex(6)
 
 
 def main() -> None:

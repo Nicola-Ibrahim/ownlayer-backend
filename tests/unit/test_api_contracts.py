@@ -405,7 +405,8 @@ def test_conditional_terraform_collections_have_cursor_page_contracts():
 
 
 def test_progress_stream_contracts_are_protected_and_have_accepted_links():
-    specification = configured_app(customer_terraform_enabled=True).openapi()
+    app = configured_app(customer_terraform_enabled=True)
+    specification = app.openapi()
     stream_paths = (
         "/api/v1/projects/{project_id}/resource-operations/{operation_id}/events",
         "/api/v1/projects/{project_id}/builds/{build_id}/events",
@@ -420,6 +421,18 @@ def test_progress_stream_contracts_are_protected_and_have_accepted_links():
         operation = specification["paths"][path]["get"]
         assert operation["security"] == [{"BrowserSession": []}]
         assert "text/event-stream" in operation["responses"]["200"]["content"]
+    organization_id, server_id, operation_id = uuid4(), uuid4(), uuid4()
+    assert str(
+        app.url_path_for(
+            "stream_server_verification_events",
+            organization_id=organization_id,
+            server_id=server_id,
+            operation_id=operation_id,
+        )
+    ) == (
+        f"/api/v1/organizations/{organization_id}/servers/{server_id}"
+        f"/verification/operations/{operation_id}/events"
+    )
 
     accepted_paths = (
         ("/api/v1/projects/{project_id}/resources", "post", "202"),

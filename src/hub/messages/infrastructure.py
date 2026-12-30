@@ -134,9 +134,16 @@ class ServerVerificationResultMessage(BaseModel):
     outcome: ServerVerificationOutcome
     # A request can expire before the Worker has claimed its first attempt.
     attempt: int = Field(ge=0, le=3)
-    error_code: str | None = Field(default=None, pattern=r"[a-z][a-z0-9_]{0,79}")
+    error_code: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,79}$")
     observations: ServerVerificationObservations | None = None
     occurred_at: datetime
+
+    @field_validator("occurred_at")
+    @classmethod
+    def aware_occurrence_time(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Verification result timestamp must include a timezone")
+        return value
 
     @model_validator(mode="after")
     def valid_observations(self) -> ServerVerificationResultMessage:

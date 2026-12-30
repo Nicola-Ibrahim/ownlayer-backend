@@ -109,7 +109,7 @@ class HostingHelperTests(unittest.TestCase):
             name = load("prepare_restore").prepare(directory)
             path = directory / "postgres_password"
             before = path.read_bytes()
-            self.assertTrue(name.startswith("devops-hub-restore-"))
+            self.assertTrue(name.startswith("ownlayer-restore-"))
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             self.assertNotIn(before.strip().decode(), name)
             with self.assertRaises(FileExistsError):

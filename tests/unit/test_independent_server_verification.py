@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
 from dishka import Provider, Scope, make_async_container, provide
 from dishka.integrations.fastapi import setup_dishka
 from fastapi import FastAPI
@@ -39,7 +40,7 @@ from worker.jobs.servers.contracts import (
     VerificationServer,
     VpsVerificationError,
 )
-from worker.jobs.servers.verify import VerifyServerJob
+from worker.jobs.servers.verify import ServerVerificationContextReader, VerifyServerJob
 from worker.persistence.server_verification import ServerVerificationExecutionRow
 from worker.persistence.server_verification_execution import (
     SQLAlchemyServerVerificationExecution,
@@ -49,10 +50,15 @@ from worker.settings import ServerVerificationWorkerSettings
 
 class _Execution:
     def __init__(
-        self, *, accepted: bool | None = True, execution: VerificationExecution | None = None
+        self,
+        *,
+        accepted: bool | None = True,
+        execution: VerificationExecution | None = None,
+        finish_result: bool = True,
     ):
         self.accepted = accepted
         self.current = execution
+        self.finish_result = finish_result
         self.finished: list[dict[str, object]] = []
 
     async def accept(self, operation_id, generation, expected_server_version, deadline_at):
@@ -63,7 +69,7 @@ class _Execution:
 
     async def finish(self, execution, **kwargs):
         self.finished.append(kwargs)
-        return True
+        return self.finish_result
 
     async def recover_due(self, *, limit=100):
         return 0
@@ -256,6 +262,60 @@ def _execution() -> VerificationExecution:
     )
 
 
+def test_context_reader_deserializes_serialized_uuids_and_private_key(monkeypatch) -> None:
+    server_id = uuid4()
+    organization_id = uuid4()
+    request = ServerVerificationContextRequest(
+        operation_id=uuid4(), generation=2, expected_server_version=7
+    )
+    payload = {
+        "server_id": str(server_id),
+        "organization_id": str(organization_id),
+        "expected_server_version": 7,
+        "hostname": "server.example.com",
+        "port": 22,
+        "username": "deploy",
+        "host_key_fingerprint": "SHA256:" + "A" * 43,
+        "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----secret",
+    }
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=payload))
+    async_client = httpx.AsyncClient
+
+    def client_factory(**kwargs):
+        return async_client(transport=transport, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", client_factory)
+    reader = ServerVerificationContextReader("http://backend", SecretStr("x" * 32))
+
+    context = asyncio.run(reader.get(request))
+
+    assert context.server_id == server_id
+    assert context.organization_id == organization_id
+    assert context.private_key.get_secret_value() == payload["private_key"]
+
+
+def test_worker_does_not_report_success_when_execution_claim_was_lost() -> None:
+    execution = _execution()
+    persistence = _Execution(execution=execution, finish_result=False)
+    verifier = _Verifier()
+    handler = VerifyServerJob(persistence, _Context(), verifier)  # type: ignore[arg-type]
+
+    result = asyncio.run(
+        handler.execute(
+            ServerVerificationCommand(
+                operation_id=execution.operation_id,
+                generation=execution.generation,
+                expected_server_version=execution.expected_server_version,
+                deadline_at=execution.deadline_at,
+            )
+        )
+    )
+
+    assert result.outcome == "ignored"
+    assert persistence.finished[0]["outcome"] == "succeeded"
+    assert verifier.calls == 1
+
+
 def test_v2_verification_returns_pydantic_result_and_persists_observations() -> None:
     execution = _execution()
     persistence = _Execution(execution=execution)
@@ -304,6 +364,7 @@ def test_retryable_provider_failure_is_persisted_as_retry() -> None:
     assert persistence.finished[0] == {
         "outcome": "retry_scheduled",
         "error_code": "connectivity_failed",
+        "observations": None,
     }
 
 

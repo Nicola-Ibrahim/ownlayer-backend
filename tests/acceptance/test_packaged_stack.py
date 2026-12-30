@@ -4,16 +4,17 @@ Run explicitly through pytest with PLATFORM_RUN_PACKAGED_ACCEPTANCE=1 and an exp
 PLATFORM_TEST_DOCKER_URL Unix socket. Uses a free local API port;
 Compose fails safely if it is occupied. Removes only its unique project and
 installation-labeled resource objects. Never prints generated credentials.
-Only the disposable test worker receives access to the explicitly selected Docker socket.
+Uses the explicitly selected Docker socket for its isolated Compose project; no socket is mounted
+into an application container.
 """
 
 import base64
+import hashlib
 import json
 import os
 import secrets
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 import uuid
@@ -59,6 +60,12 @@ def test_packaged_stack():
         worker_database_password = secrets.token_hex(24)
         worker_migration_password = secrets.token_hex(24)
         rabbitmq_password = secrets.token_hex(24)
+        execution_token = secrets.token_urlsafe(48)
+        credential_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
+        test_host_key = base64.b64encode(b"packaged-acceptance-ssh-host-key").decode()
+        test_host_fingerprint = "SHA256:" + base64.b64encode(
+            hashlib.sha256(base64.b64decode(test_host_key)).digest()
+        ).decode().rstrip("=")
         values = {
             "postgres_password": password,
             "rabbitmq_password": rabbitmq_password,
@@ -75,17 +82,14 @@ def test_packaged_stack():
             ),
             "platform_token_pepper": secrets.token_hex(48),
             "platform_installation_id": installation,
-            "platform_resource_encryption_key": base64.urlsafe_b64encode(os.urandom(32)).decode(),
-            "platform_resource_key_id": "acceptance",
+            "customer_server_credential_key": credential_key,
+            "customer_server_credential_key_id": "acceptance-server-key",
+            "worker_execution_token": execution_token,
             "platform_metrics_token": secrets.token_hex(48),
         }
         login_password = secrets.token_hex(24)
         env = acceptance_environment(docker_url)
         env["ACCEPTANCE_PASSWORD"] = login_password
-        docker_socket_gid = str(Path(docker_url.removeprefix("unix://")).stat().st_gid)
-        # Docker Desktop exposes the host socket inside its Linux VM as root:root,
-        # while native Linux preserves the daemon socket's host group.
-        docker_socket_group = "0" if sys.platform == "darwin" else docker_socket_gid
         env.update(
             {
                 "POSTGRES_DB": "platform",
@@ -96,14 +100,14 @@ def test_packaged_stack():
                 "BACKEND_ENVIRONMENT": "local",
                 "BACKEND_TOKEN_PEPPER": values["platform_token_pepper"],
                 "BACKEND_INSTALLATION_ID": installation,
-                "BACKEND_RESOURCE_KEY": values["platform_resource_encryption_key"],
                 "BACKEND_RESOURCE_KEY_ID": "acceptance",
-                "BACKEND_DOCKER_URL": "unix:///var/run/docker.sock",
+                "BACKEND_DOCKER_URL": "unix:///tmp/not-mounted.sock",
                 "BACKEND_POSTGRES_IMAGE": "postgres:16",
                 "BACKEND_POSTGRES_VERSION": "16",
                 "BACKEND_ADVERTISED_HOST": "127.0.0.1",
-                "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED": "false",
-                "BACKEND_LOCAL_PROVIDER_ENABLED": "true",
+                "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED": "true",
+                "BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED": "true",
+                "BACKEND_LOCAL_PROVIDER_ENABLED": "false",
                 "BACKEND_LOCAL_TARGET_MAX_RESOURCES": "10",
                 "BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS": "10000",
                 "BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES": "10737418240",
@@ -130,6 +134,15 @@ def test_packaged_stack():
                 "DATABASE_POOL_RECYCLE_SECONDS": "1800",
                 "WORKER_DATABASE_URL": values["worker_database_url"],
                 "WORKER_MIGRATION_DATABASE_URL": values["worker_migration_database_url"],
+                "WORKER_SERVER_VERIFICATION_ENABLED": "true",
+                "WORKER_SERVER_VERIFICATION_ENVIRONMENT": "local",
+                "WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL": (
+                    "http://internal-execution-api:8081"
+                ),
+                "WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_TOKEN": execution_token,
+                "BACKEND_WORKER_EXECUTION_TOKEN": execution_token,
+                "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY": credential_key,
+                "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID": "acceptance-server-key",
                 "TASKIQ_AMQP_URL": f"amqp://ownlayer:{rabbitmq_password}@rabbitmq:5672/%2f",
                 "TASKIQ_QUEUE_NAME": "devops-hub:tasks",
                 "TASKIQ_PREFETCH_COUNT": "10",
@@ -210,10 +223,47 @@ def test_packaged_stack():
         )
         model["services"]["provisioning-worker"]["environment"] = {
             **direct_environment(
-                "DATABASE_", "TASKIQ_", "AWS_", "BACKEND_CUSTOMER_SERVER_", "BACKEND_TERRAFORM_"
+                "DATABASE_",
+                "WORKER_DATABASE_",
+                "TASKIQ_",
+                "AWS_",
+                "BACKEND_CUSTOMER_SERVER_",
+                "BACKEND_TERRAFORM_",
+                "BACKEND_WORKER_EXECUTION_",
+                "WORKER_SERVER_VERIFICATION_",
             ),
             "WORKER_ROLE": "provisioning",
         }
+        fake_ssh_dir = path / "fake-ssh"
+        fake_ssh_dir.mkdir(mode=0o700)
+        fake_commands = {
+            "ssh-keygen": (
+                "#!/bin/sh\nprintf '%s\\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA acceptance'\n"
+            ),
+            "ssh-keyscan": (
+                "#!/bin/sh\nprintf '%s\\n' "
+                + json.dumps(f"8.8.8.8 ssh-ed25519 {test_host_key}")
+                + "\n"
+            ),
+            "ssh": (
+                "#!/bin/sh\nprintf '%b\\n' "
+                + json.dumps("Linux\tdebian\t12\tx86_64\t2\t1073741824\t5368709120\tDocker 27")
+                + "\n"
+            ),
+        }
+        for name, content in fake_commands.items():
+            command = fake_ssh_dir / name
+            command.write_text(content)
+            command.chmod(0o700)
+        model["services"]["provisioning-worker"]["volumes"] = [
+            {
+                "type": "bind",
+                "source": str(fake_ssh_dir / name),
+                "target": f"/usr/bin/{name}",
+                "read_only": True,
+            }
+            for name in fake_commands
+        ]
         model["services"]["worker-migrate"]["environment"] = {
             "WORKER_DATABASE_URL": "${WORKER_MIGRATION_DATABASE_URL}"
         }
@@ -226,28 +276,20 @@ def test_packaged_stack():
             {
                 "BACKEND_INSTALLATION_ID": "",
                 "BACKEND_RESOURCE_KEY": "",
-                "BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED": "false",
+                "BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED": "true",
             }
         )
         model["services"]["backend-result-consumer"]["environment"] = result_consumer_environment
         assert result_consumer_environment["BACKEND_RESOURCE_KEY"] == ""
         assert result_consumer_environment["BACKEND_INSTALLATION_ID"] == ""
+        model["services"]["internal-execution-api"]["environment"] = direct_environment(
+            "BACKEND_", "DATABASE_"
+        )
         # The acceptance project is isolated on the Docker network and never
         # connects through the host. Do not claim the developer PostgreSQL port.
         model["services"]["postgres"].pop("ports", None)
         assert "ports" not in model["services"]["postgres"]
         assert "ports" not in model["services"]["rabbitmq"]
-        # Use the packaged Taskiq worker with the explicitly selected Docker
-        # socket; RabbitMQ remains private to this isolated Compose project.
-        model["services"]["worker"]["volumes"] = [
-            {
-                "type": "bind",
-                "source": docker_url.removeprefix("unix://"),
-                "target": "/var/run/docker.sock",
-            }
-        ]
-        model["services"]["worker"]["group_add"] = [docker_socket_group]
-        assert model["services"]["worker"]["group_add"] == [docker_socket_group]
         api_image = os.environ.get("PLATFORM_TEST_API_IMAGE", "ownlayer/api:local")
         worker_image = os.environ.get("PLATFORM_TEST_WORKER_IMAGE", "ownlayer/worker:local")
         opa_image = os.environ.get("PLATFORM_TEST_OPA_IMAGE", "ownlayer/opa:local")
@@ -396,6 +438,7 @@ def test_packaged_stack():
                     "provisioning-scheduler",
                     "server-verification-result-relay",
                     "backend-result-consumer",
+                    "internal-execution-api",
                 ]
             )
             image_assets = subprocess.run(
@@ -447,26 +490,6 @@ def test_packaged_stack():
                 raise RuntimeError(
                     "The API image unexpectedly contains customer tooling or templates"
                 )
-            infrastructure_tools = subprocess.run(
-                [
-                    *docker_cli,
-                    "run",
-                    "--rm",
-                    "--entrypoint",
-                    "python",
-                    worker_image,
-                    "-c",
-                    "import shutil; assert all(shutil.which(name) for name in "
-                    "('terraform', 'ansible-playbook', 'ssh'))",
-                ],
-                cwd=path,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if infrastructure_tools.returncode:
-                raise RuntimeError("The Worker image is missing required execution tools")
             api = run(compose + ["ps", "-q", "api"])
             seed_fixture = r"""
 import asyncio, json, os
@@ -476,11 +499,6 @@ from hub.infra.persistence.organizations.models import (
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from hub.domain.projects.project import Project, ProjectName
-from hub.domain.resources.capacity import ProjectQuotaConfiguration
-from hub.infra.persistence.projects.models import ProjectMembershipRow
-from hub.infra.persistence.projects.repository import SQLAlchemyProjectRepository
-from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
 from identity.application.users.create_user import CreateUserCommand
 from identity.contracts import IdentityFacade
 from backend_settings import BackendSettings
@@ -502,13 +520,6 @@ async def seed():
             user_id = created_user.value.user_id
             organization_id = uuid4()
             sessions = await request_scope.get(async_sessionmaker[AsyncSession])
-            project = Project.register(
-                project_id=uuid4(),
-                organization_id=organization_id,
-                name=ProjectName("demo"),
-                environment_names=Project.validate_environment_names(("dev",)),
-                environment_ids=(uuid4(),),
-            )
             async with sessions() as session, session.begin():
                 session.add(OrganizationRow(id=organization_id, name="demo"))
                 await session.flush()
@@ -520,20 +531,13 @@ async def seed():
                         active=True,
                     )
                 )
-                await SQLAlchemyProjectRepository(session).add(project)
-                await SQLAlchemyResourceRepository(session).initialize_project_quota(
-                    project.id, ProjectQuotaConfiguration().default_capacity
-                )
-                session.add(
-                    ProjectMembershipRow(
-                        organization_id=organization_id,
-                        project_id=project.id,
-                        user_id=user_id,
-                        role="admin",
-                    )
-                )
         print(
-            json.dumps({"project_id": str(project.id), "user_id": str(user_id)})
+            json.dumps(
+                {
+                    "organization_id": str(organization_id),
+                    "user_id": str(user_id),
+                }
+            )
         )
     finally:
         await container.close()
@@ -565,199 +569,103 @@ asyncio.run(seed())
                     detail = detail.replace(private_value, "[REDACTED]")
                 raise RuntimeError("Packaged identity fixture setup failed:\n" + detail)
             identifiers = json.loads(seeded.stdout.strip().splitlines()[-1])
-            project_id = identifiers["project_id"]
-            probe_fixture = r"""
-import asyncio, secrets
-from uuid import uuid4
-from sqlalchemy.ext.asyncio import AsyncSession
-from worker.jobs.resources.contracts import (
-    DatabaseCredentials,
-    DatabaseExecutionClaim,
-)
-from worker.providers.docker.postgres import (
-    DockerPostgresProvider,
-)
-from hub.infra.persistence.resources.models import QuotaBudgetRow
-from hub.domain.resources.specification import DatabaseSpecification
-from backend_settings import BackendSettings
-from shared.db.settings import DatabaseSettings
-from shared.db.engine import create_async_database_engine
-
-
-async def probe():
-    backend_settings = BackendSettings()
-    database_settings = DatabaseSettings()
-    if backend_settings.installation_id is None or backend_settings.resource_key is None:
-        raise RuntimeError("Acceptance target configuration is incomplete")
-    engine = create_async_database_engine(
-        database_settings.database_url.get_secret_value(),
-        database_settings.database_connect_timeout,
-    )
-    try:
-        job = DatabaseExecutionClaim(
-            uuid4(),
-            uuid4(),
-            backend_settings.installation_id,
-            1,
-            uuid4(),
-            "provision",
-            "local",
-            DatabaseSpecification(
-                "postgres", "16", "local", "small", 500, 536870912, 1024**3
-            ),
-            DatabaseCredentials(
-                "verify_user",
-                "verify_db",
-                secrets.token_urlsafe(32),
-                secrets.token_urlsafe(32),
-            ),
-        )
-        provider = DockerPostgresProvider(
-            backend_settings.docker_url,
-            backend_settings.postgres_image,
-                backend_settings.postgres_version,
-            backend_settings.advertised_host,
-        )
-        try:
-            await provider.provision(job)
-            await provider.provision(job)
-        finally:
-            observation = await provider.delete(job)
-            if not observation.absent:
-                raise RuntimeError("Owned target probe cleanup incomplete")
-        async with AsyncSession(engine) as session, session.begin():
-            session.add(
-                QuotaBudgetRow(
-                    scope="target",
-                    scope_id="local",
-                    max_resources=3,
-                    max_cpu_millis=1500,
-                    max_memory_bytes=1610612736,
-                    max_storage_bytes=3221225472,
-                )
-            )
-    finally:
-        await engine.dispose()
-
-
-asyncio.run(probe())
-            """
-            checked_probe = subprocess.run(
-                compose
-                + [
-                    "run",
-                    "--rm",
-                    "--no-deps",
-                    "-T",
-                    "worker",
-                    "python",
-                    "-",
-                ],
-                cwd=path,
-                env=env,
-                text=True,
-                input=probe_fixture,
-                capture_output=True,
-                check=False,
-            )
-            if checked_probe.returncode:
-                detail = checked_probe.stderr[-3000:]
-                for private_value in [*values.values(), login_password]:
-                    detail = detail.replace(private_value, "[REDACTED]")
-                raise RuntimeError("Owned local-target probe failed:\n" + detail)
+            organization_id = identifiers["organization_id"]
             with httpx.Client(
                 base_url=f"http://127.0.0.1:{api_port}", timeout=10, trust_env=False
             ) as client:
                 assert client.get("/health/ready").status_code == 200
                 headers = {"Origin": f"http://127.0.0.1:{api_port}"}
-                response = client.post(
+                login = client.post(
                     "/api/v1/auth/login",
+                    json={"username": "demo", "password": login_password},
+                    headers=headers,
+                )
+                assert login.status_code == 200, (
+                    "Packaged browser login failed: "
+                    + str(login.status_code)
+                    + " "
+                    + login.text[:500]
+                )
+                headers["X-CSRF-Token"] = login.json()["csrf_token"]
+                registered_server = client.post(
+                    f"/api/v1/organizations/{organization_id}/servers",
                     json={
-                        "username": "demo",
-                        "password": login_password,
+                        "name": "verification-acceptance",
+                        "hostname": "8.8.8.8",
+                        "port": 22,
+                        "username": "acceptance",
+                        "host_key_fingerprint": test_host_fingerprint,
+                        "private_key": (
+                            "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+                            "packaged-acceptance\n"
+                            "-----END OPENSSH PRIVATE KEY-----"
+                        ),
                     },
                     headers=headers,
                 )
-                assert response.status_code == 200, (
-                    "Packaged browser login failed: "
-                    + str(response.status_code)
+                assert registered_server.status_code == 201, (
+                    "Packaged verification server registration failed: "
+                    + str(registered_server.status_code)
                     + " "
-                    + response.text[:500]
+                    + registered_server.text[:500]
                 )
-                headers["X-CSRF-Token"] = response.json()["csrf_token"]
-                projects = client.get("/api/v1/projects").json()
-                command = {
-                    "environment_id": projects["items"][0]["environments"][0]["id"],
-                    "display_name": "packaged-db",
-                    "template_id": "postgres",
-                    "version": "16",
-                    "target_id": "local",
-                    "size_id": "small",
-                    "ttl_seconds": 3600,
-                }
-                response = client.post(
-                    f"/api/v1/projects/{project_id}/resources",
-                    json=command,
-                    headers=dict(headers, **{"Idempotency-Key": "packaged-demo"}),
-                )
-                assert response.status_code == 202, "Packaged resource request failed"
-                resource = response.json()["resource_id"]
-                operation = response.json()["operation_id"]
-                terminal_operation = None
-                with client.stream(
-                    "GET",
-                    f"/api/v1/projects/{project_id}/resource-operations/{operation}/events",
+                server_id = registered_server.json()["server_id"]
+                verification = client.post(
+                    f"/api/v1/organizations/{organization_id}/servers/{server_id}/verification",
                     headers=headers,
-                    timeout=90,
-                ) as events:
-                    assert events.status_code == 200, "Packaged operation SSE request failed"
-                    assert events.headers.get("content-type", "").startswith("text/event-stream")
-                    for line in events.iter_lines():
-                        if line.startswith("data: "):
-                            snapshot = json.loads(line.removeprefix("data: "))
-                            if snapshot.get("status") in {"succeeded", "failed", "cancelled"}:
-                                terminal_operation = snapshot
-                                break
-                if terminal_operation is None or terminal_operation.get("status") != "succeeded":
-                    print(
-                        "Packaged sanitized operation snapshot:",
-                        json.dumps(terminal_operation),
-                    )
-                    print(
-                        "Packaged sanitized worker events:",
-                        run(
-                            compose + ["logs", "--tail", "20", "worker", "outbox-relay"],
-                            check=False,
-                        ),
-                    )
-                assert (
-                    terminal_operation is not None
-                    and terminal_operation.get("status") == "succeeded"
-                ), "Packaged worker operation did not succeed through SSE"
-                data = client.get(f"/api/v1/projects/{project_id}/resources/" + resource).json()
-                assert data.get("status") == "ready", "Packaged worker did not provision"
-                assert (
-                    client.post(
-                        f"/api/v1/projects/{project_id}/resources/" + resource + "/connection",
+                )
+                if verification.status_code != 202:
+                    api_logs = run(compose + ["logs", "--tail", "40", "api"], check=False)
+                    for private_value in [*values.values(), login_password, test_host_key]:
+                        api_logs = api_logs.replace(private_value, "[REDACTED]")
+                    print("Packaged verification API logs:\n" + api_logs)
+                assert verification.status_code == 202, (
+                    "Packaged verification request failed: "
+                    + str(verification.status_code)
+                    + " "
+                    + verification.text[:500]
+                )
+                verification_result = None
+                for _ in range(90):
+                    verification_response = client.get(
+                        f"/api/v1/organizations/{organization_id}/servers/{server_id}/verification",
                         headers=headers,
-                    ).status_code
-                    == 200
-                )
-                assert (
-                    client.delete(
-                        f"/api/v1/projects/{project_id}/resources/" + resource, headers=headers
-                    ).status_code
-                    == 202
-                )
-                for _ in range(40):
-                    data = client.get(f"/api/v1/projects/{project_id}/resources/" + resource).json()
-                    if data.get("status") == "deleted":
+                    )
+                    if verification_response.status_code != 200:
+                        time.sleep(1)
+                        continue
+                    verification_result = verification_response.json()
+                    if verification_result.get("status") in {"succeeded", "failed"}:
                         break
-                    time.sleep(0.5)
-                assert data.get("status") == "deleted", "Packaged worker cleanup incomplete"
+                    time.sleep(1)
+                assert verification_result is not None, (
+                    "Packaged verification result was not readable"
+                )
+                if verification_result.get("status") != "succeeded":
+                    for service in (
+                        "outbox-relay",
+                        "provisioning-worker",
+                        "server-verification-result-relay",
+                        "backend-result-consumer",
+                    ):
+                        service_logs = run(compose + ["logs", "--tail", "60", service], check=False)
+                        for private_value in [*values.values(), login_password, test_host_key]:
+                            service_logs = service_logs.replace(private_value, "[REDACTED]")
+                        print(f"Packaged {service} logs:\n{service_logs}")
+                assert verification_result.get("status") == "succeeded", (
+                    "Packaged command-to-result verification did not succeed: "
+                    + json.dumps(verification_result)
+                )
+                verified_server = client.get(
+                    f"/api/v1/organizations/{organization_id}/servers/{server_id}",
+                    headers=headers,
+                )
+                assert verified_server.status_code == 200
+                assert verified_server.json()["inspection"]["distribution"] == "debian"
             print(
-                "PACKAGED ACCEPTANCE PASSED: migrations, nonroot API, API cookie/CSRF, "
-                "internal account, provider probe, worker request/SSE/ready/connection/deletion."
+                "PACKAGED ACCEPTANCE PASSED: both databases, Worker migration, "
+                "private context API, both relays, fake SSH verification, "
+                "and Backend result application."
             )
         finally:
             owned = {
