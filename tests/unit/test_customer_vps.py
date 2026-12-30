@@ -315,7 +315,7 @@ def test_server_verification_is_persisted_and_scheduled_durably():
     assert isinstance(result, ServerVerificationResult)
     assert result.status is ServerVerificationStatus.PENDING
     assert len(verifications.operations) == 1
-    assert scheduler.scheduled == [(result.operation_id, result.created_at)]
+    assert scheduler.scheduled == [(result.operation_id, None)]
     assert repository.server is not None
     assert repository.server.status is CustomerServerStatus.PENDING_VERIFICATION
 
@@ -366,9 +366,8 @@ def test_server_verification_status_query_keeps_the_requested_execution_identity
         expected_server_version=1,
         now=NOW + timedelta(seconds=1),
     )
-    claim = uuid4()
-    completed = earlier.claim(token=claim, now=NOW, duration=timedelta(seconds=30)).succeed(
-        token=claim, now=NOW + timedelta(seconds=1)
+    completed = earlier.apply_worker_result(
+        outcome="succeeded", attempt=1, now=NOW + timedelta(seconds=1)
     )
     verifications.operations[earlier.id] = completed
     verifications.operations[later.id] = later
@@ -386,7 +385,7 @@ def test_server_verification_status_query_keeps_the_requested_execution_identity
     assert result.operation_id == earlier.id
 
 
-def test_server_verification_domain_fences_claims_and_retries_with_a_bound():
+def test_server_verification_domain_projects_worker_retries_without_owning_execution():
     operation = ServerVerificationOperation.request(
         operation_id=uuid4(),
         organization_id=uuid4(),
@@ -394,24 +393,20 @@ def test_server_verification_domain_fences_claims_and_retries_with_a_bound():
         expected_server_version=1,
         now=NOW,
     )
-    token = uuid4()
-    claimed = operation.claim(token=token, now=NOW, duration=timedelta(seconds=30))
-    retry = claimed.fail(
-        token=token,
-        now=NOW,
+    running = operation.apply_worker_result(
+        outcome="running", attempt=1, now=NOW + timedelta(seconds=1)
+    )
+    retry = running.apply_worker_result(
+        outcome="retry_scheduled",
+        attempt=1,
+        now=NOW + timedelta(seconds=2),
         error_code="connectivity_failed",
-        retryable=True,
     )
 
     assert retry.status is ServerVerificationStatus.PENDING
     assert retry.attempts == 1
-    assert retry.dispatch_generation == 1
-    assert retry.next_attempt_at > NOW
-    with pytest.raises(DomainError, match="claim"):
-        claimed.succeed(token=uuid4(), now=NOW)
-    recovered = claimed.rearm(now=NOW + timedelta(seconds=31))
-    assert recovered.status is ServerVerificationStatus.PENDING
-    assert recovered.dispatch_generation == 1
+    assert retry.dispatch_generation == operation.dispatch_generation
+    assert retry.error_code == "connectivity_failed"
 
 
 def test_vps_registration_requires_public_destination_pinned_key_and_non_root_user():

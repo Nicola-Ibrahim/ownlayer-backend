@@ -41,7 +41,6 @@ from worker.jobs.servers.configure import (
 from worker.jobs.servers.verify import (
     VerifyServerJob,
 )
-from worker.jobs.servers.verify_legacy import VerifyServerJob as LegacyVerifyServerJob
 from worker.jobs.terraform.execute import ExecuteTerraformJob
 from worker.settings import (
     InfrastructureWorkerSettings,
@@ -114,12 +113,9 @@ async def validate_worker_startup(container: AsyncContainer) -> None:
     verification_settings = await container.get(ServerVerificationWorkerSettings)
     async with container() as request_container:
         verification_handler = await request_container.get(VerifyServerJob | None)
-        legacy_verification_handler = await request_container.get(LegacyVerifyServerJob | None)
         configuration_handler = await request_container.get(ConfigureServerJob | None)
         terraform_handler = await request_container.get(ExecuteTerraformJob | None)
-    if settings.customer_server_execution_enabled and (
-        legacy_verification_handler is None or configuration_handler is None
-    ):
+    if settings.customer_server_execution_enabled and configuration_handler is None:
         raise RuntimeError("Customer server execution was enabled but has no handler")
     if verification_settings.enabled and verification_handler is None:
         raise RuntimeError("Independent server verification was enabled but has no handler")

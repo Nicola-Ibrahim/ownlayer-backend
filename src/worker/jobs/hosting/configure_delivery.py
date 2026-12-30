@@ -16,7 +16,7 @@ from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _error_code, _operation_error
 from worker.jobs.hosting.contracts import HostingDeliveryExecution
 from worker.jobs.outbox_contracts import OutboxRecovery
-from worker.jobs.servers.legacy_contracts import (
+from worker.jobs.servers.contracts import (
     ServerCredentialCipher,
     ServerCredentialCipherError,
 )

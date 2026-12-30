@@ -79,17 +79,11 @@ class ServerVerificationOperationRow(Base):
     __table_args__ = (
         CheckConstraint("attempts BETWEEN 0 AND 3", name="attempts_range"),
         CheckConstraint("dispatch_generation >= 0", name="dispatch_generation_nonnegative"),
-        CheckConstraint("execution_protocol IN ('v1', 'v2')", name="execution_protocol_valid"),
         CheckConstraint(
             "status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')",
             name="status_valid",
         ),
         CheckConstraint("expected_server_version >= 0", name="server_version_nonnegative"),
-        CheckConstraint(
-            "(claim_token IS NULL AND claim_expires_at IS NULL) OR "
-            "(status = 'running' AND claim_token IS NOT NULL AND claim_expires_at IS NOT NULL)",
-            name="claim_state",
-        ),
         CheckConstraint(
             "(status IN ('succeeded', 'failed', 'cancelled') AND completed_at IS NOT NULL) OR "
             "(status IN ('pending', 'running') AND completed_at IS NULL)",
@@ -100,12 +94,6 @@ class ServerVerificationOperationRow(Base):
             ["customer_vps.organization_id", "customer_vps.id"],
             name="fk_customer_vps_verification_server",
             ondelete="CASCADE",
-        ),
-        Index(
-            "ix_customer_vps_verifications_due",
-            "next_attempt_at",
-            "created_at",
-            postgresql_where=text("status IN ('pending', 'running')"),
         ),
         Index(
             "uq_customer_vps_verification_active",
@@ -123,14 +111,8 @@ class ServerVerificationOperationRow(Base):
     status: Mapped[str] = mapped_column(String(20))
     attempts: Mapped[int] = mapped_column(Integer)
     dispatch_generation: Mapped[int] = mapped_column(Integer, default=0)
-    execution_protocol: Mapped[str] = mapped_column(String(12), nullable=False, default="v1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
-    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    claim_token: Mapped[UUID | None] = mapped_column(nullable=True)
-    claim_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
 

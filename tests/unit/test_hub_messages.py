@@ -1,6 +1,7 @@
 """Public execution-message names, payloads, and durable identifiers."""
 
 import json
+from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import pytest
@@ -30,14 +31,14 @@ from hub.messages.delivery import (
 from hub.messages.infrastructure import (
     RESOURCE_OPERATION_TOPIC,
     SERVER_CONFIGURE_TOPIC,
-    SERVER_VERIFY_TOPIC,
+    SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_APPLY_TOPIC,
     TERRAFORM_PLAN_TOPIC,
     apply_customer_terraform,
     configure_customer_server,
     plan_customer_terraform,
     resource_operation,
-    verify_customer_server,
+    verify_customer_server_v2,
 )
 from hub.messages.source_control import (
     PRIVATE_REPOSITORY_CREATION_TOPIC,
@@ -112,9 +113,14 @@ def test_execution_messages_have_canonical_topics_and_json_payloads() -> None:
             {"operation_id": str(operation_id)},
         ),
         (
-            verify_customer_server(operation_id, 6),
-            SERVER_VERIFY_TOPIC,
-            {"operation_id": str(operation_id)},
+            verify_customer_server_v2(operation_id, 6, 8, datetime(2026, 12, 20, tzinfo=UTC)),
+            SERVER_VERIFY_V2_TOPIC,
+            {
+                "operation_id": str(operation_id),
+                "generation": 6,
+                "expected_server_version": 8,
+                "deadline_at": "2026-12-20T00:00:00Z",
+            },
         ),
         (
             configure_customer_server(operation_id, 7),
@@ -170,8 +176,8 @@ def test_execution_messages_have_canonical_topics_and_json_payloads() -> None:
             "developers-hub:resource-operation:00000000-0000-0000-0000-000000000001:4",
         ),
         (
-            verify_customer_server(UUID(int=1), 4),
-            "developers-hub:vps-verification:00000000-0000-0000-0000-000000000001:4",
+            verify_customer_server_v2(UUID(int=1), 4, 8, datetime(2026, 12, 20, tzinfo=UTC)),
+            "developers-hub:vps-verification:v2:00000000-0000-0000-0000-000000000001:4",
         ),
         (
             configure_customer_server(UUID(int=1), 4),

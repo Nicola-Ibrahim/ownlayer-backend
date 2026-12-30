@@ -49,7 +49,6 @@ class GetServerVerificationContextHandler:
         operation = await self._verifications.get_for_update(command.operation_id)
         if (
             operation is None
-            or operation.execution_protocol != "v2"
             or operation.dispatch_generation != command.generation
             or operation.expected_server_version != command.expected_server_version
             or operation.status.value not in {"pending", "running"}

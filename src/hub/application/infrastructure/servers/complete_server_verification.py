@@ -47,7 +47,6 @@ class CompleteServerVerificationHandler:
         operation = await self._verifications.get_for_update(message.operation_id)
         if (
             operation is None
-            or operation.execution_protocol != "v2"
             or operation.dispatch_generation != message.generation
             or operation.expected_server_version != message.expected_server_version
         ):

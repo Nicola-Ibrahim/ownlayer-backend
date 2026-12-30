@@ -9,12 +9,11 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from hub.domain.infrastructure.server import CustomerVps
-from worker.jobs.servers.contracts import VerificationServer
-from worker.jobs.servers.legacy_contracts import (
+from hub.domain.infrastructure.server import CustomerVps, SshPrivateKey
+from worker.jobs.servers.contracts import (
     ServerConfigurationError,
     ServerConfigurator,
-    SshPrivateKey,
+    VerificationServer,
     VpsVerificationError,
 )
 from worker.providers.ansible.openssh import (

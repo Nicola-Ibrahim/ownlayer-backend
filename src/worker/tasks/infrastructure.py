@@ -9,7 +9,6 @@ from hub.domain.infrastructure.terraform_run import (
 )
 from hub.messages.infrastructure import (
     SERVER_CONFIGURE_TOPIC,
-    SERVER_VERIFY_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_APPLY_TOPIC,
     TERRAFORM_PLAN_TOPIC,
@@ -23,36 +22,11 @@ from worker.jobs.servers.recover_verifications import RecoverServerVerifications
 from worker.jobs.servers.verify import (
     VerifyServerJob,
 )
-from worker.jobs.servers.verify_legacy import VerifyServerJob as LegacyVerifyServerJob
 from worker.jobs.terraform.execute import ExecuteTerraformJob
 
-SERVER_VERIFICATION_RECOVERY_TASK = "server.verify.recover.v1"
 SERVER_VERIFICATION_V2_RECOVERY_TASK = "server.verify.recover.v2"
 SERVER_CONFIGURATION_RECOVERY_TASK = "server.configure.recover.v1"
 TERRAFORM_RUN_RECOVERY_TASK = "terraform.recover.v1"
-
-
-@broker.task(task_name=SERVER_VERIFY_TOPIC)
-@inject(patch_module=True)
-async def verify_customer_server(
-    operation_id: str,
-    handler: FromDishka[LegacyVerifyServerJob | None],
-) -> None:
-    if handler is None:
-        raise RuntimeError("Customer server verification is not configured")
-    await handler.execute(UUID(operation_id))
-
-
-@broker.task(
-    task_name=SERVER_VERIFICATION_RECOVERY_TASK,
-    schedule=[{"interval": 30}],
-)
-@inject(patch_module=True)
-async def recover_customer_server_verifications(
-    handler: FromDishka[LegacyVerifyServerJob | None],
-) -> None:
-    if handler is not None:
-        await handler.recover_due()
 
 
 @broker.task(task_name=SERVER_VERIFY_V2_TOPIC)

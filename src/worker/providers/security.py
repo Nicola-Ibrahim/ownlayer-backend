@@ -14,7 +14,7 @@ from worker.jobs.resources.contracts import (
     DatabaseCredentials,
     ResourceCredentialCipher,
 )
-from worker.jobs.servers.legacy_contracts import ServerCredentialCipher, ServerCredentialCipherError
+from worker.jobs.servers.contracts import ServerCredentialCipher, ServerCredentialCipherError
 
 
 class SecureDatabaseCredentialGenerator(DatabaseCredentialGenerator):

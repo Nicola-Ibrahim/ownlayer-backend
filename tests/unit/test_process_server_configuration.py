@@ -12,7 +12,7 @@ from hub.messages.infrastructure import configure_customer_server
 from worker.jobs.servers.configure import (
     ConfigureServerJob,
 )
-from worker.jobs.servers.legacy_contracts import (
+from worker.jobs.servers.contracts import (
     ServerConfigurationCandidate,
     ServerConfigurationError,
     ServerConfigurationExecution,

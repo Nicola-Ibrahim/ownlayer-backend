@@ -29,7 +29,6 @@ from hub.messages.infrastructure import (
     ServerVerificationContextRequest,
     ServerVerificationOutcome,
     ServerVerificationResultMessage,
-    verify_customer_server,
     verify_customer_server_v2,
 )
 from hub.server_verification_contracts import ServerVerificationExecution
@@ -366,14 +365,11 @@ def test_result_contract_allows_deadline_expiry_before_first_attempt() -> None:
     assert message.attempt == 0
 
 
-def test_v2_command_is_explicit_and_v1_payload_remains_compatible() -> None:
+def test_verification_command_uses_only_the_v2_contract() -> None:
     operation_id = uuid4()
     deadline = datetime.now(UTC) + timedelta(minutes=15)
-    old_message = verify_customer_server(operation_id)
     message = verify_customer_server_v2(operation_id, 3, 8, deadline)
 
-    assert old_message.topic == "server.verify.v1"
-    assert old_message.payload == {"operation_id": str(operation_id)}
     assert message.topic == SERVER_VERIFY_V2_TOPIC
     assert message.payload == {
         "operation_id": str(operation_id),
@@ -391,7 +387,6 @@ def test_backend_applies_matching_success_and_ignores_duplicate_and_late_progres
         server_id=server.id,
         expected_server_version=server.version,
         now=datetime.now(UTC),
-        execution_protocol="v2",
     )
     servers = _Servers(server)
     verifications = _Verifications(operation)
@@ -444,7 +439,6 @@ def test_backend_rejects_conflicting_terminal_result() -> None:
         server_id=server.id,
         expected_server_version=server.version,
         now=datetime.now(UTC),
-        execution_protocol="v2",
     )
     operation = operation.apply_worker_result(
         outcome="failed", attempt=1, now=datetime.now(UTC), error_code="connectivity_failed"
@@ -477,7 +471,6 @@ def test_backend_ignores_out_of_order_running_result_for_completed_attempt() -> 
         server_id=server.id,
         expected_server_version=server.version,
         now=datetime.now(UTC),
-        execution_protocol="v2",
     )
     retried = operation.apply_worker_result(
         outcome="retry_scheduled",
@@ -504,7 +497,6 @@ def test_backend_rejects_result_when_server_changed_during_execution() -> None:
         server_id=server.id,
         expected_server_version=server.version,
         now=datetime.now(UTC),
-        execution_protocol="v2",
     )
     servers = _Servers(replace(server, version=server.version + 1))
     verifications = _Verifications(operation)
@@ -544,7 +536,6 @@ def test_backend_ignores_result_after_cancellation() -> None:
         server_id=server.id,
         expected_server_version=server.version,
         now=datetime.now(UTC),
-        execution_protocol="v2",
     ).cancel(now=datetime.now(UTC))
     servers = _Servers(server)
     verifications = _Verifications(operation)
@@ -574,7 +565,6 @@ def test_revoked_credential_is_rejected_before_context_is_returned() -> None:
         server_id=server.id,
         expected_server_version=server.version,
         now=datetime.now(UTC),
-        execution_protocol="v2",
     )
 
     class RevokedServers(_Servers):
@@ -615,7 +605,6 @@ def test_stale_and_cancelled_context_requests_are_rejected() -> None:
         server_id=server.id,
         expected_server_version=server.version,
         now=datetime.now(UTC),
-        execution_protocol="v2",
     )
     cancelled = pending.cancel(now=datetime.now(UTC))
     expired = ServerVerificationOperation.request(
@@ -624,7 +613,6 @@ def test_stale_and_cancelled_context_requests_are_rejected() -> None:
         server_id=server.id,
         expected_server_version=server.version,
         now=datetime.now(UTC) - timedelta(days=1),
-        execution_protocol="v2",
     )
 
     class NeverDecrypt:
@@ -929,7 +917,6 @@ def test_worker_execution_modules_do_not_import_hub_or_identity_implementations(
     root = Path(__file__).parents[2] / "src" / "worker"
     paths = (
         root / "jobs/servers/verify.py",
-        root / "jobs/servers/contracts.py",
         root / "persistence/server_verification.py",
         root / "persistence/server_verification_execution.py",
         root / "providers/ansible/openssh.py",

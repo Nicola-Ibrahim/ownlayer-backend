@@ -26,9 +26,9 @@ from hub.infra.persistence.infrastructure.servers import (
 from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.messages.infrastructure import (
     SERVER_CONFIGURE_TOPIC,
-    SERVER_VERIFY_TOPIC,
+    SERVER_VERIFY_V2_TOPIC,
     configure_customer_server,
-    verify_customer_server,
+    verify_customer_server_v2,
 )
 from identity.infra.persistence.models.user import UserRow
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
@@ -77,8 +77,12 @@ def test_vps_verification_operation_and_outbox_share_one_transaction(postgres_en
                 )
                 assert await operations.add(operation)
                 await SQLAlchemyTransactionalOutbox(session).schedule(
-                    verify_customer_server(operation.id),
-                    available_at=operation.next_attempt_at,
+                    verify_customer_server_v2(
+                        operation.id,
+                        operation.dispatch_generation,
+                        operation.expected_server_version,
+                        operation.deadline_at,
+                    ),
                 )
 
             await unit.run(commit_request)
@@ -105,10 +109,17 @@ def test_vps_verification_operation_and_outbox_share_one_transaction(postgres_en
                 is None
             )
             messages = await session.scalars(
-                select(OutboxMessage).where(OutboxMessage.topic == SERVER_VERIFY_TOPIC)
+                select(OutboxMessage).where(OutboxMessage.topic == SERVER_VERIFY_V2_TOPIC)
             )
             assert any(
-                message.payload == {"operation_id": str(operation.id)} for message in messages
+                message.payload
+                == verify_customer_server_v2(
+                    operation.id,
+                    operation.dispatch_generation,
+                    operation.expected_server_version,
+                    operation.deadline_at,
+                ).payload
+                for message in messages
             )
             foreign_server = await SQLAlchemyServerVerificationRepository(session).get_active(
                 organization_id=uuid4(), server_id=server_id
@@ -165,8 +176,12 @@ def test_vps_verification_operation_and_outbox_roll_back_together(postgres_engin
                 )
                 assert await SQLAlchemyServerVerificationRepository(session).add(operation)
                 await SQLAlchemyTransactionalOutbox(session).schedule(
-                    verify_customer_server(operation.id),
-                    available_at=operation.next_attempt_at,
+                    verify_customer_server_v2(
+                        operation.id,
+                        operation.dispatch_generation,
+                        operation.expected_server_version,
+                        operation.deadline_at,
+                    ),
                 )
                 raise RuntimeError("fail after all transaction writes")
 
@@ -178,8 +193,14 @@ def test_vps_verification_operation_and_outbox_roll_back_together(postgres_engin
             assert await session.get(ServerVerificationOperationRow, operation.id) is None
             message = await session.scalar(
                 select(OutboxMessage).where(
-                    OutboxMessage.topic == SERVER_VERIFY_TOPIC,
-                    OutboxMessage.payload == {"operation_id": str(operation.id)},
+                    OutboxMessage.topic == SERVER_VERIFY_V2_TOPIC,
+                    OutboxMessage.payload
+                    == verify_customer_server_v2(
+                        operation.id,
+                        operation.dispatch_generation,
+                        operation.expected_server_version,
+                        operation.deadline_at,
+                    ).payload,
                 )
             )
             assert message is None

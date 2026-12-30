@@ -1,6 +1,5 @@
 """Short transaction adapters for customer infrastructure execution."""
 
-from dataclasses import asdict
 from datetime import datetime
 from typing import cast
 from uuid import UUID
@@ -9,17 +8,9 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.domain.infrastructure.aws_connection import AwsConnectionStatus, AwsCustomerConnection
-from hub.domain.infrastructure.server import (
-    CustomerServerStatus,
-    CustomerVps,
-)
 from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationOperation,
     ServerConfigurationStatus,
-)
-from hub.domain.infrastructure.server_verification import (
-    ServerVerificationOperation,
-    ServerVerificationStatus,
 )
 from hub.domain.infrastructure.terraform_run import TerraformRun, TerraformRunStatus
 from hub.domain.infrastructure.terraform_stack import (
@@ -32,18 +23,15 @@ from hub.infra.persistence.infrastructure.models import (
     AwsCustomerConnectionRow,
     CustomerVpsRow,
     ServerConfigurationOperationRow,
-    ServerVerificationOperationRow,
     TerraformRunRow,
     TerraformStackRow,
 )
 from hub.messages import ExecutionMessage
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
-from worker.jobs.servers.legacy_contracts import (
+from worker.jobs.servers.contracts import (
     ServerConfigurationCandidate,
     ServerConfigurationExecution,
-    ServerVerificationCandidate,
-    ServerVerificationExecution,
 )
 from worker.jobs.terraform.contracts import (
     TerraformExecution,
@@ -153,144 +141,6 @@ class SQLAlchemyServerConfigurationExecution(ServerConfigurationExecution):
                     ),
                 )
                 .order_by(ServerConfigurationOperationRow.created_at)
-                .limit(limit)
-            )
-            return tuple(rows.all())
-
-
-class SQLAlchemyServerVerificationExecution(ServerVerificationExecution):
-    """Lock, compare and persist execution transitions in independent transactions."""
-
-    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
-        self._sessions = sessions
-
-    async def current_time(self) -> datetime:
-        async with self._sessions() as session:
-            return await database_now(session, clock="wall")
-
-    async def load(self, operation_id: UUID) -> ServerVerificationCandidate | None:
-        async with self._sessions() as session, session.begin():
-            operation_row = await session.scalar(
-                select(ServerVerificationOperationRow)
-                .where(
-                    ServerVerificationOperationRow.id == operation_id,
-                    ServerVerificationOperationRow.execution_protocol == "v1",
-                )
-                .with_for_update()
-            )
-            if operation_row is None:
-                return None
-            operation = _verification(operation_row)
-            server_row = await session.scalar(
-                select(CustomerVpsRow)
-                .where(
-                    CustomerVpsRow.organization_id == operation.organization_id,
-                    CustomerVpsRow.id == operation.server_id,
-                )
-                .with_for_update()
-            )
-            return ServerVerificationCandidate(
-                operation=operation,
-                observed_at=await database_now(session, clock="wall"),
-                server=None if server_row is None else server_from_row(server_row),
-                credential_ciphertext=(
-                    None if server_row is None else server_row.credential_ciphertext
-                ),
-                credential_key_id=None if server_row is None else server_row.credential_key_id,
-            )
-
-    async def persist(
-        self,
-        *,
-        expected: ServerVerificationOperation,
-        operation: ServerVerificationOperation,
-        expected_server_version: int | None = None,
-        server: CustomerVps | None = None,
-        message: ExecutionMessage | None = None,
-        available_at: datetime | None = None,
-    ) -> bool:
-        async with self._sessions() as session, session.begin():
-            operation_row = await session.scalar(
-                select(ServerVerificationOperationRow)
-                .where(
-                    ServerVerificationOperationRow.id == expected.id,
-                    ServerVerificationOperationRow.execution_protocol == "v1",
-                )
-                .with_for_update()
-            )
-            if operation_row is None or _verification(operation_row) != expected:
-                return False
-            if expected_server_version is not None or server is not None:
-                if expected_server_version is None:
-                    raise ValueError("Server verification transition requires an expected version")
-                server_row = await session.scalar(
-                    select(CustomerVpsRow)
-                    .where(
-                        CustomerVpsRow.organization_id == expected.organization_id,
-                        CustomerVpsRow.id == expected.server_id,
-                    )
-                    .with_for_update()
-                )
-                if server_row is None or server_row.version != expected_server_version:
-                    return False
-                if server is not None:
-                    changed = await session.scalar(
-                        update(CustomerVpsRow)
-                        .where(
-                            CustomerVpsRow.id == server.id,
-                            CustomerVpsRow.organization_id == server.organization_id,
-                            CustomerVpsRow.version == expected_server_version,
-                            CustomerVpsRow.status != CustomerServerStatus.DISCONNECTED.value,
-                        )
-                        .values(
-                            status=server.status.value,
-                            version=server.version,
-                            verified_at=server.verified_at,
-                            inspection=(
-                                None if server.inspection is None else asdict(server.inspection)
-                            ),
-                        )
-                        .returning(CustomerVpsRow.id)
-                    )
-                    if changed is None:
-                        return False
-            _apply_verification(operation_row, operation)
-            if message is not None:
-                _outbox_message = message
-                await enqueue_outbox_message(
-                    session,
-                    _outbox_message.topic,
-                    _outbox_message.payload,
-                    message_id=_outbox_message.message_id,
-                    available_at=available_at,
-                )
-            return True
-
-    async def recoverable_ids(self, *, now: datetime, limit: int) -> tuple[UUID, ...]:
-        async with self._sessions() as session:
-            rows = await session.scalars(
-                select(ServerVerificationOperationRow.id)
-                .where(
-                    ServerVerificationOperationRow.execution_protocol == "v1",
-                    ServerVerificationOperationRow.status.in_(
-                        (
-                            ServerVerificationStatus.PENDING.value,
-                            ServerVerificationStatus.RUNNING.value,
-                        )
-                    ),
-                    or_(
-                        (
-                            (ServerVerificationOperationRow.status == "pending")
-                            & (ServerVerificationOperationRow.next_attempt_at <= now)
-                        ),
-                        (
-                            (ServerVerificationOperationRow.status == "running")
-                            & (ServerVerificationOperationRow.claim_expires_at <= now)
-                        ),
-                        ServerVerificationOperationRow.deadline_at <= now,
-                    ),
-                )
-                .order_by(ServerVerificationOperationRow.created_at)
                 .limit(limit)
             )
             return tuple(rows.all())
@@ -489,39 +339,6 @@ def _apply_configuration(
     row.completed_at = operation.completed_at
     row.error_code = operation.error_code
     row.deployment_public_key = operation.deployment_public_key
-
-
-def _verification(row: ServerVerificationOperationRow) -> ServerVerificationOperation:
-    return ServerVerificationOperation(
-        id=row.id,
-        organization_id=row.organization_id,
-        server_id=row.server_id,
-        expected_server_version=row.expected_server_version,
-        status=ServerVerificationStatus(row.status),
-        attempts=row.attempts,
-        dispatch_generation=row.dispatch_generation,
-        created_at=row.created_at,
-        next_attempt_at=row.next_attempt_at,
-        deadline_at=row.deadline_at,
-        claim_token=row.claim_token,
-        claim_expires_at=row.claim_expires_at,
-        completed_at=row.completed_at,
-        error_code=row.error_code,
-    )
-
-
-def _apply_verification(
-    row: ServerVerificationOperationRow, operation: ServerVerificationOperation
-) -> None:
-    row.status = operation.status.value
-    row.attempts = operation.attempts
-    row.dispatch_generation = operation.dispatch_generation
-    row.next_attempt_at = operation.next_attempt_at
-    row.deadline_at = operation.deadline_at
-    row.claim_token = operation.claim_token
-    row.claim_expires_at = operation.claim_expires_at
-    row.completed_at = operation.completed_at
-    row.error_code = operation.error_code
 
 
 def _aws_connection(row: AwsCustomerConnectionRow) -> AwsCustomerConnection:

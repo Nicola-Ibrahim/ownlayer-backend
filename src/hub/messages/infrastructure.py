@@ -156,7 +156,6 @@ class ServerVerificationResultMessage(BaseModel):
 
 
 RESOURCE_OPERATION_TOPIC = "resource.operation.execute.v1"
-SERVER_VERIFY_TOPIC = "server.verify.v1"
 SERVER_VERIFY_V2_TOPIC = "server.verify.v2"
 SERVER_VERIFY_RESULT_TOPIC = "server.verify.result.v1"
 SERVER_CONFIGURE_TOPIC = "server.configure.v1"
@@ -172,17 +171,6 @@ def resource_operation(operation_id: UUID, attempt: int = 0) -> ExecutionMessage
         message_id=uuid5(
             NAMESPACE_URL,
             f"developers-hub:resource-operation:{operation_id}:{attempt}",
-        ),
-        payload={"operation_id": str(operation_id)},
-    )
-
-
-def verify_customer_server(operation_id: UUID, generation: int = 0) -> ExecutionMessage:
-    return ExecutionMessage(
-        topic=SERVER_VERIFY_TOPIC,
-        message_id=uuid5(
-            NAMESPACE_URL,
-            f"developers-hub:vps-verification:{operation_id}:{generation}",
         ),
         payload={"operation_id": str(operation_id)},
     )

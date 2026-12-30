@@ -104,7 +104,9 @@ def test_v2_worker_verification_persists_result_in_worker_database(postgres_engi
             )
         )
 
-        assert result.accepted is True
+        # The recovery scan inserted the same execution before delivery, so accepting
+        # the delivered command is an idempotent duplicate while execution still proceeds.
+        assert result.accepted is False
         assert result.outcome == "succeeded"
         async with sessions() as session:
             row = await session.scalar(

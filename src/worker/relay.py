@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.messages.infrastructure import (
     SERVER_CONFIGURE_TOPIC,
-    SERVER_VERIFY_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_APPLY_TOPIC,
     TERRAFORM_PLAN_TOPIC,
@@ -31,7 +30,6 @@ from worker.tasks import load_task_modules
 _LOGGER = logging.getLogger(__name__)
 _INFRASTRUCTURE_TOPICS = frozenset(
     {
-        SERVER_VERIFY_TOPIC,
         SERVER_VERIFY_V2_TOPIC,
         SERVER_CONFIGURE_TOPIC,
         TERRAFORM_PLAN_TOPIC,

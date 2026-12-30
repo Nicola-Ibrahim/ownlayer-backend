@@ -108,7 +108,6 @@ class RequestServerVerificationHandler:
             server_id=server.id,
             expected_server_version=server.version,
             now=now,
-            execution_protocol="v2",
         )
         if not await self._verifications.add(operation):
             existing = await self._verifications.get_active(
@@ -137,8 +136,7 @@ class RequestServerVerificationHandler:
                 operation.dispatch_generation,
                 operation.expected_server_version,
                 operation.deadline_at,
-            ),
-            available_at=operation.next_attempt_at,
+            )
         )
         return ServerVerificationResult(
             operation_id=operation.id,

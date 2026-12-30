@@ -32,7 +32,7 @@ from hub.messages.delivery import (
 from hub.messages.infrastructure import (
     RESOURCE_OPERATION_TOPIC,
     SERVER_CONFIGURE_TOPIC,
-    SERVER_VERIFY_TOPIC,
+    SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_PLAN_TOPIC,
     plan_customer_terraform,
 )
@@ -81,7 +81,7 @@ from worker.tasks.environments import (
 )
 from worker.tasks.infrastructure import (
     SERVER_CONFIGURATION_RECOVERY_TASK,
-    SERVER_VERIFICATION_RECOVERY_TASK,
+    SERVER_VERIFICATION_V2_RECOVERY_TASK,
     TERRAFORM_RUN_RECOVERY_TASK,
 )
 from worker.tasks.resources import (
@@ -349,7 +349,7 @@ def test_infrastructure_worker_starts_without_general_worker_or_customer_credent
     from worker.jobs.servers.configure import (
         ConfigureServerJob,
     )
-    from worker.jobs.servers.verify_legacy import (
+    from worker.jobs.servers.verify import (
         VerifyServerJob,
     )
 
@@ -371,13 +371,20 @@ def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> N
     from worker.jobs.servers.configure import (
         ConfigureServerJob,
     )
-    from worker.jobs.servers.verify_legacy import (
+    from worker.jobs.servers.verify import (
         VerifyServerJob,
     )
 
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED", "true")
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", "test-server-v1")
+    monkeypatch.setenv("WORKER_SERVER_VERIFICATION_ENABLED", "true")
+    monkeypatch.setenv(
+        "WORKER_SERVER_VERIFICATION_DATABASE_URL",
+        "postgresql+asyncpg://worker:worker@localhost:5432/worker",
+    )
+    monkeypatch.setenv("WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL", "http://backend.test")
+    monkeypatch.setenv("WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_TOKEN", "x" * 32)
 
     async def cycle() -> None:
         container = make_worker_container(role=WorkerRole.PROVISIONING)
@@ -538,7 +545,7 @@ def test_shared_stream_broker_and_scheduler_register_subdomain_tasks() -> None:
     assert broker.find_task(EXPIRED_RESOURCE_SWEEP_TASK) is not None
     assert infrastructure_broker.find_task(SERVER_CONFIGURE_TOPIC) is not None
     assert infrastructure_broker.find_task(SERVER_CONFIGURATION_RECOVERY_TASK) is not None
-    assert infrastructure_broker.find_task(SERVER_VERIFICATION_RECOVERY_TASK) is not None
+    assert infrastructure_broker.find_task(SERVER_VERIFICATION_V2_RECOVERY_TASK) is not None
     assert infrastructure_broker.find_task(TERRAFORM_PLAN_TOPIC) is not None
     assert infrastructure_broker.find_task(TERRAFORM_RUN_RECOVERY_TASK) is not None
     assert broker.find_task(IMAGE_BUILD_TOPIC) is not None
@@ -559,7 +566,7 @@ def test_customer_vps_verification_uses_its_own_stream_and_registered_task() -> 
     _ = _infrastructure_tasks
     assert infrastructure_broker.queue_name != broker.queue_name
     assert infrastructure_broker.consumer_group_name != broker.consumer_group_name
-    assert infrastructure_broker.find_task(SERVER_VERIFY_TOPIC) is not None
+    assert infrastructure_broker.find_task(SERVER_VERIFY_V2_TOPIC) is not None
 
 
 def test_execution_task_routing_uses_exact_local_broker_ownership() -> None:
@@ -569,8 +576,8 @@ def test_execution_task_routing_uses_exact_local_broker_ownership() -> None:
 
     assert find_execution_task(IMAGE_BUILD_TOPIC) is broker.local_task_registry[IMAGE_BUILD_TOPIC]
     assert (
-        find_execution_task(SERVER_VERIFY_TOPIC)
-        is infrastructure_broker.local_task_registry[SERVER_VERIFY_TOPIC]
+        find_execution_task(SERVER_VERIFY_V2_TOPIC)
+        is infrastructure_broker.local_task_registry[SERVER_VERIFY_V2_TOPIC]
     )
     assert find_execution_task("developers_hub.delivery.process_build") is None
     assert find_execution_task("unregistered.execution.v1") is None
