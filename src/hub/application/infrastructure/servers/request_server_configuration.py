@@ -20,7 +20,9 @@ from hub.domain.infrastructure.server_configuration import (
     ServerConfigurationOperation,
     ServerConfigurationStatus,
 )
-from hub.messages.infrastructure import configure_customer_server
+from ownlayer_contracts.infrastructure import (
+    configure_customer_server,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

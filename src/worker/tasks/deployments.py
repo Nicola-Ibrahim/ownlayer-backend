@@ -5,7 +5,7 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.messages.delivery import (
+from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_TOPIC,
     APPLICATION_DEPLOY_WORKFLOW_TOPIC,
     PREVIEW_DEPLOY_TOPIC,

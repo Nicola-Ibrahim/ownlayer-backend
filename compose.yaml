@@ -37,7 +37,6 @@ x-database-environment: &database-environment
   DATABASE_POOL_RECYCLE_SECONDS:
 
 x-taskiq-environment: &taskiq-environment
-  TASKIQ_AMQP_URL:
   TASKIQ_QUEUE_NAME:
   TASKIQ_RESULT_QUEUE_NAME:
   TASKIQ_PREFETCH_COUNT:
@@ -51,6 +50,21 @@ x-taskiq-environment: &taskiq-environment
   TASKIQ_RETRY_COUNT:
   TASKIQ_RETRY_DELAY_SECONDS:
   TASKIQ_RETRY_MAX_DELAY_SECONDS:
+
+x-taskiq-command-publisher: &taskiq-command-publisher
+  TASKIQ_COMMAND_AMQP_URL:
+
+x-taskiq-command-worker: &taskiq-command-worker
+  TASKIQ_WORKER_AMQP_URL:
+
+x-taskiq-provisioning-worker: &taskiq-provisioning-worker
+  TASKIQ_PROVISIONING_WORKER_AMQP_URL:
+
+x-taskiq-result-publisher: &taskiq-result-publisher
+  TASKIQ_RESULT_AMQP_URL:
+
+x-taskiq-result-consumer: &taskiq-result-consumer
+  TASKIQ_RESULT_CONSUMER_AMQP_URL:
 
 x-backend-environment: &backend-environment
   BACKEND_ENVIRONMENT:
@@ -153,6 +167,24 @@ services:
       timeout: 3s
       retries: 10
 
+  rabbitmq-permissions:
+    <<: [*process, *api-image]
+    restart: "no"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?Doppler must provide the RabbitMQ administrator user}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Doppler must provide the RabbitMQ administrator password}
+      TASKIQ_COMMAND_AMQP_URL:
+      TASKIQ_WORKER_AMQP_URL:
+      TASKIQ_PROVISIONING_WORKER_AMQP_URL:
+      TASKIQ_RESULT_AMQP_URL:
+      TASKIQ_RESULT_CONSUMER_AMQP_URL:
+      TASKIQ_QUEUE_NAME:
+      TASKIQ_RESULT_QUEUE_NAME:
+    command: ["python", "-m", "shared.messaging.rabbitmq_permissions"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
   opa:
     networks: [default, backend_private]
     image: ${OPA_IMAGE:-ownlayer/opa:local}
@@ -219,7 +251,7 @@ services:
   worker:
     <<: [*process, *worker-image]
     environment:
-      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment]
+      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker]
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
@@ -228,8 +260,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-permissions:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
       interval: 30s
@@ -241,7 +273,7 @@ services:
     <<: [*process, *worker-image]
     profiles: [local-docker]
     environment:
-      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment]
+      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker]
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
@@ -253,8 +285,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-permissions:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
       interval: 30s
@@ -262,19 +294,19 @@ services:
       retries: 3
       start_period: 30s
 
-  outbox-relay:
-    <<: [*process, *worker-image]
+  command-relay:
+    <<: [*process, *api-image]
     environment:
-      <<: [*database-environment, *taskiq-environment]
+      <<: [*database-environment, *taskiq-environment, *taskiq-command-publisher]
     stop_grace_period: 30s
-    command: ["python", "-m", "worker.relay"]
+    command: ["python", "-m", "api.command_relay"]
     depends_on:
       migrate:
         condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-permissions:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "worker.relay"]
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "api.command_relay"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -283,13 +315,13 @@ services:
   scheduler:
     <<: [*process, *worker-image]
     environment:
-      <<: *taskiq-environment
+      <<: [*taskiq-environment, *taskiq-command-publisher]
       WORKER_ROLE: application
     stop_grace_period: 30s
     command: *scheduler-command
     depends_on:
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-permissions:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
       interval: 30s
@@ -304,7 +336,7 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: [*database-environment, *taskiq-environment, *verification-worker-environment]
+      <<: [*database-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
       WORKER_DATABASE_URL:
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
@@ -318,8 +350,8 @@ services:
         condition: service_completed_successfully
       worker-migrate:
         condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-permissions:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq worker"]
       interval: 30s
@@ -342,21 +374,21 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: [*taskiq-environment]
+      <<: [*taskiq-environment, *taskiq-provisioning-worker, *taskiq-result-publisher]
       WORKER_DATABASE_URL:
     command: ["python", "-m", "worker.result_relay"]
     networks: [default]
     depends_on:
       worker-migrate:
         condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-permissions:
+        condition: service_completed_successfully
 
   backend-result-consumer:
     <<: [*process, *api-image]
     profiles: [infrastructure]
     environment:
-      <<: [*backend-environment, *database-environment, *taskiq-environment]
+      <<: [*backend-environment, *database-environment, *taskiq-environment, *taskiq-result-consumer]
       BACKEND_TOKEN_PEPPER:
       BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED: "false"
       BACKEND_RESOURCE_KEY: ""
@@ -368,8 +400,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-permissions:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "api.result_consumer"]
       interval: 30s
@@ -401,13 +433,13 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: *taskiq-environment
+      <<: [*taskiq-environment, *taskiq-command-publisher]
       WORKER_ROLE: provisioning
     stop_grace_period: 30s
     command: *scheduler-command
     depends_on:
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-permissions:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "taskiq scheduler"]
       interval: 30s

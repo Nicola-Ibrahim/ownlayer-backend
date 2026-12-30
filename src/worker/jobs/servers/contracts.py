@@ -6,7 +6,9 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import (
+    ExecutionMessage,
+)
 
 if TYPE_CHECKING:
     from hub.domain.infrastructure.server import CustomerVps, SshPrivateKey

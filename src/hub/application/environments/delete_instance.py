@@ -21,8 +21,13 @@ from hub.domain.delivery.image_build import ImageBuildStatus
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.resource import ResourceStatus
-from hub.messages.delivery import application_deploy, workflow_application_deploy
-from hub.messages.infrastructure import resource_operation
+from ownlayer_contracts.delivery import (
+    application_deploy,
+    workflow_application_deploy,
+)
+from ownlayer_contracts.resources import (
+    resource_operation,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

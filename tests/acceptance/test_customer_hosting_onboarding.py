@@ -75,9 +75,14 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.source_preparation import SourcePreparation
-from hub.messages import ExecutionMessage
-from hub.messages.delivery import configure_hosting_delivery, publish_hosting_configuration
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts import (
+    ExecutionMessage,
+)
+from ownlayer_contracts.hosting import (
+    configure_hosting_delivery,
+    publish_hosting_configuration,
+)
 from worker.jobs.builds.contracts import (
     ExternalImageBuildObservation,
     ImageBuildTransitionCandidate,

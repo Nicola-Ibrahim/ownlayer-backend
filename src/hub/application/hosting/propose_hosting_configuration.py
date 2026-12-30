@@ -16,7 +16,9 @@ from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.source_preparation import SourcePreparationStatus
-from hub.messages.delivery import publish_hosting_configuration
+from ownlayer_contracts.hosting import (
+    publish_hosting_configuration,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

@@ -6,7 +6,9 @@ from uuid import uuid4
 
 from sqlalchemy.dialects import postgresql
 
-from hub.messages.delivery import preview_deploy
+from ownlayer_contracts.delivery import (
+    preview_deploy,
+)
 from worker.persistence import resource_operations as resource_repository
 from worker.persistence import source_preparation as source_preparation_repository
 

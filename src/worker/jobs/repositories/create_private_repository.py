@@ -7,7 +7,9 @@ from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
     RepositoryCreationStatus,
 )
-from hub.messages.source_control import create_private_repository
+from ownlayer_contracts.source_control import (
+    create_private_repository,
+)
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.common import safe_error_code, same_connection

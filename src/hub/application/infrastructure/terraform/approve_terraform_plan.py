@@ -21,8 +21,10 @@ from hub.domain.errors import DomainError
 from hub.domain.infrastructure.terraform_run import (
     TerraformRunStatus,
 )
-from hub.messages.infrastructure import apply_customer_terraform
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.infrastructure import (
+    apply_customer_terraform,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

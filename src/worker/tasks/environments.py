@@ -2,7 +2,9 @@
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.messages.delivery import PREVIEW_CLEANUP_TOPIC
+from ownlayer_contracts.delivery import (
+    PREVIEW_CLEANUP_TOPIC,
+)
 from worker.brokers import application_broker as broker
 from worker.jobs.deployments.maintenance import (
     CleanupPullRequestPreviewsJob,

@@ -27,8 +27,11 @@ from hub.domain.delivery.application_deployment import (
 from hub.domain.errors import DomainError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.projects.environment import EnvironmentLifetime
-from hub.messages.delivery import application_deploy, workflow_application_deploy
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.delivery import (
+    application_deploy,
+    workflow_application_deploy,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

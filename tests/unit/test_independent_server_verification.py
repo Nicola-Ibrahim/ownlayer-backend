@@ -23,7 +23,8 @@ from hub.application.infrastructure.servers.get_server_verification_context impo
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.infrastructure.server import CustomerVps
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
-from hub.messages.infrastructure import (
+from hub.server_verification_contracts import ServerVerificationExecution
+from ownlayer_contracts.infrastructure import (
     SERVER_VERIFY_V2_TOPIC,
     ServerVerificationCommand,
     ServerVerificationContext,
@@ -32,7 +33,6 @@ from hub.messages.infrastructure import (
     ServerVerificationResultMessage,
     verify_customer_server_v2,
 )
-from hub.server_verification_contracts import ServerVerificationExecution
 from shared.result import Result
 from worker.jobs.servers.contracts import (
     VerificationExecution,

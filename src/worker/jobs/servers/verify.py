@@ -3,7 +3,7 @@
 import httpx
 from pydantic import BaseModel, ConfigDict, SecretStr
 
-from hub.messages.infrastructure import (
+from ownlayer_contracts.infrastructure import (
     ServerVerificationCommand,
     ServerVerificationContext,
     ServerVerificationContextRequest,

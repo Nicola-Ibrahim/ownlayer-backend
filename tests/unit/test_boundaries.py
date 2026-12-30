@@ -16,7 +16,7 @@ from shared.db.settings import DatabaseSettings
 
 BACKEND = Path(__file__).parents[2]
 SRC = BACKEND / "src"
-ROOTS = {"api", "identity", "hub", "shared", "worker"}
+ROOTS = {"api", "identity", "hub", "ownlayer_contracts", "shared", "worker"}
 CONTEXTS = {"identity", "hub"}
 RETIRED_ROOTS = {
     "containers",
@@ -184,8 +184,8 @@ def violation(module, target):
                 and target.rsplit(".", 1)[-1] in {"user", "session"}
             )
         if other == "hub":
-            if target.startswith("hub.messages"):
-                return False  # Worker consumes Hub's public execution message contract.
+            if target.startswith("ownlayer_contracts"):
+                return False  # Worker consumes transport-independent execution contracts.
             if target.startswith("hub.domain."):
                 return False
             if target.startswith("hub.infra.persistence.") and (
@@ -209,8 +209,8 @@ def violation(module, target):
         layer_parts = module_parts[1:2]
         if module_context == "hub" and target.startswith("identity.contracts"):
             return False  # Identity's published authentication and account contract.
-        if module_context == "worker" and target.startswith("hub.messages"):
-            return False  # Worker consumes Hub's public execution message contract.
+        if module_context == "worker" and target.startswith("ownlayer_contracts"):
+            return False  # Worker consumes transport-independent execution contracts.
         if target in {
             "shared.unit_of_work",
             "shared.unit_of_work.UnitOfWork",
@@ -260,7 +260,7 @@ def violation(module, target):
             return False
         return False
     if root == "shared":
-        if module.startswith("hub.messages") and target.startswith("hub.domain."):
+        if module.startswith("ownlayer_contracts") and target.startswith("hub.domain."):
             return True
         return target_context is not None or other in {
             "api",
@@ -277,6 +277,7 @@ def violation(module, target):
             return False
         api_adapters = {
             "api.app",
+            "api.command_relay",
             "api.composition",
             "api.core.providers",
             "api.health.metrics_adapter",
@@ -318,6 +319,21 @@ def violation(module, target):
                 or target.startswith("shared.messaging.rabbitmq.")
                 or target == "sqlalchemy.ext.asyncio"
                 or target.startswith("sqlalchemy.ext.asyncio.")
+            ):
+                return False
+            if module == "api.command_relay" and (
+                target == "shared.db.settings"
+                or target.startswith("shared.db.settings.")
+                or target == "shared.db.engine"
+                or target.startswith("shared.db.engine.")
+                or target == "shared.messaging.rabbitmq"
+                or target.startswith("shared.messaging.rabbitmq.")
+                or target == "shared.outbox"
+                or target.startswith("shared.outbox.")
+                or target == "sqlalchemy.ext.asyncio"
+                or target.startswith("sqlalchemy.ext.asyncio.")
+                or target == "taskiq"
+                or target.startswith("taskiq.")
             ):
                 return False
             if module == "api.core.providers" and target in {

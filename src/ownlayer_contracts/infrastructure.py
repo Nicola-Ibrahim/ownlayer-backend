@@ -16,7 +16,7 @@ from pydantic import (
     model_validator,
 )
 
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import ExecutionMessage
 
 
 class ServerVerificationOutcome(StrEnum):
@@ -162,25 +162,11 @@ class ServerVerificationResultMessage(BaseModel):
         return self
 
 
-RESOURCE_OPERATION_TOPIC = "resource.operation.execute.v1"
 SERVER_VERIFY_V2_TOPIC = "server.verify.v2"
 SERVER_VERIFY_RESULT_TOPIC = "server.verify.result.v1"
 SERVER_CONFIGURE_TOPIC = "server.configure.v1"
 TERRAFORM_PLAN_TOPIC = "terraform.plan.v1"
 TERRAFORM_APPLY_TOPIC = "terraform.apply.v1"
-
-
-def resource_operation(operation_id: UUID, attempt: int = 0) -> ExecutionMessage:
-    if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 0:
-        raise ValueError("Resource operation attempt must be a non-negative integer")
-    return ExecutionMessage(
-        topic=RESOURCE_OPERATION_TOPIC,
-        message_id=uuid5(
-            NAMESPACE_URL,
-            f"developers-hub:resource-operation:{operation_id}:{attempt}",
-        ),
-        payload={"operation_id": str(operation_id)},
-    )
 
 
 def verify_customer_server_v2(

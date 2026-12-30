@@ -18,8 +18,7 @@ from taskiq_aio_pika import AioPikaBroker, QueueType
 
 from hub.domain.delivery.application_deployment import ApplicationDeploymentExecutionStrategy
 from hub.domain.delivery.image_build import ImageBuildExecutionStrategy
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.messages.delivery import (
+from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_TOPIC,
     APPLICATION_DEPLOY_WORKFLOW_TOPIC,
     IMAGE_BUILD_TOPIC,
@@ -30,14 +29,17 @@ from hub.messages.delivery import (
     workflow_application_deploy,
     workflow_image_build,
 )
-from hub.messages.infrastructure import (
-    RESOURCE_OPERATION_TOPIC,
+from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_PLAN_TOPIC,
     plan_customer_terraform,
 )
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_TOPIC,
+)
 from shared.db.settings import DatabaseSettings
+from shared.outbox.writer import SQLAlchemyOutboxWriter
 from worker.brokers import application_broker as broker
 from worker.brokers import infrastructure_broker
 from worker.composition import (
@@ -66,7 +68,6 @@ from worker.jobs.resources.execute_operation import ExecuteResourceOperationJob
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
 from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
-from worker.relay import TaskiqOutboxPublisher, find_execution_task
 from worker.scheduler import scheduler
 from worker.settings import TaskiqSettings, WorkerRole
 from worker.tasks import builds as _build_tasks
@@ -254,11 +255,20 @@ forbidden = [
     name for name in sys.modules
     if name == 'taskiq' or name.startswith('taskiq.')
     or name == 'taskiq_aio_pika' or name.startswith('taskiq_aio_pika.')
-    or name == 'worker.relay'
-    or name.startswith('worker.relay.')
     or name == 'dishka.integrations.taskiq'
 ]
 assert not forbidden, f'Taskiq modules loaded in API process: {forbidden}'
+"""
+    _run_isolated_script(script, DATABASE_URL)
+
+
+def test_command_relay_does_not_discover_worker_tasks() -> None:
+    script = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import api.command_relay
+forbidden = [name for name in sys.modules if name == 'worker' or name.startswith('worker.')]
+assert not forbidden, f'Worker modules loaded by Backend command relay: {forbidden}'
 """
     _run_isolated_script(script, DATABASE_URL)
 
@@ -398,36 +408,6 @@ def test_role_selected_taskiq_entrypoints_are_in_the_runtime_wheel() -> None:
     assert "src/worker" in included
 
 
-def test_outbox_publisher_dispatches_through_taskiq_kicker_with_stable_id() -> None:
-    message_id = uuid4()
-    calls: list[tuple[str, dict[str, str]]] = []
-
-    class FakeKicker:
-        task_id: str | None = None
-
-        def with_task_id(self, task_id: str) -> FakeKicker:
-            self.task_id = task_id
-            return self
-
-        async def kiq(self, **payload: str) -> None:
-            assert self.task_id is not None
-            calls.append((self.task_id, payload))
-
-    class FakeTask:
-        def kicker(self) -> FakeKicker:
-            return FakeKicker()
-
-    async def publish() -> None:
-        publisher = TaskiqOutboxPublisher(
-            lambda topic: FakeTask() if topic == "resource.process" else None
-        )
-        await publisher.publish("resource.process", {"operation_id": "operation-1"}, message_id)
-
-    asyncio.run(publish())
-
-    assert calls == [(str(message_id), {"operation_id": "operation-1"})]
-
-
 @pytest.mark.parametrize(
     ("strategy", "expected_topic"),
     [
@@ -450,9 +430,7 @@ def test_build_outbox_routes_by_accepted_execution_strategy(strategy, expected_t
         else image_build(build_id, 1)
     )
 
-    asyncio.run(
-        SQLAlchemyTransactionalOutbox(session).schedule(message, available_at=datetime.now(UTC))
-    )
+    asyncio.run(SQLAlchemyOutboxWriter(session).schedule(message, available_at=datetime.now(UTC)))
 
     assert session.statement is not None
     parameters = session.statement.compile(dialect=postgresql.dialect()).params
@@ -484,9 +462,7 @@ def test_deployment_outbox_routes_by_accepted_execution_strategy(strategy, expec
         else application_deploy(deployment_id, 1)
     )
 
-    asyncio.run(
-        SQLAlchemyTransactionalOutbox(session).schedule(message, available_at=datetime.now(UTC))
-    )
+    asyncio.run(SQLAlchemyOutboxWriter(session).schedule(message, available_at=datetime.now(UTC)))
 
     assert session.statement is not None
     parameters = session.statement.compile(dialect=postgresql.dialect()).params
@@ -504,7 +480,7 @@ def test_terraform_outbox_recovery_uses_a_new_dispatch_generation() -> None:
 
     async def enqueue(generation: int) -> dict[str, object]:
         session = Session()
-        await SQLAlchemyTransactionalOutbox(session).schedule(
+        await SQLAlchemyOutboxWriter(session).schedule(
             plan_customer_terraform(run_id, generation), available_at=datetime.now(UTC)
         )
         assert session.statement is not None
@@ -556,29 +532,6 @@ def test_customer_vps_verification_uses_its_own_rabbitmq_queue_and_task() -> Non
     assert infrastructure_broker._task_queues[0].name != broker._task_queues[0].name
     assert infrastructure_broker._task_queues[0].type is QueueType.QUORUM
     assert infrastructure_broker.find_task(SERVER_VERIFY_V2_TOPIC) is not None
-
-
-def test_execution_task_routing_uses_exact_local_broker_ownership() -> None:
-    from worker.tasks import load_task_modules
-
-    load_task_modules()
-
-    assert find_execution_task(IMAGE_BUILD_TOPIC) is broker.local_task_registry[IMAGE_BUILD_TOPIC]
-    assert (
-        find_execution_task(SERVER_VERIFY_V2_TOPIC)
-        is infrastructure_broker.local_task_registry[SERVER_VERIFY_V2_TOPIC]
-    )
-    assert find_execution_task("developers_hub.delivery.process_build") is None
-    assert find_execution_task("unregistered.execution.v1") is None
-
-    infrastructure_broker.local_task_registry[IMAGE_BUILD_TOPIC] = broker.local_task_registry[
-        IMAGE_BUILD_TOPIC
-    ]
-    try:
-        with pytest.raises(ValueError, match="Ambiguous"):
-            find_execution_task(IMAGE_BUILD_TOPIC)
-    finally:
-        infrastructure_broker.local_task_registry.pop(IMAGE_BUILD_TOPIC)
 
 
 def test_resource_operation_task_retries_when_required_worker_is_unavailable() -> None:

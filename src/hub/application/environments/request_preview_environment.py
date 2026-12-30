@@ -49,8 +49,11 @@ from hub.domain.environments.instance import (
 )
 from hub.domain.projects.environment import EnvironmentLifetime
 from hub.domain.resources.target import TargetCapability
-from hub.messages.delivery import image_build, workflow_image_build
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.delivery import (
+    image_build,
+    workflow_image_build,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

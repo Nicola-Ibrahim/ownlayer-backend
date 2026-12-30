@@ -33,8 +33,12 @@ from hub.infra.persistence.resources.models import (
     ResourceRow,
     ResourceSecretRow,
 )
-from hub.messages.delivery import preview_deploy
-from hub.messages.infrastructure import resource_operation
+from ownlayer_contracts.delivery import (
+    preview_deploy,
+)
+from ownlayer_contracts.resources import (
+    resource_operation,
+)
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.resources.contracts import (

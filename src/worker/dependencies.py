@@ -16,6 +16,7 @@ from hub.domain.resources.target import (
     TargetCapability,
 )
 from shared.db.engine import create_async_database_engine
+from shared.outbox.writer import SQLAlchemyOutboxWriter
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
     CustomerWorkflowImageBuildProvider,
@@ -111,7 +112,6 @@ from worker.persistence.infrastructure import (
     SQLAlchemyServerConfigurationExecution,
     SQLAlchemyTerraformExecution,
 )
-from worker.persistence.outbox import WorkerTransactionalOutbox
 from worker.persistence.outbox_recovery import SQLAlchemyOutboxRecovery
 from worker.persistence.resource_operations import (
     SQLAlchemyResourceExecutionRepository,
@@ -681,7 +681,7 @@ class WorkerExecutionProvider(Provider):
 
     @provide(scope=Scope.ACTION)
     def transactional_outbox(self, session: AsyncSession) -> WorkerOutbox:
-        return WorkerTransactionalOutbox(session)
+        return SQLAlchemyOutboxWriter(session)
 
     @provide(scope=Scope.APP, provides=GitHubExecutionContextReader)
     def github_execution_context_reader(

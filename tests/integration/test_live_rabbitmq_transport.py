@@ -9,18 +9,21 @@ import aio_pika
 import pytest
 from aio_pika import DeliveryMode, ExchangeType, Message
 from taskiq.exceptions import SendTaskError
+from taskiq.kicker import AsyncKicker
 from taskiq_aio_pika import Exchange, Queue, QueueType
 
 from api.result_consumer import consume_result_delivery, declare_result_topology
-from hub.messages.infrastructure import SERVER_VERIFY_RESULT_TOPIC
+from ownlayer_contracts.infrastructure import (
+    SERVER_VERIFY_RESULT_TOPIC,
+)
 from shared.messaging.rabbitmq import (
     AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
     DEAD_LETTER_QUEUE_NAME,
+    RESULT_EXCHANGE_NAME,
     RabbitMQSettings,
 )
 from shared.result import Result
 from worker.brokers import ConfirmedAioPikaBroker, server_verification_result_broker
-from worker.relay import TaskiqOutboxPublisher
 from worker.result_relay import ResultPublisher
 
 RABBITMQ_URL = os.environ.get("PLATFORM_RABBITMQ_URL")
@@ -81,21 +84,22 @@ def test_outbox_publications_are_confirmed_and_routed_to_separate_queues() -> No
         infra_broker = _broker(RABBITMQ_URL, exchange, infra_queue)
         app_topic = f"test.application.{namespace}"
         infra_topic = f"test.infrastructure.{namespace}"
-        app_task = _register(app_broker, app_topic)
-        infra_task = _register(infra_broker, infra_topic)
         connection = await aio_pika.connect_robust(RABBITMQ_URL)
         channel = await connection.channel()
         try:
             await app_broker.startup()
             await infra_broker.startup()
             app_id, infra_id = uuid4(), uuid4()
-            app_publisher = TaskiqOutboxPublisher(
-                lambda topic: app_task if topic == app_topic else None
+            await (
+                AsyncKicker(app_topic, app_broker, labels={})
+                .with_task_id(str(app_id))
+                .kiq(value="application")
             )
-            await app_publisher.publish(app_topic, {"value": "application"}, app_id)
-            await TaskiqOutboxPublisher(
-                lambda topic: infra_task if topic == infra_topic else None
-            ).publish(infra_topic, {"value": "infrastructure"}, infra_id)
+            await (
+                AsyncKicker(infra_topic, infra_broker, labels={})
+                .with_task_id(str(infra_id))
+                .kiq(value="infrastructure")
+            )
             app_delivery = await (await channel.get_queue(app_queue)).get(timeout=3, fail=True)
             infra_delivery = await (await channel.get_queue(infra_queue)).get(timeout=3, fail=True)
             assert app_delivery.headers["task_id"] == str(app_id)
@@ -245,6 +249,12 @@ def test_result_failure_retries_after_delay_and_invalid_message_goes_to_dlq() ->
             on_return_raises=True,
         )
         result_queue, _delay_queue = await declare_result_topology(consumer_channel, settings)
+        result_exchange = await consumer_channel.declare_exchange(
+            RESULT_EXCHANGE_NAME,
+            type=ExchangeType.DIRECT,
+            durable=True,
+        )
+        await result_queue.bind(result_exchange, routing_key=settings.result_queue_name)
         dead_letters = await consumer_channel.get_queue(DEAD_LETTER_QUEUE_NAME)
 
         class TemporarilyUnavailable:

@@ -11,7 +11,9 @@ from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.image_build import ImageBuildExecutionStrategy, ImageBuildStatus
 from hub.domain.environments.instance import EnvironmentInstanceStatus
-from hub.messages.delivery import cancel_workflow_image_build
+from ownlayer_contracts.delivery import (
+    cancel_workflow_image_build,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

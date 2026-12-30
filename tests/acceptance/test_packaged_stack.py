@@ -143,7 +143,21 @@ def test_packaged_stack():
                 "BACKEND_WORKER_EXECUTION_TOKEN": execution_token,
                 "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY": credential_key,
                 "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID": "acceptance-server-key",
-                "TASKIQ_AMQP_URL": f"amqp://ownlayer:{rabbitmq_password}@rabbitmq:5672/%2f",
+                "TASKIQ_COMMAND_AMQP_URL": (
+                    f"amqp://command-publisher:{rabbitmq_password}@rabbitmq:5672/%2f"
+                ),
+                "TASKIQ_WORKER_AMQP_URL": (
+                    f"amqp://command-worker:{rabbitmq_password}@rabbitmq:5672/%2f"
+                ),
+                "TASKIQ_PROVISIONING_WORKER_AMQP_URL": (
+                    f"amqp://provisioning-worker:{rabbitmq_password}@rabbitmq:5672/%2f"
+                ),
+                "TASKIQ_RESULT_AMQP_URL": (
+                    f"amqp://result-publisher:{rabbitmq_password}@rabbitmq:5672/%2f"
+                ),
+                "TASKIQ_RESULT_CONSUMER_AMQP_URL": (
+                    f"amqp://result-consumer:{rabbitmq_password}@rabbitmq:5672/%2f"
+                ),
                 "TASKIQ_QUEUE_NAME": "devops-hub:tasks",
                 "TASKIQ_PREFETCH_COUNT": "10",
                 "TASKIQ_RESULT_RETRY_LIMIT": "5",
@@ -218,7 +232,7 @@ def test_packaged_stack():
                 **direct_environment("TASKIQ_"),
                 "WORKER_ROLE": role,
             }
-        model["services"]["outbox-relay"]["environment"] = direct_environment(
+        model["services"]["command-relay"]["environment"] = direct_environment(
             "DATABASE_", "TASKIQ_"
         )
         model["services"]["provisioning-worker"]["environment"] = {
@@ -296,12 +310,11 @@ def test_packaged_stack():
         for name, service in model["services"].items():
             service.pop("build", None)
             service["pull_policy"] = "missing"
-            if name in {"migrate", "api"}:
+            if name in {"migrate", "api", "command-relay", "rabbitmq-permissions"}:
                 service["image"] = api_image
             if name in {
                 "worker",
                 "scheduler",
-                "outbox-relay",
                 "provisioning-worker",
                 "provisioning-scheduler",
                 "server-verification-result-relay",
@@ -311,12 +324,11 @@ def test_packaged_stack():
                 service["image"] = api_image
             if name == "opa":
                 service["image"] = opa_image
-        for name in ("migrate", "api"):
+        for name in ("migrate", "api", "command-relay", "rabbitmq-permissions"):
             assert model["services"][name]["image"] == api_image
         for name in (
             "worker",
             "scheduler",
-            "outbox-relay",
             "provisioning-worker",
             "provisioning-scheduler",
             "server-verification-result-relay",
@@ -366,6 +378,18 @@ def test_packaged_stack():
                     ):
                         detail += "\n" + f"{migration.name}: {migration.status}"
                         detail += "\n" + migration.logs(tail=80).decode(errors="replace")
+                    for service in ("rabbitmq", "rabbitmq-permissions", "command-relay"):
+                        for container in daemon.containers.list(
+                            all=True,
+                            filters={
+                                "label": [
+                                    "com.docker.compose.project=" + project,
+                                    "com.docker.compose.service=" + service,
+                                ]
+                            },
+                        ):
+                            detail += "\n" + f"{container.name}: {container.status}"
+                            detail += "\n" + container.logs(tail=80).decode(errors="replace")
                 for private_value in [*values.values(), login_password]:
                     detail = detail.replace(private_value, "[REDACTED]")
                 print(detail)
@@ -433,7 +457,7 @@ def test_packaged_stack():
                     "api",
                     "worker",
                     "scheduler",
-                    "outbox-relay",
+                    "command-relay",
                     "provisioning-worker",
                     "provisioning-scheduler",
                     "server-verification-result-relay",
@@ -643,7 +667,7 @@ asyncio.run(seed())
                 )
                 if verification_result.get("status") != "succeeded":
                     for service in (
-                        "outbox-relay",
+                        "command-relay",
                         "provisioning-worker",
                         "server-verification-result-relay",
                         "backend-result-consumer",

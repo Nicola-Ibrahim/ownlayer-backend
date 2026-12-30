@@ -25,7 +25,6 @@ from hub.contracts import (
 )
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.errors import DomainError
-from hub.messages.infrastructure import ServerVerificationResultMessage
 from hub.server_verification_contracts import (
     ServerVerificationContext,
     ServerVerificationExecution,
@@ -37,6 +36,9 @@ from identity.contracts import (
     IdentitySessionAuthority,
 )
 from identity.contracts import IdentityFacade as IdentityFacadeContract
+from ownlayer_contracts.infrastructure import (
+    ServerVerificationResultMessage,
+)
 from shared.authorization.contracts import (
     AuthenticationRequired,
     AuthorizationDecisionPort,

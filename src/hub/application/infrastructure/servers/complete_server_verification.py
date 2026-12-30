@@ -12,7 +12,9 @@ from hub.application.interfaces.infrastructure import (
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.infrastructure.server import VpsInspection
 from hub.domain.infrastructure.server_verification import ServerVerificationStatus
-from hub.messages.infrastructure import ServerVerificationResultMessage
+from ownlayer_contracts.infrastructure import (
+    ServerVerificationResultMessage,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

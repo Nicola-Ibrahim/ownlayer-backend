@@ -22,7 +22,9 @@ from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from hub.domain.source_control.connection import SourceControlProvider
-from hub.messages.delivery import configure_hosting_delivery
+from ownlayer_contracts.hosting import (
+    configure_hosting_delivery,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

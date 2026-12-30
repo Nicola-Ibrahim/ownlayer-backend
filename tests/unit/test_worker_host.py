@@ -1,6 +1,8 @@
 """Worker jobs are registered as Taskiq tasks, not polling entrypoints."""
 
-from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_TOPIC,
+)
 from worker.brokers import application_broker as broker
 from worker.tasks.resources import (
     RESOURCE_PROVIDER_RECONCILIATION_TASK,

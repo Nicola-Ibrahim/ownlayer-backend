@@ -16,8 +16,11 @@ from hub.domain.delivery.image_build import (
     ImageBuildStatus,
 )
 from hub.domain.errors import TransitionViolation
-from hub.messages.delivery import image_build, workflow_image_build
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.delivery import (
+    image_build,
+    workflow_image_build,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

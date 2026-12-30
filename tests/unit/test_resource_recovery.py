@@ -2,7 +2,9 @@ import asyncio
 from datetime import timedelta
 from uuid import uuid4
 
-from hub.messages.infrastructure import resource_operation
+from ownlayer_contracts.resources import (
+    resource_operation,
+)
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 
 

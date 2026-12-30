@@ -16,7 +16,9 @@ from hub.application.interfaces.source_control import (
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.hosting.onboarding import ProjectOnboardingStage
 from hub.domain.source_control.connection import SourceControlProvider
-from hub.messages.delivery import disconnect_hosting_delivery
+from ownlayer_contracts.hosting import (
+    disconnect_hosting_delivery,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

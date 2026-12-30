@@ -11,9 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_foundation_postgres import async_engine_for
 
-from hub.messages.delivery import IMAGE_BUILD_TOPIC
+from ownlayer_contracts.delivery import (
+    IMAGE_BUILD_TOPIC,
+)
 from shared.outbox.model import OutboxMessage, OutboxStatus
-from worker.relay import OutboxRelay
+from shared.outbox.relay import OutboxRelay
 
 pytestmark = pytest.mark.postgres
 

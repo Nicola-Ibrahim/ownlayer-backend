@@ -29,8 +29,10 @@ from hub.domain.resources.specification import (
     ResourceSpecification,
     VirtualMachineSpecification,
 )
-from hub.messages.infrastructure import resource_operation
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.resources import (
+    resource_operation,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 RESOURCE_REQUEST_ROUTE = "/api/v1/resources"

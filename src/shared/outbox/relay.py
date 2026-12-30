@@ -1,51 +1,20 @@
-"""Independent PostgreSQL outbox relay process."""
+"""Reusable PostgreSQL outbox claim, publish and retry loop."""
 
 import asyncio
 import logging
 import signal
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
-from dishka import AsyncContainer, make_async_container
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.messages.infrastructure import (
-    SERVER_CONFIGURE_TOPIC,
-    SERVER_VERIFY_V2_TOPIC,
-    TERRAFORM_APPLY_TOPIC,
-    TERRAFORM_PLAN_TOPIC,
-)
-from shared.db.providers import DatabaseProvider, ExternalDatabase
-from shared.db.settings import DatabaseSettings
 from shared.outbox.model import OutboxMessage, OutboxStatus
-from shared.runtime import RuntimeContext
-from worker.brokers import application_broker, infrastructure_broker
-from worker.settings import TaskiqSettings
-from worker.tasks import load_task_modules
 
 _LOGGER = logging.getLogger(__name__)
-_INFRASTRUCTURE_TOPICS = frozenset(
-    {
-        SERVER_VERIFY_V2_TOPIC,
-        SERVER_CONFIGURE_TOPIC,
-        TERRAFORM_PLAN_TOPIC,
-        TERRAFORM_APPLY_TOPIC,
-    }
-)
-
-
-def find_execution_task(topic: str) -> Any | None:
-    """Resolve one task from its owning local registry, without global fallback."""
-    owner = infrastructure_broker if topic in _INFRASTRUCTURE_TOPICS else application_broker
-    other = application_broker if owner is infrastructure_broker else infrastructure_broker
-    task = owner.local_task_registry.get(topic)
-    if topic in other.local_task_registry:
-        raise ValueError("Ambiguous outbox task topic registration")
-    return task
 
 
 class OutboxPublisher(Protocol):
@@ -57,19 +26,6 @@ class RelayResult:
     claimed: int
     published: int
     failed: int
-
-
-class TaskiqOutboxPublisher:
-    """Publish a durable message through its registered TaskIQ task."""
-
-    def __init__(self, find_task: Callable[[str], Any | None]) -> None:
-        self._find_task = find_task
-
-    async def publish(self, topic: str, payload: Mapping[str, Any], message_id: UUID) -> None:
-        task = self._find_task(topic)
-        if task is None:
-            raise ValueError("Unsupported outbox task topic")
-        await task.kicker().with_task_id(str(message_id)).kiq(**dict(payload))
 
 
 class OutboxRelay:
@@ -200,31 +156,6 @@ class OutboxRelay:
             return int(result.scalar_one_or_none() is not None)
 
 
-async def make_outbox_relay() -> tuple[AsyncContainer, OutboxRelay, TaskiqSettings]:
-    """Compose database and broker dependencies without provider credentials."""
-    container = make_async_container(
-        RuntimeContext(),
-        DatabaseProvider(),
-        context={
-            DatabaseSettings: DatabaseSettings(),  # type: ignore[call-arg]
-            ExternalDatabase: ExternalDatabase(),
-        },
-    )
-    settings = TaskiqSettings()
-    load_task_modules()
-    publisher = TaskiqOutboxPublisher(find_execution_task)
-
-    sessions = await container.get(async_sessionmaker[AsyncSession])
-    relay = OutboxRelay(
-        sessions,
-        publisher,
-        batch_size=settings.outbox_batch_size,
-        lease=timedelta(seconds=settings.outbox_lease_seconds),
-        retry_delay=timedelta(seconds=settings.outbox_retry_delay_seconds),
-    )
-    return container, relay, settings
-
-
 async def run_relay(
     relay: OutboxRelay,
     *,
@@ -258,47 +189,20 @@ async def serve_relay_loop(
     poll_interval: float,
     brokers: tuple[Any, ...],
 ) -> None:
-    """Own signal handling and broker lifecycle for a polling relay process."""
+    """Run an outbox relay while owning broker startup and graceful shutdown."""
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, stopping.set)
     started: list[Any] = []
     try:
-        for task_broker in brokers:
-            await task_broker.startup()
-            started.append(task_broker)
+        for broker in brokers:
+            await broker.startup()
+            started.append(broker)
         await run_relay(relay, poll_interval=poll_interval, stopping=stopping)
     finally:
-        for task_broker in reversed(started):
+        for broker in reversed(started):
             try:
-                await task_broker.shutdown()
+                await broker.shutdown()
             except Exception:
                 _LOGGER.exception("Outbox relay broker shutdown failed")
-
-
-async def serve() -> None:
-    container, relay, settings = await make_outbox_relay()
-    try:
-        from sqlalchemy.ext.asyncio import AsyncEngine
-
-        await container.get(AsyncEngine)
-        await serve_relay_loop(
-            relay,
-            poll_interval=settings.outbox_poll_interval_seconds,
-            brokers=(application_broker, infrastructure_broker),
-        )
-    except Exception:
-        _LOGGER.exception("Outbox relay stopped after an unhandled error")
-        raise
-    finally:
-        await container.close()
-
-
-def main() -> None:
-    logging.basicConfig(level=logging.INFO)
-    asyncio.run(serve())
-
-
-if __name__ == "__main__":
-    main()

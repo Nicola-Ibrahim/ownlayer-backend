@@ -1,9 +1,9 @@
-"""Hub application contract for scheduling durable outbound messages."""
+"""Hub application port for transaction-scoped durable message writes."""
 
 from datetime import datetime
 from typing import Protocol
 
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import ExecutionMessage
 
 
 class TransactionalOutbox(Protocol):

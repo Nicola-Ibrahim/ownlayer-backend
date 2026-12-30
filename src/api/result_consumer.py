@@ -8,13 +8,8 @@ from datetime import timedelta
 from typing import Protocol, cast
 
 import aio_pika
-from aio_pika import DeliveryMode, ExchangeType, Message
-from aio_pika.abc import (
-    AbstractChannel,
-    AbstractIncomingMessage,
-    AbstractQueue,
-    AbstractRobustConnection,
-)
+from aio_pika import DeliveryMode, Message
+from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractRobustConnection
 from dishka import AsyncContainer
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -24,19 +19,14 @@ from taskiq.serializers import JSONSerializer
 from api.composition import make_api_container
 from backend_settings import BackendSettings
 from hub.application.shared.errors import HubApplicationError
-from hub.messages.infrastructure import (
+from hub.server_verification_contracts import ServerVerificationExecution
+from ownlayer_contracts.infrastructure import (
     SERVER_VERIFY_RESULT_TOPIC,
     ServerVerificationResultMessage,
 )
-from hub.server_verification_contracts import ServerVerificationExecution
 from shared.db.errors import DatabaseFailure
 from shared.db.settings import DatabaseSettings
-from shared.messaging.rabbitmq import (
-    AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
-    DEAD_LETTER_QUEUE_NAME,
-    TASK_EXCHANGE_NAME,
-    RabbitMQSettings,
-)
+from shared.messaging.rabbitmq import RabbitMQSettings, declare_result_topology
 from shared.result import Result
 
 _LOGGER = logging.getLogger(__name__)
@@ -114,45 +104,6 @@ async def apply_server_verification_result(
         raise InvalidResultDelivery("Backend rejected server verification result") from error
 
 
-async def declare_result_topology(
-    channel: AbstractChannel,
-    settings: RabbitMQSettings,
-) -> tuple[AbstractQueue, AbstractQueue]:
-    """Declare the result, delayed retry, and dead-letter queues with durable bindings."""
-    exchange = await channel.declare_exchange(
-        TASK_EXCHANGE_NAME,
-        type=ExchangeType.DIRECT,
-        durable=True,
-    )
-    await channel.declare_queue(
-        DEAD_LETTER_QUEUE_NAME,
-        durable=True,
-        arguments={"x-queue-type": "quorum"},
-    )
-    result_queue = await channel.declare_queue(
-        settings.result_queue_name,
-        durable=True,
-        arguments={
-            "x-queue-type": "quorum",
-            "x-dead-letter-exchange": "",
-            "x-dead-letter-routing-key": DEAD_LETTER_QUEUE_NAME,
-            **AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
-        },
-    )
-    await result_queue.bind(exchange, routing_key=settings.result_queue_name)
-    delay_queue = await channel.declare_queue(
-        f"{settings.result_queue_name}.delay",
-        durable=True,
-        arguments={
-            "x-queue-type": "quorum",
-            "x-dead-letter-exchange": TASK_EXCHANGE_NAME,
-            "x-dead-letter-routing-key": settings.result_queue_name,
-            **AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
-        },
-    )
-    return result_queue, delay_queue
-
-
 async def _retry_or_dead_letter(
     delivery: AbstractIncomingMessage,
     publish_channel: AbstractChannel,
@@ -226,7 +177,7 @@ async def run_result_consumer(
     settings: RabbitMQSettings | None = None,
     container_factory: Callable[..., AsyncContainer] = make_api_container,
 ) -> None:
-    config = settings or RabbitMQSettings()  # type: ignore[call-arg]
+    config = settings or RabbitMQSettings()
     backend = BackendSettings()  # type: ignore[call-arg]
     container: AsyncContainer = container_factory(
         backend,
@@ -238,7 +189,7 @@ async def run_result_consumer(
     try:
         await container.get(AsyncEngine)
         execution = ScopedServerVerificationExecution(container)
-        connection = await aio_pika.connect_robust(config.amqp_url.get_secret_value())
+        connection = await aio_pika.connect_robust(config.result_consumer_url.get_secret_value())
         consumer_channel = await connection.channel()
         await consumer_channel.set_qos(prefetch_count=config.prefetch_count)
         publish_channel = await connection.channel(

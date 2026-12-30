@@ -25,11 +25,11 @@ api = [
     "pyjwt>=2.10,<3",
     "uvicorn>=0.34,<1",
 ]
+messaging = ["taskiq-aio-pika>=0.6.1,<0.7"]
 worker = [
     "ansible-core>=2.18,<2.19",
     "docker>=7,<8",
     "pynacl>=1.5,<2",
-    "taskiq-aio-pika>=0.6.1,<0.7",
 ]
 
 [dependency-groups]
@@ -48,6 +48,7 @@ only-include = [
     "src/backend_settings.py",
     "src/hub",
     "src/identity",
+    "src/ownlayer_contracts",
     "src/shared",
     "src/worker",
 ]

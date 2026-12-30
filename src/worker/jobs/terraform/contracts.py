@@ -15,7 +15,9 @@ from hub.domain.infrastructure.terraform_run import (
 from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
 )
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import (
+    ExecutionMessage,
+)
 
 MAX_SSH_PRIVATE_KEY_LENGTH = 16_384
 

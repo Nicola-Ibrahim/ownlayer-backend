@@ -33,8 +33,11 @@ from hub.domain.environments.instance import (
     EnvironmentInstanceStatus,
 )
 from hub.domain.resources.target import TargetCapability
-from hub.messages.delivery import application_deploy, workflow_application_deploy
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.delivery import (
+    application_deploy,
+    workflow_application_deploy,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

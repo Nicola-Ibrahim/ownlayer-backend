@@ -11,7 +11,9 @@ from hub.domain.infrastructure.server import (
 )
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from hub.domain.source_control.connection import SourceControlProvider
-from hub.messages.delivery import configure_hosting_delivery
+from ownlayer_contracts.hosting import (
+    configure_hosting_delivery,
+)
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _error_code, _operation_error
 from worker.jobs.hosting.contracts import HostingDeliveryExecution

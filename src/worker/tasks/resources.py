@@ -5,7 +5,9 @@ from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
 
-from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_TOPIC,
+)
 from worker.brokers import application_broker as broker
 from worker.jobs.resources.execute_operation import ExecuteResourceOperationJob
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob

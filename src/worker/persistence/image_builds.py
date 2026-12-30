@@ -24,7 +24,11 @@ from hub.infra.persistence.environments.mapping import (
     reconstruct_environment_instance,
 )
 from hub.infra.persistence.environments.models import EnvironmentInstanceRow
-from hub.messages.delivery import image_build, preview_deploy, workflow_image_build
+from ownlayer_contracts.delivery import (
+    image_build,
+    preview_deploy,
+    workflow_image_build,
+)
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.builds.contracts import (

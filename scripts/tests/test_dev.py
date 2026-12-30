@@ -332,10 +332,10 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertNotIn("DOPPLER_TOKEN", compose)
         self.assertIn("  DATABASE_URL:\n", compose)
         self.assertIn("  BACKEND_TOKEN_PEPPER:\n", compose)
-        self.assertIn("  TASKIQ_AMQP_URL:\n", compose)
+        self.assertIn("  TASKIQ_COMMAND_AMQP_URL:\n", compose)
         self.assertNotIn("${DATABASE_URL", compose)
         self.assertNotIn("${BACKEND_TOKEN_PEPPER", compose)
-        self.assertNotIn("${TASKIQ_AMQP_URL", compose)
+        self.assertNotIn("${TASKIQ_COMMAND_AMQP_URL", compose)
         self.assertIn("  rabbitmq:", compose)
         self.assertNotIn("  redis:", compose)
         self.assertNotIn('user: "0:0"', compose)
@@ -391,7 +391,7 @@ class DeveloperCommandTests(unittest.TestCase):
         worker = services["worker"]["environment"]
         local_docker_worker = services["local-docker-worker"]["environment"]
         provisioning = services["provisioning-worker"]["environment"]
-        relay = services["outbox-relay"]["environment"]
+        relay = services["command-relay"]["environment"]
         scheduler = services["scheduler"]["environment"]
         migrate = services["migrate"]["environment"]
 

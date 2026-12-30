@@ -8,11 +8,11 @@ WORKDIR /app
 COPY --from=uv /uv /bin/uv
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
-    uv sync --frozen --no-dev --no-install-project --extra api
+    uv sync --frozen --no-dev --no-install-project --extra api --extra messaging
 COPY README.md ./
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
-    uv sync --frozen --no-dev --no-editable --extra api
+    uv sync --frozen --no-dev --no-editable --extra api --extra messaging
 
 FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS api
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" \

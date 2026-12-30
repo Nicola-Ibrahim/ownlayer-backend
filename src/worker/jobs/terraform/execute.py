@@ -11,7 +11,10 @@ from hub.domain.infrastructure.terraform_run import (
     TerraformRunStage,
     TerraformRunStatus,
 )
-from hub.messages.infrastructure import apply_customer_terraform, plan_customer_terraform
+from ownlayer_contracts.infrastructure import (
+    apply_customer_terraform,
+    plan_customer_terraform,
+)
 from worker.jobs.terraform.contracts import (
     TerraformExecution,
     TerraformExecutor,

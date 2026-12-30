@@ -9,10 +9,13 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from taskiq.kicker import AsyncKicker
 
-from hub.messages.infrastructure import SERVER_VERIFY_RESULT_TOPIC, SERVER_VERIFY_V2_TOPIC
+from ownlayer_contracts.infrastructure import (
+    SERVER_VERIFY_RESULT_TOPIC,
+    SERVER_VERIFY_V2_TOPIC,
+)
 from shared.db.engine import create_async_database_engine
+from shared.outbox.relay import OutboxRelay, serve_relay_loop
 from worker.brokers import infrastructure_broker, server_verification_result_broker
-from worker.relay import OutboxRelay, serve_relay_loop
 from worker.settings import TaskiqSettings, WorkerDatabaseSettings
 
 

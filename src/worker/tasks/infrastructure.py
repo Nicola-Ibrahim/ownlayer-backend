@@ -7,7 +7,7 @@ from dishka.integrations.taskiq import FromDishka, inject
 from hub.domain.infrastructure.terraform_run import (
     TerraformRunStage,
 )
-from hub.messages.infrastructure import (
+from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_APPLY_TOPIC,

@@ -23,16 +23,16 @@ from hub.infra.persistence.infrastructure.servers import (
     SQLAlchemyServerConfigurationRepository,
     SQLAlchemyServerVerificationRepository,
 )
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.messages.infrastructure import (
+from identity.infra.persistence.models.user import UserRow
+from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
     configure_customer_server,
     verify_customer_server_v2,
 )
-from identity.infra.persistence.models.user import UserRow
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.outbox.model import OutboxMessage
+from shared.outbox.writer import SQLAlchemyOutboxWriter
 
 pytestmark = pytest.mark.postgres
 
@@ -76,7 +76,7 @@ def test_vps_verification_operation_and_outbox_share_one_transaction(postgres_en
                     credential_key_id="key-1",
                 )
                 assert await operations.add(operation)
-                await SQLAlchemyTransactionalOutbox(session).schedule(
+                await SQLAlchemyOutboxWriter(session).schedule(
                     verify_customer_server_v2(
                         operation.id,
                         operation.dispatch_generation,
@@ -175,7 +175,7 @@ def test_vps_verification_operation_and_outbox_roll_back_together(postgres_engin
                     credential_key_id="key-1",
                 )
                 assert await SQLAlchemyServerVerificationRepository(session).add(operation)
-                await SQLAlchemyTransactionalOutbox(session).schedule(
+                await SQLAlchemyOutboxWriter(session).schedule(
                     verify_customer_server_v2(
                         operation.id,
                         operation.dispatch_generation,
@@ -256,7 +256,7 @@ def test_vps_configuration_operation_and_outbox_share_one_transaction(postgres_e
                     now=now,
                 )
             )
-            await SQLAlchemyTransactionalOutbox(session).schedule(
+            await SQLAlchemyOutboxWriter(session).schedule(
                 configure_customer_server(operation.id), available_at=operation.next_attempt_at
             )
 

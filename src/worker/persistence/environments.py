@@ -45,8 +45,13 @@ from hub.infra.persistence.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from hub.messages.delivery import application_deploy, workflow_application_deploy
-from hub.messages.infrastructure import resource_operation
+from ownlayer_contracts.delivery import (
+    application_deploy,
+    workflow_application_deploy,
+)
+from ownlayer_contracts.resources import (
+    resource_operation,
+)
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.errors import WorkerFailure

@@ -1,16 +1,15 @@
-"""Persist typed Hub messages in the caller's PostgreSQL transaction."""
+"""Transaction-scoped outbox writes shared by Backend and Worker."""
 
 from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import ExecutionMessage
 from shared.outbox.repository import enqueue_or_rearm_outbox_message, enqueue_outbox_message
 
 
-class SQLAlchemyTransactionalOutbox(TransactionalOutbox):
-    """Use the action session so domain writes and delivery intents commit together."""
+class SQLAlchemyOutboxWriter:
+    """Persist messages in the supplied ACTION or Worker session."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session

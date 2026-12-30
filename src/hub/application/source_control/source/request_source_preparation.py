@@ -15,7 +15,9 @@ from hub.domain.source_control.source_preparation import (
     SourcePreparation,
     SourcePreparationStatus,
 )
-from hub.messages.source_control import prepare_source
+from ownlayer_contracts.source_control import (
+    prepare_source,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

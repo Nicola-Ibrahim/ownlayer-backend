@@ -2,7 +2,9 @@
 
 from datetime import timedelta
 
-from hub.messages.infrastructure import resource_operation
+from ownlayer_contracts.resources import (
+    resource_operation,
+)
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.resources.contracts import ResourceExecutionRepository
 

@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.messages.infrastructure import (
+from ownlayer_contracts.infrastructure import (
     SERVER_VERIFY_RESULT_TOPIC,
     verify_customer_server_v2,
 )

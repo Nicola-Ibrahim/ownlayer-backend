@@ -19,7 +19,9 @@ from hub.domain.environments.instance import EnvironmentInstance
 from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.resources.target import InfrastructureTarget
 from hub.domain.services.active_release import ActiveServiceRelease
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import (
+    ExecutionMessage,
+)
 
 if TYPE_CHECKING:
     pass

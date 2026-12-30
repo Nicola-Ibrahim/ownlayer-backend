@@ -14,7 +14,10 @@ from hub.domain.delivery.application_deployment import (
     ApplicationDeploymentStatus,
 )
 from hub.domain.errors import TransitionViolation
-from hub.messages.delivery import application_deploy, workflow_application_deploy
+from ownlayer_contracts.delivery import (
+    application_deploy,
+    workflow_application_deploy,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

@@ -295,7 +295,7 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         "api",
         "worker",
         "scheduler",
-        "outbox-relay",
+        "command-relay",
         "local-docker-worker",
         "provisioning-worker",
         "provisioning-scheduler",
@@ -303,6 +303,7 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         "opa",
         "postgres",
         "rabbitmq",
+        "rabbitmq-permissions",
         "worker-migrate",
         "server-verification-result-relay",
         "backend-result-consumer",
@@ -326,12 +327,36 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert services["migrate"]["image"].startswith("${API_IMAGE")
     assert services["migrate"]["depends_on"]["postgres"]["condition"] == "service_healthy"
     assert services["api"]["build"]["dockerfile"] == "src/api/Dockerfile"
+    assert "--extra messaging" in (ROOT / "src/api/Dockerfile").read_text()
+    assert "--extra messaging" in (ROOT / "src/worker/Dockerfile").read_text()
     assert services["opa"]["build"] == {"context": "policies"}
     assert services["scheduler"]["command"] == services["provisioning-scheduler"]["command"]
     assert services["api"]["image"].startswith("${API_IMAGE")
     assert services["worker"]["image"].startswith("${WORKER_IMAGE")
     assert services["scheduler"]["image"].startswith("${WORKER_IMAGE")
-    assert services["outbox-relay"]["image"].startswith("${WORKER_IMAGE")
+    assert services["command-relay"]["image"].startswith("${API_IMAGE")
+    assert services["rabbitmq-permissions"]["command"] == [
+        "python",
+        "-m",
+        "shared.messaging.rabbitmq_permissions",
+    ]
+    assert services["command-relay"]["environment"]["TASKIQ_COMMAND_AMQP_URL"] is None
+    assert services["worker"]["environment"]["TASKIQ_WORKER_AMQP_URL"] is None
+    assert (
+        services["provisioning-worker"]["environment"]["TASKIQ_PROVISIONING_WORKER_AMQP_URL"]
+        is None
+    )
+    assert (
+        services["server-verification-result-relay"]["environment"]["TASKIQ_RESULT_AMQP_URL"]
+        is None
+    )
+    assert (
+        services["backend-result-consumer"]["environment"]["TASKIQ_RESULT_CONSUMER_AMQP_URL"]
+        is None
+    )
+    assert services["command-relay"]["depends_on"]["rabbitmq-permissions"]["condition"] == (
+        "service_completed_successfully"
+    )
     assert services["provisioning-scheduler"]["image"].startswith("${WORKER_IMAGE")
     assert "OPA_IMAGE" in services["opa"]["image"]
     assert "volumes" not in services["worker"]
@@ -386,7 +411,7 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert "BACKEND_GITHUB_WEBHOOK_SECRET" not in services["worker"]["environment"]
     assert "BACKEND_GITHUB_CLIENT_SECRET" in services["api"]["environment"]
     assert "BACKEND_GITHUB_CLIENT_SECRET" not in services["worker"]["environment"]
-    for service_name in ("outbox-relay", "scheduler", "provisioning-scheduler"):
+    for service_name in ("command-relay", "scheduler", "provisioning-scheduler"):
         assert not any(
             name.startswith("BACKEND_") for name in services[service_name]["environment"]
         )

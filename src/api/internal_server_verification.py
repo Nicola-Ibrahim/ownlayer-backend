@@ -8,9 +8,12 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from hub.application.shared.errors import HubApplicationError
-from hub.messages.infrastructure import ServerVerificationContext, ServerVerificationContextRequest
 from hub.server_verification_contracts import (
     ServerVerificationExecution,
+)
+from ownlayer_contracts.infrastructure import (
+    ServerVerificationContext,
+    ServerVerificationContextRequest,
 )
 from shared.authorization.contracts import AuthorizationDenied
 

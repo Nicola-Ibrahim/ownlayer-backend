@@ -1,14 +1,17 @@
 """RabbitMQ publication and Backend result acknowledgement contracts."""
 
 import asyncio
+import re
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from taskiq import TaskiqMessage
 from taskiq.serializers import JSONSerializer
 
+from api.command_relay import TaskiqCommandPublisher
 from api.result_consumer import (
     InvalidResultDelivery,
     _result_message,
@@ -16,12 +19,20 @@ from api.result_consumer import (
     declare_result_topology,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.messages.infrastructure import SERVER_VERIFY_RESULT_TOPIC
+from ownlayer_contracts.infrastructure import (
+    SERVER_CONFIGURE_TOPIC,
+    SERVER_VERIFY_RESULT_TOPIC,
+)
+from ownlayer_contracts.resources import RESOURCE_OPERATION_TOPIC
+from shared.messaging import rabbitmq_permissions
 from shared.messaging.rabbitmq import (
     AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
     DEAD_LETTER_QUEUE_NAME,
-    TASK_EXCHANGE_NAME,
+    RESULT_DEAD_LETTER_QUEUE_NAME,
+    RESULT_EXCHANGE_NAME,
+    RESULT_QUEUE_NAME,
     RabbitMQSettings,
+    make_task_broker,
 )
 from shared.result import Result
 from worker.brokers import (
@@ -199,7 +210,7 @@ def test_result_consumer_dead_letters_after_temporary_retry_limit() -> None:
     publish_channel.default_exchange.publish.assert_not_awaited()
 
 
-def test_result_topology_has_isolated_durable_queues_and_dead_letter_routing() -> None:
+def test_result_topology_uses_durable_retry_routes_and_preserves_dead_lettering() -> None:
     queues = [
         SimpleNamespace(bind=AsyncMock()),
         SimpleNamespace(bind=AsyncMock()),
@@ -212,21 +223,27 @@ def test_result_topology_has_isolated_durable_queues_and_dead_letter_routing() -
 
     asyncio.run(declare_result_topology(channel, _settings()))
 
-    assert channel.declare_exchange.await_args.args == (TASK_EXCHANGE_NAME,)
-    assert channel.declare_exchange.await_args.kwargs == {"type": "direct", "durable": True}
-    assert channel.declare_queue.await_args_list[0].args == (DEAD_LETTER_QUEUE_NAME,)
+    assert [call.args[0] for call in channel.declare_exchange.await_args_list] == [
+        RESULT_EXCHANGE_NAME,
+    ]
+    assert all(
+        call.kwargs == {"type": "direct", "durable": True}
+        for call in channel.declare_exchange.await_args_list
+    )
+    assert not any(queue.bind.await_count for queue in queues)
+    assert channel.declare_queue.await_args_list[0].args == (RESULT_DEAD_LETTER_QUEUE_NAME,)
     result_arguments = channel.declare_queue.await_args_list[1].kwargs["arguments"]
     assert result_arguments == {
         "x-queue-type": "quorum",
         "x-dead-letter-exchange": "",
-        "x-dead-letter-routing-key": DEAD_LETTER_QUEUE_NAME,
+        "x-dead-letter-routing-key": RESULT_DEAD_LETTER_QUEUE_NAME,
         **AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
     }
     delay_arguments = channel.declare_queue.await_args_list[2].kwargs["arguments"]
     assert delay_arguments == {
         "x-queue-type": "quorum",
-        "x-dead-letter-exchange": TASK_EXCHANGE_NAME,
-        "x-dead-letter-routing-key": "server-verification-results",
+        "x-dead-letter-exchange": RESULT_EXCHANGE_NAME,
+        "x-dead-letter-routing-key": RESULT_QUEUE_NAME,
         **AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
     }
 
@@ -234,7 +251,7 @@ def test_result_topology_has_isolated_durable_queues_and_dead_letter_routing() -
 def test_confirmed_taskiq_broker_uses_mandatory_confirmed_publisher_channel(monkeypatch) -> None:
     connection = SimpleNamespace(channel=AsyncMock(return_value=object()))
     connect = AsyncMock(return_value=connection)
-    monkeypatch.setattr("worker.brokers.connect_robust", connect)
+    monkeypatch.setattr("shared.messaging.rabbitmq.connect_robust", connect)
     broker = ConfirmedAioPikaBroker(url="amqp://unit:unit@localhost:5672/")
     monkeypatch.setattr(broker, "_declare_exchanges", AsyncMock())
     monkeypatch.setattr(broker, "_declare_queues", AsyncMock())
@@ -248,11 +265,163 @@ def test_confirmed_taskiq_broker_uses_mandatory_confirmed_publisher_channel(monk
 
 
 def test_taskiq_queues_configure_at_least_once_dead_lettering() -> None:
-    for broker in (
-        application_broker,
-        infrastructure_broker,
-        server_verification_result_broker,
-    ):
-        assert broker._task_queues[0].arguments == AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS
+    for broker in (application_broker, infrastructure_broker, server_verification_result_broker):
+        task_queue = broker._task_queues[0]
+        assert task_queue.arguments == {
+            "x-queue-type": "quorum",
+            "x-dead-letter-exchange": "",
+            "x-dead-letter-routing-key": DEAD_LETTER_QUEUE_NAME,
+            **AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
+        }
         assert broker._delay_queue is not None
-        assert broker._delay_queue.arguments == AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS
+        assert broker._delay_queue.arguments == {
+            "x-queue-type": "quorum",
+            "x-dead-letter-exchange": broker._exchange.name,
+            "x-dead-letter-routing-key": task_queue.name,
+            **AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
+        }
+
+
+def test_command_worker_and_trusted_result_brokers_use_distinct_identities() -> None:
+    settings = RabbitMQSettings(
+        amqp_url="amqp://command-publisher:secret@localhost/",
+        worker_amqp_url="amqp://command-worker:secret@localhost/",
+        provisioning_worker_amqp_url="amqp://provisioning-worker:secret@localhost/",
+        result_amqp_url="amqp://result-publisher:secret@localhost/",
+        result_consumer_amqp_url="amqp://result-consumer:secret@localhost/",
+    )
+    values = {
+        "retry_count": 1,
+        "retry_delay_seconds": 1,
+        "retry_max_delay_seconds": 10,
+    }
+
+    assert make_task_broker(settings, settings.queue_name, **values).url.endswith(
+        "command-publisher:secret@localhost/"
+    )
+    assert make_task_broker(
+        settings, settings.queue_name, worker_identity=True, **values
+    ).url.endswith("command-worker:secret@localhost/")
+    assert make_task_broker(
+        settings, settings.infrastructure_queue_name, provisioning_worker_identity=True, **values
+    ).url.endswith("provisioning-worker:secret@localhost/")
+    assert make_task_broker(
+        settings, settings.result_queue_name, result_identity=True, **values
+    ).url.endswith("result-publisher:secret@localhost/")
+    assert settings.result_consumer_url.get_secret_value().endswith(
+        "result-consumer:secret@localhost/"
+    )
+
+
+def test_command_broker_accepts_the_role_specific_environment_name(monkeypatch) -> None:
+    monkeypatch.setenv("TASKIQ_COMMAND_AMQP_URL", "amqp://command-publisher:secret@localhost/")
+    assert (
+        RabbitMQSettings().command_amqp_url.get_secret_value()
+        == "amqp://command-publisher:secret@localhost/"
+    )
+
+
+def test_rabbitmq_permissions_are_scoped_to_distinct_runtime_identities(monkeypatch) -> None:
+    monkeypatch.setenv("RABBITMQ_DEFAULT_USER", "administrator")
+    monkeypatch.setenv("TASKIQ_QUEUE_NAME", "ownlayer:unit")
+    monkeypatch.setenv("TASKIQ_RESULT_QUEUE_NAME", "unit-results")
+    for env_name, user in (
+        ("TASKIQ_COMMAND_AMQP_URL", "command-publisher"),
+        ("TASKIQ_WORKER_AMQP_URL", "command-worker"),
+        ("TASKIQ_PROVISIONING_WORKER_AMQP_URL", "provisioning-worker"),
+        ("TASKIQ_RESULT_AMQP_URL", "result-publisher"),
+        ("TASKIQ_RESULT_CONSUMER_AMQP_URL", "result-consumer"),
+    ):
+        monkeypatch.setenv(env_name, f"amqp://{user}:secret@localhost:5672/%2f")
+
+    installed: dict[str, dict[str, str]] = {}
+
+    def install_user(username, _password, *, configure, write, read):
+        installed[username] = {
+            "configure": configure,
+            "write": write,
+            "read": read,
+        }
+
+    monkeypatch.setattr(rabbitmq_permissions, "_install_user", install_user)
+    rabbitmq_permissions.install_permissions()
+
+    assert set(installed) == {
+        "command-publisher",
+        "command-worker",
+        "provisioning-worker",
+        "result-publisher",
+        "result-consumer",
+    }
+    assert re.fullmatch(installed["command-publisher"]["write"], "ownlayer.tasks")
+    assert re.fullmatch(installed["command-publisher"]["write"], "ownlayer:unit")
+    assert re.fullmatch(installed["command-publisher"]["read"], "ownlayer.tasks")
+    assert not re.fullmatch(installed["command-publisher"]["read"], "ownlayer.results")
+    assert re.fullmatch(installed["command-worker"]["read"], "ownlayer:unit")
+    assert re.fullmatch(installed["command-worker"]["read"], "ownlayer:unit.delay")
+    assert re.fullmatch(installed["command-worker"]["read"], "ownlayer.tasks")
+    assert re.fullmatch(installed["command-worker"]["write"], "ownlayer:unit")
+    assert not re.fullmatch(installed["command-worker"]["read"], "ownlayer:unit-infrastructure")
+    assert re.fullmatch(installed["provisioning-worker"]["read"], "ownlayer:unit-infrastructure")
+    assert re.fullmatch(
+        installed["provisioning-worker"]["read"], "ownlayer:unit-infrastructure.delay"
+    )
+    assert re.fullmatch(installed["provisioning-worker"]["read"], "ownlayer.tasks")
+    assert re.fullmatch(installed["result-publisher"]["write"], "ownlayer.results")
+    assert re.fullmatch(installed["result-publisher"]["write"], "unit-results")
+    assert re.fullmatch(installed["result-publisher"]["read"], "ownlayer.results")
+    assert re.fullmatch(installed["result-publisher"]["read"], "unit-results.delay")
+    assert re.fullmatch(installed["result-consumer"]["read"], "unit-results")
+    assert re.fullmatch(installed["result-consumer"]["read"], "unit-results.delay")
+    assert not re.fullmatch(installed["result-consumer"]["read"], "ownlayer:unit")
+    assert not re.fullmatch(installed["result-consumer"]["write"], "ownlayer.results")
+    assert not re.fullmatch(installed["result-consumer"]["write"], "ownlayer.tasks")
+    assert not re.fullmatch(installed["result-consumer"]["configure"], "ownlayer.tasks")
+
+
+def test_backend_command_publisher_routes_taskiq_messages_without_worker_registry(
+    monkeypatch,
+) -> None:
+    calls: list[tuple[str, object, str, dict[str, object]]] = []
+
+    class Kicker:
+        def __init__(self, topic, broker, labels):
+            self.topic = topic
+            self.broker = broker
+            self.task_id = ""
+            assert labels == {}
+
+        def with_task_id(self, task_id):
+            self.task_id = task_id
+            return self
+
+        async def kiq(self, **payload):
+            calls.append((self.topic, self.broker, self.task_id, payload))
+
+    monkeypatch.setattr("api.command_relay.AsyncKicker", Kicker)
+    application_broker = object()
+    infrastructure_broker = object()
+    publisher = TaskiqCommandPublisher(application_broker, infrastructure_broker)
+    message_id = uuid4()
+
+    async def publish() -> None:
+        await publisher.publish(
+            RESOURCE_OPERATION_TOPIC, {"operation_id": "resource-1"}, message_id
+        )
+        await publisher.publish(SERVER_CONFIGURE_TOPIC, {"server_id": "server-1"}, message_id)
+
+    asyncio.run(publish())
+
+    assert calls == [
+        (
+            RESOURCE_OPERATION_TOPIC,
+            application_broker,
+            str(message_id),
+            {"operation_id": "resource-1"},
+        ),
+        (SERVER_CONFIGURE_TOPIC, infrastructure_broker, str(message_id), {"server_id": "server-1"}),
+    ]
+    with pytest.raises(ValueError, match="trusted result"):
+        asyncio.run(publisher.publish(SERVER_VERIFY_RESULT_TOPIC, {}, message_id))
+    with pytest.raises(ValueError, match="Unsupported Backend command topic"):
+        asyncio.run(publisher.publish("unregistered.v1", {}, message_id))

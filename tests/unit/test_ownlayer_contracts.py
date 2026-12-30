@@ -6,12 +6,9 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 import pytest
 
-from hub.messages.delivery import (
+from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_TOPIC,
     APPLICATION_DEPLOY_WORKFLOW_TOPIC,
-    HOSTING_CONFIGURATION_PUBLISH_TOPIC,
-    HOSTING_DELIVERY_CONFIGURE_TOPIC,
-    HOSTING_DELIVERY_DISCONNECT_TOPIC,
     IMAGE_BUILD_CANCEL_TOPIC,
     IMAGE_BUILD_TOPIC,
     IMAGE_BUILD_WORKFLOW_TOPIC,
@@ -20,16 +17,20 @@ from hub.messages.delivery import (
     application_deploy,
     cancel_workflow_image_build,
     cleanup_pull_request_preview,
-    configure_hosting_delivery,
-    disconnect_hosting_delivery,
     image_build,
     preview_deploy,
-    publish_hosting_configuration,
     workflow_application_deploy,
     workflow_image_build,
 )
-from hub.messages.infrastructure import (
-    RESOURCE_OPERATION_TOPIC,
+from ownlayer_contracts.hosting import (
+    HOSTING_CONFIGURATION_PUBLISH_TOPIC,
+    HOSTING_DELIVERY_CONFIGURE_TOPIC,
+    HOSTING_DELIVERY_DISCONNECT_TOPIC,
+    configure_hosting_delivery,
+    disconnect_hosting_delivery,
+    publish_hosting_configuration,
+)
+from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_APPLY_TOPIC,
@@ -37,10 +38,13 @@ from hub.messages.infrastructure import (
     apply_customer_terraform,
     configure_customer_server,
     plan_customer_terraform,
-    resource_operation,
     verify_customer_server_v2,
 )
-from hub.messages.source_control import (
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_TOPIC,
+    resource_operation,
+)
+from ownlayer_contracts.source_control import (
     PRIVATE_REPOSITORY_CREATION_TOPIC,
     SOURCE_IMPORT_TOPIC,
     SOURCE_PREPARATION_TOPIC,

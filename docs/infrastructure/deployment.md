@@ -75,8 +75,11 @@ flowchart LR
         subgraph Private["Private service network"]
             API["API: authenticated requests, credential registration/encryption, and enabled connection verification"] --> OPA["OPA: policy evaluation configuration"]
             API --> DB[("Managed PostgreSQL")]
-            Relay["Outbox relay: database + broker settings"] --> DB
-            Relay --> RabbitMQ[("Managed RabbitMQ")]
+            CommandRelay["API command relay: Backend DB + command permissions"] --> DB
+            CommandRelay --> RabbitMQ[("Managed RabbitMQ command exchange")]
+            ResultRelay["Worker result relay: Worker DB + result permissions"] --> WorkerDB[("Worker PostgreSQL")]
+            ResultRelay --> ResultExchange[("Managed RabbitMQ result exchange")]
+            ResultExchange --> ResultConsumer["Backend result consumer"] --> DB
             General["Application worker pool: enabled application/resource provider configuration"] --> DB
             Infra["Provisioning worker pool: approved customer infrastructure credentials"] --> DB
             RabbitMQ --> General

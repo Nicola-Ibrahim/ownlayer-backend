@@ -11,8 +11,10 @@ from hub.domain.source_control.repository_creation import (
     RepositoryCreationStatus,
 )
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
-from hub.messages.source_control import create_private_repository
 from migrations.metadata import registered_metadata
+from ownlayer_contracts.source_control import (
+    create_private_repository,
+)
 from shared.unit_of_work import UnitOfWork
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery

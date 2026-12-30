@@ -2,7 +2,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.messages.delivery import (
+from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_TOPIC,
     APPLICATION_DEPLOY_WORKFLOW_TOPIC,
     IMAGE_BUILD_CANCEL_TOPIC,
@@ -11,7 +11,9 @@ from hub.messages.delivery import (
     PREVIEW_DEPLOY_TOPIC,
     preview_deploy,
 )
-from hub.messages.source_control import SOURCE_PREPARATION_TOPIC
+from ownlayer_contracts.source_control import (
+    SOURCE_PREPARATION_TOPIC,
+)
 from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
 from worker.jobs.deployments.preview import (
     RecoverPreviewApplicationDeploymentsJob,

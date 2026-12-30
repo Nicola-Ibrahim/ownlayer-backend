@@ -3,7 +3,9 @@
 from datetime import timedelta
 from uuid import UUID
 
-from hub.messages.delivery import disconnect_hosting_delivery
+from ownlayer_contracts.hosting import (
+    disconnect_hosting_delivery,
+)
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _MANAGED_SECRET_NAMES, _error_code, _operation_error
 from worker.jobs.hosting.contracts import HostingDeliveryExecution

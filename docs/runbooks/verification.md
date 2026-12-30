@@ -11,7 +11,7 @@ curl -fsS http://127.0.0.1:8000/health/authorization
 ```
 
 Check `migrate` completed successfully before diagnosing API/worker startup. Inspect process logs
-with `scripts/dev.sh logs SERVICE` for `api`, `migrate`, `opa`, `outbox-relay`, `worker`, or
+with `scripts/dev.sh logs SERVICE` for `api`, `migrate`, `opa`, `command-relay`, `worker`, or
 `scheduler`.
 
 | Area | Evidence |
@@ -44,6 +44,32 @@ Historical v1 migrations and persisted messages are retained. This runtime uses 
 command and result contracts; do not delete, rewrite or replay historical messages as part of this
 runbook. Inspect the Worker execution rows and both outboxes together with the RabbitMQ queues when
 investigating an incomplete operation.
+
+### Result exchange cutover
+
+The new result exchange changes the durable delay queue's dead-letter exchange and removes the
+result queue's legacy binding to the command exchange. Drain the existing queues before deploying
+that topology:
+
+1. Stop `server-verification-result-relay`. Leave the old Backend result consumer running so it
+   can drain published and delayed results.
+2. Inspect `server-verification-results` and `server-verification-results.delay` with
+   `rabbitmqctl list_queues -p / name messages_ready messages_unacknowledged`. Wait until both
+   `messages_ready` and `messages_unacknowledged` are zero for both queues. If messages remain,
+   keep the old topology and consumer in place until they drain.
+3. Stop `backend-result-consumer` and delete the two now-empty queues:
+
+   ```sh
+   rabbitmqctl delete_queue -p / server-verification-results
+   rabbitmqctl delete_queue -p / server-verification-results.delay
+   ```
+
+4. Deploy and start the result relay and consumer. They recreate the queues on the result exchange.
+   Keep `ownlayer.tasks.dead-letter`; it is shared and may hold command dead letters.
+
+Worker outbox rows remain durable while the result relay is stopped. Do not delete the result queues
+when they contain ready or unacknowledged messages. Substitute the configured result queue name if
+it differs from `server-verification-results`.
 
 ## Non-production customer hosting acceptance
 

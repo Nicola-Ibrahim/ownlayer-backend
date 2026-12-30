@@ -86,9 +86,6 @@ from hub.infra.persistence.infrastructure.terraform import (
 )
 from hub.infra.persistence.onboarding.repository import SQLAlchemyProjectOnboardingRepository
 from hub.infra.persistence.organizations.repository import SQLAlchemyOrganizationRepository
-from hub.infra.persistence.outbox import (
-    SQLAlchemyTransactionalOutbox,
-)
 from hub.infra.persistence.projects.memberships import SQLAlchemyProjectMembershipRepository
 from hub.infra.persistence.projects.repository import SQLAlchemyProjectRepository
 from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
@@ -119,6 +116,7 @@ from hub.server_verification_contracts import ServerVerificationExecution
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.contracts import RequestCredentials
 from shared.mediator import HandlerRegistry
+from shared.outbox.writer import SQLAlchemyOutboxWriter
 
 
 class HubModule(Provider):
@@ -311,7 +309,7 @@ class HubModule(Provider):
         scope=Scope.ACTION,
     )
     transactional_outbox = provide(
-        SQLAlchemyTransactionalOutbox,
+        SQLAlchemyOutboxWriter,
         provides=TransactionalOutbox,
         scope=Scope.ACTION,
     )

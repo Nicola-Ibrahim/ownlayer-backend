@@ -17,7 +17,9 @@ from hub.domain.infrastructure.server_verification import (
     ServerVerificationOperation,
     ServerVerificationStatus,
 )
-from hub.messages.infrastructure import verify_customer_server_v2
+from ownlayer_contracts.infrastructure import (
+    verify_customer_server_v2,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

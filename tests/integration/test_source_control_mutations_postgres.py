@@ -32,7 +32,6 @@ from hub.application.source_control.source.request_source_import import (
 from hub.domain.source_control.repository_creation import RepositoryCreationStatus
 from hub.domain.source_control.source_preparation import SourcePreparation
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.projects.models import ProjectRow
 from hub.infra.persistence.source_control.connections import (
     SQLAlchemyGitHubAuthorizationPersistence,
@@ -56,16 +55,17 @@ from hub.infra.persistence.source_control.preparation_mapping import (
     source_preparation_values,
 )
 from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
-from hub.messages.source_control import (
-    PRIVATE_REPOSITORY_CREATION_TOPIC,
-    SOURCE_IMPORT_TOPIC,
-)
 from identity.contracts import AuthenticatedPrincipal
 from identity.infra.authority import SQLAlchemyIdentityUserDirectory
 from identity.infra.persistence.models.session import SessionRow
 from identity.infra.persistence.models.user import UserRow
+from ownlayer_contracts.source_control import (
+    PRIVATE_REPOSITORY_CREATION_TOPIC,
+    SOURCE_IMPORT_TOPIC,
+)
 from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.outbox.model import OutboxMessage
+from shared.outbox.writer import SQLAlchemyOutboxWriter
 from worker.persistence.source_operations import SQLAlchemyExternalSourceOperationExecution
 from worker.persistence.source_preparation import SQLAlchemySourcePreparationExecutionRepository
 
@@ -192,7 +192,7 @@ def test_private_repository_acceptance_commits_operation_and_outbox_together(pos
             handler = RequestPrivateRepositoryCreationHandler(
                 SQLAlchemySourceControlConnectionRepository(session),
                 SQLAlchemyPrivateRepositoryCreationRepository(session),
-                SQLAlchemyTransactionalOutbox(session),
+                SQLAlchemyOutboxWriter(session),
                 AuthenticatedPrincipal(user_id, uuid4()),
             )
             command = RequestPrivateRepositoryCreationCommand(
@@ -253,7 +253,7 @@ def test_source_import_archive_operation_and_outbox_roll_back_together(postgres_
 
     async def stage_then_fail():
         async with AsyncSession(database) as session:
-            outbox = SQLAlchemyTransactionalOutbox(session)
+            outbox = SQLAlchemyOutboxWriter(session)
 
             class RejectingOutbox:
                 async def schedule(self, message):
@@ -330,7 +330,7 @@ def test_source_import_acceptance_commits_archive_and_outbox(postgres_engine):
             handler = RequestSourceImportHandler(
                 SQLAlchemySourceControlConnectionRepository(session),
                 SQLAlchemySourceImportRepository(session),
-                SQLAlchemyTransactionalOutbox(session),
+                SQLAlchemyOutboxWriter(session),
                 Inspector(),
                 AuthenticatedPrincipal(user_id, uuid4()),
             )
@@ -380,7 +380,7 @@ def test_worker_completes_private_repository_creation_atomically(postgres_engine
             handler = RequestPrivateRepositoryCreationHandler(
                 SQLAlchemySourceControlConnectionRepository(session),
                 SQLAlchemyPrivateRepositoryCreationRepository(session),
-                SQLAlchemyTransactionalOutbox(session),
+                SQLAlchemyOutboxWriter(session),
                 AuthenticatedPrincipal(user_id, uuid4()),
             )
             accepted = await SQLAlchemyUnitOfWork(session).run(
@@ -461,7 +461,7 @@ def test_worker_completes_source_import_and_removes_archive_atomically(postgres_
             handler = RequestSourceImportHandler(
                 SQLAlchemySourceControlConnectionRepository(session),
                 SQLAlchemySourceImportRepository(session),
-                SQLAlchemyTransactionalOutbox(session),
+                SQLAlchemyOutboxWriter(session),
                 Inspector(),
                 AuthenticatedPrincipal(user_id, uuid4()),
             )

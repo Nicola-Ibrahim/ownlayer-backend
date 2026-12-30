@@ -8,14 +8,19 @@ import pytest
 from sqlalchemy.dialects.postgresql import dialect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
-from hub.messages.delivery import PREVIEW_CLEANUP_TOPIC, cleanup_pull_request_preview
-from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC, resource_operation
+from ownlayer_contracts.delivery import (
+    PREVIEW_CLEANUP_TOPIC,
+    cleanup_pull_request_preview,
+)
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_TOPIC,
+    resource_operation,
+)
+from shared.outbox import writer as outbox_writer
 from shared.outbox.model import OutboxMessage, OutboxStatus
+from shared.outbox.relay import OutboxRelay
 from shared.outbox.repository import enqueue_or_rearm_outbox_message, enqueue_outbox_message
-from worker.persistence import outbox as worker_outbox
-from worker.persistence.outbox import WorkerTransactionalOutbox
-from worker.relay import OutboxRelay
+from shared.outbox.writer import SQLAlchemyOutboxWriter
 
 
 class _Transaction:
@@ -145,7 +150,7 @@ def test_pull_request_cleanup_is_deduplicated_in_transactional_outbox() -> None:
     async def run() -> None:
         session = _EnqueueSession()
         delivery_id = uuid4()
-        await SQLAlchemyTransactionalOutbox(cast(AsyncSession, session)).schedule(
+        await SQLAlchemyOutboxWriter(cast(AsyncSession, session)).schedule(
             cleanup_pull_request_preview(
                 provider_repository_id="123456", pull_request_number=27, delivery_id=delivery_id
             )
@@ -180,7 +185,7 @@ def test_transactional_outbox_writes_through_the_callers_session() -> None:
         session = _EnqueueSession()
         message = resource_operation(uuid4(), attempt=2)
 
-        await SQLAlchemyTransactionalOutbox(cast(AsyncSession, session)).schedule(message)
+        await SQLAlchemyOutboxWriter(cast(AsyncSession, session)).schedule(message)
 
         assert len(session.statements) == 1
         parameters = (
@@ -197,7 +202,7 @@ def test_transactional_outbox_writes_through_the_callers_session() -> None:
     asyncio.run(run())
 
 
-def test_worker_outbox_adapts_hub_messages_to_shared_persistence(monkeypatch) -> None:
+def test_outbox_writer_adapts_messages_to_shared_persistence(monkeypatch) -> None:
     calls: list[tuple[object, ...]] = []
 
     async def enqueue(session, topic, payload, **kwargs):
@@ -208,14 +213,14 @@ def test_worker_outbox_adapts_hub_messages_to_shared_persistence(monkeypatch) ->
         calls.append(("rearm", session, topic, payload, message_id, kwargs))
         return True
 
-    monkeypatch.setattr(worker_outbox, "enqueue_outbox_message", enqueue)
-    monkeypatch.setattr(worker_outbox, "enqueue_or_rearm_outbox_message", rearm)
+    monkeypatch.setattr(outbox_writer, "enqueue_outbox_message", enqueue)
+    monkeypatch.setattr(outbox_writer, "enqueue_or_rearm_outbox_message", rearm)
     session = cast(AsyncSession, object())
     message = resource_operation(uuid4())
     available_at = datetime.now(UTC)
     now = datetime.now(UTC)
     cooldown = timedelta(minutes=1)
-    adapter = WorkerTransactionalOutbox(session)
+    adapter = SQLAlchemyOutboxWriter(session)
 
     async def run() -> None:
         await adapter.schedule(message, available_at=available_at)

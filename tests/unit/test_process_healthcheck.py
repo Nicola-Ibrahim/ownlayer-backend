@@ -20,7 +20,7 @@ def test_process_healthcheck_matches_running_command_arguments(tmp_path: Path) -
 
     assert healthcheck.process_is_running("taskiq worker", tmp_path)
     assert healthcheck.process_is_running("worker.runtime:broker", tmp_path)
-    assert not healthcheck.process_is_running("worker.relay", tmp_path)
+    assert not healthcheck.process_is_running("api.command_relay", tmp_path)
 
 
 def test_process_healthcheck_fails_closed_when_procfs_is_unavailable(tmp_path: Path) -> None:

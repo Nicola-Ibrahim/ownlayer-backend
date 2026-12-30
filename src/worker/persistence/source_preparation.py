@@ -17,7 +17,9 @@ from hub.infra.persistence.source_control.preparation_mapping import (
     source_preparation_values,
 )
 from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
-from hub.messages.source_control import prepare_source
+from ownlayer_contracts.source_control import (
+    prepare_source,
+)
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.source_control.contracts import (

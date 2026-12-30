@@ -5,7 +5,9 @@ from datetime import timedelta
 from uuid import UUID
 
 from hub.domain.source_control.connection import SourceControlProvider
-from hub.messages.delivery import publish_hosting_configuration
+from ownlayer_contracts.hosting import (
+    publish_hosting_configuration,
+)
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _error_code, _operation_error
 from worker.jobs.hosting.contracts import HostingConfigurationRenderer, HostingDeliveryExecution

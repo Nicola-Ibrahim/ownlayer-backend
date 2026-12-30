@@ -18,7 +18,9 @@ from hub.domain.infrastructure.terraform_run import (
     TerraformRun,
     TerraformRunStatus,
 )
-from hub.messages.infrastructure import plan_customer_terraform
+from ownlayer_contracts.infrastructure import (
+    plan_customer_terraform,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

@@ -3,7 +3,10 @@
 from abc import ABC, abstractmethod
 from uuid import UUID
 
-from hub.messages.infrastructure import ServerVerificationContext, ServerVerificationResultMessage
+from ownlayer_contracts.infrastructure import (
+    ServerVerificationContext,
+    ServerVerificationResultMessage,
+)
 from shared.result import Result
 
 __all__ = ["ServerVerificationContext", "ServerVerificationExecution"]

@@ -16,8 +16,10 @@ from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
     RepositoryCreationStatus,
 )
-from hub.messages.source_control import create_private_repository
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.source_control import (
+    create_private_repository,
+)
 from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
 
 

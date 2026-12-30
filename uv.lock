@@ -1696,11 +1696,13 @@ api = [
     { name = "pyjwt" },
     { name = "uvicorn" },
 ]
+messaging = [
+    { name = "taskiq-aio-pika" },
+]
 worker = [
     { name = "ansible-core" },
     { name = "docker" },
     { name = "pynacl" },
-    { name = "taskiq-aio-pika" },
 ]
 
 [package.dev-dependencies]
@@ -1729,10 +1731,10 @@ requires-dist = [
     { name = "pynacl", marker = "extra == 'worker'", specifier = ">=1.5,<2" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0,<2.1" },
     { name = "taskiq", specifier = ">=0.12,<1" },
-    { name = "taskiq-aio-pika", marker = "extra == 'worker'", specifier = ">=0.6.1,<0.7" },
+    { name = "taskiq-aio-pika", marker = "extra == 'messaging'", specifier = ">=0.6.1,<0.7" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.34,<1" },
 ]
-provides-extras = ["api", "worker"]
+provides-extras = ["api", "messaging", "worker"]
 
 [package.metadata.requires-dev]
 dev = [

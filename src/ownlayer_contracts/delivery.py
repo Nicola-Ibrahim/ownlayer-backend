@@ -1,8 +1,8 @@
-"""Versioned build, deployment, preview and hosting execution messages."""
+"""Versioned build, deployment and preview execution messages."""
 
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import ExecutionMessage
 
 IMAGE_BUILD_TOPIC = "image.build.v1"
 IMAGE_BUILD_WORKFLOW_TOPIC = "image.build.workflow.v1"
@@ -11,9 +11,6 @@ APPLICATION_DEPLOY_TOPIC = "application.deploy.v1"
 APPLICATION_DEPLOY_WORKFLOW_TOPIC = "application.deploy.workflow.v1"
 PREVIEW_DEPLOY_TOPIC = "preview.deploy.v1"
 PREVIEW_CLEANUP_TOPIC = "preview.cleanup.v1"
-HOSTING_CONFIGURATION_PUBLISH_TOPIC = "hosting.configuration.publish.v1"
-HOSTING_DELIVERY_CONFIGURE_TOPIC = "hosting.delivery.configure.v1"
-HOSTING_DELIVERY_DISCONNECT_TOPIC = "hosting.delivery.disconnect.v1"
 
 
 def image_build(build_id: UUID, generation: int) -> ExecutionMessage:
@@ -104,36 +101,4 @@ def cleanup_pull_request_preview(
             "provider_repository_id": provider_repository_id,
             "pull_request_number": pull_request_number,
         },
-    )
-
-
-def publish_hosting_configuration(project_id: UUID, revision: int) -> ExecutionMessage:
-    return ExecutionMessage(
-        topic=HOSTING_CONFIGURATION_PUBLISH_TOPIC,
-        message_id=uuid5(
-            NAMESPACE_URL, f"developers-hub:hosting-publication:{project_id}:{revision}"
-        ),
-        payload={"project_id": str(project_id), "revision": revision},
-    )
-
-
-def configure_hosting_delivery(project_id: UUID, revision: int) -> ExecutionMessage:
-    return ExecutionMessage(
-        topic=HOSTING_DELIVERY_CONFIGURE_TOPIC,
-        message_id=uuid5(
-            NAMESPACE_URL,
-            f"developers-hub:hosting-delivery-configure:{project_id}:{revision}",
-        ),
-        payload={"project_id": str(project_id), "revision": revision},
-    )
-
-
-def disconnect_hosting_delivery(project_id: UUID, revision: int) -> ExecutionMessage:
-    return ExecutionMessage(
-        topic=HOSTING_DELIVERY_DISCONNECT_TOPIC,
-        message_id=uuid5(
-            NAMESPACE_URL,
-            f"developers-hub:hosting-delivery-disconnect:{project_id}:{revision}",
-        ),
-        payload={"project_id": str(project_id), "revision": revision},
     )

@@ -26,7 +26,9 @@ from hub.infra.persistence.infrastructure.models import (
     TerraformRunRow,
     TerraformStackRow,
 )
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import (
+    ExecutionMessage,
+)
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_outbox_message
 from worker.jobs.servers.contracts import (

@@ -5,32 +5,57 @@
 ```mermaid
 flowchart LR
     API["Facade / command handler"] -->|Aggregate state and outbox in one transaction| PG[("PostgreSQL")]
-    Relay["Command outbox relay"] -->|Claim committed messages| PG
+    Relay["API command outbox relay"] -->|Claim committed messages| PG
     Relay -->|Confirmed routed publish| RabbitMQ[("RabbitMQ command exchange")]
     RabbitMQ --> AppQueue["Application command queue"] --> General["Application TaskIQ workers"]
     RabbitMQ --> InfraQueue["Infrastructure command queue"] --> Infra["Provisioning TaskIQ workers"]
     General -->|Short state transactions| PG
     Infra -->|Short state transactions| PG
+    Infra -->|Independent verification work| WorkerPG[("Worker PostgreSQL")]
     General -->|External effect| Providers["GitHub / Docker / registry"]
     Infra -->|External effect| Customer["Customer VPS / AWS"]
     Scheduler["Application scheduler"] --> RabbitMQ
     InfraScheduler["Provisioning scheduler"] --> RabbitMQ
+    WorkerResult["Worker result outbox relay"] -->|Worker DB| WorkerPG
+    WorkerResult -->|Confirmed result publish| ResultExchange[("RabbitMQ result exchange")]
+    ResultExchange --> ResultQueue["Verification result queue"] --> Consumer["Backend result consumer"]
+    Consumer -->|Apply Backend status| PG
 ```
 
-The API commits business state and a required outbox message atomically. The independent relay
-claims committed rows, publishes them to the application or provisioning broker, and records the
-result. It needs database and broker settings, not customer-provider credentials. Schedulers invoke
-periodic maintenance and recovery handlers. Those handlers persist retry messages when needed; the
-relay publishes the resulting outbox rows.
+The API commits business state and a required outbox message atomically. The API-owned command
+relay claims Backend outbox rows and publishes TaskIQ messages to the application or provisioning
+queue without loading Worker task modules. The Worker result relay claims Worker outbox rows and
+publishes trusted results. Each relay uses its own database transactions and the shared technical
+claim/publish/retry loop. Schedulers invoke periodic maintenance and recovery handlers. Those
+handlers persist retry messages when needed; the owning relay publishes the resulting rows.
 
-RabbitMQ uses one durable direct exchange and three durable quorum queues: application commands,
-infrastructure commands, and verification results. Application and provisioning workers consume
-only their own command queue; the Backend result consumer is the only result-queue consumer. TaskIQ
-publishes persistent messages with publisher confirms. The outbox relay marks a message published
-only after confirmation and successful routing. Temporary result-consumer failures use a durable
-TTL retry queue; invalid results go to the dead-letter queue. Quorum work and delay queues use
-at-least-once dead-lettering with `reject-publish`, so TTL delivery and terminal dead-lettering
-retain their source message until RabbitMQ confirms transfer to the target queue.
+RabbitMQ has separate durable direct command and result exchanges. Durable quorum queues hold
+application commands, infrastructure commands, verification results, delayed retries, and dead
+letters. The result queue keeps its existing dead-letter target. Its delay queue routes back
+through the result exchange, where the Worker result publisher owns the queue binding. TaskIQ
+declares the command queues and their retry routes. Application and provisioning
+workers consume command queues; the Backend consumer alone reads the result queue. TaskIQ publishes
+persistent messages with publisher confirms and mandatory routing. A relay marks a message
+published only after confirmation and successful routing. Temporary result-consumer failures use a
+durable TTL retry queue; invalid results go to the result dead-letter queue. Quorum work and delay
+queues use at-least-once dead-lettering with `reject-publish`.
+
+Compose installs five non-administrator RabbitMQ users from the configured URLs: command publisher,
+application worker, provisioning worker, result publisher, and result consumer. Permissions match
+exact exchange and queue names. Each worker can read only its own command queue. Publishers can
+write only to their own exchange and RabbitMQ's default exchange for their delay queues. The result
+consumer can read only the result queue and write retry messages to the default exchange. The
+legacy `TASKIQ_AMQP_URL` input remains accepted by the settings model during local migration;
+Compose uses the role-specific URLs.
+
+The default command queue remains `devops-hub:tasks` for persisted queue compatibility. To change
+`TASKIQ_QUEUE_NAME`, stop command relays, schedulers, and workers, then inspect and drain the old
+application, infrastructure, delay, and dead-letter queues. Confirm there are no ready or unacked
+messages before changing the setting for every producer and consumer together.
+
+The result exchange change requires a one-time drain of the old durable result queues before
+deployment. Follow the [verification queue cutover runbook](../runbooks/verification.md) to drain
+and recreate those queues without discarding pending messages.
 
 ## Atomic resource acceptance
 
@@ -112,12 +137,13 @@ recovery re-arms eligible work. An ambiguous external apply is not blindly repea
 | --- | --- |
 | Application worker | Resources, builds, deployments, environments, source preparation, hosting mutations, repository creation, source imports, and reconciliation |
 | Provisioning worker | Customer VPS verification/configuration and opt-in Terraform; separate queue and provider credentials |
-| Relay | Routes messages to both brokers; no customer credentials |
+| API command relay | Publishes Backend command outbox rows; no Worker task discovery |
+| Worker result relay | Publishes Worker-owned result outbox rows |
 | Application scheduler | Application retry, expiry, and recovery tasks |
 | Provisioning scheduler | Customer infrastructure recovery |
 
-These are separate processes, not bounded contexts or separate Worker images. See [runtime
-composition](../../src/worker/composition.py), [relay](../../src/worker/relay.py), and
+These are separate processes, not bounded contexts or separate Worker images. See [API command
+relay](../../src/api/command_relay.py), [Worker result relay](../../src/worker/result_relay.py), and
 [scheduler selection](../../src/worker/scheduler.py).
 
 ## Progress streams
@@ -144,4 +170,4 @@ use PostgreSQL notifications with polling fallback; other streams poll their sco
 GitHub workflow status and logs use their provider-specific queries. Facades yield typed progress
 results; the FastAPI route performs JSON serialization at the HTTP presentation boundary.
 
-Sources: [outbox model](../../src/shared/outbox/model.py) · [worker relay](../../src/worker/relay.py) · [worker jobs](../../src/worker/jobs/) · [worker task modules](../../src/worker/tasks/)
+Sources: [outbox model](../../src/shared/outbox/model.py) · [shared relay loop](../../src/shared/outbox/relay.py) · [worker jobs](../../src/worker/jobs/) · [worker task modules](../../src/worker/tasks/)

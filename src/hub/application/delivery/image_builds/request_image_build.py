@@ -21,8 +21,11 @@ from hub.domain.delivery.image_build import (
 )
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.resources.target import TargetCapability
-from hub.messages.delivery import image_build, workflow_image_build
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.delivery import (
+    image_build,
+    workflow_image_build,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

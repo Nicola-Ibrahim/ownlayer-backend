@@ -285,7 +285,7 @@ docker_cli() {
       } ;;
     logs)
       [[ $# -eq 1 ]] || { fail 'logs requires exactly one allowlisted service' 2; return $?; }
-      case "$1" in api|worker|local-docker-worker|scheduler|outbox-relay|provisioning-worker|provisioning-scheduler|migrate|opa|postgres|rabbitmq) ;; *) fail "service is not allowlisted: $1" 2; return $? ;; esac
+      case "$1" in api|worker|local-docker-worker|scheduler|command-relay|provisioning-worker|provisioning-scheduler|migrate|opa|postgres|rabbitmq) ;; *) fail "service is not allowlisted: $1" 2; return $? ;; esac
       require_local_docker && docker_service_logs "$1" || {
         fail 'Could not read service logs.'; return 1;
       } ;;
@@ -295,7 +295,7 @@ docker_cli() {
 docker_menu() {
   local choice selected index
   local -a services=(
-    api worker local-docker-worker scheduler outbox-relay provisioning-worker
+    api worker local-docker-worker scheduler command-relay provisioning-worker
     provisioning-scheduler migrate opa postgres rabbitmq
   )
   while true; do

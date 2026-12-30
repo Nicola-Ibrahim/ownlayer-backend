@@ -44,7 +44,6 @@ from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import Resource, ResourceName
 from hub.domain.resources.specification import DatabaseSpecification
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.projects.models import ProjectMembershipRow
 from hub.infra.persistence.projects.repository import (
     SQLAlchemyProjectRepository,
@@ -59,9 +58,13 @@ from hub.infra.persistence.resources.models import (
 from hub.infra.persistence.resources.repository import (
     SQLAlchemyResourceRepository,
 )
-from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC, resource_operation
 from identity.infra.persistence.models.user import UserRow
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_TOPIC,
+    resource_operation,
+)
 from shared.outbox.model import OutboxMessage
+from shared.outbox.writer import SQLAlchemyOutboxWriter
 
 pytestmark = pytest.mark.postgres
 
@@ -158,7 +161,7 @@ async def request(
     async with AsyncSession(database) as session, session.begin():
         return await accept_lifecycle(
             SQLAlchemyResourceRepository(session),
-            SQLAlchemyTransactionalOutbox(session),
+            SQLAlchemyOutboxWriter(session),
             user_id,
             project_id,
             lifecycle,
@@ -941,7 +944,7 @@ def test_lease_starts_after_quota_lock_wait(postgres_engine):
                             )
                             return await accept_lifecycle(
                                 SQLAlchemyResourceRepository(request_session),
-                                SQLAlchemyTransactionalOutbox(request_session),
+                                SQLAlchemyOutboxWriter(request_session),
                                 user_id,
                                 project_id,
                                 lifecycle_for(user_id, project_id, environment_id, accepted_at, 1),
@@ -1018,7 +1021,7 @@ def test_acceptance_rolls_back_all_ledger_rows_with_outer_transaction(postgres_e
                 async with session.begin():
                     await accept_lifecycle(
                         SQLAlchemyResourceRepository(session),
-                        SQLAlchemyTransactionalOutbox(session),
+                        SQLAlchemyOutboxWriter(session),
                         user_id,
                         project_id,
                         lifecycle_for(
@@ -1082,7 +1085,7 @@ def test_request_requires_registered_environment_and_target_quota(postgres_engin
                 async with AsyncSession(database) as session, session.begin():
                     await accept_lifecycle(
                         SQLAlchemyResourceRepository(session),
-                        SQLAlchemyTransactionalOutbox(session),
+                        SQLAlchemyOutboxWriter(session),
                         user_id,
                         project_id,
                         lifecycle_for(user_id, project_id, uuid4(), now),

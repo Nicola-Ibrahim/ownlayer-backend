@@ -24,8 +24,10 @@ from hub.application.source_control.source.review_source_import import ReviewSou
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.source_import import SourceImportStatus
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
-from hub.messages.source_control import import_source
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.source_control import (
+    import_source,
+)
 from shared.mediator.registry import HANDLER_METADATA
 
 

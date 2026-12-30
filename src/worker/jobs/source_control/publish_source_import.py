@@ -5,7 +5,9 @@ from datetime import timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
-from hub.messages.source_control import import_source
+from ownlayer_contracts.source_control import (
+    import_source,
+)
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.common import safe_error_code, same_connection

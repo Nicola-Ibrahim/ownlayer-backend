@@ -21,7 +21,6 @@ from hub.infra.persistence.environments.models import (
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.outbox import SQLAlchemyTransactionalOutbox
 from hub.infra.persistence.projects.models import ProjectEnvironmentRow, ProjectRow
 from hub.infra.persistence.resources.models import (
     ProviderOrphanRow,
@@ -35,9 +34,12 @@ from hub.infra.persistence.resources.repository import (
     SQLAlchemyResourceRepository,
 )
 from hub.infra.security.credentials import FernetResourceCredentialCipher
-from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC
 from identity.infra.persistence.models.user import UserRow
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_TOPIC,
+)
 from shared.outbox.model import OutboxMessage
+from shared.outbox.writer import SQLAlchemyOutboxWriter
 from worker.jobs.resources.contracts import DeletionObservation, ResourceProviderEndpoint
 from worker.jobs.resources.execute_operation import ExecuteResourceOperationJob
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
@@ -74,7 +76,7 @@ def request_deletion(database, resource_id):
             assert project_id is not None
             handler = DeleteResourceHandler(
                 SQLAlchemyResourceRepository(session),
-                SQLAlchemyTransactionalOutbox(session),
+                SQLAlchemyOutboxWriter(session),
             )
             return await handler.execute(
                 DeleteResourceCommand(project_id=project_id, resource_id=resource_id)
@@ -537,7 +539,7 @@ def test_concurrent_deletion_requests_reuse_the_generation_fenced_operation(post
                 assert project_id is not None
                 return await DeleteResourceHandler(
                     SQLAlchemyResourceRepository(session),
-                    SQLAlchemyTransactionalOutbox(session),
+                    SQLAlchemyOutboxWriter(session),
                 ).execute(DeleteResourceCommand(project_id=project_id, resource_id=resource_id))
 
         async def concurrent():

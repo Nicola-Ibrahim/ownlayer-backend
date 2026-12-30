@@ -2,7 +2,9 @@
 
 from datetime import timedelta
 
-from hub.messages.source_control import prepare_source
+from ownlayer_contracts.source_control import (
+    prepare_source,
+)
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.contracts import SourcePreparationExecutionRepository
 

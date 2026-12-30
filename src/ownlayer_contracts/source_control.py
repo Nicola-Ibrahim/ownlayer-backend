@@ -2,7 +2,7 @@
 
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import ExecutionMessage
 
 SOURCE_PREPARATION_TOPIC = "source.prepare.v1"
 PRIVATE_REPOSITORY_CREATION_TOPIC = "repository.create.v1"

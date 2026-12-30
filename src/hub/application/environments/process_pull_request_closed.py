@@ -6,7 +6,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from hub.application.interfaces.outbox import TransactionalOutbox
-from hub.messages.delivery import cleanup_pull_request_preview
+from ownlayer_contracts.delivery import (
+    cleanup_pull_request_preview,
+)
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 

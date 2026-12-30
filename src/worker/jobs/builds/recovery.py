@@ -2,7 +2,11 @@
 
 from datetime import timedelta
 
-from hub.messages.delivery import cancel_workflow_image_build, image_build, workflow_image_build
+from ownlayer_contracts.delivery import (
+    cancel_workflow_image_build,
+    image_build,
+    workflow_image_build,
+)
 from worker.jobs.builds.contracts import ImageBuildExecutionRepository
 from worker.jobs.outbox_contracts import OutboxRecovery
 

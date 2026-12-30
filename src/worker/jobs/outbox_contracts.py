@@ -5,7 +5,9 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from hub.messages import ExecutionMessage
+from ownlayer_contracts import (
+    ExecutionMessage,
+)
 
 
 class OutboxRecovery(ABC):
@@ -22,7 +24,7 @@ class OutboxRecovery(ABC):
 
 
 class WorkerOutbox(Protocol):
-    """Worker outbox operations that participate in its current transaction."""
+    """Worker outbox operations that use its current database transaction."""
 
     async def schedule(
         self, message: ExecutionMessage, *, available_at: datetime | None = None

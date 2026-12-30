@@ -19,8 +19,10 @@ from hub.domain.errors import DomainError
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
 from hub.domain.source_control.source_import_review import select_source_import_paths
-from hub.messages.source_control import import_source
 from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.source_control import (
+    import_source,
+)
 from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
 
 

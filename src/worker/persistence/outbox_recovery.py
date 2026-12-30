@@ -15,13 +15,18 @@ from hub.infra.persistence.source_control.operation_models import (
     SourceImportArchiveRow,
     SourceImportRow,
 )
-from hub.messages import ExecutionMessage
-from hub.messages.delivery import (
+from ownlayer_contracts import (
+    ExecutionMessage,
+)
+from ownlayer_contracts.hosting import (
     configure_hosting_delivery,
     disconnect_hosting_delivery,
     publish_hosting_configuration,
 )
-from hub.messages.source_control import create_private_repository, import_source
+from ownlayer_contracts.source_control import (
+    create_private_repository,
+    import_source,
+)
 from shared.db.database_time import database_now
 from shared.outbox.repository import enqueue_or_rearm_outbox_message
 from worker.jobs.outbox_contracts import OutboxRecovery

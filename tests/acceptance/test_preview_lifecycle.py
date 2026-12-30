@@ -55,7 +55,8 @@ from hub.domain.resources.target import (
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
-from hub.messages.delivery import (
+from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_TOPIC,
     APPLICATION_DEPLOY_WORKFLOW_TOPIC,
     IMAGE_BUILD_TOPIC,
@@ -63,8 +64,9 @@ from hub.messages.delivery import (
     application_deploy,
     workflow_application_deploy,
 )
-from hub.messages.infrastructure import RESOURCE_OPERATION_TOPIC
-from identity.contracts import AuthenticatedPrincipal
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_TOPIC,
+)
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
     ImageBuildClaim,

@@ -12,7 +12,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from hub.messages.infrastructure import (
+from ownlayer_contracts.infrastructure import (
     SERVER_VERIFY_RESULT_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
     ServerVerificationCommand,

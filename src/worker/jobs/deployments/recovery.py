@@ -2,7 +2,10 @@
 
 from datetime import timedelta
 
-from hub.messages.delivery import application_deploy, workflow_application_deploy
+from ownlayer_contracts.delivery import (
+    application_deploy,
+    workflow_application_deploy,
+)
 from worker.jobs.deployments.contracts import ApplicationDeploymentExecutionRepository
 from worker.jobs.outbox_contracts import OutboxRecovery
 
