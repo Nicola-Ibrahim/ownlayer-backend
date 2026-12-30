@@ -27,7 +27,7 @@ class BetaInvitation:
         if self.expires_at <= self.created_at:
             raise IdentityValidationError("Beta invitation expiry is invalid")
 
-    def accept(self, *, now: datetime) -> "BetaInvitation":
+    def accept(self, *, now: datetime) -> BetaInvitation:
         if self.accepted_at is not None or now >= self.expires_at:
             raise IdentityValidationError("Beta invitation is invalid or expired")
         return replace(self, accepted_at=now)

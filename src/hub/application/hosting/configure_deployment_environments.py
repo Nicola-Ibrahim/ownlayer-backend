@@ -48,7 +48,7 @@ class ConfigureDeploymentEnvironmentsCommand(
     )
 
     @model_validator(mode="after")
-    def require_unique_reviewers(self) -> "ConfigureDeploymentEnvironmentsCommand":
+    def require_unique_reviewers(self) -> ConfigureDeploymentEnvironmentsCommand:
         if len(set(self.production_reviewer_ids)) != len(self.production_reviewer_ids):
             raise ValueError("Production reviewer identities must be unique")
         return self

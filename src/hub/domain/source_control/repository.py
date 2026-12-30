@@ -103,12 +103,12 @@ class ConnectedRepository:
         ):
             raise DomainError("ConnectedRepository default branch is invalid.")
 
-    def disconnect(self) -> "ConnectedRepository":
+    def disconnect(self) -> ConnectedRepository:
         if not self.connected:
             return self
         return replace(self, connected=False)
 
-    def reconnect(self, latest: "ConnectedRepository") -> "ConnectedRepository":
+    def reconnect(self, latest: ConnectedRepository) -> ConnectedRepository:
         if self.connected:
             raise DomainError("Only a disconnected repository can be reconnected.")
         if (

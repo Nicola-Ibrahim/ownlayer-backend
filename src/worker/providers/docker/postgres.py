@@ -1,7 +1,5 @@
 """Owned local Docker implementation of the PostgreSQL resource provider."""
 
-from __future__ import annotations
-
 import asyncio
 import io
 import ipaddress
@@ -10,7 +8,7 @@ import tarfile
 import tempfile
 import time
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 import docker  # type: ignore[import-untyped]
@@ -31,7 +29,6 @@ from worker.jobs.resources.contracts import (
 )
 from worker.providers.docker.tls_files import write_tls_file
 
-_T = TypeVar("_T")
 _MANAGED = "devops-hub.managed"
 _INSTALLATION = "devops-hub.installation"
 _RESOURCE = "devops-hub.resource"
@@ -172,7 +169,7 @@ class DockerPostgresProvider(DatabaseProvider):
     async def discover(self, installation_id: UUID) -> tuple[UUID, ...]:
         return await self._threaded(self._discover, installation_id)
 
-    async def _threaded(self, operation: Callable[..., _T], *args: object) -> _T:
+    async def _threaded[T](self, operation: Callable[..., T], *args: object) -> T:
         try:
             # Cancellation must not let the enclosing effect guard go while the SDK
             # thread can still mutate Docker. Shield, drain, then propagate cancellation.
@@ -305,7 +302,7 @@ class DockerPostgresProvider(DatabaseProvider):
         labels = attributes.get("Labels") or {}
         try:
             generation = int(labels.get(_GENERATION, ""))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return False
         return (
             attributes.get("Name") == name
@@ -601,7 +598,7 @@ class DockerPostgresProvider(DatabaseProvider):
             raise ProviderFailure("provider_drift", False)
         try:
             port = int(binding.get("HostPort", ""))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             raise ProviderFailure("provider_drift", False) from None
         if not 1 <= port <= 65535:
             raise ProviderFailure("provider_drift", False)
@@ -1038,7 +1035,7 @@ class DockerPostgresProvider(DatabaseProvider):
         try:
             generation = int(labels[_GENERATION])
             resource_id = UUID(labels[_RESOURCE])
-        except (KeyError, ValueError, TypeError):
+        except KeyError, ValueError, TypeError:
             return None
         return resource_id if generation > 0 else None
 

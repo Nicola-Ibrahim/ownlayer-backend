@@ -16,18 +16,18 @@ from hub.messages.infrastructure import ServerVerificationResultMessage
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
-class CompleteServerVerificationCommand(BaseModel, Command["CompleteServerVerificationResult"]):
+class CompleteServerVerificationResult(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    applied: bool
+    duplicate: bool
+
+
+class CompleteServerVerificationCommand(BaseModel, Command[CompleteServerVerificationResult]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="infrastructure.servers.verify.result", mode="internal"
     )
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     message: ServerVerificationResultMessage
-
-
-class CompleteServerVerificationResult(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    applied: bool
-    duplicate: bool
 
 
 @command_handler(CompleteServerVerificationCommand)

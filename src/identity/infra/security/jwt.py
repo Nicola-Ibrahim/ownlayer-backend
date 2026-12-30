@@ -51,11 +51,11 @@ class JwtSessionTokens(SessionTokenIssuer, SessionTokenVerifier):
             user_id = UUID(claims["sub"])
             try:
                 session_id = UUID(claims["jti"])
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 # Legacy, correctly signed sessions used a random opaque jti.
                 return user_id, None
             return user_id, session_id
         except InvalidTokenError:
             return None
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             return None

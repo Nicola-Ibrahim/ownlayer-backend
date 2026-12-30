@@ -21,7 +21,7 @@ def test_source_inspection_returns_bounded_fastapi_summary_without_source_conten
             ZipSourceArchiveInspector(),
             _archive(
                 {
-                    "Dockerfile": b"FROM python:3.12-slim\n",
+                    "Dockerfile": b"FROM python:3.14-slim\n",
                     "pyproject.toml": (
                         b"[project]\nname='api'\ndependencies=['fastapi>=0.1', 'uvicorn']\n"
                     ),

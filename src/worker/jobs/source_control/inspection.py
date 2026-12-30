@@ -184,7 +184,7 @@ def _detect_fastapi_module(
             continue
         try:
             document = ast.parse(item.content)
-        except (SyntaxError, ValueError, UnicodeDecodeError):
+        except SyntaxError, ValueError, UnicodeDecodeError:
             continue
         fastapi_names: set[str] = set()
         fastapi_modules: set[str] = set()
@@ -257,13 +257,13 @@ def _detected_frameworks(contents: tuple[SourceArchiveContent, ...]) -> tuple[st
         elif filename == "pyproject.toml":
             try:
                 parsed = tomllib.loads(item.content.decode("utf-8"))
-            except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+            except tomllib.TOMLDecodeError, UnicodeDecodeError:
                 continue
             frameworks.update(_python_frameworks(_toml_dependency_names(parsed)))
         elif filename == "package.json":
             try:
                 parsed_json = json.loads(item.content)
-            except (json.JSONDecodeError, UnicodeDecodeError):
+            except json.JSONDecodeError, UnicodeDecodeError:
                 continue
             if isinstance(parsed_json, dict):
                 dependencies: set[str] = set()

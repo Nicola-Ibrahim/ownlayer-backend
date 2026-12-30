@@ -56,14 +56,14 @@ class FakeSession:
         self.fail_commit = fail_commit
         self.fail_rollback = fail_rollback
 
-    async def __aenter__(self) -> "FakeSession":
+    async def __aenter__(self) -> FakeSession:
         return self
 
     async def __aexit__(self, *args: object) -> None:
         self.events.append("close")
         return None
 
-    def begin(self) -> "FakeTransaction":
+    def begin(self) -> FakeTransaction:
         return FakeTransaction(self)
 
 
@@ -71,7 +71,7 @@ class FakeTransaction:
     def __init__(self, session: FakeSession) -> None:
         self.session = session
 
-    async def __aenter__(self) -> "FakeTransaction":
+    async def __aenter__(self) -> FakeTransaction:
         self.session.events.append("begin")
         return self
 

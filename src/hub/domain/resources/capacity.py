@@ -30,7 +30,7 @@ class Capacity:
         ):
             raise DomainError("Capacity values must be non-negative integers.")
 
-    def require_available(self, limit: "Capacity", requested: "Capacity") -> None:
+    def require_available(self, limit: Capacity, requested: Capacity) -> None:
         current = (self.resources, self.cpu_millis, self.memory_bytes, self.storage_bytes)
         maximum = (limit.resources, limit.cpu_millis, limit.memory_bytes, limit.storage_bytes)
         additions = (
@@ -89,7 +89,7 @@ class ResourceAdmission:
         ):
             raise DomainError("Resource admission time must be timezone-aware.")
 
-    def require_admissible(self, resource: "Resource") -> "Resource":
+    def require_admissible(self, resource: Resource) -> Resource:
         if (
             resource.project_id != self.project_id
             or resource.environment_id != self.environment_id

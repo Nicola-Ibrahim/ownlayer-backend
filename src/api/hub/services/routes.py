@@ -86,7 +86,9 @@ async def list_services(
     )
     return result.on_match(
         lambda value: ServicePage(
-            items=[ServiceResult.model_validate(item) for item in value.items],
+            items=[
+                ServiceResult.model_validate(item, from_attributes=True) for item in value.items
+            ],
             next_cursor=(
                 encode_cursor(str(value.items[-1].service_id))
                 if value.has_more and value.items

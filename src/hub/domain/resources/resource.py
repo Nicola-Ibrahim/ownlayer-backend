@@ -63,7 +63,7 @@ class ResourceRevision:
 
 @dataclass(frozen=True, slots=True)
 class ResourceFailureResolution:
-    resource: "Resource"
+    resource: Resource
     request_deletion: bool
 
 
@@ -213,7 +213,7 @@ class Resource:
         now: datetime,
         ttl_seconds: int,
         max_lifetime_seconds: int,
-    ) -> "Resource":
+    ) -> Resource:
         if not isinstance(specification, ResourceSpecification):
             raise DomainError("Resource specification is invalid.")
         if (
@@ -241,7 +241,7 @@ class Resource:
 
     def renew(
         self, *, expected_revision: ResourceRevision, requested_expiry: datetime, now: datetime
-    ) -> "Resource":
+    ) -> Resource:
         if self.revision != expected_revision.value:
             raise ResourceRevisionConflict("Resource revision changed.")
         if self.desired_state is not DesiredState.RUNNING:
@@ -258,13 +258,13 @@ class Resource:
             revision=self.revision + 1,
         )
 
-    def cap_maximum_lifetime_seconds(self, maximum_lifetime_seconds: int) -> "Resource":
+    def cap_maximum_lifetime_seconds(self, maximum_lifetime_seconds: int) -> Resource:
         lease = self.lease.cap_maximum_lifetime(maximum_lifetime_seconds)
         if lease == self.lease:
             return self
         return replace(self, lease=lease)
 
-    def start_provisioning(self) -> "Resource":
+    def start_provisioning(self) -> Resource:
         if self.desired_state is not DesiredState.RUNNING or self.status not in {
             ResourceStatus.PENDING,
             ResourceStatus.PROVISIONING,
@@ -274,7 +274,7 @@ class Resource:
 
     def confirm_provisioning(
         self, endpoint: ResourceEndpoint, *, provider_id: str | None = None
-    ) -> "Resource":
+    ) -> Resource:
         if self.desired_state is not DesiredState.RUNNING:
             raise TransitionViolation("A resource marked for deletion cannot become ready.")
         if not isinstance(endpoint, ResourceEndpoint):
@@ -301,7 +301,7 @@ class Resource:
 
     def record_reconciliation(
         self, endpoint: ResourceEndpoint, *, provider_id: str | None = None
-    ) -> "Resource":
+    ) -> Resource:
         if not self.can_reconcile:
             raise TransitionViolation("Only a ready resource can record reconciliation.")
         if not isinstance(endpoint, ResourceEndpoint):
@@ -325,7 +325,7 @@ class Resource:
         ):
             raise DomainError("Resource provider identity is invalid.")
 
-    def reject_provisioning(self, error_code: str) -> "Resource":
+    def reject_provisioning(self, error_code: str) -> Resource:
         if self.desired_state is not DesiredState.RUNNING or self.status not in {
             ResourceStatus.PENDING,
             ResourceStatus.PROVISIONING,
@@ -337,11 +337,11 @@ class Resource:
         )
         return replace(self, status=status, failure_code=error_code, endpoint=None)
 
-    def accepted_at(self, accepted_at: datetime) -> "Resource":
+    def accepted_at(self, accepted_at: datetime) -> Resource:
         """Rebase a validated lease after the quota locks have been acquired."""
         return replace(self, lease=self.lease.rebase(accepted_at))
 
-    def request_deletion(self, reason: DeletionReason = DeletionReason.REQUESTED) -> "Resource":
+    def request_deletion(self, reason: DeletionReason = DeletionReason.REQUESTED) -> Resource:
         if not isinstance(reason, DeletionReason):
             raise DomainError("Resource deletion reason is invalid.")
         if self.desired_state is DesiredState.DELETED:
@@ -373,7 +373,7 @@ class Resource:
         operation_id: UUID,
         now: datetime,
         reason: DeletionReason = DeletionReason.REQUESTED,
-    ) -> tuple["Resource", ResourceOperation, bool]:
+    ) -> tuple[Resource, ResourceOperation, bool]:
         deleting = self.request_deletion(reason)
         if existing is None:
             operation = ResourceOperation.deletion_requested(
@@ -429,7 +429,7 @@ class Resource:
     def can_reconcile(self) -> bool:
         return self.status is ResourceStatus.READY and self.desired_state is DesiredState.RUNNING
 
-    def reopen_cleanup(self) -> "Resource":
+    def reopen_cleanup(self) -> Resource:
         if (
             self.desired_state is not DesiredState.DELETED
             or self.status is not ResourceStatus.DELETED
@@ -472,7 +472,7 @@ class Resource:
     def record_status(
         self,
         target: ResourceStatus,
-    ) -> "Resource":
+    ) -> Resource:
         if target is ResourceStatus.DELETED:
             raise TransitionViolation("Use confirmed deletion behavior to delete a resource.")
         if target in {ResourceStatus.FAILED, ResourceStatus.CLEANUP_FAILED}:
@@ -488,7 +488,7 @@ class Resource:
             endpoint=self.endpoint if target is ResourceStatus.READY else None,
         )
 
-    def record_cleanup_failure(self, error_code: str) -> "Resource":
+    def record_cleanup_failure(self, error_code: str) -> Resource:
         if self.desired_state is not DesiredState.DELETED or self.status not in {
             ResourceStatus.DELETING,
             ResourceStatus.CLEANUP_FAILED,
@@ -511,7 +511,7 @@ class Resource:
         now: datetime,
         provider_absent: bool,
         outstanding_provider_operations: bool,
-    ) -> "Resource":
+    ) -> Resource:
         if not isinstance(provider_absent, bool) or not isinstance(
             outstanding_provider_operations, bool
         ):

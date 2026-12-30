@@ -38,7 +38,7 @@ class ServerVerificationContextReader:
                 headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
             )
             response.raise_for_status()
-            return ServerVerificationContext.model_validate(response.json())
+            return ServerVerificationContext.model_validate_json(response.content)
 
 
 class VerifyServerJob:
@@ -93,7 +93,7 @@ class VerifyServerJob:
             return VerifyServerResult(
                 accepted=accepted, outcome=outcome, attempt=execution.attempts
             )
-        except (httpx.HTTPError, TimeoutError):
+        except httpx.HTTPError, TimeoutError:
             outcome = "retry_scheduled"
             await self._execution.finish(
                 execution, outcome=outcome, error_code="context_unavailable"

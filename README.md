@@ -37,7 +37,7 @@ See the [system overview](docs/architecture/system-overview.md).
 
 ## Technology
 
-Python 3.12 · FastAPI · Pydantic · SQLAlchemy · PostgreSQL · Dishka · Mediator · OPA · RabbitMQ ·
+Python 3.14 · FastAPI · Pydantic · SQLAlchemy · PostgreSQL · Dishka · Mediator · OPA · RabbitMQ ·
 TaskIQ · Docker · Terraform · GitHub Actions
 
 ## Quick start

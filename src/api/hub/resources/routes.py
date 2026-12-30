@@ -7,6 +7,7 @@ from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse
+from pydantic import TypeAdapter
 
 from api.core.dependencies import Credentials
 from api.core.errors import error_responses, raise_application_error
@@ -56,6 +57,7 @@ from hub.contracts import HubFacade
 router = APIRouter(prefix="/projects/{project_id}")
 
 _TERMINAL_OPERATION_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
+_RESOURCE_REQUEST_INPUT = TypeAdapter(ResourceRequestInput)
 
 
 @router.post(
@@ -91,7 +93,7 @@ async def request_resource(
 ) -> AcceptedResourceOperation:
     command = RequestResourceProvisioningCommand(
         project_id=project_id,
-        request=ResourceRequestInput(**body.model_dump()),
+        request=_RESOURCE_REQUEST_INPUT.validate_python(body, from_attributes=True),
         idempotency_key=idempotency_key,
     )
     result = await module.execute(command)
@@ -197,7 +199,7 @@ async def get_virtual_machine_endpoint(
     query = GetVirtualMachineEndpointQuery(project_id=project_id, resource_id=resource_id)
     result = await module.query(query)
     return result.on_match(
-        lambda value: VirtualMachineEndpointView.model_validate(value.model_dump()),
+        lambda value: VirtualMachineEndpointView.model_validate(value),
         raise_application_error,
     )
 
@@ -225,7 +227,8 @@ async def renew_resource_lease(
     )
     result = await module.execute(command)
     return result.on_match(
-        lambda value: ResourceView.model_validate(value.model_dump()), raise_application_error
+        lambda value: ResourceView.model_validate(value),
+        raise_application_error,
     )
 
 
@@ -325,7 +328,8 @@ async def get_database_connection(
     query = GetDatabaseConnectionQuery(project_id=project_id, resource_id=resource_id)
     result = await module.query(query)
     return result.on_match(
-        lambda value: ConnectionView.model_validate(value.model_dump()), raise_application_error
+        lambda value: ConnectionView.model_validate(value),
+        raise_application_error,
     )
 
 
@@ -347,7 +351,7 @@ async def get_resource_operation(
         GetResourceOperationQuery(project_id=project_id, operation_id=operation_id)
     )
     return result.on_match(
-        lambda value: ResourceOperationView.model_validate(value.model_dump()),
+        lambda value: ResourceOperationView.model_validate(value),
         raise_application_error,
     )
 
@@ -405,7 +409,7 @@ async def stream_resource_operation_events(
     async def fetch_snapshot() -> ResourceOperationView:
         result = await module.query(query)
         value = result.on_match(lambda item: item, raise_application_error)
-        return ResourceOperationView.model_validate(value.model_dump())
+        return ResourceOperationView.model_validate(value)
 
     async def wait_for_snapshot(_timeout: float) -> ResourceOperationView | None:
         try:
@@ -413,7 +417,7 @@ async def stream_resource_operation_events(
         except StopAsyncIteration:
             return None
         value = result.on_match(lambda item: item, raise_application_error)
-        return ResourceOperationView.model_validate(value.model_dump(mode="json"))
+        return ResourceOperationView.model_validate(value)
 
     async def close_updates() -> None:
         await updates.aclose()

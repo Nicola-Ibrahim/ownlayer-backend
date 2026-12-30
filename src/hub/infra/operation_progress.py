@@ -68,7 +68,7 @@ class CurrentOperationProgressReader(OperationProgressReader):
             )
             await connection.execute("LISTEN operation_state_changed")
             await connection.commit()
-        except (psycopg.Error, OSError):
+        except psycopg.Error, OSError:
             if connection is not None:
                 await connection.close()
             yield _PollingOperationProgressSubscription()
@@ -113,7 +113,7 @@ async def _consume_notifications(
     try:
         async for notification in connection.notifies():
             subscription.notify(notification.payload)
-    except (psycopg.Error, OSError):
+    except psycopg.Error, OSError:
         # The SSE loop continues bounded state reads if the listener disconnects.
         return
 

@@ -293,7 +293,7 @@ class BackendSettings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def github_app_configuration_is_complete(self) -> "BackendSettings":
+    def github_app_configuration_is_complete(self) -> BackendSettings:
         if (self.github_app_id is None) != (self.github_app_private_key is None):
             raise ValueError("GitHub App ID and private key must be configured together")
         if self.github_app_id is not None and not re.fullmatch(r"[0-9]{1,20}", self.github_app_id):
@@ -329,7 +329,7 @@ class BackendSettings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def runtime_credential_configuration_is_complete(self) -> "BackendSettings":
+    def runtime_credential_configuration_is_complete(self) -> BackendSettings:
         if (self.customer_server_credential_key is None) != (
             self.customer_server_credential_key_id is None
         ):
@@ -367,7 +367,7 @@ class BackendSettings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def docker_tls_material_matches_transport(self) -> "BackendSettings":
+    def docker_tls_material_matches_transport(self) -> BackendSettings:
         tls_values = (
             self.docker_tls_ca_pem,
             self.docker_tls_certificate_pem,
@@ -732,7 +732,7 @@ class BackendSettings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def approved_postgres_image_matches_version(self) -> "BackendSettings":
+    def approved_postgres_image_matches_version(self) -> BackendSettings:
         image = self.postgres_image
         if (
             not isinstance(image, str)

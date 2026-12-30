@@ -95,7 +95,7 @@ class SourceImport:
         slug: str,
         web_url: str,
         default_branch: str,
-    ) -> "SourceImport":
+    ) -> SourceImport:
         if self.status is SourceImportStatus.SUCCEEDED:
             return self
         if self.status is not SourceImportStatus.PENDING or not isinstance(repository_id, UUID):
@@ -110,7 +110,7 @@ class SourceImport:
             default_branch=default_branch,
         )
 
-    def fail(self, *, error_code: str) -> "SourceImport":
+    def fail(self, *, error_code: str) -> SourceImport:
         if self.status is not SourceImportStatus.PENDING or not re.fullmatch(
             r"[a-z][a-z0-9_]{0,79}", error_code
         ):

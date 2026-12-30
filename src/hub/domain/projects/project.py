@@ -65,7 +65,7 @@ class Project:
         name: ProjectName,
         environment_names: tuple[EnvironmentName, ...],
         environment_ids: tuple[UUID, ...],
-    ) -> "Project":
+    ) -> Project:
         names = cls.validate_environment_names(environment_names)
         if len(environment_ids) != len(names):
             raise DomainError("Each project environment requires an identity.")
@@ -76,7 +76,7 @@ class Project:
         return cls(project_id, organization_id, name, environments)
 
     @classmethod
-    def create(cls, *, project_id: UUID, organization_id: UUID, name: ProjectName) -> "Project":
+    def create(cls, *, project_id: UUID, organization_id: UUID, name: ProjectName) -> Project:
         """Create an organization-owned project before adding environments or services."""
         return cls(project_id, organization_id, name, ())
 
@@ -94,12 +94,12 @@ class Project:
             raise DomainError("Project environments must be unique.")
         return names
 
-    def rename(self, name: ProjectName) -> "Project":
+    def rename(self, name: ProjectName) -> Project:
         return replace(self, name=name)
 
     def set_environment_maximum_lifetime(
         self, *, environment_id: UUID, maximum_lifetime_seconds: int
-    ) -> "Project":
+    ) -> Project:
         if not isinstance(environment_id, UUID):
             raise DomainError("Environment identity is invalid.")
         environment = next((item for item in self.environments if item.id == environment_id), None)
@@ -115,7 +115,7 @@ class Project:
             ),
         )
 
-    def add_environment(self, environment: Environment) -> "Project":
+    def add_environment(self, environment: Environment) -> Project:
         if not isinstance(environment, Environment) or environment.project_id != self.id:
             raise DomainError("Environment must belong to this project.")
         if len(self.environments) >= 20:
@@ -135,7 +135,7 @@ class Project:
         environment_id: UUID,
         lifetime: EnvironmentLifetime,
         maximum_lifetime_seconds: int | None,
-    ) -> "Project":
+    ) -> Project:
         if not isinstance(environment_id, UUID):
             raise DomainError("Environment identity is invalid.")
         environment = next((item for item in self.environments if item.id == environment_id), None)
@@ -169,7 +169,7 @@ class Project:
         environment_id: UUID,
         customer_server_id: UUID,
         domain: EnvironmentDomain,
-    ) -> "Project":
+    ) -> Project:
         if not isinstance(environment_id, UUID) or not isinstance(customer_server_id, UUID):
             raise DomainError("Environment hosting identities are invalid.")
         environment = next((item for item in self.environments if item.id == environment_id), None)

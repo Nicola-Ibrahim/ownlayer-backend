@@ -26,10 +26,10 @@ class SessionExpiry:
             raise IdentityValidationError("Idle session expiry cannot exceed absolute expiry")
 
     @classmethod
-    def from_login(cls, now: datetime) -> "SessionExpiry":
+    def from_login(cls, now: datetime) -> SessionExpiry:
         return cls(now + _IDLE, now + _ABSOLUTE)
 
-    def renew_idle(self, now: datetime) -> "SessionExpiry":
+    def renew_idle(self, now: datetime) -> SessionExpiry:
         if now.tzinfo is None or now.utcoffset() is None:
             raise IdentityValidationError("Session touch time must be timezone-aware")
         if self.is_expired(now):

@@ -2,14 +2,12 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 from shared.authorization.contracts import AuthorizationRequest
 from shared.mediator import Command, Query
 from shared.result import Result
-
-ResultT = TypeVar("ResultT")
 
 
 class IdentityAuthenticationRejected(Exception):
@@ -105,7 +103,7 @@ class IdentityFacade(ABC):
     async def recover_csrf(self) -> Result[str]: ...
 
     @abstractmethod
-    async def execute(self, command: Command[ResultT]) -> Result[ResultT]: ...
+    async def execute[ResultT](self, command: Command[ResultT]) -> Result[ResultT]: ...
 
     @abstractmethod
-    async def query(self, query: Query[ResultT]) -> Result[ResultT]: ...
+    async def query[ResultT](self, query: Query[ResultT]) -> Result[ResultT]: ...

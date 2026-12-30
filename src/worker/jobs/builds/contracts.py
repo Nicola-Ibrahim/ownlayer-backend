@@ -1,7 +1,5 @@
 """Persistence and provider ports plus validated GitHub delivery records."""
 
-from __future__ import annotations
-
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable

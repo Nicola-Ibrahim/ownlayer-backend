@@ -33,7 +33,7 @@ class DeploymentStub:
         ApplicationDeploymentExecutionStrategy.HUB_MANAGED
     )
 
-    def request_deletion(self, *, now: datetime) -> "DeploymentStub":
+    def request_deletion(self, *, now: datetime) -> DeploymentStub:
         assert now == NOW
         return replace(
             self,

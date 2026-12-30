@@ -2,26 +2,24 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 from shared.mediator import Command, Query
 from shared.result import Result
 
-ResultT = TypeVar("ResultT")
-
 
 class HubFacade(ABC):
     @abstractmethod
-    async def execute(self, command: Command[ResultT]) -> Result[ResultT]: ...
+    async def execute[ResultT](self, command: Command[ResultT]) -> Result[ResultT]: ...
 
     @abstractmethod
-    async def query(self, query: Query[ResultT]) -> Result[ResultT]: ...
+    async def query[ResultT](self, query: Query[ResultT]) -> Result[ResultT]: ...
 
     @abstractmethod
     def stream_operation_progress(
         self, project_id: UUID, operation_id: UUID
-    ) -> AsyncGenerator[Result[Any], None]: ...
+    ) -> AsyncGenerator[Result[Any]]: ...
 
 
 class GitHubWebhookProcessor(ABC):

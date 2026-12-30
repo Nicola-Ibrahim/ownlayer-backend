@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncGenerator, Mapping
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 from dishka import AsyncContainer, Scope
@@ -51,7 +51,6 @@ from shared.db.unit_of_work import execute_in_action
 from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.result import Result
 
-ResultT = TypeVar("ResultT")
 _HUB_OPERATION_TIMEOUT_SECONDS = 60
 _EXPECTED_ERRORS = (
     HubApplicationError,
@@ -78,7 +77,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExe
         self._credentials = credentials
         self._registry = registry
 
-    async def execute(self, command: Command[ResultT]) -> Result[ResultT]:
+    async def execute[ResultT](self, command: Command[ResultT]) -> Result[ResultT]:
         return await self._execute(command)
 
     async def get_server_verification_context(
@@ -102,12 +101,12 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExe
             lambda failure: Result.fail(failure.error, details=failure.details),
         )
 
-    async def query(self, query: Query[ResultT]) -> Result[ResultT]:
+    async def query[ResultT](self, query: Query[ResultT]) -> Result[ResultT]:
         return await self._execute(query)
 
     async def stream_operation_progress(
         self, project_id: UUID, operation_id: UUID
-    ) -> AsyncGenerator[Result[Any], None]:
+    ) -> AsyncGenerator[Result[Any]]:
         reader = await self._container.get(OperationProgressReader)
         async for result in reader.updates(project_id, operation_id):
             if result.is_fail:
@@ -133,7 +132,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExe
             lambda failure: Result.fail(failure.error, details=failure.details),
         )
 
-    async def _execute(
+    async def _execute[ResultT](
         self,
         operation: Command[ResultT] | Query[ResultT],
         *,
@@ -154,7 +153,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExe
             timeout_error.__cause__ = error
             return Result.fail(timeout_error)
 
-    async def _execute_operation(
+    async def _execute_operation[ResultT](
         self,
         operation: Command[ResultT] | Query[ResultT],
         *,
@@ -205,7 +204,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExe
         except _EXPECTED_ERRORS as error:
             return Result.fail(error)
 
-    async def _authorize(
+    async def _authorize[ResultT](
         self,
         action: AsyncContainer,
         operation: Command[ResultT] | Query[ResultT],
@@ -242,7 +241,7 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExe
             return await authorize_operation(operation, facts, authorizer)
         return operation
 
-    async def _mediate(
+    async def _mediate[ResultT](
         self,
         action: AsyncContainer,
         operation: Command[ResultT] | Query[ResultT],

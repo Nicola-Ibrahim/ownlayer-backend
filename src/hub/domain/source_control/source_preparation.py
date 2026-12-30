@@ -136,7 +136,7 @@ class SourcePreparation:
         now: datetime,
         application_module: str | None = None,
         dependency_manifest_path: str | None = None,
-    ) -> "SourcePreparation":
+    ) -> SourcePreparation:
         _aware(now)
         if (
             any(
@@ -236,7 +236,7 @@ class SourcePreparation:
         if self.failure_code is not None and not _ERROR_CODE.fullmatch(self.failure_code):
             raise DomainError("Source preparation failure code is invalid.")
 
-    def claim(self, *, token: UUID, now: datetime, duration: timedelta) -> "SourcePreparation":
+    def claim(self, *, token: UUID, now: datetime, duration: timedelta) -> SourcePreparation:
         _aware(now)
         expired_claim = self.status is SourcePreparationStatus.RUNNING and claim_is_expired(
             claim_expires_at=self.claim_expires_at, now=now
@@ -261,9 +261,7 @@ class SourcePreparation:
             failure_code=None,
         )
 
-    def succeed(
-        self, *, token: UUID, now: datetime, result: SourceInspection
-    ) -> "SourcePreparation":
+    def succeed(self, *, token: UUID, now: datetime, result: SourceInspection) -> SourcePreparation:
         self._require_claim(token, now)
         if not isinstance(result, SourceInspection):
             raise DomainError("Source preparation result is invalid.")
@@ -291,7 +289,7 @@ class SourcePreparation:
 
     def fail(
         self, *, token: UUID, now: datetime, error_code: str, retryable: bool
-    ) -> "SourcePreparation":
+    ) -> SourcePreparation:
         self._require_claim(token, now)
         if not isinstance(error_code, str) or not _ERROR_CODE.fullmatch(error_code):
             raise DomainError("Source preparation failure code is invalid.")
@@ -313,7 +311,7 @@ class SourcePreparation:
             failure_code=error_code,
         )
 
-    def expire(self, *, now: datetime) -> "SourcePreparation":
+    def expire(self, *, now: datetime) -> SourcePreparation:
         _aware(now)
         if self.status.value in _TERMINAL:
             return self

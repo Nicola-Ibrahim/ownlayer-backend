@@ -94,7 +94,7 @@ class AwsCustomerConnection:
         state_bucket: str,
         state_key_prefix: str,
         now: datetime,
-    ) -> "AwsCustomerConnection":
+    ) -> AwsCustomerConnection:
         _aware(now)
         return cls(
             id=connection_id,
@@ -108,7 +108,7 @@ class AwsCustomerConnection:
             created_at=now,
         )
 
-    def verify(self, *, account_id: str, now: datetime) -> "AwsCustomerConnection":
+    def verify(self, *, account_id: str, now: datetime) -> AwsCustomerConnection:
         if self.status is AwsConnectionStatus.DISCONNECTED:
             raise DomainError("A disconnected AWS connection cannot be verified.")
         if not re.fullmatch(r"[0-9]{12}", account_id) or account_id != self.role_arn.split(":")[4]:
@@ -124,7 +124,7 @@ class AwsCustomerConnection:
             version=self.version + 1,
         )
 
-    def disconnect(self) -> "AwsCustomerConnection":
+    def disconnect(self) -> AwsCustomerConnection:
         if self.status is AwsConnectionStatus.DISCONNECTED:
             return self
         return replace(

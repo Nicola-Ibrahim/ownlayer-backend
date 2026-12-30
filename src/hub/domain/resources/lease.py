@@ -45,7 +45,7 @@ class ResourceLease:
     @classmethod
     def start(
         cls, started_at: datetime, *, ttl_seconds: int, max_lifetime_seconds: int
-    ) -> "ResourceLease":
+    ) -> ResourceLease:
         started = _require_utc(started_at, field="started_at")
         if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or ttl_seconds <= 0:
             raise LeaseViolation("Lease duration must be a positive integer number of seconds.")
@@ -62,7 +62,7 @@ class ResourceLease:
             max_lifetime_seconds,
         )
 
-    def renew(self, requested_expiry: datetime, *, now: datetime) -> "ResourceLease":
+    def renew(self, requested_expiry: datetime, *, now: datetime) -> ResourceLease:
         current_time = _require_utc(now, field="now")
         requested = _require_utc(requested_expiry, field="requested_expiry")
         maximum = self.created_at + timedelta(seconds=self.max_lifetime_seconds)
@@ -74,7 +74,7 @@ class ResourceLease:
             raise LeaseViolation("Requested expiry exceeds the maximum resource lifetime.")
         return ResourceLease(self.created_at, requested, self.max_lifetime_seconds)
 
-    def cap_maximum_lifetime(self, maximum_lifetime_seconds: int) -> "ResourceLease":
+    def cap_maximum_lifetime(self, maximum_lifetime_seconds: int) -> ResourceLease:
         if (
             isinstance(maximum_lifetime_seconds, bool)
             or not isinstance(maximum_lifetime_seconds, int)
@@ -86,7 +86,7 @@ class ResourceLease:
             raise LeaseViolation("Requested lease exceeds the maximum resource lifetime.")
         return ResourceLease(self.created_at, self.expires_at, maximum_lifetime_seconds)
 
-    def rebase(self, accepted_at: datetime) -> "ResourceLease":
+    def rebase(self, accepted_at: datetime) -> ResourceLease:
         accepted = _require_utc(accepted_at, field="accepted_at")
         duration = self.expires_at - self.created_at
         return ResourceLease(

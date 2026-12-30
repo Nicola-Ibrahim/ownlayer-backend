@@ -3,11 +3,10 @@
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, TypeVar
+from typing import Any
 
 from shared.mediator.messages import Command, Query
 
-HandlerClassT = TypeVar("HandlerClassT", bound=type)
 HANDLER_METADATA = "__cqrs_handler__"
 MessageType = type[Command[Any]] | type[Query[Any]]
 
@@ -26,7 +25,7 @@ class HandlerMetadata:
     external_io: bool = False
 
 
-def command_handler(
+def command_handler[HandlerClassT: type](
     command_type: type[Command[Any]], *, external_io: bool = False
 ) -> Callable[[HandlerClassT], HandlerClassT]:
     if (
@@ -38,7 +37,7 @@ def command_handler(
     return _handler_decorator(command_type, external_io=external_io)
 
 
-def query_handler(
+def query_handler[HandlerClassT: type](
     query_type: type[Query[Any]], *, external_io: bool = False
 ) -> Callable[[HandlerClassT], HandlerClassT]:
     if not isinstance(query_type, type) or not issubclass(query_type, Query) or query_type is Query:
@@ -46,7 +45,7 @@ def query_handler(
     return _handler_decorator(query_type, external_io=external_io)
 
 
-def _handler_decorator(
+def _handler_decorator[HandlerClassT: type](
     message_type: MessageType, *, external_io: bool = False
 ) -> Callable[[HandlerClassT], HandlerClassT]:
     def decorate(handler_type: HandlerClassT) -> HandlerClassT:

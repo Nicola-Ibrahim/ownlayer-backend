@@ -43,7 +43,7 @@ class ServerVerificationOperation:
         server_id: UUID,
         expected_server_version: int,
         now: datetime,
-    ) -> "ServerVerificationOperation":
+    ) -> ServerVerificationOperation:
         _aware(now)
         if (
             not isinstance(operation_id, UUID)
@@ -98,7 +98,7 @@ class ServerVerificationOperation:
         if terminal != (self.completed_at is not None):
             raise DomainError("Server verification completion state is inconsistent.")
 
-    def cancel(self, *, now: datetime) -> "ServerVerificationOperation":
+    def cancel(self, *, now: datetime) -> ServerVerificationOperation:
         _aware(now)
         if self.status in {
             ServerVerificationStatus.SUCCEEDED,
@@ -114,7 +114,7 @@ class ServerVerificationOperation:
 
     def apply_worker_result(
         self, *, outcome: str, attempt: int, now: datetime, error_code: str | None = None
-    ) -> "ServerVerificationOperation":
+    ) -> ServerVerificationOperation:
         """Project a generation-fenced Worker result into business-visible state."""
         _aware(now)
         if (

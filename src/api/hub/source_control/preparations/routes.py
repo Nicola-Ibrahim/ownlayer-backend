@@ -65,7 +65,7 @@ async def request_source_preparation(
     )
     result = await module.execute(command)
     preparation = result.on_match(
-        lambda value: SourcePreparationView.model_validate(value.model_dump()),
+        lambda value: SourcePreparationView.model_validate(value),
         raise_application_error,
     )
     status_url, events_url = progress_urls(
@@ -102,7 +102,7 @@ async def get_source_preparation(
     )
     result = await module.query(query)
     return result.on_match(
-        lambda value: SourcePreparationView.model_validate(value.model_dump()),
+        lambda value: SourcePreparationView.model_validate(value),
         raise_application_error,
     )
 
@@ -134,7 +134,7 @@ async def stream_source_preparation_events(
     async def fetch_snapshot() -> SourcePreparationView:
         result = await module.query(query)
         value = result.on_match(lambda item: item, raise_application_error)
-        return SourcePreparationView.model_validate(value.model_dump())
+        return SourcePreparationView.model_validate(value)
 
     return await stream_progress_snapshots(
         request=request,

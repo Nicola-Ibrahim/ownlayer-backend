@@ -55,7 +55,7 @@ class InfrastructureWorkerSettings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def valid_configuration(self) -> "InfrastructureWorkerSettings":
+    def valid_configuration(self) -> InfrastructureWorkerSettings:
         if (self.customer_server_credential_key is None) != (
             self.customer_server_credential_key_id is None
         ):
@@ -105,7 +105,7 @@ class ServerVerificationWorkerSettings(BaseSettings):
     backend_context_token: SecretStr | None = Field(default=None, repr=False, min_length=32)
 
     @model_validator(mode="after")
-    def valid_settings(self) -> "ServerVerificationWorkerSettings":
+    def valid_settings(self) -> ServerVerificationWorkerSettings:
         if self.enabled and (
             self.database_url is None
             or self.backend_context_url is None
@@ -210,7 +210,7 @@ class WorkerBackendSettings(BackendSettings):
         )
 
     @model_validator(mode="after")
-    def require_worker_docker_credentials(self) -> "WorkerBackendSettings":
+    def require_worker_docker_credentials(self) -> WorkerBackendSettings:
         if self.rds_provider_enabled and self.rds_ca_certificate_pem is None:
             raise ValueError("Enabled AWS RDS provisioning requires the worker-only RDS CA bundle")
         if self.docker_url.startswith("https://") and any(

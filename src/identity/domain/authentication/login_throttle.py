@@ -41,7 +41,7 @@ class LoginThrottle:
         self._require_aware(now)
         return self.locked_until is not None and self.locked_until > now
 
-    def record_failure(self, now: datetime, policy: LoginThrottlePolicy) -> "LoginThrottle":
+    def record_failure(self, now: datetime, policy: LoginThrottlePolicy) -> LoginThrottle:
         self._require_aware(now)
         if self.is_locked(now):
             return self
@@ -54,7 +54,7 @@ class LoginThrottle:
         )
         return replace(state, failed_attempts=failed_attempts, locked_until=locked_until)
 
-    def reset(self, now: datetime) -> "LoginThrottle":
+    def reset(self, now: datetime) -> LoginThrottle:
         self._require_aware(now)
         return replace(self, failed_attempts=0, window_started_at=now, locked_until=None)
 

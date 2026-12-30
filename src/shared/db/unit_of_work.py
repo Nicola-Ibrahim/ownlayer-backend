@@ -1,7 +1,7 @@
 """SQLAlchemy transaction and Dishka ACTION-scope execution."""
 
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TypeVar, cast
+from typing import cast
 
 from dishka import AsyncContainer, Scope
 from sqlalchemy.exc import SQLAlchemyError
@@ -10,15 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from shared.db.errors import translate_database_error
 from shared.unit_of_work import UnitOfWork
 
-T = TypeVar("T")
-
 
 class SQLAlchemyUnitOfWork(UnitOfWork):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._used = False
 
-    async def run(self, action: Callable[[], Awaitable[T]]) -> T:
+    async def run[T](self, action: Callable[[], Awaitable[T]]) -> T:
         if self._used:
             raise RuntimeError("A unit of work executes one operation; enter a new scope.")
         self._used = True

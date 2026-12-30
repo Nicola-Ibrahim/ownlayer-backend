@@ -405,7 +405,7 @@ def test_outbox_publisher_dispatches_through_taskiq_kicker_with_stable_id() -> N
     class FakeKicker:
         task_id: str | None = None
 
-        def with_task_id(self, task_id: str) -> "FakeKicker":
+        def with_task_id(self, task_id: str) -> FakeKicker:
             self.task_id = task_id
             return self
 

@@ -88,7 +88,7 @@ class PrivateRepositoryCreation:
         slug: str,
         web_url: str,
         default_branch: str,
-    ) -> "PrivateRepositoryCreation":
+    ) -> PrivateRepositoryCreation:
         result = (provider_repository_id, slug, web_url, default_branch)
         if any(not isinstance(value, str) or not value for value in result):
             raise DomainError("Private repository provider result is invalid.")
@@ -112,7 +112,7 @@ class PrivateRepositoryCreation:
             default_branch=default_branch,
         )
 
-    def fail(self, *, error_code: str) -> "PrivateRepositoryCreation":
+    def fail(self, *, error_code: str) -> PrivateRepositoryCreation:
         if self.status is not RepositoryCreationStatus.PENDING:
             raise DomainError("Private repository creation is not pending.")
         return replace(self, status=RepositoryCreationStatus.FAILED, error_code=error_code)

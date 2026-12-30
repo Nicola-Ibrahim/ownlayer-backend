@@ -15,7 +15,7 @@ class PostgresResourceEffectGuard:
         self.engine = engine
 
     @asynccontextmanager
-    async def __call__(self, resource_id: UUID) -> AsyncGenerator[bool, None]:
+    async def __call__(self, resource_id: UUID) -> AsyncGenerator[bool]:
         key = resource_id.int % (2**63 - 1)
         async with self.engine.connect() as connection:
             # Keep the session-level advisory lock on a one-off connection instead
@@ -44,7 +44,7 @@ class PostgresDeploymentEffectGuard(DeploymentEffectGuard):
         self.engine = engine
 
     @asynccontextmanager
-    async def __call__(self, deployment_id: UUID) -> AsyncGenerator[bool, None]:
+    async def __call__(self, deployment_id: UUID) -> AsyncGenerator[bool]:
         key = deployment_id.int % (2**63 - 1)
         async with self.engine.connect() as connection:
             await connection.run_sync(lambda sync_connection: sync_connection.detach())

@@ -1,6 +1,5 @@
 """Approved resource catalog routes."""
 
-from dataclasses import asdict
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
@@ -35,17 +34,9 @@ async def list_resource_catalog(
     return result.on_match(
         lambda catalog: CatalogResponse(
             project_id=catalog.project_id,
-            templates=[
-                PostgresOptionView.model_validate(asdict(option)) for option in catalog.templates
-            ],
+            templates=[PostgresOptionView.model_validate(option) for option in catalog.templates],
             virtual_machines=[
-                VirtualMachineOptionView.model_validate(
-                    {
-                        key: value
-                        for key, value in asdict(option).items()
-                        if key not in {"image_id", "image_owner_id", "network_profile_id"}
-                    }
-                )
+                VirtualMachineOptionView.model_validate(option)
                 for option in catalog.virtual_machines
             ],
             message=catalog.message,

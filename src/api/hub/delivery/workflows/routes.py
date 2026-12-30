@@ -55,7 +55,7 @@ async def list_workflows(
     result = await module.query(query)
     return result.on_match(
         lambda result: WorkflowPage(
-            items=[WorkflowView.model_validate(value.model_dump()) for value in result.items],
+            items=[WorkflowView.model_validate(value) for value in result.items],
             next_cursor=(
                 encode_cursor(str(query.offset + len(result.items))) if result.has_more else None
             ),
@@ -90,7 +90,7 @@ async def list_workflow_runs(
     result = await module.query(query)
     return result.on_match(
         lambda result: WorkflowRunPage(
-            items=[WorkflowRunView.model_validate(value.model_dump()) for value in result.items],
+            items=[WorkflowRunView.model_validate(value) for value in result.items],
             next_cursor=(
                 encode_cursor(str(query.offset + len(result.items))) if result.has_more else None
             ),
@@ -119,7 +119,8 @@ async def get_workflow_run(
     )
     result = await module.query(query)
     return result.on_match(
-        lambda value: WorkflowRunView.model_validate(value.model_dump()), raise_application_error
+        lambda value: WorkflowRunView.model_validate(value),
+        raise_application_error,
     )
 
 

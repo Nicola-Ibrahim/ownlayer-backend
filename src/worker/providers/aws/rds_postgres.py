@@ -1,14 +1,12 @@
 """Private, installation-scoped PostgreSQL instances on Amazon RDS."""
 
-from __future__ import annotations
-
 import asyncio
 import hashlib
 import os
 import re
 import tempfile
 from collections.abc import Callable
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 from uuid import UUID
 
 import psycopg
@@ -42,7 +40,6 @@ _IDENTIFIER = re.compile(r"dh-[a-f0-9]{60}\Z")
 _TARGET_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,99}\Z")
 _DB_CLASS = re.compile(r"db\.[a-z0-9.]+\Z")
 _SG_ID = re.compile(r"sg-[0-9a-f]{8,17}\Z")
-_T = TypeVar("_T")
 
 
 class AwsRdsPostgresProvider(DatabaseProvider):
@@ -149,7 +146,7 @@ class AwsRdsPostgresProvider(DatabaseProvider):
     async def discover(self, installation_id: UUID) -> tuple[UUID, ...]:
         return await self._threaded(self._discover, installation_id)
 
-    async def _threaded(self, operation: Callable[..., _T], *args: object) -> _T:
+    async def _threaded[T](self, operation: Callable[..., T], *args: object) -> T:
         task = asyncio.create_task(asyncio.to_thread(operation, *args))
         try:
             return await asyncio.shield(task)
@@ -189,7 +186,7 @@ class AwsRdsPostgresProvider(DatabaseProvider):
                 "aws_rds_provider_unavailable" if uncertain else "aws_request_invalid",
                 uncertain=uncertain,
             ) from None
-        except (psycopg.Error, OSError):
+        except psycopg.Error, OSError:
             raise ProviderFailure("aws_rds_database_unavailable", uncertain=True) from None
         except Exception:
             raise ProviderFailure("aws_rds_provider_unavailable", uncertain=True) from None
@@ -463,6 +460,6 @@ class AwsRdsPostgresProvider(DatabaseProvider):
                 ):
                     try:
                         resource_ids.add(UUID(tags[_TAG_RESOURCE]))
-                    except (KeyError, ValueError):
+                    except KeyError, ValueError:
                         continue
         return tuple(sorted(resource_ids, key=str))

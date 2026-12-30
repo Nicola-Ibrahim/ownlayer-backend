@@ -37,12 +37,12 @@ class PasswordSetup:
     @classmethod
     def issue(
         cls, setup_id: UUID, user: User, *, issued_at: datetime, expires_at: datetime
-    ) -> "PasswordSetup":
+    ) -> PasswordSetup:
         if not user.is_active:
             raise IdentityValidationError("An inactive user cannot receive password setup")
         return cls(setup_id, user.id, issued_at, expires_at, None)
 
-    def consume(self, *, now: datetime, user: User) -> "PasswordSetup | None":
+    def consume(self, *, now: datetime, user: User) -> PasswordSetup | None:
         if (
             user.id != self.user_id
             or not user.is_active
@@ -56,7 +56,7 @@ class PasswordSetup:
             return None
         return replace(self, consumed_at=now)
 
-    def invalidate(self, *, now: datetime) -> "PasswordSetup":
+    def invalidate(self, *, now: datetime) -> PasswordSetup:
         if now.tzinfo is None or now.utcoffset() is None:
             raise IdentityValidationError("Password setup invalidation time must be timezone-aware")
         if self.consumed_at is not None or self.invalidated_at is not None:

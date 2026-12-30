@@ -1,7 +1,5 @@
 """Build source on a dedicated mutual-TLS Docker host and publish an OCI image."""
 
-from __future__ import annotations
-
 import asyncio
 import io
 import ipaddress

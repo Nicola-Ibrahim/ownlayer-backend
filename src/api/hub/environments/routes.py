@@ -95,10 +95,7 @@ async def request_preview_environment(
         **request.model_dump(),
     )
     result = await module.execute(command)
-    accepted = result.on_match(
-        lambda value: PreviewEnvironmentAcceptedView.model_validate(value.model_dump()),
-        raise_application_error,
-    )
+    accepted = result.on_match(lambda value: value, raise_application_error)
     status_url, events_url = progress_urls(
         http_request,
         status_route_name="get_environment_instance",
@@ -106,7 +103,9 @@ async def request_preview_environment(
         path_parameters={"project_id": project_id, "instance_id": accepted.environment_id},
     )
     response.headers["Location"] = status_url
-    return accepted.model_copy(update={"status_url": status_url, "events_url": events_url})
+    return PreviewEnvironmentAcceptedView(
+        **accepted.model_dump(), status_url=status_url, events_url=events_url
+    )
 
 
 @router.get(
@@ -135,9 +134,7 @@ async def list_environment_instances(
     result = await module.query(query)
     return result.on_match(
         lambda value: EnvironmentInstancePage(
-            items=[
-                EnvironmentInstanceView.model_validate(item.model_dump()) for item in value.items
-            ],
+            items=[EnvironmentInstanceView.model_validate(item) for item in value.items],
             next_cursor=(
                 encode_cursor(str(value.items[-1].id)) if value.has_more and value.items else None
             ),
@@ -164,7 +161,7 @@ async def get_environment_instance(
         GetEnvironmentInstanceQuery(project_id=project_id, instance_id=instance_id)
     )
     return result.on_match(
-        lambda value: EnvironmentInstanceView.model_validate(value.model_dump()),
+        lambda value: EnvironmentInstanceView.model_validate(value),
         raise_application_error,
     )
 
@@ -197,7 +194,7 @@ async def stream_environment_instance_events(
     async def fetch_snapshot() -> EnvironmentInstanceView:
         result = await module.query(query)
         value = result.on_match(lambda item: item, raise_application_error)
-        return EnvironmentInstanceView.model_validate(value.model_dump())
+        return EnvironmentInstanceView.model_validate(value)
 
     return await stream_progress_snapshots(
         request=request,

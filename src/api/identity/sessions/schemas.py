@@ -2,16 +2,17 @@
 
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, Field
+
+from api.core.schemas import Contract
 
 
-class ChangePasswordRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ChangePasswordRequest(Contract):
     current_password: str = Field(min_length=1, max_length=1024, repr=False)
     new_password: str = Field(min_length=12, max_length=1024, repr=False)
 
 
-class SessionResponse(BaseModel):
+class SessionResponse(Contract):
     session_id: UUID
     created_at: AwareDatetime
     last_seen_at: AwareDatetime
@@ -20,6 +21,6 @@ class SessionResponse(BaseModel):
     current: bool
 
 
-class SessionPageResponse(BaseModel):
+class SessionPageResponse(Contract):
     items: list[SessionResponse]
     next_cursor: str | None

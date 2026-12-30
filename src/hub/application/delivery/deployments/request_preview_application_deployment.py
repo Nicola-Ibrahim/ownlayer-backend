@@ -72,7 +72,7 @@ class ApplicationDeploymentVariableInput(BaseModel):
     public_value: str = Field(max_length=4096, repr=False)
 
     @model_validator(mode="after")
-    def reject_control_characters(self) -> "ApplicationDeploymentVariableInput":
+    def reject_control_characters(self) -> ApplicationDeploymentVariableInput:
         if any(ord(character) < 32 or ord(character) == 127 for character in self.public_value):
             raise ValueError("Public environment values cannot contain control characters")
         return self
@@ -98,7 +98,7 @@ class RequestPreviewApplicationDeploymentCommand(BaseModel, Command[ApplicationD
     idempotency_key: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
     @model_validator(mode="after")
-    def require_unique_environment_names(self) -> "RequestPreviewApplicationDeploymentCommand":
+    def require_unique_environment_names(self) -> RequestPreviewApplicationDeploymentCommand:
         if len({variable.name for variable in self.environment}) != len(self.environment):
             raise ValueError("Deployment environment variable names must be unique")
         return self

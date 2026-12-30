@@ -1,7 +1,5 @@
 """Field shape serialized into encrypted persisted credentials shared by Hub and Worker."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 
 __all__ = ["DatabaseCredentials"]

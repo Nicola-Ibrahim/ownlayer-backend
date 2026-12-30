@@ -92,7 +92,7 @@ async def list_deployments(
     result = await module.query(query)
     return result.on_match(
         lambda value: ManagedDeploymentPage(
-            items=[ManagedDeploymentView.model_validate(item.model_dump()) for item in value.items],
+            items=[ManagedDeploymentView.model_validate(item) for item in value.items],
             next_cursor=(
                 encode_cursor(value.items[-1].created_at.isoformat(), str(value.items[-1].id))
                 if value.has_more and value.items
@@ -122,7 +122,7 @@ async def get_deployment(
     )
     result = await module.query(query)
     return result.on_match(
-        lambda value: ManagedDeploymentView.model_validate(value.model_dump()),
+        lambda value: ManagedDeploymentView.model_validate(value),
         raise_application_error,
     )
 
@@ -146,7 +146,7 @@ async def get_deployment_logs(
     )
     result = await module.query(query)
     return result.on_match(
-        lambda value: DeploymentLogsView.model_validate(value.model_dump()),
+        lambda value: DeploymentLogsView.model_validate(value),
         raise_application_error,
     )
 
@@ -232,7 +232,7 @@ async def request_deployment(
             cpu_millis=request.cpu_millis,
             memory_bytes=request.memory_bytes,
             environment=tuple(
-                ApplicationDeploymentVariableInput(**item.model_dump())
+                ApplicationDeploymentVariableInput.model_validate(item, from_attributes=True)
                 for item in request.environment
             ),
         )
@@ -332,7 +332,7 @@ async def list_provider_deployments(
     result = await module.query(query)
     return result.on_match(
         lambda result: DeploymentPage(
-            items=[DeploymentView.model_validate(value.model_dump()) for value in result.items],
+            items=[DeploymentView.model_validate(value) for value in result.items],
             next_cursor=(
                 encode_cursor(str(query.offset + len(result.items))) if result.has_more else None
             ),
@@ -362,7 +362,8 @@ async def get_provider_deployment(
     )
     result = await module.query(query)
     return result.on_match(
-        lambda value: DeploymentView.model_validate(value.model_dump()), raise_application_error
+        lambda value: DeploymentView.model_validate(value),
+        raise_application_error,
     )
 
 
@@ -401,7 +402,7 @@ async def stream_deployment_events(
     async def fetch_snapshot() -> ManagedDeploymentView:
         result = await module.query(query)
         value = result.on_match(lambda item: item, raise_application_error)
-        return ManagedDeploymentView.model_validate(value.model_dump())
+        return ManagedDeploymentView.model_validate(value)
 
     return await stream_delivery_progress(
         request=request,

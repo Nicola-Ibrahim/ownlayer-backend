@@ -91,9 +91,7 @@ async def list_available_repositories(
     result = await module.query(query)
     return result.on_match(
         lambda result: AvailableRepositoryPage(
-            items=[
-                AvailableRepositoryView.model_validate(value.model_dump()) for value in result.items
-            ],
+            items=[AvailableRepositoryView.model_validate(value) for value in result.items],
             next_cursor=(
                 encode_cursor(str(result.next_offset))
                 if result.has_more and result.next_offset is not None
@@ -124,7 +122,8 @@ async def connect_repository(
     )
     result = await module.execute(command)
     return result.on_match(
-        lambda value: RepositoryView.model_validate(value.model_dump()), raise_application_error
+        lambda value: RepositoryView.model_validate(value),
+        raise_application_error,
     )
 
 
@@ -208,7 +207,7 @@ async def list_branches(
     result = await module.query(query)
     return result.on_match(
         lambda value: BranchPage(
-            items=[BranchView.model_validate(item.model_dump()) for item in value.items],
+            items=[BranchView.model_validate(item) for item in value.items],
             next_cursor=(
                 encode_cursor(str(query.offset + len(value.items))) if value.has_more else None
             ),
@@ -233,7 +232,8 @@ async def resolve_source_revision(
     query = ResolveSourceRevisionQuery(project_id=project_id, repository_id=repository_id, ref=ref)
     result = await module.query(query)
     return result.on_match(
-        lambda value: SourceRevisionView.model_validate(value.model_dump()), raise_application_error
+        lambda value: SourceRevisionView.model_validate(value),
+        raise_application_error,
     )
 
 
@@ -263,7 +263,7 @@ async def list_pull_requests(
     result = await module.query(query)
     return result.on_match(
         lambda value: PullRequestPage(
-            items=[PullRequestView.model_validate(item.model_dump()) for item in value.items],
+            items=[PullRequestView.model_validate(item) for item in value.items],
             next_cursor=(
                 encode_cursor(str(query.offset + len(value.items))) if value.has_more else None
             ),
@@ -292,7 +292,7 @@ async def get_pull_request(
     )
     result = await module.query(query)
     return result.on_match(
-        lambda value: PullRequestView.model_validate(value.model_dump()),
+        lambda value: PullRequestView.model_validate(value),
         raise_application_error,
     )
 
@@ -319,7 +319,7 @@ async def list_repositories(
     result = await module.query(query)
     return result.on_match(
         lambda result: RepositoryPage(
-            items=[RepositoryView.model_validate(value.model_dump()) for value in result.items],
+            items=[RepositoryView.model_validate(value) for value in result.items],
             next_cursor=(
                 encode_cursor(str(result.items[-1].id))
                 if result.has_more and result.items
@@ -341,7 +341,8 @@ async def get_repository(
     query = GetRepositoryQuery(project_id=project_id, repository_id=repository_id)
     result = await module.query(query)
     return result.on_match(
-        lambda value: RepositoryView.model_validate(value.model_dump()), raise_application_error
+        lambda value: RepositoryView.model_validate(value),
+        raise_application_error,
     )
 
 
@@ -435,9 +436,7 @@ async def list_repository_members(
     result = await module.query(query)
     return result.on_match(
         lambda result: RepositoryMemberPage(
-            items=[
-                RepositoryMemberView.model_validate(value.model_dump()) for value in result.items
-            ],
+            items=[RepositoryMemberView.model_validate(value) for value in result.items],
             next_cursor=(
                 encode_cursor(str(result.items[-1].user_id))
                 if result.has_more and result.items

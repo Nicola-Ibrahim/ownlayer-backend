@@ -338,7 +338,7 @@ class ApplicationDeployment:
         target: InfrastructureTarget,
         specification: DeploymentSpecification,
         now: datetime,
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         if not isinstance(build, ImageBuild) or build.deployable_artifact is None:
             raise DomainError("Deployment requires a successful build artifact.")
         if environment_project_id != build.project_id:
@@ -375,7 +375,7 @@ class ApplicationDeployment:
         environment: Environment,
         build: ImageBuild,
         now: datetime,
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         """Request a persistent release using the immutable successful service build."""
         if (
             not isinstance(environment, Environment)
@@ -413,7 +413,7 @@ class ApplicationDeployment:
             execution_strategy=ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS,
         )
 
-    def start_external(self, *, generation: int, now: datetime) -> "ApplicationDeployment":
+    def start_external(self, *, generation: int, now: datetime) -> ApplicationDeployment:
         self._require_generation(generation)
         _aware(now, "external workflow start time")
         if (
@@ -438,7 +438,7 @@ class ApplicationDeployment:
             failure_code=None,
         )
 
-    def record_external_workflow_run(self, *, run_id: str) -> "ApplicationDeployment":
+    def record_external_workflow_run(self, *, run_id: str) -> ApplicationDeployment:
         self._require_customer_workflow()
         if not isinstance(run_id, str) or not re.fullmatch(r"[0-9]{1,20}", run_id):
             raise DomainError("External deployment workflow identity is invalid.")
@@ -452,7 +452,7 @@ class ApplicationDeployment:
 
     def continue_external_observation(
         self, *, next_observation_at: datetime
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_customer_workflow()
         _aware(next_observation_at, "next provider observation time")
         if (
@@ -474,7 +474,7 @@ class ApplicationDeployment:
         endpoint: ApplicationEndpoint,
         now: datetime,
         next_observation_at: datetime,
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_customer_workflow()
         _aware(now, "endpoint observation time")
         _aware(next_observation_at, "next provider observation time")
@@ -496,7 +496,7 @@ class ApplicationDeployment:
             next_observation_at=next_observation_at,
         )
 
-    def verify_external_health(self, *, healthy: bool, now: datetime) -> "ApplicationDeployment":
+    def verify_external_health(self, *, healthy: bool, now: datetime) -> ApplicationDeployment:
         self._require_customer_workflow()
         _aware(now, "external health observation time")
         if (
@@ -528,7 +528,7 @@ class ApplicationDeployment:
             failure_code=None,
         )
 
-    def fail_external(self, *, failure_code: str, now: datetime) -> "ApplicationDeployment":
+    def fail_external(self, *, failure_code: str, now: datetime) -> ApplicationDeployment:
         self._require_customer_workflow()
         _aware(now, "external failure time")
         if (
@@ -574,7 +574,7 @@ class ApplicationDeployment:
         claim_token: UUID,
         claim_expires_at: datetime,
         now: datetime,
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_generation(generation)
         _aware(now, "start time")
         self._validate_claim_input(claim_token, claim_expires_at, now)
@@ -614,7 +614,7 @@ class ApplicationDeployment:
         claim_token: UUID,
         endpoint: ApplicationEndpoint,
         now: datetime,
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_claim(generation, claim_token, now, ApplicationDeploymentStatus.DEPLOYING)
         _aware(now, "endpoint observation time")
         if (
@@ -633,7 +633,7 @@ class ApplicationDeployment:
 
     def verify_health(
         self, *, generation: int, claim_token: UUID, healthy: bool, now: datetime
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_claim(generation, claim_token, now, ApplicationDeploymentStatus.VERIFYING)
         _aware(now, "health observation time")
         if not isinstance(healthy, bool):
@@ -668,7 +668,7 @@ class ApplicationDeployment:
         claim_token: UUID,
         failure_code: str,
         now: datetime,
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_generation(generation)
         self._require_claim(generation, claim_token, now, self.status)
         _aware(now, "failure time")
@@ -702,7 +702,7 @@ class ApplicationDeployment:
             claim_expires_at=None,
         )
 
-    def cancel(self, *, generation: int, now: datetime) -> "ApplicationDeployment":
+    def cancel(self, *, generation: int, now: datetime) -> ApplicationDeployment:
         self._require_generation(generation)
         _aware(now, "cancellation time")
         if self.status not in {
@@ -737,7 +737,7 @@ class ApplicationDeployment:
             claim_expires_at=None,
         )
 
-    def retry(self, *, now: datetime, max_attempts: int) -> "ApplicationDeployment":
+    def retry(self, *, now: datetime, max_attempts: int) -> ApplicationDeployment:
         _aware(now, "retry time")
         if (
             self.status
@@ -769,7 +769,7 @@ class ApplicationDeployment:
             claim_expires_at=None,
         )
 
-    def request_deletion(self, *, now: datetime) -> "ApplicationDeployment":
+    def request_deletion(self, *, now: datetime) -> ApplicationDeployment:
         _aware(now, "deletion request time")
         if self.project_environment_id is not None:
             raise TransitionViolation(
@@ -810,7 +810,7 @@ class ApplicationDeployment:
 
     def confirm_deleted(
         self, *, generation: int, claim_token: UUID, provider_absent: bool, now: datetime
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_claim(generation, claim_token, now, ApplicationDeploymentStatus.DELETING)
         _aware(now, "deletion confirmation time")
         if not isinstance(provider_absent, bool):
@@ -831,7 +831,7 @@ class ApplicationDeployment:
 
     def claim_cleanup(
         self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_generation(generation)
         if self.execution_strategy is not ApplicationDeploymentExecutionStrategy.HUB_MANAGED:
             raise TransitionViolation(
@@ -852,7 +852,7 @@ class ApplicationDeployment:
 
     def reclaim(
         self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_generation(generation)
         if self.execution_strategy is not ApplicationDeploymentExecutionStrategy.HUB_MANAGED:
             raise TransitionViolation(
@@ -879,7 +879,7 @@ class ApplicationDeployment:
 
     def renew_claim(
         self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_claim(generation, claim_token, now, self.status)
         self._validate_claim_input(claim_token, claim_expires_at, now)
         assert self.claim_expires_at is not None
@@ -889,7 +889,7 @@ class ApplicationDeployment:
 
     def release_claim(
         self, *, generation: int, claim_token: UUID, now: datetime
-    ) -> "ApplicationDeployment":
+    ) -> ApplicationDeployment:
         self._require_claim(generation, claim_token, now, self.status)
         if self.status not in {
             ApplicationDeploymentStatus.VERIFYING,

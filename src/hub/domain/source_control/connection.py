@@ -78,7 +78,7 @@ class SourceControlConnection:
         ):
             raise DomainError("A source-control account login is required.")
 
-    def disconnect(self) -> "SourceControlConnection":
+    def disconnect(self) -> SourceControlConnection:
         if not self.connected:
             return self
         return replace(self, connected=False, installation_id=None)
@@ -92,7 +92,7 @@ class SourceControlConnection:
         account_login: str,
         github_user_id: int | None = None,
         github_user_login: str | None = None,
-    ) -> "SourceControlConnection":
+    ) -> SourceControlConnection:
         if self.connected or not isinstance(connected_by, UUID):
             raise DomainError("Only a disconnected source-control connection can be reconnected.")
         return replace(
@@ -114,7 +114,7 @@ class SourceControlConnection:
         slug: str,
         web_url: str,
         default_branch: str,
-    ) -> "ConnectedRepository":
+    ) -> ConnectedRepository:
         from hub.domain.source_control.repository import (
             ConnectedRepository,
             RepositorySlug,

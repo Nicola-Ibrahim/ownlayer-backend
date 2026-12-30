@@ -127,7 +127,7 @@ jobs:
           version: 0.8.6
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv sync --frozen --python 3.12 --all-extras
+      - run: uv sync --frozen --python 3.14 --all-extras
       - name: Run packaged acceptance against the scanned image digests
         env:
           PLATFORM_RUN_PACKAGED_ACCEPTANCE: "1"

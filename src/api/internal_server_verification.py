@@ -26,7 +26,7 @@ class WorkerContextSettings(BaseSettings):
     worker_execution_token: SecretStr | None = Field(default=None, min_length=32, repr=False)
 
     @model_validator(mode="after")
-    def enabled_boundary_has_service_token(self) -> "WorkerContextSettings":
+    def enabled_boundary_has_service_token(self) -> WorkerContextSettings:
         if self.server_verification_execution_enabled and self.worker_execution_token is None:
             raise ValueError("Enabled server verification requires its Worker service token")
         return self

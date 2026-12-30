@@ -2,24 +2,26 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from api.core.schemas import Contract
 
 
 # These distinct public response names are retained as separate OpenAPI components.
-class BrowserPrincipalResponse(BaseModel):
+class BrowserPrincipalResponse(Contract):
     user_id: UUID
     session_id: UUID
 
 
-class BrowserPrincipalIdentityResponse(BaseModel):
+class BrowserPrincipalIdentityResponse(Contract):
     user_id: UUID
     session_id: UUID
 
 
-class BrowserIdentityResponse(BaseModel):
+class BrowserIdentityResponse(Contract):
     principal: BrowserPrincipalIdentityResponse
 
 
-class BrowserSessionResponse(BaseModel):
+class BrowserSessionResponse(Contract):
     csrf_token: str = Field(repr=False)
     principal: BrowserPrincipalResponse

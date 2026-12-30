@@ -43,9 +43,7 @@ class ActiveServiceRelease:
             raise DomainError("Active release timestamps must be timezone aware.")
 
     @classmethod
-    def verify(
-        cls, *, deployment: ApplicationDeployment, service_id: UUID
-    ) -> "ActiveServiceRelease":
+    def verify(cls, *, deployment: ApplicationDeployment, service_id: UUID) -> ActiveServiceRelease:
         if (
             not isinstance(deployment, ApplicationDeployment)
             or deployment.status is not ApplicationDeploymentStatus.READY
@@ -64,7 +62,7 @@ class ActiveServiceRelease:
             accepted_at=deployment.created_at,
         )
 
-    def supersedes(self, current: "ActiveServiceRelease | None") -> bool:
+    def supersedes(self, current: ActiveServiceRelease | None) -> bool:
         """Only a deployment accepted later may replace the active release."""
         if current is None:
             return True

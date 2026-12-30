@@ -2,7 +2,7 @@
 
 ## Prerequisites and start
 
-Install Python 3.12+, `uv`, Docker Engine/Desktop, Docker Compose v5.8.1, and Doppler CLI. Use the
+Install Python 3.14+, `uv`, Docker Engine/Desktop, Docker Compose v5.8.1, and Doppler CLI. Use the
 `developers-hub` project and `dev` host config.
 
 ```sh

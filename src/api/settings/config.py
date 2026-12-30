@@ -64,7 +64,7 @@ class APISettings(BaseSettings):
         return value.rstrip("/")
 
     @model_validator(mode="after")
-    def secure_cookie_origins(self) -> "APISettings":
+    def secure_cookie_origins(self) -> APISettings:
         if self.environment == "server" and not self.cookie_secure:
             raise ValueError("Production browser sessions require secure cookies")
         if self.environment == "server" and (

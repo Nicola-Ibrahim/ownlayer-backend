@@ -178,7 +178,7 @@ class FakePlatformQueries:
         self._raise_error("resources")
         self.calls.append(("resources", actor_id, project_id, after, limit))
         resource = self._resource()
-        return ListResourcesResult(items=(GetResourceResult(**resource.model_dump()),))
+        return ListResourcesResult(items=(resource,))
 
     async def resource(self, actor_id, project_id, resource_id) -> GetResourceResult:
         self._authorize(actor_id)
@@ -792,11 +792,7 @@ def test_resource_collection_uses_lookahead_and_cursor_round_trip(monkeypatch):
     async def resources(actor_id, project_id, after, limit):
         rows = (first, second)
         return ListResourcesResult(
-            items=tuple(
-                GetResourceResult(**row.model_dump())
-                for row in rows
-                if after is None or row.id > after
-            )
+            items=tuple(row for row in rows if after is None or row.id > after)
         )
 
     monkeypatch.setattr(queries, "resources", resources)

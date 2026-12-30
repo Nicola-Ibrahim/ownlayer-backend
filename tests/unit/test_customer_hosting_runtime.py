@@ -184,7 +184,7 @@ def test_component_images_keep_customer_infrastructure_tools_in_the_worker_image
     assert "FROM openpolicyagent/opa:1.0.1-static" in opa_dockerfile
     assert "*.rego /policies/" in opa_dockerfile
     assert "tests" not in opa_dockerfile
-    assert "uv sync --frozen --python 3.12 --all-extras" in ci["jobs"]["backend"]["steps"][2]["run"]
+    assert "uv sync --frozen --python 3.14 --all-extras" in ci["jobs"]["backend"]["steps"][2]["run"]
     syntax_check = next(
         step
         for step in ci["jobs"]["backend"]["steps"]

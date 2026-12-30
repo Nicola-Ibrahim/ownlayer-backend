@@ -25,13 +25,13 @@ class Argon2idPasswordHasher(PasswordHasher):
         if encoded is None:
             try:
                 self._argon2.verify(self._dummy_hash, password)
-            except (InvalidHashError, VerificationError, VerifyMismatchError):
+            except InvalidHashError, VerificationError, VerifyMismatchError:
                 pass
             return False
         if encoded.startswith("$argon2id$"):
             try:
                 return self._argon2.verify(encoded, password)
-            except (InvalidHashError, VerificationError, VerifyMismatchError):
+            except InvalidHashError, VerificationError, VerifyMismatchError:
                 return False
         return self._verify_scrypt(password, encoded)
 
@@ -67,5 +67,5 @@ class Argon2idPasswordHasher(PasswordHasher):
                 dklen=len(expected),
             )
             return hmac.compare_digest(candidate, expected)
-        except (ValueError, TypeError, MemoryError):
+        except ValueError, TypeError, MemoryError:
             return False

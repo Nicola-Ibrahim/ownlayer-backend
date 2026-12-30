@@ -63,7 +63,7 @@ def decode_cursor(
         ):
             raise ValueError
         return tuple(parser(value) for parser, value in zip(parsers, values, strict=True))
-    except (ValueError, OverflowError, RecursionError):
+    except ValueError, OverflowError, RecursionError:
         raise APIError(400, "invalid_cursor", "Pagination cursor is invalid") from None
 
 

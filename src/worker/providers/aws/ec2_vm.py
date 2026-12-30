@@ -1,13 +1,11 @@
 """Provision isolated, operator-approved EC2 virtual machines."""
 
-from __future__ import annotations
-
 import asyncio
 import hashlib
 import ipaddress
 import re
 from collections.abc import Callable, Iterable
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 from botocore.config import Config  # type: ignore[import-untyped]
@@ -43,7 +41,6 @@ _SECURITY_GROUP_ID = re.compile(r"sg-[0-9a-f]{8,17}\Z")
 _INSTANCE_TYPE = re.compile(r"[a-z][0-9][a-z0-9.]{0,20}\Z")
 _ROOT_DEVICE = re.compile(r"/dev/[a-zA-Z0-9._/-]{1,120}\Z")
 _GIB = 1024**3
-_T = TypeVar("_T")
 
 
 class AwsEc2VirtualMachineProvider(ComputeProvider):
@@ -179,7 +176,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
     async def discover(self, installation_id: UUID) -> tuple[UUID, ...]:
         return await self._threaded(self._discover, installation_id)
 
-    async def _threaded(self, operation: Callable[..., _T], *args: object) -> _T:
+    async def _threaded[T](self, operation: Callable[..., T], *args: object) -> T:
         task = asyncio.create_task(asyncio.to_thread(operation, *args))
         try:
             return await asyncio.shield(task)
@@ -333,7 +330,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
             raise ProviderFailure("private_endpoint_unavailable", uncertain=True)
         try:
             address = ipaddress.ip_address(private_ip)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             raise ProviderFailure("private_endpoint_unavailable", uncertain=True) from None
         if (
             not isinstance(instance_id, str)
@@ -678,7 +675,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
                         continue
                     try:
                         resource_ids.add(UUID(tags[_TAG_RESOURCE]))
-                    except (KeyError, ValueError):
+                    except KeyError, ValueError:
                         continue
         volume_filters = [
             {"Name": f"tag:{_TAG_MANAGED}", "Values": ["developers-hub"]},
@@ -705,7 +702,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
                 try:
                     resource_id = UUID(tags[_TAG_RESOURCE])
                     generation = int(tags[_TAG_GENERATION])
-                except (KeyError, ValueError):
+                except KeyError, ValueError:
                     continue
                 if generation >= 1 and str(generation) == tags[_TAG_GENERATION]:
                     resource_ids.add(resource_id)

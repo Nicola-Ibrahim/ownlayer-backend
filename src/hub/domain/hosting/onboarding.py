@@ -219,7 +219,7 @@ class ProjectOnboarding:
     @classmethod
     def start(
         cls, *, onboarding_id: UUID, project_id: UUID, organization_id: UUID
-    ) -> "ProjectOnboarding":
+    ) -> ProjectOnboarding:
         return cls(onboarding_id, project_id, organization_id, ProjectOnboardingStage.DRAFT, 0)
 
     def select_blueprint(
@@ -229,7 +229,7 @@ class ProjectOnboarding:
         parameters: HostingBlueprintParameters,
         source_preparation_id: UUID | None = None,
         source_commit_sha: str | None = None,
-    ) -> "ProjectOnboarding":
+    ) -> ProjectOnboarding:
         if (
             not isinstance(blueprint, HostingBlueprint)
             or not isinstance(parameters, HostingBlueprintParameters)
@@ -285,7 +285,7 @@ class ProjectOnboarding:
         branch: str,
         pull_request_url: str,
         head_commit_sha: str,
-    ) -> "ProjectOnboarding":
+    ) -> ProjectOnboarding:
         if self.blueprint is None or self.parameters is None:
             raise DomainError(
                 "A hosting blueprint must be selected before configuration is proposed."
@@ -339,7 +339,7 @@ class ProjectOnboarding:
             failure_code=None,
         )
 
-    def begin_configuration_publication(self) -> "ProjectOnboarding":
+    def begin_configuration_publication(self) -> ProjectOnboarding:
         if self.stage is ProjectOnboardingStage.CONFIGURATION_PUBLISHING:
             return self
         if self.stage not in {
@@ -354,7 +354,7 @@ class ProjectOnboarding:
             failure_code=None,
         )
 
-    def fail_configuration_publication(self, *, error_code: str) -> "ProjectOnboarding":
+    def fail_configuration_publication(self, *, error_code: str) -> ProjectOnboarding:
         _require_error_code(error_code)
         if self.stage is not ProjectOnboardingStage.CONFIGURATION_PUBLISHING:
             raise DomainError("Configuration publication is not in progress.")
@@ -373,7 +373,7 @@ class ProjectOnboarding:
         head_commit_sha: str,
         merged: bool,
         approved_review_count: int,
-    ) -> "ProjectOnboarding":
+    ) -> ProjectOnboarding:
         if (
             isinstance(pull_request_number, bool)
             or not isinstance(pull_request_number, int)
@@ -408,7 +408,7 @@ class ProjectOnboarding:
 
     def begin_delivery_configuration(
         self, *, production_reviewer_ids: tuple[int, ...]
-    ) -> "ProjectOnboarding":
+    ) -> ProjectOnboarding:
         if (
             not isinstance(production_reviewer_ids, tuple)
             or not production_reviewer_ids
@@ -434,7 +434,7 @@ class ProjectOnboarding:
             failure_code=None,
         )
 
-    def complete_delivery_configuration(self) -> "ProjectOnboarding":
+    def complete_delivery_configuration(self) -> ProjectOnboarding:
         if self.stage is not ProjectOnboardingStage.DELIVERY_CONFIGURING:
             raise DomainError("Delivery configuration is not in progress.")
         return replace(
@@ -444,7 +444,7 @@ class ProjectOnboarding:
             failure_code=None,
         )
 
-    def fail_delivery_configuration(self, *, error_code: str) -> "ProjectOnboarding":
+    def fail_delivery_configuration(self, *, error_code: str) -> ProjectOnboarding:
         _require_error_code(error_code)
         if self.stage is not ProjectOnboardingStage.DELIVERY_CONFIGURING:
             raise DomainError("Delivery configuration is not in progress.")
@@ -461,7 +461,7 @@ class ProjectOnboarding:
         deployment_id: UUID,
         environment_id: UUID,
         completed_at: datetime,
-    ) -> "ProjectOnboarding":
+    ) -> ProjectOnboarding:
         if (
             not isinstance(deployment_id, UUID)
             or not isinstance(environment_id, UUID)
@@ -493,7 +493,7 @@ class ProjectOnboarding:
             completion_deployment_id=deployment_id,
         )
 
-    def begin_delivery_disconnect(self) -> "ProjectOnboarding":
+    def begin_delivery_disconnect(self) -> ProjectOnboarding:
         if self.stage is ProjectOnboardingStage.DELIVERY_DISCONNECTING:
             return self
         if self.stage not in {
@@ -508,7 +508,7 @@ class ProjectOnboarding:
             failure_code=None,
         )
 
-    def complete_delivery_disconnect(self) -> "ProjectOnboarding":
+    def complete_delivery_disconnect(self) -> ProjectOnboarding:
         if self.stage is not ProjectOnboardingStage.DELIVERY_DISCONNECTING:
             raise DomainError("Delivery management disconnection is not in progress.")
         return replace(
@@ -519,7 +519,7 @@ class ProjectOnboarding:
             failure_code=None,
         )
 
-    def fail_delivery_disconnect(self, *, error_code: str) -> "ProjectOnboarding":
+    def fail_delivery_disconnect(self, *, error_code: str) -> ProjectOnboarding:
         _require_error_code(error_code)
         if self.stage is not ProjectOnboardingStage.DELIVERY_DISCONNECTING:
             raise DomainError("Delivery disconnection is not in progress.")

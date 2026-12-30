@@ -43,7 +43,7 @@ class Session:
             raise IdentityValidationError("Session state is invalid")
 
     @classmethod
-    def start(cls, session_id: UUID, user: User, now: datetime) -> "Session":
+    def start(cls, session_id: UUID, user: User, now: datetime) -> Session:
         if now.tzinfo is None or now.utcoffset() is None:
             raise IdentityValidationError("Session start time must be timezone-aware")
         if not user.is_active:
@@ -74,7 +74,7 @@ class Session:
         if not self.is_valid(user=user, now=now):
             raise SessionAuthenticationRejected()
 
-    def refresh(self, *, user: User, at: datetime) -> "Session":
+    def refresh(self, *, user: User, at: datetime) -> Session:
         if at.tzinfo is None or at.utcoffset() is None:
             raise IdentityValidationError("Session refresh time must be timezone-aware")
         self.require_valid(user=user, now=at)
@@ -84,7 +84,7 @@ class Session:
             return self
         return replace(self, last_seen_at=at, expiry=self.expiry.renew_idle(at))
 
-    def revoke(self, at: datetime) -> "Session":
+    def revoke(self, at: datetime) -> Session:
         if at.tzinfo is None or at.utcoffset() is None:
             raise IdentityValidationError("Session revocation time must be timezone-aware")
         if self.revoked_at is not None:

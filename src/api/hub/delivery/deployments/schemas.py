@@ -28,7 +28,7 @@ class PreviewDeploymentRequest(Contract):
     health_check_timeout_seconds: int = Field(default=5, ge=1, le=120)
     cpu_millis: int = Field(gt=0)
     memory_bytes: int = Field(gt=0)
-    environment: tuple["DeploymentEnvironmentVariable", ...] = ()
+    environment: tuple[DeploymentEnvironmentVariable, ...] = ()
 
 
 class PersistentDeploymentRequest(Contract):
@@ -42,7 +42,7 @@ class DeploymentEnvironmentVariable(Contract):
     public_value: str = Field(max_length=4096, repr=False)
 
     @model_validator(mode="after")
-    def reject_control_characters(self) -> "DeploymentEnvironmentVariable":
+    def reject_control_characters(self) -> DeploymentEnvironmentVariable:
         if any(ord(character) < 32 or ord(character) == 127 for character in self.public_value):
             raise ValueError("Public environment values cannot contain control characters")
         return self
@@ -119,7 +119,7 @@ class DeploymentView(Contract):
     web_url: str | None
     created_at: datetime
     updated_at: datetime
-    developers_hub: "GitHubDeploymentReferenceView | None" = None
+    developers_hub: GitHubDeploymentReferenceView | None = None
 
 
 class DeploymentPage(Contract):

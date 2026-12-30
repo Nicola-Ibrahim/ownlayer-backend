@@ -1,10 +1,7 @@
 """Typed outcomes returned by application modules."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Never
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from pydantic.json_schema import SkipJsonSchema
@@ -29,7 +26,9 @@ class Result[T]:
         return Result((value,))
 
     @staticmethod
-    def fail(error: Exception, *, details: dict[str, JsonValue] | None = None) -> Result[Never]:
+    def fail[ValueT](
+        error: Exception, *, details: dict[str, JsonValue] | None = None
+    ) -> Result[ValueT]:
         return Result(Failure(error=error, details={} if details is None else details))
 
     @property

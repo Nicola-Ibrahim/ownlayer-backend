@@ -17,7 +17,7 @@ from hub.server_verification_contracts import ServerVerificationContext
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
-class GetServerVerificationContextCommand(BaseModel, Command["ServerVerificationContext"]):
+class GetServerVerificationContextCommand(BaseModel, Command[ServerVerificationContext]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="infrastructure.servers.verify.context", mode="internal"
     )

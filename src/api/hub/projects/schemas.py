@@ -1,6 +1,6 @@
 """Project HTTP response models."""
 
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -38,13 +38,22 @@ class ProjectEnvironmentCreateBody(Contract):
     lifetime: Literal["ephemeral", "persistent"] = "ephemeral"
     maximum_lifetime_seconds: int | None = Field(default=None, strict=True, ge=1, le=2_592_000)
 
+    @model_validator(mode="before")
+    @classmethod
+    def default_ephemeral_lifetime(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        if (
+            data.get("lifetime", "ephemeral") == "ephemeral"
+            and data.get("maximum_lifetime_seconds") is None
+        ):
+            return {**data, "maximum_lifetime_seconds": 86_400}
+        return data
+
     @model_validator(mode="after")
-    def validate_lifetime_policy(self) -> "ProjectEnvironmentCreateBody":
-        if self.lifetime == "persistent":
-            if self.maximum_lifetime_seconds is not None:
-                raise ValueError("Persistent environments cannot expire automatically")
-        elif self.maximum_lifetime_seconds is None:
-            object.__setattr__(self, "maximum_lifetime_seconds", 86_400)
+    def validate_lifetime_policy(self) -> ProjectEnvironmentCreateBody:
+        if self.lifetime == "persistent" and self.maximum_lifetime_seconds is not None:
+            raise ValueError("Persistent environments cannot expire automatically")
         return self
 
 
@@ -52,13 +61,22 @@ class EnvironmentPolicyBody(Contract):
     lifetime: Literal["ephemeral", "persistent"] = "ephemeral"
     maximum_lifetime_seconds: int | None = Field(default=None, strict=True, ge=1, le=2_592_000)
 
+    @model_validator(mode="before")
+    @classmethod
+    def default_ephemeral_lifetime(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        if (
+            data.get("lifetime", "ephemeral") == "ephemeral"
+            and data.get("maximum_lifetime_seconds") is None
+        ):
+            return {**data, "maximum_lifetime_seconds": 86_400}
+        return data
+
     @model_validator(mode="after")
-    def validate_lifetime_policy(self) -> "EnvironmentPolicyBody":
-        if self.lifetime == "persistent":
-            if self.maximum_lifetime_seconds is not None:
-                raise ValueError("Persistent environments cannot expire automatically")
-        elif self.maximum_lifetime_seconds is None:
-            object.__setattr__(self, "maximum_lifetime_seconds", 86_400)
+    def validate_lifetime_policy(self) -> EnvironmentPolicyBody:
+        if self.lifetime == "persistent" and self.maximum_lifetime_seconds is not None:
+            raise ValueError("Persistent environments cannot expire automatically")
         return self
 
 

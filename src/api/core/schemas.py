@@ -4,7 +4,11 @@ from pydantic import BaseModel, ConfigDict
 
 
 class Contract(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        from_attributes=True,
+        hide_input_in_errors=True,
+    )
 
 
 class ValidationDetail(Contract):

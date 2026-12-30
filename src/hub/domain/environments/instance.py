@@ -230,7 +230,7 @@ class EnvironmentInstance:
         now: datetime,
         expires_at: datetime,
         deployment_specification: DeploymentSpecification | None = None,
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         _aware(now, "creation time")
         _aware(expires_at, "expiration time")
         if not isinstance(definition, Environment):
@@ -280,7 +280,7 @@ class EnvironmentInstance:
             deployment_specification=deployment_specification,
         )
 
-    def start_build(self, *, generation: int, now: datetime) -> "EnvironmentInstance":
+    def start_build(self, *, generation: int, now: datetime) -> EnvironmentInstance:
         self._require_generation(generation)
         _aware(now, "build start time")
         if now < self.created_at or now >= self.expires_at:
@@ -295,7 +295,7 @@ class EnvironmentInstance:
             version=self.version + 1,
         )
 
-    def confirm_build_ready(self, *, build_id: UUID, now: datetime) -> "EnvironmentInstance":
+    def confirm_build_ready(self, *, build_id: UUID, now: datetime) -> EnvironmentInstance:
         _aware(now, "build completion time")
         if (
             self.status is not EnvironmentInstanceStatus.BUILDING
@@ -320,7 +320,7 @@ class EnvironmentInstance:
             version=self.version + 1,
         )
 
-    def start_preparation(self, *, generation: int, now: datetime) -> "EnvironmentInstance":
+    def start_preparation(self, *, generation: int, now: datetime) -> EnvironmentInstance:
         self._require_generation(generation)
         _aware(now, "preparation time")
         if (
@@ -342,17 +342,17 @@ class EnvironmentInstance:
 
     def include_resource(
         self, resource: EnvironmentDependency, *, now: datetime
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         return self._include_dependency(resource, deployments=False, now=now)
 
     def include_deployment(
         self, deployment: EnvironmentDependency, *, now: datetime
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         return self._include_dependency(deployment, deployments=True, now=now)
 
     def _include_dependency(
         self, dependency: EnvironmentDependency, *, deployments: bool, now: datetime
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         _aware(now, "dependency association time")
         if not isinstance(dependency, EnvironmentDependency):
             raise DomainError("Environment dependency is invalid.")
@@ -402,7 +402,7 @@ class EnvironmentInstance:
         project_id: UUID,
         environment_id: UUID,
         now: datetime,
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         self._require_ready_observation(generation, project_id, environment_id, now)
         if resource_id not in self.resource_ids:
             raise DomainError("Resource is not associated with this environment instance.")
@@ -419,7 +419,7 @@ class EnvironmentInstance:
         project_id: UUID,
         environment_id: UUID,
         now: datetime,
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         self._require_ready_observation(generation, project_id, environment_id, now)
         if deployment_id not in self.deployment_ids:
             raise DomainError("Deployment is not associated with this environment instance.")
@@ -430,7 +430,7 @@ class EnvironmentInstance:
 
     def request_deployment_removal(
         self, *, deployment_id: UUID, now: datetime
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         """Stop reporting readiness when a deployment is independently removed."""
         _aware(now, "deployment removal time")
         if not isinstance(deployment_id, UUID) or deployment_id not in self.deployment_ids:
@@ -459,7 +459,7 @@ class EnvironmentInstance:
             ready_deployment_ids=self.ready_deployment_ids - {deployment_id},
         )
 
-    def fail(self, *, generation: int, failure_code: str, now: datetime) -> "EnvironmentInstance":
+    def fail(self, *, generation: int, failure_code: str, now: datetime) -> EnvironmentInstance:
         self._require_generation(generation)
         _aware(now, "failure time")
         if self.status not in {
@@ -482,7 +482,7 @@ class EnvironmentInstance:
 
     def retry_build(
         self, *, build_id: UUID, failure_code: str, now: datetime
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         """Reopen an environment only when its matching source build is retried."""
         _aware(now, "build retry time")
         if (
@@ -511,7 +511,7 @@ class EnvironmentInstance:
             failure_code=None,
         )
 
-    def request_cleanup(self, *, now: datetime) -> "EnvironmentInstance":
+    def request_cleanup(self, *, now: datetime) -> EnvironmentInstance:
         _aware(now, "cleanup request time")
         if self.status is EnvironmentInstanceStatus.DELETED:
             return self
@@ -538,7 +538,7 @@ class EnvironmentInstance:
             failure_code=None,
         )
 
-    def expire(self, *, now: datetime) -> "EnvironmentInstance":
+    def expire(self, *, now: datetime) -> EnvironmentInstance:
         _aware(now, "expiration observation time")
         if now < self.expires_at:
             raise TransitionViolation("Environment instance has not reached its expiration time.")
@@ -553,7 +553,7 @@ class EnvironmentInstance:
         environment_id: UUID,
         absent: bool,
         now: datetime,
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         self._require_cleanup_observation(generation, project_id, environment_id, now)
         if not isinstance(absent, bool):
             raise DomainError("Environment cleanup requires a confirmed absence observation.")
@@ -576,7 +576,7 @@ class EnvironmentInstance:
         environment_id: UUID,
         absent: bool,
         now: datetime,
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         self._require_cleanup_observation(generation, project_id, environment_id, now)
         if not isinstance(absent, bool):
             raise DomainError("Environment cleanup requires a confirmed absence observation.")
@@ -595,7 +595,7 @@ class EnvironmentInstance:
         *,
         ready_resources: frozenset[UUID] | None = None,
         ready_deployments: frozenset[UUID] | None = None,
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         resources = self.ready_resource_ids if ready_resources is None else ready_resources
         deployments = self.ready_deployment_ids if ready_deployments is None else ready_deployments
         complete = (
@@ -618,7 +618,7 @@ class EnvironmentInstance:
         pending_resources: frozenset[UUID] | None = None,
         pending_deployments: frozenset[UUID] | None = None,
         now: datetime,
-    ) -> "EnvironmentInstance":
+    ) -> EnvironmentInstance:
         resources = (
             self.pending_resource_cleanup_ids if pending_resources is None else pending_resources
         )

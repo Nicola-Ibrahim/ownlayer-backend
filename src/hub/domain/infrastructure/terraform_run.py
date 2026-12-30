@@ -155,7 +155,7 @@ class TerraformRun:
             raise DomainError("Terraform run output state is inconsistent.")
 
     @classmethod
-    def request_plan(cls, *, run_id: UUID, stack: TerraformStack, now: datetime) -> "TerraformRun":
+    def request_plan(cls, *, run_id: UUID, stack: TerraformStack, now: datetime) -> TerraformRun:
         _aware(now)
         if stack.status in {TerraformStackStatus.APPLYING, TerraformStackStatus.DISCONNECTED}:
             raise DomainError("Terraform stack cannot be planned in its current state.")
@@ -171,7 +171,7 @@ class TerraformRun:
             deadline_at=now + timedelta(hours=2),
         )
 
-    def claim(self, *, token: UUID, now: datetime, duration: timedelta) -> "TerraformRun":
+    def claim(self, *, token: UUID, now: datetime, duration: timedelta) -> TerraformRun:
         _aware(now)
         if (
             self.status is not TerraformRunStatus.PENDING
@@ -196,7 +196,7 @@ class TerraformRun:
         plan_digest: str,
         summary: tuple[str, ...],
         now: datetime,
-    ) -> "TerraformRun":
+    ) -> TerraformRun:
         self._require_claim(token, now, TerraformRunStatus.RUNNING)
         if not _PLAN_KEY.fullmatch(storage_key) or not re.fullmatch(r"[a-f0-9]{64}", plan_digest):
             raise DomainError("Terraform plan artifact reference is invalid.")
@@ -217,7 +217,7 @@ class TerraformRun:
             updated_at=now,
         )
 
-    def approve(self, *, actor_id: UUID, expected_digest: str, now: datetime) -> "TerraformRun":
+    def approve(self, *, actor_id: UUID, expected_digest: str, now: datetime) -> TerraformRun:
         _aware(now)
         if (
             self.status is TerraformRunStatus.APPROVED
@@ -241,7 +241,7 @@ class TerraformRun:
             updated_at=now,
         )
 
-    def begin_apply(self, *, token: UUID, now: datetime, duration: timedelta) -> "TerraformRun":
+    def begin_apply(self, *, token: UUID, now: datetime, duration: timedelta) -> TerraformRun:
         _aware(now)
         if (
             self.status is not TerraformRunStatus.APPROVED
@@ -258,7 +258,7 @@ class TerraformRun:
             updated_at=now,
         )
 
-    def succeed(self, *, token: UUID, outputs: dict[str, str], now: datetime) -> "TerraformRun":
+    def succeed(self, *, token: UUID, outputs: dict[str, str], now: datetime) -> TerraformRun:
         self._require_claim(token, now, TerraformRunStatus.APPLYING)
         allowed_outputs = {
             "vpc_id",
@@ -282,7 +282,7 @@ class TerraformRun:
             completed_at=now,
         )
 
-    def fail(self, *, token: UUID, error_code: str, now: datetime) -> "TerraformRun":
+    def fail(self, *, token: UUID, error_code: str, now: datetime) -> TerraformRun:
         _aware(now)
         if self.claim_token != token or self.status not in {
             TerraformRunStatus.RUNNING,
@@ -301,7 +301,7 @@ class TerraformRun:
             completed_at=now,
         )
 
-    def stale(self, *, now: datetime) -> "TerraformRun":
+    def stale(self, *, now: datetime) -> TerraformRun:
         _aware(now)
         if self.status not in {
             TerraformRunStatus.PENDING,
@@ -321,7 +321,7 @@ class TerraformRun:
             approved_at=None,
         )
 
-    def rearm_dispatch(self, *, now: datetime) -> "TerraformRun":
+    def rearm_dispatch(self, *, now: datetime) -> TerraformRun:
         _aware(now)
         if self.status not in {TerraformRunStatus.PENDING, TerraformRunStatus.APPROVED}:
             raise DomainError("Only queued Terraform stages can be redispatched.")

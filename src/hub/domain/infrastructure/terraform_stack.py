@@ -139,7 +139,7 @@ class TerraformStack:
         name: str,
         configuration: AwsVpsStackConfiguration,
         now: datetime,
-    ) -> "TerraformStack":
+    ) -> TerraformStack:
         if connection.organization_id != organization_id:
             raise DomainError("AWS connection belongs to another organization.")
         if connection.status is not AwsConnectionStatus.VERIFIED:
@@ -170,7 +170,7 @@ class TerraformStack:
 
     def begin_apply(
         self, *, run_id: UUID, connection: AwsCustomerConnection, now: datetime
-    ) -> "TerraformStack":
+    ) -> TerraformStack:
         self.require_connection(connection)
         if self.status is TerraformStackStatus.DISCONNECTED:
             raise DomainError("A disconnected Terraform stack cannot be applied.")
@@ -185,7 +185,7 @@ class TerraformStack:
             version=self.version + 1,
         )
 
-    def finish_apply(self, *, run_id: UUID, succeeded: bool, now: datetime) -> "TerraformStack":
+    def finish_apply(self, *, run_id: UUID, succeeded: bool, now: datetime) -> TerraformStack:
         if self.status is not TerraformStackStatus.APPLYING or self.active_run_id != run_id:
             raise DomainError("Terraform apply does not own the active stack run.")
         _aware(now)
@@ -197,7 +197,7 @@ class TerraformStack:
             version=self.version + 1,
         )
 
-    def disconnect(self, *, now: datetime) -> "TerraformStack":
+    def disconnect(self, *, now: datetime) -> TerraformStack:
         if self.status is TerraformStackStatus.DISCONNECTED:
             return self
         if self.active_run_id is not None:

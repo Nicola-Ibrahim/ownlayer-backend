@@ -1,7 +1,5 @@
 """Application persistence and provider ports for repository integrations."""
 
-from __future__ import annotations
-
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime

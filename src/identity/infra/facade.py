@@ -1,7 +1,7 @@
 """Identity's authenticated, authorized command and query boundary."""
 
 from collections.abc import Mapping
-from typing import TypeVar, cast, overload
+from typing import Any, cast, overload
 from uuid import UUID
 
 from dishka import AsyncContainer
@@ -45,7 +45,6 @@ from shared.db.unit_of_work import execute_in_action
 from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
 from shared.result import Result
 
-ResultT = TypeVar("ResultT")
 _EXPECTED_ERRORS = (
     AuthenticationRejected,
     SessionAuthenticationRejected,
@@ -141,19 +140,19 @@ class IdentityFacade(IdentityFacadeContract):
     async def execute(self, command: LoginCommand) -> Result[LoginResult]: ...
 
     @overload
-    async def execute(self, command: Command[ResultT]) -> Result[ResultT]: ...
+    async def execute[ResultT](self, command: Command[ResultT]) -> Result[ResultT]: ...
 
-    async def execute(self, command: Command[ResultT]) -> Result[ResultT]:
+    async def execute(self, command: Command[Any]) -> Result[Any]:
         return await self._execute(command)
 
-    async def execute_internal(self, command: Command[ResultT]) -> Result[ResultT]:
+    async def execute_internal[ResultT](self, command: Command[ResultT]) -> Result[ResultT]:
         """Trusted administrative entry point, omitted from the public Identity contract."""
         return await self._execute(command, trusted_internal=True)
 
-    async def query(self, query: Query[ResultT]) -> Result[ResultT]:
+    async def query[ResultT](self, query: Query[ResultT]) -> Result[ResultT]:
         return await self._execute(query)
 
-    async def _execute(
+    async def _execute[ResultT](
         self,
         operation: Command[ResultT] | Query[ResultT],
         *,

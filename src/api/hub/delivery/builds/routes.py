@@ -64,7 +64,7 @@ async def list_builds(
     result = await module.query(query)
     return result.on_match(
         lambda value: BuildPage(
-            items=[BuildView.model_validate(item.model_dump()) for item in value.items],
+            items=[BuildView.model_validate(item) for item in value.items],
             next_cursor=(
                 encode_cursor(value.items[-1].created_at.isoformat(), str(value.items[-1].id))
                 if value.has_more and value.items
@@ -93,9 +93,7 @@ async def get_build(
         build_id=build_id,
     )
     result = await module.query(query)
-    return result.on_match(
-        lambda value: BuildView.model_validate(value.model_dump()), raise_application_error
-    )
+    return result.on_match(lambda value: BuildView.model_validate(value), raise_application_error)
 
 
 @router.get(
@@ -117,7 +115,8 @@ async def get_build_logs(
     )
     result = await module.query(query)
     return result.on_match(
-        lambda value: BuildLogsView.model_validate(value.model_dump()), raise_application_error
+        lambda value: BuildLogsView.model_validate(value),
+        raise_application_error,
     )
 
 
@@ -285,7 +284,7 @@ async def stream_build_events(
     async def fetch_snapshot() -> BuildView:
         result = await module.query(query)
         value = result.on_match(lambda item: item, raise_application_error)
-        return BuildView.model_validate(value.model_dump())
+        return BuildView.model_validate(value)
 
     return await stream_delivery_progress(
         request=request,

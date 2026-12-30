@@ -1,7 +1,5 @@
 """Resolve short-lived or static OCI registry credentials for worker operations."""
 
-from __future__ import annotations
-
 import base64
 import binascii
 import re
@@ -131,7 +129,7 @@ class AwsEcrRegistryAuthenticator:
             raise RegistryAuthenticationError("registry_endpoint_mismatch")
         try:
             decoded = base64.b64decode(token, validate=True).decode("utf-8")
-        except (binascii.Error, UnicodeDecodeError, ValueError):
+        except binascii.Error, UnicodeDecodeError, ValueError:
             raise RegistryAuthenticationError("registry_authentication_invalid") from None
         username, separator, password = decoded.partition(":")
         if username != "AWS" or not separator or not password:

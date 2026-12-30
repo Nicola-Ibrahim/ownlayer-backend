@@ -305,7 +305,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn('CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]', api_dockerfile)
         self.assertIn('CMD ["/usr/local/bin/ownlayer-worker-start"]', worker_dockerfile)
         self.assertIn("FROM openpolicyagent/opa:1.0.1-static@sha256:", opa_dockerfile)
-        self.assertIn("FROM python:3.12-slim@sha256:", api_dockerfile + worker_dockerfile)
+        self.assertIn("FROM python:3.14.11-slim@sha256:", api_dockerfile + worker_dockerfile)
         self.assertIn("FROM ghcr.io/astral-sh/uv:0.8.6@sha256:", api_dockerfile + worker_dockerfile)
         self.assertNotIn("dopplerhq/cli", api_dockerfile + worker_dockerfile)
         self.assertIn("max_async_tasks=10", worker_start)

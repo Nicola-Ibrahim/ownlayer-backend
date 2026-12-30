@@ -170,7 +170,7 @@ class CustomerVps:
         username: str,
         host_key_fingerprint: str,
         now: datetime,
-    ) -> "CustomerVps":
+    ) -> CustomerVps:
         _aware(now, "creation time")
         return cls(
             id=server_id,
@@ -185,7 +185,7 @@ class CustomerVps:
             created_at=now,
         )
 
-    def confirm_verification(self, *, inspection: VpsInspection, now: datetime) -> "CustomerVps":
+    def confirm_verification(self, *, inspection: VpsInspection, now: datetime) -> CustomerVps:
         if self.status is CustomerServerStatus.DISCONNECTED:
             raise DomainError("A disconnected VPS cannot be verified.")
         if not isinstance(inspection, VpsInspection):
@@ -201,7 +201,7 @@ class CustomerVps:
             inspection=inspection,
         )
 
-    def disconnect(self) -> "CustomerVps":
+    def disconnect(self) -> CustomerVps:
         if self.status is CustomerServerStatus.DISCONNECTED:
             return self
         return replace(
@@ -211,7 +211,7 @@ class CustomerVps:
             inspection=None,
         )
 
-    def rotate_deployment_credential(self) -> "CustomerVps":
+    def rotate_deployment_credential(self) -> CustomerVps:
         if self.status is not CustomerServerStatus.VERIFIED:
             raise DomainError("Only a verified VPS can receive a deployment credential.")
         return replace(self, version=self.version + 1)

@@ -82,7 +82,7 @@ class PreviewDeploymentVariable(BaseModel):
     public_value: str = Field(max_length=4096, repr=False)
 
     @model_validator(mode="after")
-    def reject_control_characters(self) -> "PreviewDeploymentVariable":
+    def reject_control_characters(self) -> PreviewDeploymentVariable:
         if any(ord(character) < 32 or ord(character) == 127 for character in self.public_value):
             raise ValueError("Public environment values cannot contain control characters")
         return self
@@ -101,7 +101,7 @@ class PreviewDeploymentInput(BaseModel):
     environment: tuple[PreviewDeploymentVariable, ...] = ()
 
     @model_validator(mode="after")
-    def require_unique_environment_names(self) -> "PreviewDeploymentInput":
+    def require_unique_environment_names(self) -> PreviewDeploymentInput:
         if len({item.name for item in self.environment}) != len(self.environment):
             raise ValueError("Deployment environment variable names must be unique")
         return self
@@ -131,7 +131,7 @@ class RequestPreviewEnvironmentHandler:
         self,
         queries: SourceControlQueries,
         github: GitHubRepositoryReader,
-        acceptance: "PreviewEnvironmentAcceptance",
+        acceptance: PreviewEnvironmentAcceptance,
         principal: AuthenticatedPrincipal,
     ) -> None:
         self._queries = queries

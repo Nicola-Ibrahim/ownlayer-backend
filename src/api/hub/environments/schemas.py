@@ -51,7 +51,7 @@ class PreviewDeploymentVariableRequest(Contract):
     public_value: str = Field(max_length=4096, repr=False)
 
     @model_validator(mode="after")
-    def reject_control_characters(self) -> "PreviewDeploymentVariableRequest":
+    def reject_control_characters(self) -> PreviewDeploymentVariableRequest:
         if any(ord(character) < 32 or ord(character) == 127 for character in self.public_value):
             raise ValueError("Public environment values cannot contain control characters")
         return self
@@ -68,7 +68,7 @@ class PreviewDeploymentRequest(Contract):
     environment: tuple[PreviewDeploymentVariableRequest, ...] = ()
 
     @model_validator(mode="after")
-    def require_unique_environment_names(self) -> "PreviewDeploymentRequest":
+    def require_unique_environment_names(self) -> PreviewDeploymentRequest:
         if len({item.name for item in self.environment}) != len(self.environment):
             raise ValueError("Deployment environment variable names must be unique")
         return self

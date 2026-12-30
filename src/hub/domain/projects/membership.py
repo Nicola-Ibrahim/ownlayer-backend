@@ -12,7 +12,7 @@ class ProjectRole(StrEnum):
     ADMIN = "admin"
 
     @classmethod
-    def _missing_(cls, value: object) -> "ProjectRole":
+    def _missing_(cls, value: object) -> ProjectRole:
         raise InvalidProjectRole()
 
 
@@ -28,7 +28,7 @@ class ProjectMembership:
         if not isinstance(self.role, ProjectRole):
             raise InvalidProjectRole()
 
-    def change_role(self, role: ProjectRole) -> "ProjectMembership":
+    def change_role(self, role: ProjectRole) -> ProjectMembership:
         if not isinstance(role, ProjectRole):
             raise InvalidProjectRole()
         if role is self.role:

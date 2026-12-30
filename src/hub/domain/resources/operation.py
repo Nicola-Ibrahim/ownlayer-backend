@@ -24,7 +24,7 @@ def _require_aware(value: datetime, field: str) -> None:
 
 @dataclass(frozen=True, slots=True)
 class DeletionResolution:
-    operation: "ResourceOperation"
+    operation: ResourceOperation
     confirmed: bool
     error_code: str | None
 
@@ -49,7 +49,7 @@ class ResourceOperation:
     @classmethod
     def deletion_requested(
         cls, *, operation_id: UUID, resource_id: UUID, generation: int, now: datetime
-    ) -> "ResourceOperation":
+    ) -> ResourceOperation:
         return cls(
             id=operation_id,
             resource_id=resource_id,
@@ -70,7 +70,7 @@ class ResourceOperation:
         generation: int,
         now: datetime,
         timeout: timedelta = timedelta(minutes=5),
-    ) -> "ResourceOperation":
+    ) -> ResourceOperation:
         if (
             not isinstance(timeout, timedelta)
             or timeout < timedelta(minutes=5)
@@ -91,7 +91,7 @@ class ResourceOperation:
     @classmethod
     def reconciliation_requested(
         cls, *, operation_id: UUID, resource_id: UUID, generation: int, now: datetime
-    ) -> "ResourceOperation":
+    ) -> ResourceOperation:
         return cls(
             id=operation_id,
             resource_id=resource_id,
@@ -192,7 +192,7 @@ class ResourceOperation:
             and resource_status in {"pending", "provisioning"}
         )
 
-    def expire_before_execution(self, now: datetime) -> "ResourceOperation":
+    def expire_before_execution(self, now: datetime) -> ResourceOperation:
         _require_aware(now, "current time")
         if self.action == "delete" or self.status != "pending" or now < self.deadline_at:
             raise TransitionViolation("Operation is not eligible for deadline expiration.")
@@ -203,7 +203,7 @@ class ResourceOperation:
             completed_at=now,
         )
 
-    def requeue_reconciliation(self, now: datetime) -> "ResourceOperation":
+    def requeue_reconciliation(self, now: datetime) -> ResourceOperation:
         if self.action != "reconcile" or self.status not in {"succeeded", "failed"}:
             raise TransitionViolation("Only a completed reconciliation can be requeued.")
         _require_aware(now, "current time")
@@ -221,7 +221,7 @@ class ResourceOperation:
             heartbeat_at=None,
         )
 
-    def claim(self, *, token: UUID, now: datetime, duration: timedelta) -> "ResourceOperation":
+    def claim(self, *, token: UUID, now: datetime, duration: timedelta) -> ResourceOperation:
         if (
             not isinstance(token, UUID)
             or not isinstance(duration, timedelta)
@@ -244,7 +244,7 @@ class ResourceOperation:
             completed_at=None,
         )
 
-    def heartbeat(self, *, token: UUID, now: datetime, duration: timedelta) -> "ResourceOperation":
+    def heartbeat(self, *, token: UUID, now: datetime, duration: timedelta) -> ResourceOperation:
         _require_aware(now, "heartbeat time")
         if (
             not isinstance(duration, timedelta)
@@ -262,7 +262,7 @@ class ResourceOperation:
             claim_expires_at = min(claim_expires_at, self.deadline_at)
         return replace(self, heartbeat_at=now, claim_expires_at=claim_expires_at)
 
-    def complete(self, *, token: UUID, now: datetime) -> "ResourceOperation":
+    def complete(self, *, token: UUID, now: datetime) -> ResourceOperation:
         self._require_active_claim(token, now)
         return replace(
             self,
@@ -272,7 +272,7 @@ class ResourceOperation:
             error_code=None,
         )
 
-    def reject_before_execution(self, *, now: datetime, error_code: str) -> "ResourceOperation":
+    def reject_before_execution(self, *, now: datetime, error_code: str) -> ResourceOperation:
         _require_aware(now, "rejection time")
         expired_claim = (
             self.status == "running"
@@ -297,7 +297,7 @@ class ResourceOperation:
             heartbeat_at=None,
         )
 
-    def expire_after_claim(self, now: datetime) -> "ResourceOperation":
+    def expire_after_claim(self, now: datetime) -> ResourceOperation:
         """Fail a lease-expired execution whose deadline has elapsed.
 
         A prior provider call may have completed before its worker lost the lease,
@@ -324,7 +324,7 @@ class ResourceOperation:
 
     def defer(
         self, *, token: UUID, now: datetime, delay: timedelta, error_code: str
-    ) -> "ResourceOperation":
+    ) -> ResourceOperation:
         if not isinstance(delay, timedelta) or delay <= timedelta(0):
             raise TransitionViolation("Only a running operation can be deferred.")
         self._require_active_claim(token, now)
@@ -372,7 +372,7 @@ class ResourceOperation:
 
     def cancel(
         self, now: datetime, *, provider_outcome_uncertain: bool | None = None
-    ) -> "ResourceOperation":
+    ) -> ResourceOperation:
         _require_aware(now, "cancellation time")
         if provider_outcome_uncertain is not None and not isinstance(
             provider_outcome_uncertain, bool
@@ -394,7 +394,7 @@ class ResourceOperation:
             completed_at=now,
         )
 
-    def resolve_provider_uncertainty(self, now: datetime) -> "ResourceOperation":
+    def resolve_provider_uncertainty(self, now: datetime) -> ResourceOperation:
         """Clear a completed provision's uncertainty after owned absence is confirmed."""
         _require_aware(now, "provider resolution time")
         if (
@@ -407,7 +407,7 @@ class ResourceOperation:
             raise TransitionViolation("Operation has no resolvable provider uncertainty.")
         return replace(self, provider_outcome_uncertain=False)
 
-    def requeue(self, now: datetime) -> "ResourceOperation":
+    def requeue(self, now: datetime) -> ResourceOperation:
         _require_aware(now, "requeue time")
         if self.status not in {"failed", "cancelled"}:
             raise TransitionViolation("Only a failed or cancelled operation can be requeued.")
@@ -433,8 +433,8 @@ class ResourceOperation:
         now: datetime,
         error_code: str,
         uncertain: bool,
-        retry_policy: "OperationRetryPolicy",
-    ) -> "ResourceOperation":
+        retry_policy: OperationRetryPolicy,
+    ) -> ResourceOperation:
         self._require_active_claim(token, now)
         return retry_policy.after_failure(self, now, error_code, uncertain)
 

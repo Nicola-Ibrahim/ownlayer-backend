@@ -100,14 +100,14 @@ class Environment:
         assert self.maximum_lifetime_seconds is not None
         return now + timedelta(seconds=self.maximum_lifetime_seconds)
 
-    def set_maximum_lifetime(self, seconds: int) -> "Environment":
+    def set_maximum_lifetime(self, seconds: int) -> Environment:
         if self.lifetime is not EnvironmentLifetime.EPHEMERAL:
             raise DomainError("Persistent environments do not have an expiration policy.")
         return Environment(
             self.id, self.project_id, self.name, seconds, EnvironmentLifetime.EPHEMERAL
         )
 
-    def set_lifetime(self, lifetime: EnvironmentLifetime) -> "Environment":
+    def set_lifetime(self, lifetime: EnvironmentLifetime) -> Environment:
         if not isinstance(lifetime, EnvironmentLifetime):
             raise DomainError("Environment lifetime policy is invalid.")
         if lifetime is self.lifetime:
@@ -121,9 +121,7 @@ class Environment:
         )
         return Environment(self.id, self.project_id, self.name, maximum_lifetime, lifetime)
 
-    def assign_customer_server(
-        self, *, server_id: UUID, domain: EnvironmentDomain
-    ) -> "Environment":
+    def assign_customer_server(self, *, server_id: UUID, domain: EnvironmentDomain) -> Environment:
         if self.lifetime is not EnvironmentLifetime.PERSISTENT:
             raise DomainError("Customer servers can only host persistent environments.")
         if not isinstance(server_id, UUID) or not isinstance(domain, EnvironmentDomain):

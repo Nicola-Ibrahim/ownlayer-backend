@@ -51,7 +51,7 @@ class ServerConfigurationOperation:
         expected_server_version: int,
         now: datetime,
         deployment_public_key: str | None = None,
-    ) -> "ServerConfigurationOperation":
+    ) -> ServerConfigurationOperation:
         _aware(now)
         if (
             not isinstance(operation_id, UUID)
@@ -119,7 +119,7 @@ class ServerConfigurationOperation:
 
     def claim(
         self, *, token: UUID, now: datetime, duration: timedelta
-    ) -> "ServerConfigurationOperation":
+    ) -> ServerConfigurationOperation:
         _aware(now)
         reclaimable = self.status is ServerConfigurationStatus.RUNNING and claim_is_expired(
             claim_expires_at=self.claim_expires_at, now=now
@@ -143,7 +143,7 @@ class ServerConfigurationOperation:
             error_code=None,
         )
 
-    def succeed(self, *, token: UUID, now: datetime) -> "ServerConfigurationOperation":
+    def succeed(self, *, token: UUID, now: datetime) -> ServerConfigurationOperation:
         self._require_claim(token, now)
         return replace(
             self,
@@ -156,7 +156,7 @@ class ServerConfigurationOperation:
 
     def fail(
         self, *, token: UUID, now: datetime, error_code: str, retryable: bool
-    ) -> "ServerConfigurationOperation":
+    ) -> ServerConfigurationOperation:
         self._require_claim(token, now)
         if not isinstance(error_code, str) or not _ERROR_CODE.fullmatch(error_code):
             raise DomainError("Server configuration error code is invalid.")
@@ -179,7 +179,7 @@ class ServerConfigurationOperation:
             dispatch_generation=self.dispatch_generation + int(can_retry),
         )
 
-    def cancel(self, *, now: datetime) -> "ServerConfigurationOperation":
+    def cancel(self, *, now: datetime) -> ServerConfigurationOperation:
         _aware(now)
         if self.status.value in _TERMINAL:
             return self
@@ -191,7 +191,7 @@ class ServerConfigurationOperation:
             completed_at=now,
         )
 
-    def expire(self, *, now: datetime) -> "ServerConfigurationOperation":
+    def expire(self, *, now: datetime) -> ServerConfigurationOperation:
         _aware(now)
         if self.status.value in _TERMINAL:
             return self
@@ -210,7 +210,7 @@ class ServerConfigurationOperation:
             error_code="deadline_expired" if self.deadline_at <= now else "attempts_exhausted",
         )
 
-    def rearm(self, *, now: datetime) -> "ServerConfigurationOperation":
+    def rearm(self, *, now: datetime) -> ServerConfigurationOperation:
         _aware(now)
         if self.status is ServerConfigurationStatus.RUNNING and (
             not claim_is_expired(claim_expires_at=self.claim_expires_at, now=now)

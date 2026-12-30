@@ -1,7 +1,5 @@
 """Run immutable application images on a dedicated, network-isolated Docker target."""
 
-from __future__ import annotations
-
 import asyncio
 import hashlib
 import hmac
@@ -9,7 +7,7 @@ import ipaddress
 import re
 import tempfile
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
@@ -45,7 +43,6 @@ _RESOURCE_GENERATION = "devops-hub.generation"
 _RESOURCE_NETWORK = "devops-hub.resource-network"
 _MAX_DEPLOYMENT_LOG_BYTES = 65_536
 _ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
-_T = TypeVar("_T")
 
 
 class DockerContainerRuntime(ContainerDeploymentProvider):
@@ -163,7 +160,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
     def _write_tls_file(self, name: str, value: str) -> str:
         return write_tls_file(self._tls_directory.name, name, value)
 
-    async def _threaded(self, operation: Callable[..., _T], *args: object) -> _T:
+    async def _threaded[T](self, operation: Callable[..., T], *args: object) -> T:
         task = asyncio.create_task(asyncio.to_thread(operation, *args))
         try:
             return await asyncio.shield(task)
@@ -611,7 +608,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
             raise DeploymentProviderFailure("deployment_ownership_conflict", retryable=False)
         try:
             generation = int(labels.get(_GENERATION, ""))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             raise DeploymentProviderFailure(
                 "deployment_ownership_conflict", retryable=False
             ) from None
@@ -685,7 +682,7 @@ class DockerContainerRuntime(ContainerDeploymentProvider):
             installation_id = UUID(labels[_RESOURCE_INSTALLATION])
             resource_id = UUID(labels[_RESOURCE_ID])
             generation = int(labels[_RESOURCE_GENERATION])
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             raise DeploymentProviderFailure(
                 "deployment_dependency_unavailable", retryable=False
             ) from None

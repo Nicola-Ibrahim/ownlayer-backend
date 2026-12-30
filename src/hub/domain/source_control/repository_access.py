@@ -12,7 +12,7 @@ class RepositoryRole(StrEnum):
     VIEWER = "viewer"
 
     @classmethod
-    def parse(cls, value: str) -> "RepositoryRole":
+    def parse(cls, value: str) -> RepositoryRole:
         try:
             return cls(value)
         except (TypeError, ValueError) as error:

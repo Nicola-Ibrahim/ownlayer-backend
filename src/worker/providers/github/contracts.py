@@ -1,7 +1,5 @@
 """GitHub provider data owned by the worker process."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol

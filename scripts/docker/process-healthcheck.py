@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Return success while a Compose-managed long-running process is present."""
 
-from __future__ import annotations
 
 import os
 import sys

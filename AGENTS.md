@@ -2,7 +2,7 @@
 
 ## Stack
 
-- Python 3.12+, FastAPI, Pydantic, uv
+- Python 3.14+, FastAPI, Pydantic, uv
 - PostgreSQL, SQLAlchemy 2, Alembic
 - Dishka, Mediator, OPA
 - RabbitMQ, Taskiq
@@ -87,6 +87,10 @@
 - Inspect relevant implementation before editing.
 - Reuse existing conventions and components.
 - Keep changes focused, typed, secure and testable.
+- Use Python 3.14 syntax, including PEP 695 type parameters and built-in collection types.
+- Use `TYPE_CHECKING` only for imports needed by annotations when runtime imports would add a
+  dependency or create a cycle. Python 3.14 already defers annotations, so omit quoted forward
+  references and `from __future__ import annotations`.
 - Avoid redundant files, dependencies and abstractions.
 - Execute directly by default; delegate only independent tasks with clear benefits.
 - No nested delegation or duplicated investigation.

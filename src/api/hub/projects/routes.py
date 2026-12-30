@@ -55,7 +55,7 @@ async def list_projects(
     result = await module.query(query)
     return result.on_match(
         lambda result: ProjectPage(
-            items=[ProjectView.model_validate(row.model_dump()) for row in result.items],
+            items=[ProjectView.model_validate(row) for row in result.items],
             next_cursor=(
                 encode_cursor(str(result.items[-1].project_id))
                 if result.has_more and result.items
@@ -138,7 +138,7 @@ async def update_environment_policy(
     )
     result = await module.execute(command)
     return result.on_match(
-        lambda value: EnvironmentPolicyView.model_validate(value.model_dump()),
+        lambda value: EnvironmentPolicyView.model_validate(value),
         raise_application_error,
     )
 
@@ -159,7 +159,8 @@ async def update_project(
     command = UpdateProjectCommand(project_id=project_id, name=body.name)
     result = await module.execute(command)
     return result.on_match(
-        lambda value: ProjectView.model_validate(value.model_dump()), raise_application_error
+        lambda value: ProjectView.model_validate(value),
+        raise_application_error,
     )
 
 
@@ -179,7 +180,8 @@ async def get_project(
     query = GetProjectQuery(project_id=project_id)
     result = await module.query(query)
     return result.on_match(
-        lambda value: ProjectView.model_validate(value.model_dump()), raise_application_error
+        lambda value: ProjectView.model_validate(value),
+        raise_application_error,
     )
 
 

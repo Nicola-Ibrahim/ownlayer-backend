@@ -61,7 +61,7 @@ class Service:
         *,
         source_repository_id: UUID,
         specification: DeploymentSpecification,
-    ) -> "Service":
+    ) -> Service:
         if not isinstance(source_repository_id, UUID):
             raise DomainError("Service source repository identity is invalid.")
         if not isinstance(specification, DeploymentSpecification):

@@ -304,7 +304,7 @@ class ImageBuild:
         service_id: UUID | None = None,
         service_configuration_revision: int | None = None,
         service_configuration: DeploymentSpecification | None = None,
-    ) -> "ImageBuild":
+    ) -> ImageBuild:
         if not isinstance(target, InfrastructureTarget):
             raise DomainError("Build infrastructure target is invalid.")
         target.require(TargetCapability.IMAGE_BUILD)
@@ -350,7 +350,7 @@ class ImageBuild:
         service_id: UUID,
         service_configuration_revision: int,
         service_configuration: DeploymentSpecification,
-    ) -> "ImageBuild":
+    ) -> ImageBuild:
         """Accept a service build that will execute through the customer-owned workflow."""
         if not isinstance(service_configuration, DeploymentSpecification):
             raise DomainError("Customer workflow builds require a service configuration snapshot.")
@@ -394,7 +394,7 @@ class ImageBuild:
         claim_token: UUID,
         claim_expires_at: datetime,
         now: datetime,
-    ) -> "ImageBuild":
+    ) -> ImageBuild:
         self._require_generation(generation)
         _aware(now, "start time")
         _aware(claim_expires_at, "worker claim expiry")
@@ -421,7 +421,7 @@ class ImageBuild:
             failure_code=None,
         )
 
-    def start_external(self, *, generation: int, now: datetime) -> "ImageBuild":
+    def start_external(self, *, generation: int, now: datetime) -> ImageBuild:
         self._require_generation(generation)
         _aware(now, "external workflow start time")
         if (
@@ -443,7 +443,7 @@ class ImageBuild:
             failure_code=None,
         )
 
-    def record_external_workflow_run(self, *, run_id: str) -> "ImageBuild":
+    def record_external_workflow_run(self, *, run_id: str) -> ImageBuild:
         self._require_external_execution()
         if not isinstance(run_id, str) or not re.fullmatch(r"[0-9]{1,20}", run_id):
             raise DomainError("External workflow run identity is invalid.")
@@ -459,7 +459,7 @@ class ImageBuild:
             external_workflow_run_id=run_id,
         )
 
-    def continue_external_observation(self) -> "ImageBuild":
+    def continue_external_observation(self) -> ImageBuild:
         self._require_external_execution()
         return replace(self, version=self.version + 1)
 
@@ -469,7 +469,7 @@ class ImageBuild:
         artifact: OciImageArtifact,
         now: datetime,
         workflow_run_id: str | None = None,
-    ) -> "ImageBuild":
+    ) -> ImageBuild:
         self._require_external_execution()
         observed_run_id = workflow_run_id or self.external_workflow_run_id
         if observed_run_id is None:
@@ -501,7 +501,7 @@ class ImageBuild:
         failure_code: str,
         now: datetime,
         workflow_run_id: str | None = None,
-    ) -> "ImageBuild":
+    ) -> ImageBuild:
         self._require_external_execution()
         observed_run_id = workflow_run_id or self.external_workflow_run_id
         if observed_run_id is None:
@@ -527,7 +527,7 @@ class ImageBuild:
             external_workflow_run_id=observed_run_id,
         )
 
-    def fail_external_dispatch(self, *, failure_code: str, now: datetime) -> "ImageBuild":
+    def fail_external_dispatch(self, *, failure_code: str, now: datetime) -> ImageBuild:
         self._require_external_execution()
         if self.external_workflow_run_id is not None:
             raise TransitionViolation("A confirmed workflow must use its observed outcome.")
@@ -545,7 +545,7 @@ class ImageBuild:
 
     def reclaim(
         self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> "ImageBuild":
+    ) -> ImageBuild:
         self._require_generation(generation)
         _aware(now, "claim recovery time")
         _aware(claim_expires_at, "worker claim expiry")
@@ -567,7 +567,7 @@ class ImageBuild:
 
     def renew_claim(
         self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> "ImageBuild":
+    ) -> ImageBuild:
         self._require_claim(generation, claim_token, now)
         _aware(claim_expires_at, "worker claim expiry")
         if self.claim_expires_at is None or claim_expires_at <= self.claim_expires_at:
@@ -581,7 +581,7 @@ class ImageBuild:
         claim_token: UUID,
         artifact: OciImageArtifact,
         now: datetime,
-    ) -> "ImageBuild":
+    ) -> ImageBuild:
         self._require_claim(generation, claim_token, now)
         _aware(now, "completion time")
         if not self._artifact_matches(artifact, completed_at=now):
@@ -599,7 +599,7 @@ class ImageBuild:
 
     def fail(
         self, *, generation: int, claim_token: UUID, failure_code: str, now: datetime
-    ) -> "ImageBuild":
+    ) -> ImageBuild:
         self._require_claim(generation, claim_token, now)
         _aware(now, "completion time")
         if not isinstance(failure_code, str) or not _FAILURE_CODE.fullmatch(failure_code):
@@ -615,7 +615,7 @@ class ImageBuild:
             failure_code=failure_code,
         )
 
-    def cancel(self, *, generation: int, now: datetime) -> "ImageBuild":
+    def cancel(self, *, generation: int, now: datetime) -> ImageBuild:
         self._require_generation(generation)
         _aware(now, "cancellation time")
         if self.status not in {ImageBuildStatus.QUEUED, ImageBuildStatus.RUNNING}:
@@ -631,7 +631,7 @@ class ImageBuild:
             failure_code=None,
         )
 
-    def confirm_external_cancellation(self, *, now: datetime) -> "ImageBuild":
+    def confirm_external_cancellation(self, *, now: datetime) -> ImageBuild:
         _aware(now, "external cancellation confirmation time")
         if (
             self.status is not ImageBuildStatus.CANCELLED
@@ -649,7 +649,7 @@ class ImageBuild:
             external_cancel_confirmed_at=now,
         )
 
-    def retry(self, *, now: datetime, max_attempts: int) -> "ImageBuild":
+    def retry(self, *, now: datetime, max_attempts: int) -> ImageBuild:
         _aware(now, "retry time")
         if (
             self.status not in {ImageBuildStatus.FAILED, ImageBuildStatus.CANCELLED}

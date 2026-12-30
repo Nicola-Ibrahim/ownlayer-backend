@@ -139,7 +139,7 @@ class ServerVerificationResultMessage(BaseModel):
     occurred_at: datetime
 
     @model_validator(mode="after")
-    def valid_observations(self) -> "ServerVerificationResultMessage":
+    def valid_observations(self) -> ServerVerificationResultMessage:
         if self.outcome is ServerVerificationOutcome.SUCCEEDED and self.observations is None:
             raise ValueError("Successful server verification requires observations")
         if (

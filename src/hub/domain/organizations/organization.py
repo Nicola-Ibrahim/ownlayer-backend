@@ -38,7 +38,7 @@ class Organization:
 
     def set_admission_limits(
         self, *, max_projects: int | None, max_members: int | None
-    ) -> "Organization":
+    ) -> Organization:
         """Set optional tenant admission caps; existing data remains accessible."""
         return Organization(
             id=self.id,
@@ -76,9 +76,9 @@ class Organization:
     def transfer_ownership(
         self,
         *,
-        current_owner: "OrganizationMembership",
-        successor: "OrganizationMembership",
-    ) -> tuple["OrganizationMembership", "OrganizationMembership"]:
+        current_owner: OrganizationMembership,
+        successor: OrganizationMembership,
+    ) -> tuple[OrganizationMembership, OrganizationMembership]:
         if not isinstance(current_owner, OrganizationMembership) or not isinstance(
             successor, OrganizationMembership
         ):
@@ -163,7 +163,7 @@ class OrganizationInvitation:
         actor_id: UUID,
         now: datetime,
         current_membership: OrganizationMembership | None = None,
-    ) -> tuple["OrganizationInvitation", OrganizationMembership]:
+    ) -> tuple[OrganizationInvitation, OrganizationMembership]:
         if actor_id != self.user_id:
             raise DomainError("Only the invited account can accept this invitation.")
         if self.accepted_at is not None or now >= self.expires_at:

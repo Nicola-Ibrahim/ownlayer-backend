@@ -93,7 +93,7 @@ async def complete_github_connection(
 ) -> Response:
     try:
         project_id = UUID(state.split(".", 1)[0])
-    except (ValueError, IndexError):
+    except ValueError, IndexError:
         raise APIError(
             400, "github_state_invalid", "GitHub authorization state is invalid"
         ) from None
@@ -167,10 +167,7 @@ async def list_connectors(
     result = await module.query(query)
     return result.on_match(
         lambda result: SourceControlConnectionPage(
-            items=[
-                SourceControlConnectionView.model_validate(value.model_dump())
-                for value in result.items
-            ],
+            items=[SourceControlConnectionView.model_validate(value) for value in result.items],
             next_cursor=(
                 encode_cursor(result.items[-1].connected_at.isoformat(), str(result.items[-1].id))
                 if result.has_more and result.items
