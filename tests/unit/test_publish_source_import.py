@@ -8,6 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 from pydantic import SecretBytes
 
+from backend_core.mediator.registry import HANDLER_METADATA
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import (
     SourceControlConnectionRepository,
@@ -28,7 +29,6 @@ from identity.contracts import AuthenticatedPrincipal
 from ownlayer_contracts.source_control import (
     import_source,
 )
-from shared.mediator.registry import HANDLER_METADATA
 
 
 def test_source_import_review_is_not_classified_as_external_io() -> None:

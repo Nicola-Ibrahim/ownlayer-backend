@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     AwsCustomerConnectionRepository,
     TerraformStackRepository,
@@ -16,7 +17,6 @@ from hub.domain.infrastructure.terraform_stack import (
     TerraformStack,
     TerraformStackStatus,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class TerraformStackResult(BaseModel):

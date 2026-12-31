@@ -3,9 +3,9 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from identity.application.interfaces.sessions import SessionRepository
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class RevokeAllSessionsResult(BaseModel):

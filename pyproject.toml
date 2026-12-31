@@ -45,6 +45,7 @@ entrypoint = "api.asgi:app"
 [tool.hatch.build.targets.wheel]
 only-include = [
     "src/api",
+    "src/backend_core",
     "src/backend_settings.py",
     "src/hub",
     "src/identity",

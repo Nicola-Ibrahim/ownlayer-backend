@@ -5,8 +5,6 @@ from collections.abc import AsyncIterator, Iterator
 from dishka import Provider, Scope, alias, provide
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from backend_settings import BackendSettings
-from shared.db.engine import create_async_database_engine
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.context import BackendImageBuildExecutionContextReader
@@ -158,7 +156,7 @@ from worker.providers.github.repositories import GitHubRepositories
 from worker.providers.github.source import GitHubSource
 from worker.providers.hosting.configuration_renderer import FastApiVpsHostingConfigurationRenderer
 from worker.providers.terraform.executor import AwsTerraformExecutor
-from worker.settings import InfrastructureWorkerSettings, ServerVerificationWorkerSettings
+from worker.settings import WorkerSettings
 
 
 def _registry_authenticator(
@@ -189,7 +187,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.REQUEST)
     def expire_resource_leases_job(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> ExpireResourceLeasesJob | None:
         if not any(
             (
@@ -205,7 +203,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP, provides=DeploymentDatabaseContextReader | None)
     def deployment_database_context_reader(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> DeploymentDatabaseContextReader | None:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return None
@@ -215,7 +213,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP, provides=DeploymentRuntimeContextReader | None)
     def deployment_runtime_context_reader(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> DeploymentRuntimeContextReader | None:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return None
@@ -225,7 +223,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP, provides=ImageBuildExecutionContextReader | None)
     def image_build_context_reader(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> ImageBuildExecutionContextReader | None:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return None
@@ -251,7 +249,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP, provides=PreviewApplicationDeploymentExecution | None)
     def preview_deployment_execution(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> PreviewApplicationDeploymentExecution | None:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return None
@@ -261,7 +259,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP, provides=ExternalSourceOperationExecution | None)
     def external_source_operation_execution(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> ExternalSourceOperationExecution | None:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return None
@@ -285,7 +283,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP)
     def container_deployment_provider(
-        self, settings: BackendSettings
+        self, settings: WorkerSettings
     ) -> Iterator[ContainerDeploymentProvider | None]:
         if not settings.deployment_provider_enabled:
             yield None
@@ -354,7 +352,7 @@ class ApplicationWorkerProvider(Provider):
             provider.close()
 
     @provide(scope=Scope.APP)
-    async def github_client(self, settings: BackendSettings) -> AsyncIterator[GitHubClient]:
+    async def github_client(self, settings: WorkerSettings) -> AsyncIterator[GitHubClient]:
         client = GitHubClient(
             settings.github_api_url,
             app_id=settings.github_app_id,
@@ -408,7 +406,7 @@ class ApplicationWorkerProvider(Provider):
         source: ImageBuildSourceProvider,
         builder: ImageBuilder | None,
         context_reader: ImageBuildExecutionContextReader | None,
-        settings: BackendSettings,
+        settings: WorkerSettings,
     ) -> BuildImageJob:
         return BuildImageJob(
             repository,
@@ -444,7 +442,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP, provides=CustomerWorkflowDeploymentContextReader | None)
     def customer_workflow_deployment_context_reader(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> CustomerWorkflowDeploymentContextReader | None:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return None
@@ -474,7 +472,7 @@ class ApplicationWorkerProvider(Provider):
         return PrepareSourceJob(execution, github, inspector, recovery)
 
     @provide(scope=Scope.APP)
-    def image_builder(self, settings: BackendSettings) -> Iterator[ImageBuilder | None]:
+    def image_builder(self, settings: WorkerSettings) -> Iterator[ImageBuilder | None]:
         if not settings.build_provider_enabled:
             yield None
             return
@@ -544,8 +542,8 @@ class ResourceWorkerProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def request_resource_reconciliation_job(
         self,
-        worker_settings: ServerVerificationWorkerSettings,
-        settings: BackendSettings,
+        worker_settings: WorkerSettings,
+        settings: WorkerSettings,
         providers: dict[str, DatabaseProvider | ComputeProvider],
     ) -> RequestResourceReconciliationJob | None:
         if not providers:
@@ -566,7 +564,7 @@ class ResourceWorkerProvider(Provider):
     @provide(scope=Scope.APP)
     def resource_execution_repository(
         self,
-        settings: ServerVerificationWorkerSettings,
+        settings: WorkerSettings,
         sessions: async_sessionmaker[AsyncSession] | None,
     ) -> ResourceExecutionRepository | None:
         enabled = (
@@ -582,7 +580,7 @@ class ResourceWorkerProvider(Provider):
 
     @provide(scope=Scope.REQUEST)
     def resource_execution_context_reader(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> ResourceExecutionContextReader | None:
         enabled = (
             settings.local_provider_enabled
@@ -599,7 +597,7 @@ class ResourceWorkerProvider(Provider):
 
     @provide(scope=Scope.APP)
     def resource_providers(
-        self, settings: BackendSettings
+        self, settings: WorkerSettings
     ) -> Iterator[dict[str, DatabaseProvider | ComputeProvider]]:
         providers: dict[str, DatabaseProvider | ComputeProvider] = {}
         if settings.local_provider_enabled:
@@ -713,7 +711,7 @@ class WorkerExecutionProvider(Provider):
 
     @provide(scope=Scope.APP, provides=GitHubExecutionContextReader | None)
     def github_execution_context_reader(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> GitHubExecutionContextReader | None:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return None
@@ -729,7 +727,7 @@ class WorkerExecutionProvider(Provider):
 
     @provide(scope=Scope.APP, provides=HostingExecutionContextReader | None)
     def hosting_execution_context_reader(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> HostingExecutionContextReader | None:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return None
@@ -766,7 +764,7 @@ class WorkerExecutionProvider(Provider):
         self,
         execution: HostingExecutionContextReader | None,
         github: GitHubDeploymentProvider,
-        settings: ServerVerificationWorkerSettings,
+        settings: WorkerSettings,
         recovery: OutboxRecovery,
     ) -> ConfigureHostingDeliveryJob | None:
         if execution is None:
@@ -803,9 +801,7 @@ class WorkerExecutionProvider(Provider):
         return PublishSourceImportJob(execution, github, authorization, inspector, recovery)
 
     @provide(scope=Scope.APP, provides=PreviewCleanupExecution)
-    def preview_cleanup_execution(
-        self, settings: ServerVerificationWorkerSettings
-    ) -> PreviewCleanupExecution:
+    def preview_cleanup_execution(self, settings: WorkerSettings) -> PreviewCleanupExecution:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return DisabledPreviewCleanupExecution()
         return BackendPreviewCleanupExecution(
@@ -814,7 +810,7 @@ class WorkerExecutionProvider(Provider):
 
     @provide(scope=Scope.APP, provides=EnvironmentCleanupRequester)
     def environment_cleanup_requester(
-        self, settings: ServerVerificationWorkerSettings
+        self, settings: WorkerSettings
     ) -> EnvironmentCleanupRequester:
         if settings.backend_context_url is None or settings.backend_context_token is None:
             return DisabledEnvironmentCleanupRequester()
@@ -847,34 +843,28 @@ class InfrastructureWorkerProvider(Provider):
 
     @provide(scope=Scope.APP)
     async def server_verification_sessions(
-        self, settings: ServerVerificationWorkerSettings
-    ) -> AsyncIterator[async_sessionmaker[AsyncSession] | None]:
-        if (
-            not (
-                settings.enabled
-                or settings.configuration_enabled
-                or settings.terraform_enabled
-                or settings.local_provider_enabled
-                or settings.rds_provider_enabled
-                or settings.ec2_vm_provider_enabled
+        self, settings: WorkerSettings, sessions: async_sessionmaker[AsyncSession]
+    ) -> async_sessionmaker[AsyncSession] | None:
+        if not any(
+            (
+                settings.server_verification_enabled,
+                settings.customer_server_execution_enabled,
+                settings.terraform_execution_enabled,
+                settings.local_provider_enabled,
+                settings.rds_provider_enabled,
+                settings.ec2_vm_provider_enabled,
             )
-            or settings.database_url is None
         ):
-            yield None
-            return
-        engine = create_async_database_engine(settings.database_url.get_secret_value())
-        try:
-            yield async_sessionmaker(engine, expire_on_commit=False)
-        finally:
-            await engine.dispose()
+            return None
+        return sessions
 
     @provide(scope=Scope.APP, provides=ServerVerificationExecution | None)
     def server_verification_execution(
         self,
-        settings: ServerVerificationWorkerSettings,
+        settings: WorkerSettings,
         sessions: async_sessionmaker[AsyncSession] | None,
     ) -> ServerVerificationExecution | None:
-        if not settings.enabled:
+        if not settings.server_verification_enabled:
             return None
         if sessions is None:
             raise RuntimeError("Enabled server verification has no Worker database")
@@ -884,10 +874,10 @@ class InfrastructureWorkerProvider(Provider):
     def server_verification_job(
         self,
         execution: ServerVerificationExecution | None,
-        settings: ServerVerificationWorkerSettings,
+        settings: WorkerSettings,
         verifier: VpsVerificationProvider,
     ) -> VerifyServerJob | None:
-        if not settings.enabled:
+        if not settings.server_verification_enabled:
             return None
         if (
             execution is None
@@ -906,23 +896,23 @@ class InfrastructureWorkerProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def recover_server_verifications_job(
         self,
-        settings: ServerVerificationWorkerSettings,
+        settings: WorkerSettings,
         execution: ServerVerificationExecution | None,
     ) -> RecoverServerVerificationsJob | None:
-        if not settings.enabled or execution is None:
+        if not settings.server_verification_enabled or execution is None:
             return None
         return RecoverServerVerificationsJob(execution)
 
     @provide(scope=Scope.APP, provides=ServerConfigurator)
-    def server_configurator(self, settings: InfrastructureWorkerSettings) -> ServerConfigurator:
+    def server_configurator(self, settings: WorkerSettings) -> ServerConfigurator:
         return AnsibleCustomerVpsConfigurator(settings.customer_vps_playbook_path)
 
     @provide(scope=Scope.REQUEST)
     def server_configuration_job(
         self,
         sessions: async_sessionmaker[AsyncSession] | None,
-        worker_settings: ServerVerificationWorkerSettings,
-        settings: InfrastructureWorkerSettings,
+        worker_settings: WorkerSettings,
+        settings: WorkerSettings,
         configurator: ServerConfigurator,
     ) -> ConfigureServerJob | None:
         if not settings.customer_server_execution_enabled:
@@ -946,7 +936,7 @@ class InfrastructureWorkerProvider(Provider):
         )
 
     @provide(scope=Scope.APP, provides=TerraformExecutor)
-    def terraform_executor(self, settings: InfrastructureWorkerSettings) -> TerraformExecutor:
+    def terraform_executor(self, settings: WorkerSettings) -> TerraformExecutor:
         return AwsTerraformExecutor(
             terraform_binary=str(settings.terraform_binary_path),
             blueprint_directory=settings.terraform_blueprint_path,
@@ -956,9 +946,9 @@ class InfrastructureWorkerProvider(Provider):
     def terraform_execution_job(
         self,
         sessions: async_sessionmaker[AsyncSession] | None,
-        worker_settings: ServerVerificationWorkerSettings,
+        worker_settings: WorkerSettings,
         executor: TerraformExecutor,
-        settings: InfrastructureWorkerSettings,
+        settings: WorkerSettings,
     ) -> ExecuteTerraformJob | None:
         if not settings.terraform_execution_enabled:
             return None

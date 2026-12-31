@@ -4,6 +4,7 @@ from uuid import UUID
 from dishka import Scope
 
 from api.composition import make_api_container
+from backend_core.unit_of_work import UnitOfWork
 from backend_settings import BackendSettings
 from hub.application.resources.list_resources import ListResourcesHandler
 from hub.application.resources.request_resource_provisioning import (  # noqa: E501
@@ -11,7 +12,6 @@ from hub.application.resources.request_resource_provisioning import (  # noqa: E
 )
 from identity.contracts import AuthenticatedPrincipal
 from shared.db.settings import DatabaseSettings
-from shared.unit_of_work import UnitOfWork
 
 
 def test_platform_di_binds_both_context_repositories_to_one_operation_session():

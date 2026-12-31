@@ -3,7 +3,7 @@
 from fastapi import Request
 
 from api.core.errors import APIError
-from shared.authorization.contracts import SessionCredentials
+from backend_core.authorization.contracts import SessionCredentials
 
 BrowserCredentials = SessionCredentials
 

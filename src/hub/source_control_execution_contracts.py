@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from uuid import UUID
 
+from backend_core.result import Result
 from ownlayer_contracts.github_access import (
     GitHubDeploymentExecutionContext,
     GitHubDeploymentExecutionRequest,
@@ -26,7 +27,6 @@ from ownlayer_contracts.source_control import (
     SourcePreparationExecutionRequest,
     SourcePreparationResultMessage,
 )
-from shared.result import Result
 
 
 class SourceControlExecution(ABC):

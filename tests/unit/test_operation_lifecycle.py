@@ -26,6 +26,7 @@ from sqlalchemy.pool import NullPool
 
 from api.app import create_app
 from api.composition import make_api_container
+from backend_core.db.unit_of_work import SQLAlchemyUnitOfWork
 from backend_settings import BackendSettings
 from identity.application.interfaces.sessions import SessionRepository
 from identity.contracts import IdentityFacade
@@ -40,7 +41,6 @@ from shared.db.errors import (
     DatabaseUniqueViolation,
 )
 from shared.db.settings import DatabaseSettings
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -443,7 +443,7 @@ def test_container_scopes_bind_fresh_sessions_and_ready_identity_query(scope_kin
             module = await scope.get(IdentityFacade)
             assert callable(module.query)
             async with scope(scope=Scope.ACTION) as action:
-                from shared.unit_of_work import UnitOfWork
+                from backend_core.unit_of_work import UnitOfWork
 
                 unit = await action.get(UnitOfWork)
                 repository = await action.get(SessionRepository)

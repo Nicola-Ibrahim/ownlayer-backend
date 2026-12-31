@@ -6,6 +6,23 @@ from uuid import UUID
 
 from dishka import AsyncContainer
 
+from backend_core.authorization.contracts import (
+    AuthorizationDecisionPort,
+    AuthorizationDenied,
+    AuthorizationUnavailable,
+    RequestCredentials,
+    SessionCredentials,
+)
+from backend_core.authorization.enforcement import require_authorized, require_internal_authorized
+from backend_core.db.unit_of_work import execute_in_action
+from backend_core.mediator import (
+    Command,
+    HandlerRegistry,
+    Mediator,
+    Query,
+    UnsupportedCommandOrQuery,
+)
+from backend_core.result import Result
 from identity.application.authentication.login import (
     LoginCommand,
     LoginRejectedOutcome,
@@ -32,18 +49,7 @@ from identity.domain.errors import (
     IdentityValidationError,
     SessionAuthenticationRejected,
 )
-from shared.authorization.contracts import (
-    AuthorizationDecisionPort,
-    AuthorizationDenied,
-    AuthorizationUnavailable,
-    RequestCredentials,
-    SessionCredentials,
-)
-from shared.authorization.enforcement import require_authorized, require_internal_authorized
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.db.unit_of_work import execute_in_action
-from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
-from shared.result import Result
 
 _EXPECTED_ERRORS = (
     AuthenticationRejected,

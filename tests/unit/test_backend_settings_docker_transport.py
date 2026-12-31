@@ -13,9 +13,8 @@ import worker.providers.docker.postgres as docker_provider
 from backend_settings import BackendSettings
 from hub.domain.resources.target import TargetCapability
 from hub.infra.resource_catalog import create_approved_resource_catalog
-from worker.composition import WorkerBackendSettings
 from worker.dependencies import ApplicationWorkerProvider, ResourceWorkerProvider
-from worker.settings import InfrastructureWorkerSettings, ServerVerificationWorkerSettings
+from worker.settings import WorkerSettings
 
 
 def values(**overrides: object) -> dict[str, object]:
@@ -48,7 +47,7 @@ def test_resource_worker_adapters_remain_inactive_until_a_provider_is_enabled() 
     settings = BackendSettings(**values())
     providers = ResourceWorkerProvider()
 
-    assert providers.resource_execution_repository(ServerVerificationWorkerSettings(), None) is None
+    assert providers.resource_execution_repository(WorkerSettings(), None) is None
     assert list(providers.resource_providers(settings)) == [{}]
 
 
@@ -59,13 +58,18 @@ def test_worker_does_not_load_interactive_github_oauth_settings(monkeypatch) -> 
     monkeypatch.setenv("BACKEND_GITHUB_CALLBACK_URL", "https://example.test/callback")
     monkeypatch.setenv("BACKEND_GITHUB_WEBHOOK_SECRET", "test-webhook-secret")
 
-    settings = WorkerBackendSettings(**values())
+    WorkerSettings(**values())
 
-    assert settings.github_app_slug is None
-    assert settings.github_client_id is None
-    assert settings.github_client_secret is None
-    assert settings.github_callback_url is None
-    assert settings.github_webhook_secret is None
+    assert (
+        not {
+            "github_app_slug",
+            "github_client_id",
+            "github_client_secret",
+            "github_callback_url",
+            "github_webhook_secret",
+        }
+        & WorkerSettings.model_fields.keys()
+    )
 
 
 def test_worker_settings_do_not_load_backend_resource_encryption_key(monkeypatch) -> None:
@@ -77,10 +81,10 @@ def test_worker_settings_do_not_load_backend_resource_encryption_key(monkeypatch
     monkeypatch.setenv("BACKEND_RESOURCE_KEY", "b" * 32)
     monkeypatch.setenv("BACKEND_RESOURCE_KEY_ID", "backend-resource-key")
 
-    settings = WorkerBackendSettings(**settings_values)
+    WorkerSettings(**settings_values)
 
-    assert settings.resource_key is None
-    assert settings.resource_key_id == "worker-execution"
+    assert "resource_key" not in WorkerSettings.model_fields
+    assert "resource_key_id" not in WorkerSettings.model_fields
 
 
 def test_postgres_version_must_be_an_explicit_major_or_major_minor_version() -> None:
@@ -162,28 +166,26 @@ def test_customer_server_credential_key_is_optional_but_paired_and_has_safe_key_
 
 
 def test_infrastructure_worker_server_capability_uses_backend_context_credentials():
-    assert not InfrastructureWorkerSettings().customer_server_execution_enabled
-    enabled = InfrastructureWorkerSettings(
+    assert not WorkerSettings().customer_server_execution_enabled
+    enabled = WorkerSettings(
         customer_server_execution_enabled=True,
     )
     assert enabled.customer_server_execution_enabled
 
 
 def test_application_worker_uses_backend_context_without_worker_database_credentials():
-    settings = ServerVerificationWorkerSettings(
-        configuration_enabled=True,
-        database_url=None,
+    settings = WorkerSettings(
+        customer_server_execution_enabled=True,
         backend_context_url="http://internal-execution-api:8081",
         backend_context_token="worker-context-token-that-is-long-enough",
     )
 
-    assert settings.database_url is None
-    assert settings.configuration_enabled
+    assert settings.customer_server_execution_enabled
     assert settings.backend_context_url == "http://internal-execution-api:8081"
 
 
 def test_worker_backend_settings_never_load_server_credential_encryption_key():
-    settings = WorkerBackendSettings(
+    settings = WorkerSettings(
         **values(
             customer_server_execution_enabled=True,
             customer_server_credential_key=Fernet.generate_key().decode(),
@@ -192,8 +194,8 @@ def test_worker_backend_settings_never_load_server_credential_encryption_key():
     )
 
     assert settings.customer_server_execution_enabled
-    assert settings.customer_server_credential_key is None
-    assert settings.customer_server_credential_key_id is None
+    assert "customer_server_credential_key" not in WorkerSettings.model_fields
+    assert "customer_server_credential_key_id" not in WorkerSettings.model_fields
 
 
 def test_aws_connection_credentials_are_optional_but_must_be_complete():
@@ -352,20 +354,20 @@ def test_rds_configuration_is_disabled_by_default_and_requires_network_capacity(
 
 def test_rds_ca_certificate_is_worker_only_and_required_when_enabled():
     with pytest.raises(ValidationError, match="worker-only RDS CA bundle"):
-        WorkerBackendSettings(**rds_values())
+        WorkerSettings(**rds_values())
 
-    worker = WorkerBackendSettings(
+    worker = WorkerSettings(
         **rds_values(
             rds_ca_certificate_pem=("-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----")
         )
     )
     assert worker.rds_ca_certificate_pem is not None
     with pytest.raises(ValidationError, match="CA certificate is invalid"):
-        WorkerBackendSettings(**rds_values(rds_ca_certificate_pem="not-a-certificate"))
+        WorkerSettings(**rds_values(rds_ca_certificate_pem="not-a-certificate"))
 
 
 def test_rds_worker_adapter_is_constructed_from_configuration_without_live_aws(monkeypatch):
-    settings = WorkerBackendSettings(
+    settings = WorkerSettings(
         **rds_values(
             rds_ca_certificate_pem=("-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----")
         )
@@ -400,8 +402,8 @@ def test_rds_worker_adapter_is_constructed_from_configuration_without_live_aws(m
 
 
 def test_remote_docker_requires_mutual_tls_and_private_addresses() -> None:
-    with pytest.raises(ValidationError, match="complete Docker mutual TLS material"):
-        WorkerBackendSettings(
+    with pytest.raises(ValidationError, match="complete mutual TLS material"):
+        WorkerSettings(
             **values(
                 docker_url="https://docker.internal:2376",
                 docker_bind_host="10.42.0.10",
@@ -458,7 +460,7 @@ def test_worker_scope_closes_docker_client_and_removes_tls_material(monkeypatch)
             client_state["closed"] = True
 
     monkeypatch.setattr(docker_provider.docker, "DockerClient", Client)
-    settings = WorkerBackendSettings(
+    settings = WorkerSettings(
         **values(
             docker_url="https://docker.internal:2376",
             docker_bind_host="10.42.0.10",
@@ -533,7 +535,7 @@ def test_ecr_build_uses_worker_identity_without_static_registry_tokens() -> None
     assert settings.build_registry_username is None
     assert settings.build_registry_password is None
 
-    worker = WorkerBackendSettings(
+    worker = WorkerSettings(
         **build_values(
             build_registry="123456789012.dkr.ecr.eu-central-1.amazonaws.com",
             build_tls_ca_pem="trusted-ca",
@@ -543,8 +545,8 @@ def test_ecr_build_uses_worker_identity_without_static_registry_tokens() -> None
     )
     assert worker.build_provider_enabled
 
-    with pytest.raises(ValidationError, match="worker AWS identity"):
-        WorkerBackendSettings(
+    with pytest.raises(ValidationError, match="Worker AWS identity"):
+        WorkerSettings(
             **build_values(
                 build_registry="123456789012.dkr.ecr.eu-central-1.amazonaws.com",
                 build_tls_ca_pem="trusted-ca",
@@ -561,10 +563,10 @@ def test_build_secrets_are_worker_only_and_worker_requires_all_credentials() -> 
     assert api_settings.build_registry_username is None
     assert api_settings.build_tls_private_key_pem is None
 
-    with pytest.raises(ValidationError, match="worker-only Docker TLS"):
-        WorkerBackendSettings(**build_values())
+    with pytest.raises(ValidationError, match="complete Worker builder settings"):
+        WorkerSettings(**build_values())
 
-    worker = WorkerBackendSettings(
+    worker = WorkerSettings(
         **build_values(
             build_tls_ca_pem="trusted-ca",
             build_tls_certificate_pem="worker-certificate",
@@ -587,7 +589,7 @@ def test_worker_image_builder_owns_tls_files_and_client_lifecycle(monkeypatch) -
             state["closed"] = True
 
     monkeypatch.setattr("worker.dependencies.DockerImageBuilder", Builder)
-    settings = WorkerBackendSettings(
+    settings = WorkerSettings(
         **build_values(
             build_tls_ca_pem="trusted-ca",
             build_tls_certificate_pem="builder-client",
@@ -666,10 +668,10 @@ def test_shared_database_deployment_target_requires_the_same_authenticated_engin
     assert TargetCapability.POSTGRES_DATABASE in target.capabilities
     assert TargetCapability.CONTAINER_DEPLOYMENT in target.capabilities
 
-    worker_settings = WorkerBackendSettings(**settings_values)
+    worker_settings = WorkerSettings(**settings_values)
     assert worker_settings.deployment_target_id == worker_settings.docker_target_id
 
-    dedicated_target_settings = WorkerBackendSettings(
+    dedicated_target_settings = WorkerSettings(
         **{
             **settings_values,
             "deployment_target_id": "remote-workload",
@@ -681,7 +683,7 @@ def test_shared_database_deployment_target_requires_the_same_authenticated_engin
     )
 
     with pytest.raises(ValidationError, match="matching target IDs"):
-        WorkerBackendSettings(**{**settings_values, "deployment_target_id": "different-workload"})
+        WorkerSettings(**{**settings_values, "deployment_target_id": "different-workload"})
 
     shared_database_and_isolated_builder = {
         **settings_values,
@@ -699,12 +701,12 @@ def test_shared_database_deployment_target_requires_the_same_authenticated_engin
         "build_target_max_memory_bytes": 2_000_000_000,
         "build_target_max_storage_bytes": 10_000_000_000,
     }
-    WorkerBackendSettings(**shared_database_and_isolated_builder)
+    WorkerSettings(**shared_database_and_isolated_builder)
 
     with pytest.raises(
         ValidationError, match="Build and workload Docker endpoints must be separate"
     ):
-        WorkerBackendSettings(
+        WorkerSettings(
             **{
                 **shared_database_and_isolated_builder,
                 "deployment_docker_url": "https://builder.internal:2376",

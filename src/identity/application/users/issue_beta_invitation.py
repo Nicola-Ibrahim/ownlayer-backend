@@ -6,11 +6,11 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from identity.application.interfaces.invitations import BetaInvitationRepository
 from identity.application.interfaces.security import TokenGenerator, TokenHasher
 from identity.domain.user.beta_invitation import BetaInvitation
 from identity.domain.user.username import Username
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class IssueBetaInvitationResult(BaseModel):

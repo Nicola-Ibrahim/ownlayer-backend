@@ -38,12 +38,10 @@ from ownlayer_contracts.infrastructure import (
 from ownlayer_contracts.resources import (
     RESOURCE_OPERATION_TOPIC,
 )
-from shared.db.settings import DatabaseSettings
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 from worker.brokers import application_broker as broker
 from worker.brokers import infrastructure_broker
 from worker.composition import (
-    WorkerBackendSettings,
     close_worker,
     make_worker_container,
     start_worker,
@@ -63,7 +61,7 @@ from worker.jobs.deployments.maintenance import (
 )
 from worker.jobs.resources.execute_operation import ExecuteResourceOperationJob
 from worker.scheduler import scheduler
-from worker.settings import TaskiqSettings, WorkerRole
+from worker.settings import TaskiqSettings, WorkerDatabaseSettings, WorkerRole, WorkerSettings
 from worker.tasks import builds as _build_tasks
 from worker.tasks import deployments as _deployment_tasks
 from worker.tasks import infrastructure as _infrastructure_tasks
@@ -265,8 +263,8 @@ assert not forbidden, f'Worker modules loaded by Backend command relay: {forbidd
 def test_worker_composition_starts_closes_and_can_restart_without_external_connections() -> None:
     async def cycle() -> None:
         container = make_worker_container(
-            WorkerBackendSettings(),
-            database_settings=DatabaseSettings(database_url=DATABASE_URL),
+            WorkerSettings(),
+            database_settings=WorkerDatabaseSettings(database_url=DATABASE_URL),
             taskiq_settings=TaskiqSettings(
                 outbox_batch_size=10,
                 outbox_lease_seconds=30,

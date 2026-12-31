@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     AwsConnectionVerificationError,
     AwsConnectionVerifier,
@@ -16,7 +17,6 @@ from hub.domain.errors import DomainError
 from hub.domain.infrastructure.aws_connection import (
     AwsCustomerConnection,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class AwsCustomerConnectionResult(BaseModel):

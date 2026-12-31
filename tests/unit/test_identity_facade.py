@@ -12,6 +12,13 @@ from pydantic import BaseModel
 
 from api.composition import make_api_container
 from api.settings.config import APISettings
+from backend_core.authorization.contracts import (
+    AuthorizationDenied,
+    RequestCredentials,
+    SessionCredentials,
+)
+from backend_core.authorization.enforcement import authorization_action_for
+from backend_core.mediator import HandlerDiscovery, Query
 from backend_settings import BackendSettings
 from hub.application.interfaces.source_control import (
     GitHubDeploymentReader,
@@ -30,15 +37,8 @@ from identity.application.sessions.revoke_session import RevokeSessionCommand
 from identity.application.users.create_user import CreateUserCommand
 from identity.contracts import AuthenticatedPrincipal, IdentityServiceUnavailable
 from identity.infra.facade import IdentityFacade
-from shared.authorization.contracts import (
-    AuthorizationDenied,
-    RequestCredentials,
-    SessionCredentials,
-)
-from shared.authorization.enforcement import authorization_action_for
 from shared.db.errors import DatabaseUnavailable
 from shared.db.settings import DatabaseSettings
-from shared.mediator import HandlerDiscovery, Query
 
 
 def test_identity_discovery_contains_only_business_cqrs_types() -> None:
@@ -156,9 +156,9 @@ def test_identity_authentication_keeps_invalid_session_as_authentication_failure
 
 
 def test_committed_rejected_login_outcome_maps_to_authentication_failure() -> None:
+    from backend_core.unit_of_work import UnitOfWork
     from identity.application.authentication.login import LoginHandler
     from identity.domain.errors import SessionAuthenticationRejected
-    from shared.unit_of_work import UnitOfWork
 
     class RejectedLoginHandler:
         async def execute(self, _command):

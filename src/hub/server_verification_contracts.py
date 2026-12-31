@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from uuid import UUID
 
+from backend_core.result import Result
 from ownlayer_contracts.infrastructure import (
     HostingServerCredentialContext,
     HostingServerCredentialContextRequest,
@@ -15,7 +16,6 @@ from ownlayer_contracts.infrastructure import (
     TerraformExecutionContextRequest,
     TerraformExecutionResultMessage,
 )
-from shared.result import Result
 
 __all__ = ["ServerVerificationContext", "ServerVerificationExecution"]
 

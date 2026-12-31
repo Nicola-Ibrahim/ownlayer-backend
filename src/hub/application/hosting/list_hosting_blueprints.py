@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.domain.hosting.blueprint import FASTAPI_VPS_POSTGRESQL_V1_2
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class HostingBlueprintResult(BaseModel):

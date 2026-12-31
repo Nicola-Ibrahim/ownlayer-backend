@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerCredentialCipher,
@@ -14,7 +15,6 @@ from hub.application.interfaces.infrastructure import (
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.server_verification_contracts import ServerVerificationContext
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GetServerVerificationContextCommand(BaseModel, Command[ServerVerificationContext]):

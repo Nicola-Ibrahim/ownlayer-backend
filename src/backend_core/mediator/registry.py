@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from shared.mediator.messages import Command, Query
+from backend_core.mediator.messages import Command, Query
 
 HANDLER_METADATA = "__cqrs_handler__"
 MessageType = type[Command[Any]] | type[Query[Any]]

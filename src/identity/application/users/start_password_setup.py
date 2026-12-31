@@ -4,11 +4,11 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from identity.application.interfaces.security import TokenGenerator, TokenHasher
 from identity.application.interfaces.users import UserRepository
 from identity.domain.authentication.password_setup import PasswordSetup
 from identity.domain.errors import IdentityValidationError
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class PasswordSetupStarted(BaseModel):

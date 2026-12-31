@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
@@ -19,7 +20,6 @@ from ownlayer_contracts.preview_cleanup import (
     PullRequestPreviewCleanupCandidates,
     PullRequestPreviewCleanupRequest,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GetPreviewCleanupCandidatesCommand(BaseModel, Command[PreviewCleanupCandidates]):

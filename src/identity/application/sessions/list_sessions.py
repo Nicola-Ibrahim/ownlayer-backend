@@ -4,9 +4,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from identity.application.interfaces.sessions import SessionRepository
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class SessionDetails(BaseModel):

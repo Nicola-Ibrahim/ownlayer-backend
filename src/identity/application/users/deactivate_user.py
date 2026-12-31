@@ -4,11 +4,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.contracts import HubAccountDeactivation
 from identity.application.interfaces.sessions import SessionRepository
 from identity.application.interfaces.users import UserRepository
 from identity.domain.errors import IdentityValidationError
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class DeactivateUserResult(BaseModel):

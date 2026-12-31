@@ -8,13 +8,13 @@ from urllib.parse import urlsplit
 import httpx
 from dishka import Provider, Scope, provide
 
-from backend_settings import BackendSettings
-from shared.authorization.contracts import (
+from backend_core.authorization.contracts import (
     AuthorizationDecision,
     AuthorizationDecisionPort,
     AuthorizationRequest,
     AuthorizationUnavailable,
 )
+from backend_settings import BackendSettings
 
 
 class OpaAuthorizationClient(AuthorizationDecisionPort):

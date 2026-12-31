@@ -7,6 +7,7 @@ from fastapi import APIRouter, Header, HTTPException, Response
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from backend_core.authorization.contracts import AuthorizationDenied
 from hub.application.shared.errors import HubApplicationError
 from hub.server_verification_contracts import (
     ServerVerificationExecution,
@@ -21,7 +22,6 @@ from ownlayer_contracts.infrastructure import (
     TerraformExecutionContext,
     TerraformExecutionContextRequest,
 )
-from shared.authorization.contracts import AuthorizationDenied
 
 router = APIRouter()
 _NO_STORE_HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache"}

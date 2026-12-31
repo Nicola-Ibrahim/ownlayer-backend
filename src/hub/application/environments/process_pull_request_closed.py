@@ -5,11 +5,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.outbox import TransactionalOutbox
 from ownlayer_contracts.delivery import (
     cleanup_pull_request_preview,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class PullRequestPreviewCleanupQueued(BaseModel):

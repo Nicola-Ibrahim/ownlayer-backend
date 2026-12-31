@@ -5,12 +5,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.projects import ProjectMembershipRepository
 from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.source_control.repository_access import RepositoryRole
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GrantRepositoryAccessResult(BaseModel):

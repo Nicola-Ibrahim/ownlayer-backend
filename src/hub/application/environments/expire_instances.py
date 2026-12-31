@@ -4,13 +4,13 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.environments.delete_instance import (
     DeleteEnvironmentInstanceCommand,
     DeleteEnvironmentInstanceHandler,
 )
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.environment_execution_contracts import ExpireEnvironmentInstancesResult
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ExpireEnvironmentInstancesCommand(BaseModel, Command[ExpireEnvironmentInstancesResult]):

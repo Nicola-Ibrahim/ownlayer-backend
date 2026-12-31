@@ -5,6 +5,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
     PrivateRepositoryCreationRepository,
@@ -23,7 +24,6 @@ from ownlayer_contracts.source_control import (
     PrivateRepositoryCreationResultMessage,
     SourceImportResultMessage,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompletePrivateRepositoryCreationCommand(BaseModel, Command[None]):

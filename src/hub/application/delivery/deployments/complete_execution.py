@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import ApplicationDeploymentRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
@@ -12,7 +13,6 @@ from hub.domain.delivery.application_deployment import ApplicationEndpoint
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.errors import DomainError
 from ownlayer_contracts.delivery import DeploymentExecutionResultMessage, application_deploy
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteDeploymentExecutionCommand(BaseModel, Command[None]):

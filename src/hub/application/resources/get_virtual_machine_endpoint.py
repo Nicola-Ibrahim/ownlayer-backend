@@ -6,11 +6,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import ResourceNotReady
 from hub.domain.resources.specification import VirtualMachineSpecification
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class VirtualMachineEndpointResult(BaseModel):

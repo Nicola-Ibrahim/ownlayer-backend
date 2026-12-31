@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerConfigurationRepository,
@@ -25,7 +26,6 @@ from hub.domain.source_control.connection import SourceControlProvider
 from ownlayer_contracts.hosting import (
     configure_hosting_delivery,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ConfigureDeploymentEnvironmentsResult(BaseModel):

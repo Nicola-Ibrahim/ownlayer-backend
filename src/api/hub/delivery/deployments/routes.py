@@ -33,6 +33,7 @@ from api.hub.delivery.deployments.schemas import (
     PromoteDeploymentRequest,
 )
 from api.hub.delivery.progress import stream_delivery_progress
+from backend_core.mediator import Command
 from hub.application.delivery.deployments.delete_application_deployment import (
     DeleteApplicationDeploymentCommand,
 )
@@ -61,7 +62,6 @@ from hub.application.delivery.deployments.request_preview_application_deployment
     RequestPreviewApplicationDeploymentCommand,
 )
 from hub.contracts import HubFacade
-from shared.mediator import Command
 
 router = APIRouter()
 progress_router = APIRouter()

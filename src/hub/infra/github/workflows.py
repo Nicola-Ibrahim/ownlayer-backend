@@ -10,10 +10,8 @@ from hub.application.interfaces.source_control import GitHubInstallation
 from hub.application.shared.errors import HubApplicationError
 from hub.infra.github.client import GitHubClient
 
-_DEVELOPERS_HUB_BUILD_TITLE = re.compile(
-    r"Developers-Hub build ([0-9a-fA-F-]{36}) ([0-9a-fA-F-]{36})\Z"
-)
-_DEVELOPERS_HUB_DEPLOYMENT_TITLE = re.compile(
+_BUILD_WORKFLOW_TITLE = re.compile(r"Developers-Hub build ([0-9a-fA-F-]{36}) ([0-9a-fA-F-]{36})\Z")
+_DEPLOYMENT_WORKFLOW_TITLE = re.compile(
     r"Developers-Hub deploy ([0-9a-fA-F-]{36}) ([0-9a-fA-F-]{36})\Z"
 )
 
@@ -127,14 +125,14 @@ class GitHubWorkflows:
         build_id = None
         deployment_id = None
         if display_title is not None:
-            match = _DEVELOPERS_HUB_BUILD_TITLE.fullmatch(display_title)
+            match = _BUILD_WORKFLOW_TITLE.fullmatch(display_title)
             if match is not None:
                 try:
                     operation_id, build_id = (UUID(value) for value in match.groups())
                 except ValueError:
                     pass
             else:
-                match = _DEVELOPERS_HUB_DEPLOYMENT_TITLE.fullmatch(display_title)
+                match = _DEPLOYMENT_WORKFLOW_TITLE.fullmatch(display_title)
                 if match is not None:
                     try:
                         operation_id, deployment_id = (UUID(value) for value in match.groups())

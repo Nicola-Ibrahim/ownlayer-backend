@@ -4,6 +4,7 @@ from typing import ClassVar, Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerConfigurationRepository,
@@ -41,7 +42,6 @@ from ownlayer_contracts.hosting import (
     HostingServiceContext,
 )
 from ownlayer_contracts.source_control import SourcePreparationObservation
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GetHostingConfigurationPublicationContextCommand(

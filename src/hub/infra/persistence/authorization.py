@@ -7,6 +7,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend_core.authorization.contracts import AuthorizationRequest
+from backend_core.mediator.messages import Command, Query
 from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.authorization import authorization_facts
 from hub.infra.persistence.delivery.application_deployment_models import ApplicationDeploymentRow
@@ -37,8 +39,6 @@ from hub.infra.persistence.source_control.operation_models import (
 )
 from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
 from identity.contracts import IdentityUserDirectory
-from shared.authorization.contracts import AuthorizationRequest
-from shared.mediator.messages import Command, Query
 
 type ProjectRole = Literal["developer", "admin"]
 

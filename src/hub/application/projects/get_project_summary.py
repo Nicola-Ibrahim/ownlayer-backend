@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.hosting.get_project_onboarding import (
     ProjectOnboardingResult,
     project_onboarding_result,
@@ -18,7 +19,6 @@ from hub.application.services.create_service import ActiveServiceReleaseResult, 
 from hub.application.shared.errors import resource_not_found
 from hub.domain.services.active_release import ActiveServiceRelease
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class GetProjectSummaryResult(BaseModel):

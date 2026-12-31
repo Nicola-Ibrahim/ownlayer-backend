@@ -4,6 +4,7 @@ from typing import ClassVar, Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import ApplicationDeploymentRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.shared.errors import HubApplicationError
@@ -18,7 +19,6 @@ from ownlayer_contracts.delivery import (
     DeploymentRuntimeContextRequest,
     DeploymentRuntimeVariableContext,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GetDeploymentRuntimeContextCommand(BaseModel, Command[DeploymentRuntimeContext]):

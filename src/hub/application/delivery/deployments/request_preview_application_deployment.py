@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import (
     ApplicationDeploymentRepository,
     ImageBuildRepository,
@@ -39,7 +40,6 @@ from ownlayer_contracts.delivery import (
     application_deploy,
     workflow_application_deploy,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ApplicationDeploymentAccepted(BaseModel):

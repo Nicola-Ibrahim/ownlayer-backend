@@ -6,6 +6,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import (
     ImageBuildRepository,
 )
@@ -54,7 +55,6 @@ from ownlayer_contracts.delivery import (
     image_build,
     workflow_image_build,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class PreviewEnvironmentAccepted(BaseModel):

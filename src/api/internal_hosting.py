@@ -4,6 +4,8 @@ from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Header, HTTPException, Response
 
 from api.internal_server_verification import WorkerContextSettings, _authenticate_worker
+from backend_core.authorization.contracts import AuthorizationDenied
+from backend_core.result import Result
 from hub.application.shared.errors import HubApplicationError
 from hub.hosting_execution_contracts import HostingExecution
 from ownlayer_contracts.hosting import (
@@ -12,8 +14,6 @@ from ownlayer_contracts.hosting import (
     HostingDisconnectionExecutionContext,
     HostingExecutionContextRequest,
 )
-from shared.authorization.contracts import AuthorizationDenied
-from shared.result import Result
 
 router = APIRouter()
 

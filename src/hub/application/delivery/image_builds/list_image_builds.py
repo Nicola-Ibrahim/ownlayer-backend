@@ -6,9 +6,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.delivery import ImageBuildRepository
 from hub.domain.delivery.image_build import ImageBuildExecutionStrategy, ImageBuildStatus
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class ListedImageBuildResult(BaseModel):

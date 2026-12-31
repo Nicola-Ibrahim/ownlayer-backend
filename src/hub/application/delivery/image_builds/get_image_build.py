@@ -6,10 +6,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.delivery import ImageBuildRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.image_build import ImageBuildExecutionStrategy, ImageBuildStatus
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class GetImageBuildResult(BaseModel):

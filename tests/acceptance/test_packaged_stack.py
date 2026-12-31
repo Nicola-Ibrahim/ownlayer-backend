@@ -221,7 +221,7 @@ def test_packaged_stack():
             "API_", "BACKEND_", "DATABASE_"
         )
         model["services"]["worker"]["environment"] = {
-            **direct_environment("BACKEND_", "DATABASE_", "TASKIQ_"),
+            **direct_environment("BACKEND_", "WORKER_DATABASE_", "TASKIQ_"),
             "WORKER_ROLE": "application",
         }
         for name, role in (
@@ -237,7 +237,6 @@ def test_packaged_stack():
         )
         model["services"]["provisioning-worker"]["environment"] = {
             **direct_environment(
-                "DATABASE_",
                 "WORKER_DATABASE_",
                 "TASKIQ_",
                 "AWS_",
@@ -428,14 +427,36 @@ def test_packaged_stack():
                 input=(
                     f"CREATE ROLE worker_runtime LOGIN PASSWORD '{worker_database_password}';\n"
                     f"CREATE ROLE worker_migrator LOGIN PASSWORD '{worker_migration_password}';\n"
+                    "ALTER ROLE worker_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                    "NOREPLICATION NOBYPASSRLS;\n"
+                    "ALTER ROLE worker_migrator NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                    "NOREPLICATION NOBYPASSRLS;\n"
                     "CREATE DATABASE worker OWNER worker_migrator;\n"
                     "GRANT CONNECT ON DATABASE worker TO worker_runtime;\n"
+                    "REVOKE CONNECT ON DATABASE platform FROM PUBLIC;\n"
+                    "GRANT CONNECT ON DATABASE platform TO platform;\n"
+                    "REVOKE CONNECT ON DATABASE platform FROM worker_runtime, worker_migrator;\n"
                     "\\connect worker\n"
                     "GRANT USAGE ON SCHEMA public TO worker_runtime;\n"
+                    "REVOKE CREATE ON SCHEMA public FROM PUBLIC, worker_runtime;\n"
                     "ALTER DEFAULT PRIVILEGES FOR ROLE worker_migrator IN SCHEMA public "
                     "GRANT ALL ON TABLES TO worker_runtime;\n"
                     "ALTER DEFAULT PRIVILEGES FOR ROLE worker_migrator IN SCHEMA public "
                     "GRANT ALL ON SEQUENCES TO worker_runtime;\n"
+                    "DO $$ BEGIN\n"
+                    "  IF has_database_privilege('worker_runtime', 'platform', 'CONNECT') "
+                    "THEN RAISE EXCEPTION "
+                    "'Worker runtime can connect to Backend database'; END IF;\n"
+                    "  IF has_database_privilege('worker_migrator', 'platform', 'CONNECT') "
+                    "THEN RAISE EXCEPTION "
+                    "'Worker migrator can connect to Backend database'; END IF;\n"
+                    "  IF has_schema_privilege('worker_runtime', 'public', 'CREATE') "
+                    "THEN RAISE EXCEPTION 'Worker runtime can create database objects'; END IF;\n"
+                    "  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'worker_runtime' "
+                    "AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication "
+                    "OR rolbypassrls)) "
+                    "THEN RAISE EXCEPTION 'Worker runtime role has elevated privileges'; END IF;\n"
+                    "END $$;\n"
                 ),
                 capture_output=True,
                 text=True,

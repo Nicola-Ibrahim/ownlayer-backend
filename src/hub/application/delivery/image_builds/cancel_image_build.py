@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import ImageBuildRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
@@ -14,7 +15,6 @@ from hub.domain.environments.instance import EnvironmentInstanceStatus
 from ownlayer_contracts.delivery import (
     cancel_workflow_image_build,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ImageBuildCancelled(BaseModel):

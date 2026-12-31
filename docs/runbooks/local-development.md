@@ -43,8 +43,9 @@ does not receive provisioning credentials or controls; Pydantic keeps those exec
 default.
 Terraform execution remains disabled unless explicitly enabled and has no live-AWS verification.
 
-Server verification v2 uses a second logical database on the existing local PostgreSQL instance.
-Provision it without changing the existing volume, then add these values to Doppler `dev`:
+The Worker uses a separate logical database on the existing local PostgreSQL instance for all
+execution state and its outbox. Provision it without changing the existing volume, then add these
+values to Doppler `dev`:
 
 - `WORKER_DATABASE_NAME`, `WORKER_DATABASE_USER`, `WORKER_DATABASE_PASSWORD`
 - `WORKER_MIGRATION_USER`, `WORKER_MIGRATION_PASSWORD`
@@ -68,8 +69,9 @@ for the context URL.
 ## Migrations and health
 
 Compose runs `migrate` before dependent processes. With the infrastructure profile it also runs
-`worker-migrate` against the separate Worker database. For an explicit Backend upgrade use
-`scripts/db.sh upgrade --yes`. Useful local health endpoints:
+Compose runs `worker-migrate` against the separate Worker database before any Worker process.
+Worker runtime and result relay use the restricted runtime DSN. For an explicit Backend upgrade
+use `scripts/db.sh upgrade --yes`. Useful local health endpoints:
 
 ```sh
 curl -fsS http://127.0.0.1:8000/health/live

@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.infrastructure.terraform.request_terraform_plan import (
     TerraformRunResult,
     terraform_run_result,
@@ -25,7 +26,6 @@ from identity.contracts import AuthenticatedPrincipal
 from ownlayer_contracts.infrastructure import (
     apply_customer_terraform,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ApproveTerraformPlanCommand(BaseModel, Command[TerraformRunResult]):

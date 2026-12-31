@@ -7,13 +7,13 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from identity.application.interfaces.invitations import BetaInvitationRepository
 from identity.application.interfaces.security import PasswordHasher, TokenHasher
 from identity.application.interfaces.users import UserRepository
 from identity.domain.errors import IdentityValidationError
 from identity.domain.user.password import NewPassword
 from identity.domain.user.user import User
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class AcceptBetaInvitationResult(BaseModel):

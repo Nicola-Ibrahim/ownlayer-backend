@@ -13,7 +13,7 @@ from api.identity.authentication.credentials import (
     require_cookie_session,
 )
 from api.settings.config import BrowserCookiePolicy
-from shared.authorization.contracts import RequestCredentials
+from backend_core.authorization.contracts import RequestCredentials
 
 type RequestIdentity = BrowserCredentials
 

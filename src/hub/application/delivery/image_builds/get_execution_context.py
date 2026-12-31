@@ -4,6 +4,7 @@ from typing import ClassVar, Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import ImageBuildRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.image_build import ImageBuildStatus
@@ -11,7 +12,6 @@ from ownlayer_contracts.delivery import (
     ImageBuildExecutionContext,
     ImageBuildExecutionContextRequest,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GetImageBuildExecutionContextCommand(BaseModel, Command[ImageBuildExecutionContext]):

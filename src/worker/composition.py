@@ -3,15 +3,12 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 
-from dishka import AsyncContainer, Provider, make_async_container
+from dishka import AsyncContainer, Provider, Scope, from_context, make_async_container
 from dishka.integrations.taskiq import TaskiqProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from backend_settings import BackendSettings
-from shared.db.providers import DatabaseProvider, ExternalDatabase
-from shared.db.settings import DatabaseSettings
+from shared.db.external import ExternalDatabase
 from shared.outbox import model as _outbox_models
-from shared.runtime import RuntimeContext
 from worker.dependencies import (
     ApplicationWorkerProvider,
     InfrastructureWorkerProvider,
@@ -25,22 +22,30 @@ from worker.jobs.servers.verify import (
     VerifyServerJob,
 )
 from worker.jobs.terraform.execute import ExecuteTerraformJob
+from worker.persistence.database_provider import WorkerDatabaseProvider
 from worker.settings import (
-    InfrastructureWorkerSettings,
-    ServerVerificationWorkerSettings,
     TaskiqSettings,
-    WorkerBackendSettings,
+    WorkerDatabaseSettings,
     WorkerRole,
     WorkerRuntimeSettings,
+    WorkerSettings,
 )
 
 
+class WorkerRuntimeContext(Provider):
+    """Expose only Worker-owned settings and technical process resources."""
+
+    settings = from_context(WorkerSettings, scope=Scope.APP)
+    database_settings = from_context(WorkerDatabaseSettings, scope=Scope.APP)
+    taskiq_settings = from_context(TaskiqSettings, scope=Scope.APP)
+    external_database = from_context(ExternalDatabase, scope=Scope.APP)
+
+
 def make_worker_container(
-    backend_settings: WorkerBackendSettings | None = None,
+    worker_settings: WorkerSettings | None = None,
     *,
     role: WorkerRole | None = None,
-    infrastructure_settings: InfrastructureWorkerSettings | None = None,
-    database_settings: DatabaseSettings | None = None,
+    database_settings: WorkerDatabaseSettings | None = None,
     taskiq_settings: TaskiqSettings | None = None,
     engine: AsyncEngine | None = None,
     overrides: Sequence[Provider] = (),
@@ -49,24 +54,19 @@ def make_worker_container(
     # Register the Worker outbox table in its technical metadata.
     _ = _outbox_models
     selected_role = role or WorkerRuntimeSettings().role
-    database_config = database_settings or DatabaseSettings()  # type: ignore[call-arg]
+    database_config = database_settings or WorkerDatabaseSettings()  # type: ignore[call-arg]
     context: dict[type[object], object] = {
-        DatabaseSettings: database_config,
+        WorkerDatabaseSettings: database_config,
         TaskiqSettings: taskiq_settings or TaskiqSettings(),
-        ServerVerificationWorkerSettings: ServerVerificationWorkerSettings(),
+        WorkerSettings: worker_settings or WorkerSettings(),
         ExternalDatabase: ExternalDatabase(engine),
     }
     if selected_role is WorkerRole.APPLICATION:
-        context[BackendSettings] = backend_settings or WorkerBackendSettings()  # type: ignore[call-arg]
         providers: list[Provider] = [
             ApplicationWorkerProvider(),
             WorkerExecutionProvider(),
         ]
     else:
-        context[BackendSettings] = backend_settings or WorkerBackendSettings()  # type: ignore[call-arg]
-        context[InfrastructureWorkerSettings] = infrastructure_settings or (
-            InfrastructureWorkerSettings()
-        )
         providers = [InfrastructureWorkerProvider(), ResourceWorkerProvider()]
     return make_execution_container(
         providers,
@@ -77,15 +77,14 @@ def make_worker_container(
 
 async def validate_worker_startup(container: AsyncContainer) -> None:
     """Fail startup when enabled infrastructure work has no executable handler."""
-    settings = await container.get(InfrastructureWorkerSettings)
-    verification_settings = await container.get(ServerVerificationWorkerSettings)
+    settings = await container.get(WorkerSettings)
     async with container() as request_container:
         verification_handler = await request_container.get(VerifyServerJob | None)
         configuration_handler = await request_container.get(ConfigureServerJob | None)
         terraform_handler = await request_container.get(ExecuteTerraformJob | None)
     if settings.customer_server_execution_enabled and configuration_handler is None:
         raise RuntimeError("Customer server execution was enabled but has no handler")
-    if verification_settings.enabled and verification_handler is None:
+    if settings.server_verification_enabled and verification_handler is None:
         raise RuntimeError("Independent server verification was enabled but has no handler")
     if settings.terraform_execution_enabled and terraform_handler is None:
         raise RuntimeError("Customer Terraform execution was enabled but has no handler")
@@ -99,15 +98,17 @@ def make_execution_container(
 ) -> AsyncContainer:
     """Share database and Taskiq wiring across independently configured worker pools."""
     context = dict(process_context)
-    if DatabaseSettings not in context:
-        context[DatabaseSettings] = DatabaseSettings()  # type: ignore[call-arg]
+    if WorkerDatabaseSettings not in context:
+        context[WorkerDatabaseSettings] = WorkerDatabaseSettings()  # type: ignore[call-arg]
+    if WorkerSettings not in context:
+        context[WorkerSettings] = WorkerSettings()
     if TaskiqSettings not in context:
         context[TaskiqSettings] = TaskiqSettings()
     if ExternalDatabase not in context:
         context[ExternalDatabase] = ExternalDatabase()
     return make_async_container(
-        RuntimeContext(),
-        DatabaseProvider(),
+        WorkerRuntimeContext(),
+        WorkerDatabaseProvider(),
         *providers,
         TaskiqProvider(),
         *overrides,

@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.interfaces.projects import ProjectMembershipRepository, ProjectRepository
@@ -16,7 +17,6 @@ from hub.domain.projects.membership import ProjectMembership, ProjectRole
 from hub.domain.projects.project import Project, ProjectName
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CreateProjectResult(BaseModel):

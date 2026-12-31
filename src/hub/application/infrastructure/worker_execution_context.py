@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     AwsCustomerConnectionRepository,
     CustomerVpsRepository,
@@ -30,7 +31,6 @@ from ownlayer_contracts.infrastructure import (
     TerraformExecutionContext,
     TerraformExecutionContextRequest,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GetHostingServerCredentialContextCommand(BaseModel, Command[HostingServerCredentialContext]):

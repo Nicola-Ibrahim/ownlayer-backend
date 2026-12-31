@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.resources import ResourceRepository
 from hub.domain.resources.resource import ResourceStatus
@@ -12,7 +13,6 @@ from ownlayer_contracts.resources import (
     ResourceReconciliationRequest,
     resource_operation,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class RequestResourceReconciliationResult(BaseModel):

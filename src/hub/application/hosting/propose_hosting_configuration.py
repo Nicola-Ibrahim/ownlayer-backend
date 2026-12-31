@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
@@ -19,7 +20,6 @@ from hub.domain.source_control.source_preparation import SourcePreparationStatus
 from ownlayer_contracts.hosting import (
     publish_hosting_configuration,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ProposeHostingConfigurationResult(BaseModel):

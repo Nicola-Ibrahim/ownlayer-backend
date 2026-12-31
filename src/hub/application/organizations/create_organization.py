@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.domain.organizations.organization import (
     Organization,
@@ -13,7 +14,6 @@ from hub.domain.organizations.organization import (
     OrganizationRole,
 )
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CreateOrganizationResult(BaseModel):

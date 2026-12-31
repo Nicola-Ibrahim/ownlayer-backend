@@ -6,6 +6,13 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, SecretBytes
 
+from backend_core.mediator import (
+    AuthorizationMetadata,
+    Command,
+    Query,
+    command_handler,
+    query_handler,
+)
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import (
     MAX_SOURCE_ARCHIVE_BYTES,
@@ -23,7 +30,6 @@ from identity.contracts import AuthenticatedPrincipal
 from ownlayer_contracts.source_control import (
     import_source,
 )
-from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
 
 
 def _archive_too_large() -> HubApplicationError:

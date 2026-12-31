@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
+from backend_core.result import Result
 from hub.application.interfaces.provisioning import DatabaseCredentials
 from hub.application.interfaces.resources import ResourceConnectionSecret, ResourceExecutionFacts
 from hub.application.resources.complete_resource_operation import (
@@ -42,7 +43,6 @@ from ownlayer_contracts.resources import (
     ResourceExecutionResultMessage,
     ResourceProviderEndpointMessage,
 )
-from shared.result import Result
 from worker.jobs.resources.context import BackendResourceExecutionContextReader
 
 NOW = datetime(2026, 12, 30, tzinfo=UTC)

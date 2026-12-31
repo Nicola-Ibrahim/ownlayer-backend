@@ -38,16 +38,34 @@ def test_source_control_business_records_remain_backend_owned():
     } <= set(metadata.tables)
 
 
-def test_worker_owned_execution_tables_are_in_the_migration_metadata():
-    metadata = registered_metadata()
+def test_worker_owned_execution_tables_are_only_in_worker_migration_metadata():
+    from worker.persistence.base import WorkerBase
+    from worker.persistence.deployment_execution import DeploymentExecutionRow
+    from worker.persistence.image_build_execution import ImageBuildExecutionRow
+    from worker.persistence.resource_execution_models import ResourceExecutionRow
+    from worker.persistence.server_configuration import ServerConfigurationExecutionRow
+    from worker.persistence.server_verification import ServerVerificationExecutionRow
+    from worker.persistence.terraform_execution import TerraformExecutionRow
 
-    assert {
+    _ = (
+        ImageBuildExecutionRow,
+        DeploymentExecutionRow,
+        ResourceExecutionRow,
+        ServerConfigurationExecutionRow,
+        ServerVerificationExecutionRow,
+        TerraformExecutionRow,
+    )
+    worker_tables = {
         "worker_image_build_executions",
+        "worker_deployment_executions",
         "worker_resource_executions",
         "server_configuration_executions",
         "server_verification_executions",
         "terraform_executions",
-    } <= set(metadata.tables)
+    }
+
+    assert worker_tables <= set(WorkerBase.metadata.tables)
+    assert worker_tables.isdisjoint(registered_metadata().tables)
 
 
 def _repository() -> GitHubRepository:

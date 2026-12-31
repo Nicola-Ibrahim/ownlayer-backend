@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from shared.mediator import (
+from backend_core.mediator import (
     Command,
     HandlerRegistration,
     HandlerRegistry,

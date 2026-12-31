@@ -3,7 +3,7 @@
 from dishka import Provider, Scope, from_context
 
 from backend_settings import BackendSettings
-from shared.db.providers import ExternalDatabase
+from shared.db.external import ExternalDatabase
 from shared.db.settings import DatabaseSettings
 
 

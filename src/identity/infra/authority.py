@@ -6,6 +6,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend_core.authorization.contracts import AuthorizationRequest
+from backend_core.mediator import Command, Query
 from identity.application.authentication.session_validation import authenticate_session
 from identity.application.interfaces.security import TokenHasher
 from identity.application.interfaces.sessions import SessionRepository
@@ -18,8 +20,6 @@ from identity.contracts import (
 )
 from identity.domain.errors import SessionAuthenticationRejected
 from identity.infra.persistence.models.user import UserRow
-from shared.authorization.contracts import AuthorizationRequest
-from shared.mediator import Command, Query
 
 
 class SQLAlchemyIdentityUserDirectory(IdentityUserDirectory):

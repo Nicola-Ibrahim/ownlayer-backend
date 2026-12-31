@@ -6,13 +6,13 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from identity.application.interfaces.security import PasswordHasher, TokenHasher
 from identity.application.interfaces.sessions import SessionRepository
 from identity.application.interfaces.users import UserRepository
 from identity.domain.authentication.password_setup import PasswordSetup
 from identity.domain.errors import IdentityValidationError
 from identity.domain.user.password import NewPassword
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompletePasswordSetupResult(BaseModel):

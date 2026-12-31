@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.source_control import ConnectedRepositoryStore
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class RepositoryAccessRevoked(BaseModel):

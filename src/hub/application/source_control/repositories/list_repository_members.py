@@ -5,9 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.source_control import SourceControlQueries
 from hub.application.shared.errors import HubApplicationError
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class RepositoryMemberResult(BaseModel):

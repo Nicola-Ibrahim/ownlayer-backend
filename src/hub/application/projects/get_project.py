@@ -3,9 +3,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.shared.errors import resource_not_found
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class ProjectEnvironmentResult(BaseModel):

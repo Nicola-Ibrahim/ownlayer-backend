@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from backend_core.unit_of_work import UnitOfWork
 from hub.application.hosting.configure_deployment_environments import (
     ConfigureDeploymentEnvironmentsCommand,
     ConfigureDeploymentEnvironmentsHandler,
@@ -48,7 +49,6 @@ from ownlayer_contracts.hosting import (
     configure_hosting_delivery,
     disconnect_hosting_delivery,
 )
-from shared.unit_of_work import UnitOfWork
 from worker.jobs.hosting.contracts import HostingExecutionContextReader
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.outbox_contracts import OutboxRecovery

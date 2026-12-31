@@ -4,13 +4,13 @@ from collections.abc import Callable
 from dataclasses import replace
 from uuid import UUID
 
-from shared.authorization.contracts import (
+from backend_core.authorization.contracts import (
     AuthorizationDecision,
     AuthorizationDecisionPort,
     AuthorizationRequest,
     AuthorizationUnavailable,
 )
-from shared.mediator.messages import Command, Query
+from backend_core.mediator.messages import Command, Query
 
 
 def authorization_action_for(command_or_query: object) -> str:

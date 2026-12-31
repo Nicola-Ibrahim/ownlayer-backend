@@ -6,12 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.infrastructure.terraform.request_terraform_plan import (
     TerraformRunResult,
     terraform_run_result,
 )
 from hub.application.interfaces.infrastructure import TerraformRunRepository
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class ListTerraformRunsResult(BaseModel):

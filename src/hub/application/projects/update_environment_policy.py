@@ -5,13 +5,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.projects.environment import EnvironmentLifetime
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class EnvironmentPolicyUpdated(BaseModel):

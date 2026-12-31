@@ -5,6 +5,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import ImageBuildRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
@@ -17,7 +18,6 @@ from ownlayer_contracts.delivery import (
     ImageBuildExecutionResultMessage,
     preview_deploy,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteImageBuildExecutionCommand(BaseModel, Command[None]):

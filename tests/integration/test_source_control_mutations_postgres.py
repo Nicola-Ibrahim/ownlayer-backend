@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
+from backend_core.db.unit_of_work import SQLAlchemyUnitOfWork
 from hub.application.interfaces.source_control import (
     GitHubConnectionAttempt,
     SourceArchiveContent,
@@ -57,7 +58,6 @@ from ownlayer_contracts.source_control import (
     PRIVATE_REPOSITORY_CREATION_TOPIC,
     SOURCE_IMPORT_TOPIC,
 )
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.outbox.model import OutboxMessage
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 

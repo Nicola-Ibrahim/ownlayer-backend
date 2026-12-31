@@ -6,11 +6,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.services import ServiceRepository
 from hub.domain.delivery.specification import DeploymentSpecification
 from hub.domain.services.active_release import ActiveServiceRelease
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class ListedServiceReleaseResult(BaseModel):

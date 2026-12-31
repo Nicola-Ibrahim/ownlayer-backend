@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerCredentialCipher,
@@ -20,7 +21,6 @@ from hub.domain.infrastructure.server_verification import (
 from ownlayer_contracts.infrastructure import (
     verify_customer_server_v2,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ServerVerificationResult(BaseModel):

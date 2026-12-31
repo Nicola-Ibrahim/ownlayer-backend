@@ -6,12 +6,12 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.organizations.organization import OrganizationInvitation, OrganizationRole
 from identity.contracts import AuthenticatedPrincipal, IdentityUserDirectory
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class OrganizationInvitationResult(BaseModel):

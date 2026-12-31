@@ -7,12 +7,12 @@ from dishka.integrations.fastapi import FastapiProvider
 from fastapi.testclient import TestClient
 
 from api.app import create_app
+from backend_core.result import Result
 from backend_settings import BackendSettings
 from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
 )
 from hub.contracts import GitHubWebhookProcessor, HubFacade
-from shared.result import Result
 
 _DELIVERY_ID = UUID("d5bcbce8-470c-4c95-8c67-31b7a09c91ae")
 

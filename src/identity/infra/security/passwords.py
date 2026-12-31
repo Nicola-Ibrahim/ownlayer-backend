@@ -16,7 +16,7 @@ _SCRYPT_P = 1
 class Argon2idPasswordHasher(PasswordHasher):
     def __init__(self) -> None:
         self._argon2 = Argon2PasswordHasher()
-        self._dummy_hash = self._argon2.hash("devops-hub-dummy-password-value")
+        self._dummy_hash = self._argon2.hash("ownlayer-dummy-password-value")
 
     def hash(self, password: str) -> str:
         return self._argon2.hash(password)

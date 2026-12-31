@@ -16,7 +16,15 @@ from shared.db.settings import DatabaseSettings
 
 BACKEND = Path(__file__).parents[2]
 SRC = BACKEND / "src"
-ROOTS = {"api", "identity", "hub", "ownlayer_contracts", "shared", "worker"}
+ROOTS = {
+    "api",
+    "backend_core",
+    "identity",
+    "hub",
+    "ownlayer_contracts",
+    "shared",
+    "worker",
+}
 CONTEXTS = {"identity", "hub"}
 RETIRED_ROOTS = {
     "containers",
@@ -82,9 +90,6 @@ PROCESS_COMPOSITION_MODULES = {
     "api.composition",
     "worker.composition",
 }
-
-# No Worker module may import Hub implementation code.
-UNRESOLVED_WORKER_HUB_BOUNDARIES: dict[str, str] = {}
 
 
 def imports(source, module, is_package=False):
@@ -155,7 +160,7 @@ def violation(module, target):
     ):
         return False
     if module == "hub.application.interfaces.authorization" and target.startswith(
-        "shared.authorization."
+        "backend_core.authorization."
     ):
         return False
     if module == "api.composition" and context_name(target) is not None:
@@ -180,23 +185,14 @@ def violation(module, target):
             )
         ):
             return True
-        if other == "identity":
-            return not (
-                module == "worker.composition"
-                and target.startswith("identity.infra.persistence.models.")
-                and target.rsplit(".", 1)[-1] in {"user", "session"}
-            )
-        if other == "hub":
-            if target.startswith("ownlayer_contracts"):
-                return False  # Worker consumes transport-independent execution contracts.
-            if target.startswith("hub.domain."):
-                return False
-            if target.startswith("hub.infra.persistence.") and (
-                module.startswith("worker.persistence.") or module == "worker.composition"
-            ):
-                return False
-            return True
-        if other in {"api", "backend"}:
+        if other in {
+            "api",
+            "backend",
+            "backend_core",
+            "backend_settings",
+            "hub",
+            "identity",
+        }:
             return True
     if module == "worker.runtime" and (
         target == "backend" or target.startswith(("backend.", "api.composition"))
@@ -206,7 +202,7 @@ def violation(module, target):
         return False
     if other in RETIRED_ROOTS:
         return True
-    if target == "shared.authorization" or target.startswith("shared.authorization."):
+    if target == "backend_core.authorization" or target.startswith("backend_core.authorization."):
         return module_context is not None and module_parts[1:2] in (["application"], ["domain"])
     if module_context:
         layer_parts = module_parts[1:2]
@@ -215,13 +211,13 @@ def violation(module, target):
         if module_context == "worker" and target.startswith("ownlayer_contracts"):
             return False  # Worker consumes transport-independent execution contracts.
         if target in {
-            "shared.unit_of_work",
-            "shared.unit_of_work.UnitOfWork",
+            "backend_core.unit_of_work",
+            "backend_core.unit_of_work.UnitOfWork",
         }:
             return False
-        if target == "shared.mediator" or target.startswith("shared.mediator."):
+        if target == "backend_core.mediator" or target.startswith("backend_core.mediator."):
             return False  # Pure cross-context message/handler contract.
-        if target == "shared.result" or target.startswith("shared.result."):
+        if target == "backend_core.result" or target.startswith("backend_core.result."):
             return layer_parts == ["domain"]
         if (target_context is not None and target_context != module_context) or other in {
             "api",
@@ -263,20 +259,20 @@ def violation(module, target):
             return False
         return False
     if root == "shared":
-        if module.startswith("ownlayer_contracts") and target.startswith("hub.domain."):
-            return True
         return target_context is not None or other in {
             "api",
             "backend",
+            "backend_core",
             "containers",
             "entrypoints",
+            "worker",
         }
     if root == "api":
         if module == "api.composition":
             return other == "worker"
-        if target == "shared.mediator" or target.startswith("shared.mediator."):
+        if target == "backend_core.mediator" or target.startswith("backend_core.mediator."):
             return False
-        if target == "shared.result" or target.startswith("shared.result."):
+        if target == "backend_core.result" or target.startswith("backend_core.result."):
             return False
         api_adapters = {
             "api.app",
@@ -438,7 +434,7 @@ def test_source_import_contracts():
     assert boundary_failures(sources) == []
 
 
-def test_worker_hub_boundary_violations_are_explicitly_tracked():
+def test_worker_has_no_backend_implementation_or_orm_imports():
     sources = {}
     for root in ROOTS:
         for path in (SRC / root).rglob("*.py"):
@@ -462,23 +458,14 @@ def test_worker_hub_boundary_violations_are_explicitly_tracked():
     worker_modules = tuple(
         module for module in sources if module == "worker" or module.startswith("worker.")
     )
-    worker_hub_importers = {
-        module
-        for module in worker_modules
-        if any(
-            target.startswith(("hub.domain.", "hub.application.", "hub.infra."))
-            for target in graph[module]
-        )
-    }
-    assert worker_hub_importers == set(UNRESOLVED_WORKER_HUB_BOUNDARIES)
     for module in worker_modules:
         for target in graph[module]:
-            if target.startswith("hub.infra.persistence."):
-                assert module.startswith("worker.persistence.") or module == "worker.composition", (
-                    f"{module} imports Hub ORM outside Worker persistence/composition: {target}"
-                )
-            if target.startswith("identity."):
-                raise AssertionError(f"{module} imports Identity implementation: {target}")
+            assert not target.startswith(("hub.", "identity.", "api.", "backend_core.")), (
+                f"{module} imports Backend implementation: {target}"
+            )
+            assert target != "backend_settings" and not target.startswith("backend_settings."), (
+                f"{module} imports Backend settings: {target}"
+            )
     for origin in worker_modules:
         visited: set[str] = set()
         pending = list(graph[origin])
@@ -487,11 +474,12 @@ def test_worker_hub_boundary_violations_are_explicitly_tracked():
             if target in visited:
                 continue
             visited.add(target)
-            assert not target.startswith(("hub.application.", "hub.module", "hub.infra.facade")), (
-                f"{origin} transitively imports Hub application code: {target}"
+            assert not target.startswith(("hub.", "identity.", "api.", "backend_core.")), (
+                f"{origin} transitively imports Backend implementation: {target}"
             )
-            if target.startswith("identity."):
-                raise AssertionError(f"{origin} transitively imports Identity: {target}")
+            assert target != "backend_settings" and not target.startswith("backend_settings."), (
+                f"{origin} transitively imports Backend settings: {target}"
+            )
             module = source_module(target)
             if module is not None:
                 pending.extend(graph[module])
@@ -535,21 +523,9 @@ sys.path.insert(0,sys.argv[1])
 os.environ.update({
     'TASKIQ_AMQP_URL': 'amqp://test:test@rabbitmq:5672/',
 })
-forbidden=('hub.application','hub.integrations','hub.module','identity.application','identity.infra.repositories')
+forbidden=('hub','identity','api','backend_core','backend_settings')
 class DenyForbidden(importlib.abc.MetaPathFinder):
     def find_spec(self,fullname,path=None,target=None):
-        if fullname.startswith('hub.infra.') and not (
-            fullname == 'hub.infra.persistence' or fullname.startswith('hub.infra.persistence.')
-        ):
-            raise AssertionError('Forbidden worker runtime dependency: '+fullname)
-        if fullname.startswith('identity.infra.') and not (
-            fullname in (
-                'identity.infra.persistence',
-                'identity.infra.persistence.models',
-            )
-            or fullname.startswith('identity.infra.persistence.models.')
-        ):
-            raise AssertionError('Forbidden worker runtime dependency: '+fullname)
         if any(fullname==name or fullname.startswith(name+'.') for name in forbidden):
             raise AssertionError('Forbidden worker runtime dependency: '+fullname)
 sys.meta_path.insert(0,DenyForbidden())
@@ -620,8 +596,8 @@ def test_api_routes_are_capability_oriented():
 
 def test_http_adapters_do_not_access_internal_execution_or_infrastructure_adapters():
     forbidden_imports = (
-        "shared.mediator.Mediator",
-        "shared.db.unit_of_work.SQLAlchemyUnitOfWork",
+        "backend_core.mediator.Mediator",
+        "backend_core.db.unit_of_work.SQLAlchemyUnitOfWork",
         "hub.infra.",
         "identity.infra.",
     )
@@ -696,7 +672,7 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
     [
         ("identity.application.flow", "from ..infra import tokens", True),
         ("identity.application.flow", "from ..domain import credentials", False),
-        ("identity.application.flow", "from shared.mediator import Command", False),
+        ("identity.application.flow", "from backend_core.mediator import Command", False),
         ("hub.application.flow", "from worker.jobs import WorkerJob", True),
         ("identity.application.flow", "from pydantic import BaseModel", False),
         ("identity.domain.model", "from pydantic import BaseModel", True),

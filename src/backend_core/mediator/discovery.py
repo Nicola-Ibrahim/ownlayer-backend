@@ -6,8 +6,8 @@ from pkgutil import walk_packages
 from types import ModuleType
 from typing import Any, get_type_hints
 
-from shared.mediator.messages import AuthorizationMetadata, Command, Query
-from shared.mediator.registry import (
+from backend_core.mediator.messages import AuthorizationMetadata, Command, Query
+from backend_core.mediator.registry import (
     HANDLER_METADATA,
     HandlerMetadata,
     HandlerRegistration,

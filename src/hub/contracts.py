@@ -5,8 +5,8 @@ from collections.abc import AsyncGenerator
 from typing import Any
 from uuid import UUID
 
-from shared.mediator import Command, Query
-from shared.result import Result
+from backend_core.mediator import Command, Query
+from backend_core.result import Result
 
 
 class HubFacade(ABC):

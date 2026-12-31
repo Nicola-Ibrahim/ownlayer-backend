@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from backend_core.result import Result
 from hub.application.infrastructure.servers.complete_server_verification import (
     CompleteServerVerificationCommand,
     CompleteServerVerificationHandler,
@@ -33,7 +34,6 @@ from ownlayer_contracts.infrastructure import (
     ServerVerificationResultMessage,
     verify_customer_server_v2,
 )
-from shared.result import Result
 from worker.jobs.servers.contracts import (
     VerificationExecution,
     VerificationObservation,
@@ -45,7 +45,7 @@ from worker.persistence.server_verification import ServerVerificationExecutionRo
 from worker.persistence.server_verification_execution import (
     SQLAlchemyServerVerificationExecution,
 )
-from worker.settings import ServerVerificationWorkerSettings
+from worker.settings import WorkerSettings
 
 
 class _Execution:
@@ -708,10 +708,10 @@ def test_stale_and_cancelled_context_requests_are_rejected() -> None:
 
 def test_server_runtime_requires_https_for_backend_context() -> None:
     try:
-        ServerVerificationWorkerSettings(
-            enabled=True,
+        WorkerSettings(
+            server_verification_enabled=True,
+            customer_server_execution_enabled=True,
             environment="server",
-            database_url=SecretStr("postgresql+psycopg://worker:pass@db/worker"),
             backend_context_url="http://internal-api:8081",
             backend_context_token=SecretStr("x" * 32),
         )

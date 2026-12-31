@@ -3,10 +3,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from identity.application.interfaces.users import UserRepository
 from identity.contracts import AuthenticatedPrincipal
 from identity.domain.errors import SessionAuthenticationRejected
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class GetProfileResult(BaseModel):

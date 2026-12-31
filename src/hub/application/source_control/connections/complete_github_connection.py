@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.source_control import (
     GitHubAuthorizationPersistence,
     GitHubAuthorizationProvider,
@@ -18,7 +19,6 @@ from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.authorization_attempts import invalid_github_state
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteGitHubConnectionResult(BaseModel):

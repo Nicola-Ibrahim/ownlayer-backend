@@ -25,8 +25,8 @@ from api.core.pagination import (
 )
 from api.core.schemas import Contract
 from api.settings.config import BrowserCookiePolicy
+from backend_core.authorization.contracts import RequestCredentials
 from identity.contracts import IdentityServiceUnavailable
-from shared.authorization.contracts import RequestCredentials
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable, DatabaseUniqueViolation
 
 

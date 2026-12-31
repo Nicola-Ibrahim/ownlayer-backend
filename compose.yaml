@@ -300,7 +300,7 @@ services:
   worker:
     <<: [*process, *worker-image]
     environment:
-      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker, *worker-context-environment]
+      <<: [*backend-environment, *worker-github-environment, *taskiq-environment, *taskiq-command-worker, *worker-context-environment]
       WORKER_DATABASE_URL:
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       BACKEND_SOURCE_CONTROL_EXECUTION_ENABLED:
@@ -310,7 +310,7 @@ services:
     networks: [default, private_execution]
     stop_grace_period: 60s
     depends_on:
-      migrate:
+      worker-migrate:
         condition: service_completed_successfully
       rabbitmq-permissions:
         condition: service_completed_successfully
@@ -325,7 +325,7 @@ services:
     <<: [*process, *worker-image]
     profiles: [local-docker]
     environment:
-      <<: [*backend-environment, *database-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
+      <<: [*backend-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       BACKEND_HOSTING_EXECUTION_ENABLED:
       BACKEND_RESOURCE_KEY: ""
@@ -337,8 +337,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
     depends_on:
-      migrate:
-        condition: service_completed_successfully
       worker-migrate:
         condition: service_completed_successfully
       rabbitmq-permissions:
@@ -390,7 +388,7 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: [*backend-environment, *database-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
+      <<: [*backend-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
       BACKEND_RESOURCE_KEY: ""
       WORKER_DATABASE_URL:
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
@@ -399,8 +397,6 @@ services:
     networks: [default, private_execution]
     stop_grace_period: 60s
     depends_on:
-      migrate:
-        condition: service_completed_successfully
       worker-migrate:
         condition: service_completed_successfully
       rabbitmq-permissions:
@@ -414,7 +410,6 @@ services:
 
   worker-migrate:
     <<: [*process, *worker-image]
-    profiles: [infrastructure]
     restart: "no"
     environment:
       WORKER_DATABASE_URL: ${WORKER_MIGRATION_DATABASE_URL:-}

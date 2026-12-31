@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import (
     ApplicationDeploymentRepository,
     ImageBuildRepository,
@@ -28,7 +29,6 @@ from ownlayer_contracts.delivery import (
 from ownlayer_contracts.resources import (
     resource_operation,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class DeleteEnvironmentInstanceCommand(BaseModel, Command[EnvironmentCleanupRequested]):

@@ -53,9 +53,15 @@ def upgrade() -> None:
             )
         """
     )
-    op.drop_constraint(op.f("ck_builds_lifecycle_state"), "builds", type_="check")
-    op.drop_constraint(op.f("ck_deployments_lifecycle_state"), "deployments", type_="check")
-    op.drop_constraint(op.f("ck_deployments_provider_execution"), "deployments", type_="check")
+    op.drop_constraint(op.f("ck_builds_ck_builds_lifecycle_state"), "builds", type_="check")
+    op.drop_constraint(
+        op.f("ck_deployments_ck_deployments_lifecycle_state"), "deployments", type_="check"
+    )
+    op.drop_constraint(
+        op.f("ck_deployments_ck_deployments_provider_execution"),
+        "deployments",
+        type_="check",
+    )
     op.create_check_constraint(
         "execution_attempt_state",
         "deployments",
@@ -63,23 +69,35 @@ def upgrade() -> None:
     )
     op.drop_column("builds", "provider_reference")
     op.drop_column("deployments", "provider_reference")
-    op.drop_constraint(op.f("ck_builds_external_workflow_run_id"), "builds", type_="check")
-    op.drop_constraint(op.f("ck_builds_external_run_strategy_state"), "builds", type_="check")
+    op.drop_constraint(
+        op.f("ck_builds_ck_builds_external_workflow_run_id"), "builds", type_="check"
+    )
+    op.drop_constraint(
+        op.f("ck_builds_ck_builds_external_run_strategy_state"), "builds", type_="check"
+    )
     op.drop_constraint("uq_builds_repository_external_run", "builds", type_="unique")
     op.drop_column("builds", "external_workflow_run_id")
-    op.drop_constraint(op.f("ck_builds_worker_claim_state"), "builds", type_="check")
-    op.drop_constraint(op.f("ck_builds_worker_claim_expiry"), "builds", type_="check")
+    op.drop_constraint(op.f("ck_builds_ck_builds_worker_claim_state"), "builds", type_="check")
+    op.drop_constraint(op.f("ck_builds_ck_builds_worker_claim_expiry"), "builds", type_="check")
     op.drop_index("ix_builds_status_claim_expiry_created", table_name="builds")
     op.drop_column("builds", "claim_expires_at")
     op.drop_column("builds", "claim_token")
 
-    op.drop_constraint(op.f("ck_deployments_worker_claim"), "deployments", type_="check")
-    op.drop_constraint(op.f("ck_deployments_claim_timeline"), "deployments", type_="check")
     op.drop_constraint(
-        op.f("ck_deployments_execution_strategy_state"), "deployments", type_="check"
+        op.f("ck_deployments_ck_deployments_worker_claim"), "deployments", type_="check"
     )
     op.drop_constraint(
-        op.f("ck_deployments_external_observation_schedule"), "deployments", type_="check"
+        op.f("ck_deployments_ck_deployments_claim_timeline"), "deployments", type_="check"
+    )
+    op.drop_constraint(
+        op.f("ck_deployments_ck_deployments_execution_strategy_state"),
+        "deployments",
+        type_="check",
+    )
+    op.drop_constraint(
+        op.f("ck_deployments_ck_deployments_external_observation_schedule"),
+        "deployments",
+        type_="check",
     )
     op.drop_column("deployments", "claim_expires_at")
     op.drop_column("deployments", "claim_token")

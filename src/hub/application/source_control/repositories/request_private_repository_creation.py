@@ -5,6 +5,13 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import (
+    AuthorizationMetadata,
+    Command,
+    Query,
+    command_handler,
+    query_handler,
+)
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.source_control import (
     PrivateRepositoryCreationRepository,
@@ -20,7 +27,6 @@ from identity.contracts import AuthenticatedPrincipal
 from ownlayer_contracts.source_control import (
     create_private_repository,
 )
-from shared.mediator import AuthorizationMetadata, Command, Query, command_handler, query_handler
 
 
 class CreatePrivateRepositoryResult(BaseModel):

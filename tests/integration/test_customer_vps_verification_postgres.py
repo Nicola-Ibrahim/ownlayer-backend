@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
+from backend_core.db.unit_of_work import SQLAlchemyUnitOfWork
 from hub.domain.infrastructure.server import CustomerVps
 from hub.domain.infrastructure.server_configuration import ServerConfigurationOperation
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
@@ -30,7 +31,6 @@ from ownlayer_contracts.infrastructure import (
     configure_customer_server,
     verify_customer_server_v2,
 )
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
 from shared.outbox.model import OutboxMessage
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 
@@ -256,13 +256,14 @@ def test_vps_configuration_operation_and_outbox_share_one_transaction(postgres_e
                     now=now,
                 )
             )
+            message = configure_customer_server(
+                operation.id,
+                operation.dispatch_generation,
+                operation.expected_server_version,
+                operation.deadline_at,
+            )
             await SQLAlchemyOutboxWriter(session).schedule(
-                configure_customer_server(
-                    operation.id,
-                    operation.dispatch_generation,
-                    operation.expected_server_version,
-                    operation.deadline_at,
-                ),
+                message,
                 available_at=operation.next_attempt_at,
             )
 
@@ -291,7 +292,14 @@ def test_vps_configuration_operation_and_outbox_share_one_transaction(postgres_e
                 select(OutboxMessage).where(OutboxMessage.topic == SERVER_CONFIGURE_TOPIC)
             )
             assert any(
-                message.payload == {"operation_id": str(operation.id)} for message in messages
+                message.payload
+                == configure_customer_server(
+                    operation.id,
+                    operation.dispatch_generation,
+                    operation.expected_server_version,
+                    operation.deadline_at,
+                ).payload
+                for message in messages
             )
             assert (
                 await SQLAlchemyServerConfigurationRepository(session).get_latest(

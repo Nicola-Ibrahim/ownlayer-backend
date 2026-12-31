@@ -7,8 +7,8 @@ from dishka import AsyncContainer, Scope
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend_core.unit_of_work import UnitOfWork
 from shared.db.errors import translate_database_error
-from shared.unit_of_work import UnitOfWork
 
 
 class SQLAlchemyUnitOfWork(UnitOfWork):

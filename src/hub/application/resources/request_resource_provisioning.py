@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.provisioning import (
@@ -38,7 +39,6 @@ from identity.contracts import AuthenticatedPrincipal
 from ownlayer_contracts.resources import (
     resource_operation,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 RESOURCE_REQUEST_ROUTE = "/api/v1/resources"
 

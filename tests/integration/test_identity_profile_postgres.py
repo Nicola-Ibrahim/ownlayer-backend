@@ -14,6 +14,7 @@ from test_foundation_postgres import async_engine_for, dispatch_browser
 
 from api.composition import make_api_container
 from api.settings.config import APISettings
+from backend_core.authorization.contracts import RequestCredentials, SessionCredentials
 from backend_settings import BackendSettings
 from hub.application.projects.get_project import GetProjectQuery
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
@@ -37,7 +38,6 @@ from identity.infra.persistence.models.user import BetaInvitationRow, PasswordSe
 from identity.infra.persistence.repositories.sessions import SQLAlchemySessionRepository
 from identity.infra.persistence.repositories.users import SQLAlchemyUserRepository
 from identity.infra.security.opaque_secrets import PepperedTokenHasher
-from shared.authorization.contracts import RequestCredentials, SessionCredentials
 from shared.db.settings import DatabaseSettings
 
 pytestmark = pytest.mark.postgres

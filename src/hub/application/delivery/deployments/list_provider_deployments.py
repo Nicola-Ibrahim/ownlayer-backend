@@ -6,12 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.delivery import GitHubDeploymentReference
 from hub.application.interfaces.source_control import GitHubDeploymentReader, SourceControlQueries
 from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
 )
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class ProviderDeploymentResult(BaseModel):

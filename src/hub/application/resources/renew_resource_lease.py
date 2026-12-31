@@ -4,12 +4,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.resources.get_resource import GetResourceResult
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import LeaseViolation, TransitionViolation
 from hub.domain.resources.resource import ResourceRevision, ResourceRevisionConflict
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class RenewResourceLeaseCommand(BaseModel, Command[GetResourceResult]):

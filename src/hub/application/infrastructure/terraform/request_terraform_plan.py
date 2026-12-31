@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     AwsCustomerConnectionRepository,
     TerraformRunRepository,
@@ -21,7 +22,6 @@ from hub.domain.infrastructure.terraform_run import (
 from ownlayer_contracts.infrastructure import (
     plan_customer_terraform,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class TerraformRunResult(BaseModel):

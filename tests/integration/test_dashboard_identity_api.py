@@ -16,18 +16,18 @@ from test_foundation_postgres import async_engine_for, client_for
 from api.app import create_app
 from api.composition import make_api_container
 from api.settings.config import APISettings
+from backend_core.authorization.contracts import (
+    AuthorizationDecision,
+    AuthorizationDecisionPort,
+    AuthorizationUnavailable,
+)
+from backend_core.authorization.enforcement import authorization_action_for
 from backend_settings import BackendSettings
 from hub.application.resources.list_catalog import ListCatalogQuery
 from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
 from identity.application.profile.update_profile import UpdateProfileCommand
 from identity.infra.persistence.models.user import UserRow
 from identity.infra.security.passwords import Argon2idPasswordHasher
-from shared.authorization.contracts import (
-    AuthorizationDecision,
-    AuthorizationDecisionPort,
-    AuthorizationUnavailable,
-)
-from shared.authorization.enforcement import authorization_action_for
 from shared.db.settings import DatabaseSettings
 
 pytestmark = pytest.mark.postgres

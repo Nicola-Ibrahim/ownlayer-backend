@@ -2,6 +2,8 @@
 
 from dishka import AsyncContainer, Provider, Scope, alias, from_context, provide
 
+from backend_core.authorization.contracts import RequestCredentials
+from backend_core.mediator import HandlerRegistry
 from backend_settings import BackendSettings
 from identity.application.interfaces.invitations import BetaInvitationRepository
 from identity.application.interfaces.security import PasswordHasher, TokenGenerator, TokenHasher
@@ -27,8 +29,6 @@ from identity.infra.persistence.repositories.users import SQLAlchemyUserReposito
 from identity.infra.security.jwt import JwtSessionTokens
 from identity.infra.security.opaque_secrets import PepperedTokenHasher, SecureTokenGenerator
 from identity.infra.security.passwords import Argon2idPasswordHasher
-from shared.authorization.contracts import RequestCredentials
-from shared.mediator import HandlerRegistry
 
 
 class IdentityModule(Provider):

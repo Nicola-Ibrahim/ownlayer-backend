@@ -6,11 +6,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.delivery.deployments.get_application_deployment import (
     GetApplicationDeploymentResult,
 )
 from hub.application.interfaces.delivery import ApplicationDeploymentRepository
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class ListApplicationDeploymentsResult(BaseModel):

@@ -7,6 +7,24 @@ from uuid import UUID
 
 from dishka import AsyncContainer, Scope
 
+from backend_core.authorization.contracts import (
+    AuthenticationRequired,
+    AuthorizationDecisionPort,
+    AuthorizationDenied,
+    AuthorizationUnavailable,
+    RequestCredentials,
+    SessionCredentials,
+)
+from backend_core.authorization.enforcement import require_internal_authorized
+from backend_core.db.unit_of_work import execute_in_action
+from backend_core.mediator import (
+    Command,
+    HandlerRegistry,
+    Mediator,
+    Query,
+    UnsupportedCommandOrQuery,
+)
+from backend_core.result import Result
 from hub.application.delivery.deployments.complete_customer_workflow import (
     CompleteCustomerWorkflowDeploymentCommand,
 )
@@ -201,19 +219,7 @@ from ownlayer_contracts.source_control import (
     SourcePreparationExecutionRequest,
     SourcePreparationResultMessage,
 )
-from shared.authorization.contracts import (
-    AuthenticationRequired,
-    AuthorizationDecisionPort,
-    AuthorizationDenied,
-    AuthorizationUnavailable,
-    RequestCredentials,
-    SessionCredentials,
-)
-from shared.authorization.enforcement import require_internal_authorized
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-from shared.db.unit_of_work import execute_in_action
-from shared.mediator import Command, HandlerRegistry, Mediator, Query, UnsupportedCommandOrQuery
-from shared.result import Result
 
 _HUB_OPERATION_TIMEOUT_SECONDS = 60
 _EXPECTED_ERRORS = (

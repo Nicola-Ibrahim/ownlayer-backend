@@ -6,10 +6,10 @@ from uuid import uuid4
 
 import pytest
 
+from backend_core.mediator import Command, HandlerDiscovery, RegistrationError, query_handler
 from hub import application as hub_application
 from identity import application as identity_application
 from identity.application.authentication.login import LoginCommand, LoginHandler
-from shared.mediator import Command, HandlerDiscovery, RegistrationError, query_handler
 
 
 def test_context_discovery_builds_independent_read_only_registries() -> None:
@@ -35,7 +35,7 @@ def test_context_discovery_builds_independent_read_only_registries() -> None:
         (
             "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
             """
-from shared.mediator import command_handler
+from backend_core.mediator import command_handler
 @command_handler(SaveCommand)
 class First:
     async def execute(self, command: SaveCommand) -> SaveResult: return SaveResult(value="one")
@@ -48,7 +48,7 @@ class Second:
         (
             "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
             """
-from shared.mediator import command_handler
+from backend_core.mediator import command_handler
 @command_handler(SaveCommand)
 class Invalid:
     pass
@@ -58,7 +58,7 @@ class Invalid:
         (
             "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
             """
-from shared.mediator import command_handler
+from backend_core.mediator import command_handler
 @command_handler(SaveCommand)
 class Invalid:
     def execute(self, command: SaveCommand) -> SaveResult:
@@ -69,7 +69,7 @@ class Invalid:
         (
             "class SaveResult(BaseModel): value: str\nclass SaveCommand(Command[SaveResult]): pass",
             """
-from shared.mediator import command_handler
+from backend_core.mediator import command_handler
 @command_handler(SaveCommand)
 class Invalid:
     async def execute(self, query: object) -> SaveResult: return SaveResult(value="bad")
@@ -86,7 +86,7 @@ def test_discovery_rejects_missing_duplicate_and_invalid_handlers(
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "messages.py").write_text(
-        "from pydantic import BaseModel\nfrom shared.mediator import Command\n"
+        "from pydantic import BaseModel\nfrom backend_core.mediator import Command\n"
         + message_source
         + "\n"
     )
@@ -119,13 +119,13 @@ def test_discovery_accepts_typed_non_pydantic_handler_result(tmp_path) -> None:
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "messages.py").write_text(
-        "from shared.mediator import AuthorizationMetadata, Command\n"
+        "from backend_core.mediator import AuthorizationMetadata, Command\n"
         "class SaveCommand(Command[str]):\n"
         "    authorization = AuthorizationMetadata(action='save')\n"
     )
     (package / "handlers.py").write_text(
         "from .messages import SaveCommand\n"
-        "from shared.mediator import command_handler\n"
+        "from backend_core.mediator import command_handler\n"
         "@command_handler(SaveCommand)\n"
         "class SaveHandler:\n"
         "    async def execute(self, command: SaveCommand) -> str: return 'saved'\n"

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.source_control import (
     ConnectedRepositoryStore,
     GitHubRepositoryProvider,
@@ -14,7 +15,6 @@ from hub.application.source_control.connections.connection_access import (
     get_github_authorizing_user,
     get_github_connection_access,
 )
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class AvailableRepositoryResult(BaseModel):

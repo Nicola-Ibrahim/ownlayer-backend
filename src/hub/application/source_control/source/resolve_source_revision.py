@@ -6,13 +6,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.source_control import GitHubSourceProvider, SourceControlQueries
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.connection_access import (
     get_repository_provider_access,
 )
 from hub.domain.delivery.source_revision import SourceRevision
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 _INVALID_GIT_REF = re.compile(r"[ ~^:?*\\\[\]\x00-\x1f\x7f]")
 

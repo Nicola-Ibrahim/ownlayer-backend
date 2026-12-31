@@ -17,6 +17,7 @@ from taskiq import TaskiqMessage
 from taskiq.serializers import JSONSerializer
 
 from api.composition import make_api_container
+from backend_core.result import Result
 from backend_settings import BackendSettings
 from hub.application.shared.errors import HubApplicationError
 from hub.delivery_execution_contracts import DeliveryExecution
@@ -64,7 +65,6 @@ from ownlayer_contracts.source_control import (
 from shared.db.errors import DatabaseFailure
 from shared.db.settings import DatabaseSettings
 from shared.messaging.rabbitmq import RabbitMQSettings, declare_result_topology
-from shared.result import Result
 
 _LOGGER = logging.getLogger(__name__)
 _RETRY_HEADER = "ownlayer-result-retry-count"

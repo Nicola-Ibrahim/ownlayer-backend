@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.infrastructure.servers.register_server import (
     CustomerVpsResult,
     customer_vps_result,
@@ -16,7 +17,6 @@ from hub.application.interfaces.infrastructure import (
     ServerVerificationRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class DisconnectServerCommand(BaseModel, Command[CustomerVpsResult]):

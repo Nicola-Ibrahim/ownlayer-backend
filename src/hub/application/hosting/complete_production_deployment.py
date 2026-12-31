@@ -4,10 +4,10 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.domain.errors import DomainError
 from ownlayer_contracts.delivery import ProductionDeploymentCompletedResultMessage
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteProductionDeploymentCommand(BaseModel, Command[None]):

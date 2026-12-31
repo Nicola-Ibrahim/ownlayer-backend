@@ -5,6 +5,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import (
     ApplicationDeploymentRepository,
     ImageBuildRepository,
@@ -28,7 +29,6 @@ from ownlayer_contracts.delivery import (
     PreviewDeploymentScheduleResult,
     application_deploy,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ScheduleReadyPreviewCommand(BaseModel, Command[PreviewDeploymentScheduleResult]):

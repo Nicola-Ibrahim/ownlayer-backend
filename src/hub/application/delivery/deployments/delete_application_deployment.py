@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import ApplicationDeploymentRepository
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
@@ -18,7 +19,6 @@ from ownlayer_contracts.delivery import (
     application_deploy,
     workflow_application_deploy,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ApplicationDeploymentDeletionRequested(BaseModel):

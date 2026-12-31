@@ -9,6 +9,7 @@ import psycopg
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from backend_core.result import Result
 from hub.application.resources.get_resource_operation import (
     GetResourceOperationQuery,
     GetResourceOperationResult,
@@ -17,7 +18,6 @@ from hub.application.resources.get_resource_operation import (
 )
 from hub.contracts import HubFacade as HubFacade
 from shared.db.settings import DatabaseSettings
-from shared.result import Result
 
 
 class CurrentOperationProgressReader(OperationProgressReader):

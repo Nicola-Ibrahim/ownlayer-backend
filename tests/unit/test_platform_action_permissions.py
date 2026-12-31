@@ -2,10 +2,10 @@
 
 from uuid import uuid4
 
+from backend_core.authorization.enforcement import authorization_action_for
 from hub.application.projects.get_project import GetProjectQuery
 from hub.application.projects.list_projects import ListProjectsQuery
 from hub.authorization import authorization_facts
-from shared.authorization.enforcement import authorization_action_for
 
 
 def test_authorization_action_is_declared_on_the_message() -> None:

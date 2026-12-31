@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerConfigurationRepository,
@@ -14,7 +15,6 @@ from hub.domain.errors import DomainError
 from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
 from ownlayer_contracts.infrastructure import ServerConfigurationResultMessage
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteServerConfigurationResult(BaseModel):

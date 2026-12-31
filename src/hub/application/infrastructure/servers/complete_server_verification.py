@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     CustomerVpsRepository,
     ServerVerificationRepository,
@@ -15,7 +16,6 @@ from hub.domain.infrastructure.server_verification import ServerVerificationStat
 from ownlayer_contracts.infrastructure import (
     ServerVerificationResultMessage,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteServerVerificationResult(BaseModel):

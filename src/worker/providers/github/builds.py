@@ -7,10 +7,8 @@ from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.client import GitHubClient
 from worker.providers.github.contracts import GitHubWorkflow, GitHubWorkflowRun
 
-_DEVELOPERS_HUB_BUILD_TITLE = re.compile(
-    r"Developers-Hub build ([0-9a-fA-F-]{36}) ([0-9a-fA-F-]{36})\Z"
-)
-_DEVELOPERS_HUB_DEPLOYMENT_TITLE = re.compile(
+_BUILD_WORKFLOW_TITLE = re.compile(r"Developers-Hub build ([0-9a-fA-F-]{36}) ([0-9a-fA-F-]{36})\Z")
+_DEPLOYMENT_WORKFLOW_TITLE = re.compile(
     r"Developers-Hub deploy ([0-9a-fA-F-]{36}) ([0-9a-fA-F-]{36})\Z"
 )
 
@@ -115,14 +113,14 @@ class GitHubBuilds:
         build_id = None
         deployment_id = None
         if display_title is not None:
-            match = _DEVELOPERS_HUB_BUILD_TITLE.fullmatch(display_title)
+            match = _BUILD_WORKFLOW_TITLE.fullmatch(display_title)
             if match is not None:
                 try:
                     operation_id, build_id = (UUID(value) for value in match.groups())
                 except ValueError:
                     pass
             else:
-                match = _DEVELOPERS_HUB_DEPLOYMENT_TITLE.fullmatch(display_title)
+                match = _DEPLOYMENT_WORKFLOW_TITLE.fullmatch(display_title)
                 if match is not None:
                     try:
                         operation_id, deployment_id = (UUID(value) for value in match.groups())

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import CustomerVpsRepository
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.projects import ProjectRepository
@@ -23,7 +24,6 @@ from hub.domain.hosting.onboarding import (
 from hub.domain.infrastructure.server import CustomerServerStatus
 from hub.domain.projects.environment import EnvironmentDomain, EnvironmentLifetime
 from hub.domain.source_control.source_preparation import SourcePreparationStatus
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class SelectHostingBlueprintResult(BaseModel):

@@ -13,6 +13,7 @@ from taskiq.kicker import AsyncKicker
 from taskiq_aio_pika import Exchange, Queue, QueueType
 
 from api.result_consumer import consume_result_delivery, declare_result_topology
+from backend_core.result import Result
 from ownlayer_contracts.infrastructure import (
     SERVER_VERIFY_RESULT_TOPIC,
 )
@@ -22,7 +23,6 @@ from shared.messaging.rabbitmq import (
     RESULT_EXCHANGE_NAME,
     RabbitMQSettings,
 )
-from shared.result import Result
 from worker.brokers import ConfirmedAioPikaBroker, server_verification_result_broker
 from worker.result_relay import ResultPublisher
 

@@ -79,9 +79,9 @@ class DeveloperCommandTests(unittest.TestCase):
             'BACKEND_TERRAFORM_EXECUTION_ENABLED="$terraform_enabled" '
             'WORKER_SERVER_VERIFICATION_ENABLED="$verification_enabled" '
             'BACKEND_LOCAL_PROVIDER_ENABLED="$local_enabled" '
-            'WORKER_DATABASE_URL="${DOPPLER_TEST_WORKER_DATABASE_URL:-'
+            'WORKER_DATABASE_URL="${DOPPLER_TEST_WORKER_DATABASE_URL-'
             'postgresql+psycopg://worker:test@db/worker}" '
-            'WORKER_MIGRATION_DATABASE_URL="${DOPPLER_TEST_WORKER_MIGRATION_DATABASE_URL:-'
+            'WORKER_MIGRATION_DATABASE_URL="${DOPPLER_TEST_WORKER_MIGRATION_DATABASE_URL-'
             'postgresql+psycopg://worker_migrator:test@db/worker}" '
             'WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL="${DOPPLER_TEST_CONTEXT_URL:-'
             'http://api:8000}" '
@@ -91,6 +91,12 @@ class DeveloperCommandTests(unittest.TestCase):
             'credential-test-key}" '
             'BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID="${DOPPLER_TEST_CREDENTIAL_KEY_ID:-'
             'acceptance}" '
+            'BACKEND_RESOURCE_KEY="${DOPPLER_TEST_RESOURCE_KEY:-'
+            'resource-test-key}" '
+            'BACKEND_RESOURCE_KEY_ID="${DOPPLER_TEST_RESOURCE_KEY_ID:-'
+            'acceptance}" '
+            'BACKEND_INSTALLATION_ID="${DOPPLER_TEST_INSTALLATION_ID:-'
+            '00000000-0000-0000-0000-000000000001}" '
             "POSTGRES_DB=platform POSTGRES_USER=platform POSTGRES_PASSWORD=postgres-test-password "
             "API_PORT=8000 POSTGRES_IMAGE=postgres:16.6 "
             "RABBITMQ_IMAGE=rabbitmq:4.2-management-alpine "
@@ -253,6 +259,12 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("stop --time 60 test-container", self.log.read_text())
         self.assertIn("rm test-container", self.log.read_text())
         self.assertIn("network rm test-network", self.log.read_text())
+
+    def test_worker_databases_are_required_before_start(self):
+        result = self.run_command("up", DOPPLER_TEST_WORKER_DATABASE_URL="")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Worker startup requires WORKER_DATABASE_URL", result.stderr)
+        self.assert_compose_not_started()
         self.assertNotIn("--volumes", self.log.read_text())
 
     def test_status_remains_available_when_doppler_is_unavailable(self):
@@ -319,6 +331,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn('CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]', api_dockerfile)
         self.assertIn('CMD ["/usr/local/bin/ownlayer-worker-start"]', worker_dockerfile)
         self.assertIn("FROM openpolicyagent/opa:1.0.1-static@sha256:", opa_dockerfile)
+        self.assertIn("hub/*.rego /policies/hub/", opa_dockerfile)
         self.assertIn("FROM python:3.14.11-slim@sha256:", api_dockerfile + worker_dockerfile)
         self.assertIn("FROM ghcr.io/astral-sh/uv:0.8.6@sha256:", api_dockerfile + worker_dockerfile)
         self.assertNotIn("dopplerhq/cli", api_dockerfile + worker_dockerfile)
@@ -401,8 +414,8 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY", api)
         self.assertIn("BACKEND_GITHUB_APP_PRIVATE_KEY", worker)
         for application_worker in (worker, local_docker_worker):
-            self.assertIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", application_worker)
-            self.assertIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", application_worker)
+            self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", application_worker)
+            self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", application_worker)
             self.assertIn("BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED", application_worker)
         for api_only in (
             "BACKEND_TOKEN_PEPPER",
@@ -412,8 +425,8 @@ class DeveloperCommandTests(unittest.TestCase):
         ):
             self.assertNotIn(api_only, worker)
         self.assertNotIn("BACKEND_GITHUB_APP_PRIVATE_KEY", provisioning)
-        self.assertNotIn("BACKEND_ENVIRONMENT", provisioning)
-        self.assertIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", provisioning)
+        self.assertIn("BACKEND_ENVIRONMENT", provisioning)
+        self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", provisioning)
         verification_environment = services["provisioning-worker"]["environment"]
         self.assertIn("WORKER_SERVER_VERIFICATION_ENABLED", verification_environment)
         self.assertIn("WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL", verification_environment)

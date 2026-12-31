@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.interfaces.provisioning import ResourceCredentialCipher
 from hub.application.interfaces.resources import ResourceRepository
@@ -12,7 +13,6 @@ from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.errors import ResourceNotReady
 from hub.domain.resources.specification import DatabaseSpecification
 from ownlayer_contracts.resources import DatabaseRuntimeContext, DatabaseRuntimeContextRequest
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GetDatabaseRuntimeContextCommand(BaseModel, Command[DatabaseRuntimeContext]):

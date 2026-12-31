@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.source_control import (
     GitHubAuthorizationPersistence,
     GitHubAuthorizationProvider,
@@ -18,7 +19,6 @@ from hub.application.source_control.connections.authorization_attempts import (
     invalid_github_state,
 )
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class VerifyGitHubInstallationResult(BaseModel):

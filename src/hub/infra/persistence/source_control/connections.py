@@ -8,6 +8,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from backend_core.db.unit_of_work import SQLAlchemyUnitOfWork
+from backend_core.unit_of_work import UnitOfWork
 from hub.application.interfaces.source_control import (
     GitHubAuthorizationAttemptStore,
     GitHubAuthorizationPersistence,
@@ -42,8 +44,6 @@ from hub.infra.persistence.source_control.models import (
     SourceControlConnectionRow,
 )
 from identity.contracts import AuthenticatedPrincipal
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
-from shared.unit_of_work import UnitOfWork
 
 
 class SQLAlchemySourceControlConnectionRepository(SourceControlConnectionRepository):

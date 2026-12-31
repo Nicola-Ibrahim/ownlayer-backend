@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, SecretBytes
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.source_control import (
     MAX_SOURCE_ARCHIVE_BYTES,
     SourceArchiveInspector,
@@ -16,7 +17,6 @@ from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.connection_access import (
     get_github_connection_access,
 )
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class SourceImportFileReview(BaseModel):

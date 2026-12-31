@@ -6,12 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import ConnectedRepositoryStore
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.delivery.specification import DeploymentSpecification
 from hub.domain.errors import DomainError
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class UpdateServiceReleaseResult(BaseModel):

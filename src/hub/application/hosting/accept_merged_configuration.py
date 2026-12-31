@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import GitHubPullRequestReviewStatus
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.services import ServiceRepository
@@ -22,7 +23,6 @@ from hub.domain.hosting.onboarding import (
     ProjectOnboardingStage,
 )
 from hub.domain.source_control.connection import SourceControlProvider
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class AcceptMergedConfigurationResult(BaseModel):

@@ -19,6 +19,7 @@ from api.result_consumer import (
     consume_result_delivery,
     declare_result_topology,
 )
+from backend_core.result import Result
 from hub.application.shared.errors import HubApplicationError
 from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_RESULT_TOPIC,
@@ -62,7 +63,6 @@ from shared.messaging.rabbitmq import (
     RabbitMQSettings,
     make_task_broker,
 )
-from shared.result import Result
 from worker.brokers import (
     ConfirmedAioPikaBroker,
     application_broker,

@@ -5,11 +5,11 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.projects.environment import Environment, EnvironmentLifetime, EnvironmentName
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ProjectEnvironmentCreated(BaseModel):

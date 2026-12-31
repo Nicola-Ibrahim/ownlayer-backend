@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.interfaces.services import ServiceRepository
@@ -25,7 +26,6 @@ from ownlayer_contracts.github_access import (
     GitHubRepositoryExecutionContext,
     GitHubRepositoryExecutionRequest,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GetGitHubRepositoryExecutionContextCommand(

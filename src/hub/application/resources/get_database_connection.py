@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.provisioning import (
     ResourceCredentialCipher,
 )
@@ -13,7 +14,6 @@ from hub.application.interfaces.resources import (
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import ResourceNotReady
 from hub.domain.resources.specification import DatabaseSpecification
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class DatabaseConnection(BaseModel):

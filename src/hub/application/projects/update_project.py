@@ -3,11 +3,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.projects.get_project import GetProjectResult, ProjectEnvironmentResult
 from hub.application.shared.errors import resource_not_found
 from hub.domain.projects.project import ProjectName
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class UpdateProjectCommand(BaseModel, Command[GetProjectResult]):

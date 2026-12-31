@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.delivery import (
     ApplicationDeploymentRepository,
     ImageBuildRepository,
@@ -20,7 +21,6 @@ from hub.domain.services.active_release import ActiveServiceRelease
 from ownlayer_contracts.delivery import (
     CustomerWorkflowDeploymentResultMessage,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteCustomerWorkflowDeploymentCommand(BaseModel, Command[None]):

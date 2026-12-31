@@ -10,13 +10,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.source_control import (
     GitHubAuthorizationAttemptStore,
     GitHubAuthorizationSettings,
     GitHubConnectionAttempt,
 )
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class StartGitHubConnectionResult(BaseModel):

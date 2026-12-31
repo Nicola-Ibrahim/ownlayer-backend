@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.shared.errors import HubApplicationError
@@ -13,7 +14,6 @@ from hub.domain.errors import TransitionViolation
 from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import DeletionReason, Resource, ResourceEndpoint
 from ownlayer_contracts.resources import ResourceExecutionResultMessage, resource_operation
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteResourceOperationCommand(BaseModel, Command[None]):

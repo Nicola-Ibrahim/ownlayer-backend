@@ -5,11 +5,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.environments.get_environment_instance import EnvironmentInstanceResult
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.environments.instance import EnvironmentInstanceStatus
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class ListEnvironmentInstancesResult(BaseModel):

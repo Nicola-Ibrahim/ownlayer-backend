@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.provisioning import ResourceCredentialCipher
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.shared.errors import HubApplicationError
@@ -15,7 +16,6 @@ from ownlayer_contracts.resources import (
     ResourceExecutionSpecification,
     VirtualMachineExecutionSpecification,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class GetResourceExecutionContextCommand(BaseModel, Command[ResourceExecutionContext]):

@@ -10,6 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from api.core.providers import APIProvider, APISettingsProvider, RequestCredentialsProvider
 from api.health.readiness import ReadinessProvider
 from api.settings.config import APISettings, get_api_settings
+from backend_core.authorization.opa import AuthorizationProvider
+from backend_core.db.providers import DatabaseProvider
+from backend_core.mediator import HandlerDiscovery
+from backend_core.runtime import RuntimeContext
 from backend_settings import BackendSettings
 from hub import application as hub_application
 from hub.application.interfaces.organizations import OrganizationRepository
@@ -20,11 +24,8 @@ from hub.infra.credentials_provider import ResourceCredentialProvider
 from hub.module import HubModule
 from identity import application as identity_application
 from identity.module import IdentityModule
-from shared.authorization.opa import AuthorizationProvider
-from shared.db.providers import DatabaseProvider, ExternalDatabase
+from shared.db.external import ExternalDatabase
 from shared.db.settings import DatabaseSettings
-from shared.mediator import HandlerDiscovery
-from shared.runtime import RuntimeContext
 
 
 class IdentityHubIntegrationProvider(Provider):

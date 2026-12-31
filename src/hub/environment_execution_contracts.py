@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.result import Result
 from hub.domain.environments.instance import EnvironmentInstanceStatus
-from shared.result import Result
 
 
 class EnvironmentCleanupRequested(BaseModel):

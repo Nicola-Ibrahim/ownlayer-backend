@@ -1,20 +1,15 @@
 """Shared PostgreSQL engine, session and transaction providers."""
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
 
 from dishka import Provider, Scope, provide
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from backend_core.db.unit_of_work import SQLAlchemyUnitOfWork
+from backend_core.unit_of_work import UnitOfWork
 from shared.db.engine import create_async_database_engine
+from shared.db.external import ExternalDatabase
 from shared.db.settings import DatabaseSettings
-from shared.db.unit_of_work import SQLAlchemyUnitOfWork
-from shared.unit_of_work import UnitOfWork
-
-
-@dataclass(frozen=True)
-class ExternalDatabase:
-    engine: AsyncEngine | None = None
 
 
 class DatabaseProvider(Provider):

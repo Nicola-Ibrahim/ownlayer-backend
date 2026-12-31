@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.hosting.onboarding import (
@@ -15,7 +16,6 @@ from ownlayer_contracts.hosting import (
     HostingConfigurationPublicationResultMessage,
     HostingExecutionResultMessage,
 )
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteHostingConfigurationPublicationCommand(BaseModel, Command[None]):

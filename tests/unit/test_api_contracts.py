@@ -15,6 +15,12 @@ from api.app import create_app
 from api.health.readiness import ReadinessProbe
 from api.hub.resources.schemas import RenewRequest, ResourceRequest, ResourceView
 from api.settings.config import APISettings, BrowserCookiePolicy, get_api_settings
+from backend_core.authorization.contracts import (
+    AuthorizationDecision,
+    AuthorizationDecisionPort,
+    RequestCredentials,
+)
+from backend_core.result import Result
 from backend_settings import BackendSettings
 from hub.application.resources.catalog import (
     ApprovedResourceCatalog,
@@ -24,13 +30,7 @@ from hub.contracts import HubFacade
 from identity.application.profile.get_profile import GetProfileQuery, GetProfileResult
 from identity.contracts import AuthenticatedPrincipal, IdentityFacade
 from identity.infra.security.opaque_secrets import token_digest
-from shared.authorization.contracts import (
-    AuthorizationDecision,
-    AuthorizationDecisionPort,
-    RequestCredentials,
-)
 from shared.db.settings import DatabaseSettings
-from shared.result import Result
 
 
 class AllowAuthorization:

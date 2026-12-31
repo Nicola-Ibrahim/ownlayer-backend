@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Return success while a Compose-managed long-running process is present."""
 
-
 import os
 import sys
 from pathlib import Path
@@ -16,7 +15,7 @@ def process_is_running(marker: str, procfs: Path = Path("/proc")) -> bool:
                 continue
             try:
                 command_line = (process / "cmdline").read_bytes().replace(b"\0", b" ")
-            except (FileNotFoundError, PermissionError, ProcessLookupError):
+            except FileNotFoundError, PermissionError, ProcessLookupError:
                 continue
             if marker.encode() in command_line:
                 return True

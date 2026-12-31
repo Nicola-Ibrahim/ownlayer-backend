@@ -3,12 +3,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.projects import ProjectMembershipRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import MembershipPolicyViolation
 from hub.domain.projects.membership import ProjectMembership, ProjectMembershipPolicy, ProjectRole
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class ProjectMembershipChanged(BaseModel):

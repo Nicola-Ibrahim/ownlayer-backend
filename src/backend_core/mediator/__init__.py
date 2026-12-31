@@ -1,9 +1,9 @@
 """Public CQRS message, registration, and execution types."""
 
-from shared.mediator.discovery import HandlerDiscovery
-from shared.mediator.mediator import Mediator
-from shared.mediator.messages import AuthorizationMetadata, Command, Query
-from shared.mediator.registry import (
+from backend_core.mediator.discovery import HandlerDiscovery
+from backend_core.mediator.mediator import Mediator
+from backend_core.mediator.messages import AuthorizationMetadata, Command, Query
+from backend_core.mediator.registry import (
     HandlerRegistration,
     HandlerRegistry,
     RegistrationError,

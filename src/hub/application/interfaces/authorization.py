@@ -4,8 +4,8 @@ from abc import ABC, abstractmethod
 from typing import Any
 from uuid import UUID
 
-from shared.authorization.contracts import AuthorizationRequest
-from shared.mediator.messages import Command, Query
+from backend_core.authorization.contracts import AuthorizationRequest
+from backend_core.mediator.messages import Command, Query
 
 
 class AuthorizationRepository(ABC):

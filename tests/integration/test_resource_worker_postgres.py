@@ -54,7 +54,8 @@ def execution_context(*, action: str = "provision") -> ResourceExecutionContext:
 
 async def worker_database(postgres_engine):
     engine = async_engine_for(postgres_engine)
-    await WorkerBase.metadata.create_all(engine)
+    async with engine.begin() as connection:
+        await connection.run_sync(WorkerBase.metadata.create_all)
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 

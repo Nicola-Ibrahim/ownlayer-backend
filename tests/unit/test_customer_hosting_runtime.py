@@ -182,7 +182,9 @@ def test_component_images_keep_customer_infrastructure_tools_in_the_worker_image
     assert "openssh-client" not in api_dockerfile
     assert "EXPOSE 8000" in api_dockerfile
     assert "FROM openpolicyagent/opa:1.0.1-static" in opa_dockerfile
-    assert "*.rego /policies/" in opa_dockerfile
+    assert "common/*.rego /policies/common/" in opa_dockerfile
+    assert "identity/*.rego /policies/identity/" in opa_dockerfile
+    assert "hub/*.rego /policies/hub/" in opa_dockerfile
     assert "tests" not in opa_dockerfile
     assert "uv sync --frozen --python 3.14 --all-extras" in ci["jobs"]["backend"]["steps"][2]["run"]
     syntax_check = next(
@@ -316,12 +318,14 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert services["provisioning-worker"]["profiles"] == ["infrastructure"]
     assert services["provisioning-scheduler"]["profiles"] == ["infrastructure"]
     for service_name in (
-        "worker-migrate",
         "server-verification-result-relay",
         "backend-result-consumer",
         "internal-execution-api",
     ):
         assert services[service_name]["profiles"] == ["infrastructure"]
+    assert "profiles" not in services["worker-migrate"]
+    assert "DATABASE_URL" not in services["worker"]["environment"]
+    assert "WORKER_DATABASE_URL" in services["worker"]["environment"]
     assert services["local-docker-worker"]["profiles"] == ["local-docker"]
     assert services["migrate"]["restart"] == "no"
     assert services["migrate"]["image"].startswith("${API_IMAGE")

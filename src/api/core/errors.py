@@ -6,15 +6,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from api.core.schemas import ErrorResponse, ValidationDetail
-from hub.application.shared.errors import HubApplicationError, HubFailureKind
-from hub.domain.errors import DomainError
-from identity.contracts import IdentityAuthenticationRejected, IdentityServiceUnavailable
-from identity.domain.errors import AuthenticationRejected, IdentityValidationError
-from shared.authorization.contracts import (
+from backend_core.authorization.contracts import (
     AuthenticationRequired,
     AuthorizationDenied,
     AuthorizationUnavailable,
 )
+from backend_core.result import Failure
+from hub.application.shared.errors import HubApplicationError, HubFailureKind
+from hub.domain.errors import DomainError
+from identity.contracts import IdentityAuthenticationRejected, IdentityServiceUnavailable
+from identity.domain.errors import AuthenticationRejected, IdentityValidationError
 from shared.db.errors import (
     DatabaseCheckViolation,
     DatabaseConcurrencyConflict,
@@ -24,7 +25,6 @@ from shared.db.errors import (
     DatabaseUnavailable,
     DatabaseUniqueViolation,
 )
-from shared.result import Failure
 
 APPLICATION_ERRORS = (
     AuthenticationRejected,

@@ -3,8 +3,8 @@
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol, cast
 
-from shared.mediator.messages import Command, Query
-from shared.mediator.registry import HandlerRegistry
+from backend_core.mediator.messages import Command, Query
+from backend_core.mediator.registry import HandlerRegistry
 
 
 class _Handler[ResponseT](Protocol):

@@ -6,6 +6,8 @@ from uuid import UUID
 from dishka import AsyncContainer, Provider, Scope, alias, provide
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from backend_core.authorization.contracts import RequestCredentials
+from backend_core.mediator import HandlerRegistry
 from backend_settings import BackendSettings
 from hub.application.environments.request_preview_environment import PreviewEnvironmentAcceptance
 from hub.application.interfaces.authorization import AuthorizationRepository
@@ -121,8 +123,6 @@ from hub.resource_execution_contracts import ResourceExecution
 from hub.server_verification_contracts import ServerVerificationExecution
 from hub.source_control_execution_contracts import SourceControlExecution
 from identity.contracts import IdentityFacade as IdentityFacadeContract
-from shared.authorization.contracts import RequestCredentials
-from shared.mediator import HandlerRegistry
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 
 

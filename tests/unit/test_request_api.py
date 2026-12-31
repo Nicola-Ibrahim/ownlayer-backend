@@ -13,6 +13,8 @@ from pydantic import ValidationError
 from api.app import create_app
 from api.hub.resources.schemas import ResourceRequest
 from api.settings.config import BrowserCookiePolicy
+from backend_core.authorization.contracts import RequestCredentials
+from backend_core.result import Result
 from hub.application.projects.create_environment import (
     CreateProjectEnvironmentCommand,
     ProjectEnvironmentCreated,
@@ -59,8 +61,6 @@ from hub.application.resources.request_resource_provisioning import (  # noqa: E
 from hub.application.shared.errors import HubApplicationError
 from hub.contracts import HubFacade
 from identity.domain.errors import AuthenticationRejected
-from shared.authorization.contracts import RequestCredentials
-from shared.result import Result
 
 PROJECT_ID = UUID("11111111-1111-4111-8111-111111111111")
 ENVIRONMENT_ID = UUID("22222222-2222-4222-8222-222222222222")

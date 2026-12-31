@@ -17,13 +17,29 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from api.app import create_app
+from backend_core.authorization.contracts import SessionCredentials
 from backend_settings import BackendSettings
 from migrations.metadata import registered_metadata
-from shared.authorization.contracts import SessionCredentials
 from shared.db.settings import DatabaseSettings
 
 pytestmark = pytest.mark.postgres
 PEPPER = "browser-test-pepper-" * 3
+PRESERVED_BACKEND_WORKER_TABLES = frozenset(
+    {
+        "worker_image_build_executions",
+        "worker_deployment_executions",
+        "worker_resource_executions",
+        "server_configuration_executions",
+        "server_verification_executions",
+        "terraform_executions",
+    }
+)
+
+
+def _include_backend_object(obj, name, type_, reflected, compare_to):
+    if type_ == "table" and reflected and name in PRESERVED_BACKEND_WORKER_TABLES:
+        return False
+    return True
 
 
 def settings():
@@ -79,11 +95,27 @@ def test_migrations_roundtrip_and_metadata_match(postgres_engine):
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
             ScriptDirectory.from_config(config).get_current_head()
         )
-        assert compare_metadata(MigrationContext.configure(connection), registered_metadata()) == []
+        assert (
+            compare_metadata(
+                MigrationContext.configure(
+                    connection, opts={"include_object": _include_backend_object}
+                ),
+                registered_metadata(),
+            )
+            == []
+        )
         command.downgrade(config, "base")
         assert set(inspect(connection).get_table_names()) == {"alembic_version"}
         command.upgrade(config, "head")
-        assert compare_metadata(MigrationContext.configure(connection), registered_metadata()) == []
+        assert (
+            compare_metadata(
+                MigrationContext.configure(
+                    connection, opts={"include_object": _include_backend_object}
+                ),
+                registered_metadata(),
+            )
+            == []
+        )
         table_names = set(inspect(connection).get_table_names())
         assert "api_tokens" not in table_names
         assert not {"audit_events", "identity_activity", "resource_activity"} & table_names
@@ -92,12 +124,16 @@ def test_migrations_roundtrip_and_metadata_match(postgres_engine):
 def test_worker_migrations_roundtrip_and_metadata_match(postgres_engine):
     from shared.db.base import Base
     from worker.persistence.base import WorkerBase
+    from worker.persistence.deployment_execution import DeploymentExecutionRow
+    from worker.persistence.image_build_execution import ImageBuildExecutionRow
     from worker.persistence.resource_execution_models import ResourceExecutionRow
     from worker.persistence.server_configuration import ServerConfigurationExecutionRow
     from worker.persistence.server_verification import ServerVerificationExecutionRow
     from worker.persistence.terraform_execution import TerraformExecutionRow
 
     _ = (
+        ImageBuildExecutionRow,
+        DeploymentExecutionRow,
         ResourceExecutionRow,
         ServerConfigurationExecutionRow,
         ServerVerificationExecutionRow,
@@ -110,6 +146,8 @@ def test_worker_migrations_roundtrip_and_metadata_match(postgres_engine):
     assert backend_metadata_tables == set(Base.metadata.tables)
     assert worker_metadata_tables == {
         "outbox_messages",
+        "worker_image_build_executions",
+        "worker_deployment_executions",
         "worker_resource_executions",
         "server_configuration_executions",
         "server_verification_executions",

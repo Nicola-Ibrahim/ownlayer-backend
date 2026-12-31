@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 
+from backend_core.result import Result
 from ownlayer_contracts.delivery import (
     CustomerWorkflowDeploymentContext,
     CustomerWorkflowDeploymentContextRequest,
@@ -15,7 +16,6 @@ from ownlayer_contracts.delivery import (
     PreviewDeploymentScheduleRequest,
     PreviewDeploymentScheduleResult,
 )
-from shared.result import Result
 
 
 class DeliveryExecution(ABC):

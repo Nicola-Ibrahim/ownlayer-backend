@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 
+from backend_core.result import Result
 from hub.application.resources.expire_resource_leases import ExpireResourceLeasesResult
 from hub.application.resources.request_reconciliation import RequestResourceReconciliationResult
 from ownlayer_contracts.resources import (
@@ -12,7 +13,6 @@ from ownlayer_contracts.resources import (
     ResourceExecutionResultMessage,
     ResourceReconciliationRequest,
 )
-from shared.result import Result
 
 
 class ResourceExecution(ABC):

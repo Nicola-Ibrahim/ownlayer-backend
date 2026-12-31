@@ -5,15 +5,15 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from hub.application.shared.errors import HubApplicationError
-from shared.authorization.contracts import (
+from backend_core.authorization.contracts import (
     AuthorizationDecision,
     AuthorizationDecisionPort,
     AuthorizationDenied,
     AuthorizationRequest,
 )
-from shared.authorization.enforcement import require_authorized
-from shared.mediator.messages import Command, Query
+from backend_core.authorization.enforcement import require_authorized
+from backend_core.mediator.messages import Command, Query
+from hub.application.shared.errors import HubApplicationError
 
 
 def authorization_facts(

@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.infrastructure.terraform.create_terraform_stack import (
     TerraformStackResult,
     terraform_stack_result,
@@ -17,7 +18,6 @@ from hub.application.interfaces.infrastructure import (
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.infrastructure.terraform_stack import TerraformStackStatus
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class DisconnectTerraformStackCommand(BaseModel, Command[TerraformStackResult]):

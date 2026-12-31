@@ -6,12 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.infrastructure import ServerConfigurationRepository
 from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
 from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class ProjectOnboardingResult(BaseModel):

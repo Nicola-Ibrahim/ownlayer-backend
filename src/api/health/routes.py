@@ -7,7 +7,7 @@ from api.core.errors import APIError, error_responses
 from api.health.metrics import OperationalMetrics
 from api.health.readiness import ReadinessProbe
 from api.health.schemas import LivenessResponse, ReadinessResponse
-from shared.authorization.contracts import (
+from backend_core.authorization.contracts import (
     AuthorizationDecisionPort,
     AuthorizationRequest,
     AuthorizationUnavailable,

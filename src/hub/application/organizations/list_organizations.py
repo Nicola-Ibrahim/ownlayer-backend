@@ -5,9 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.organizations import OrganizationRepository
 from identity.contracts import AuthenticatedPrincipal
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class OrganizationSummary(BaseModel):

@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 
+from backend_core.result import Result
 from ownlayer_contracts.delivery import ProductionDeploymentCompletedResultMessage
 from ownlayer_contracts.hosting import (
     HostingConfigurationPublicationExecutionContext,
@@ -11,7 +12,6 @@ from ownlayer_contracts.hosting import (
     HostingExecutionContextRequest,
     HostingExecutionResultMessage,
 )
-from shared.result import Result
 
 
 class HostingExecution(ABC):

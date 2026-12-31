@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Command, command_handler
 from hub.application.interfaces.infrastructure import (
     AwsCustomerConnectionRepository,
     TerraformRunRepository,
@@ -15,7 +16,6 @@ from hub.domain.errors import DomainError
 from hub.domain.infrastructure.aws_connection import AwsConnectionStatus
 from hub.domain.infrastructure.terraform_run import TerraformRunStage, TerraformRunStatus
 from ownlayer_contracts.infrastructure import TerraformExecutionResultMessage
-from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
 class CompleteTerraformPlanResult(BaseModel):

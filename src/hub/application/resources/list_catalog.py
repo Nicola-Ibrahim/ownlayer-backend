@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.resources.catalog import ApprovedResourceCatalog, CatalogResult
-from shared.mediator import AuthorizationMetadata, Query, query_handler
 
 
 class ListCatalogQuery(BaseModel, Query[CatalogResult]):

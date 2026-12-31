@@ -7,6 +7,7 @@ from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Header, HTTPException, Response
 
 from api.internal_server_verification import WorkerContextSettings
+from backend_core.authorization.contracts import AuthorizationDenied
 from hub.application.resources.expire_resource_leases import ExpireResourceLeasesResult
 from hub.application.resources.request_reconciliation import RequestResourceReconciliationResult
 from hub.application.shared.errors import HubApplicationError
@@ -23,7 +24,6 @@ from ownlayer_contracts.resources import (
     ResourceExecutionContextRequest,
     ResourceReconciliationRequest,
 )
-from shared.authorization.contracts import AuthorizationDenied
 
 router = APIRouter()
 _NO_STORE_HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache"}

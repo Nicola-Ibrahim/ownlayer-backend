@@ -7,10 +7,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from backend_core.mediator import AuthorizationMetadata, Query, query_handler
+from backend_core.result import Result
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.shared.errors import resource_not_found
-from shared.mediator import AuthorizationMetadata, Query, query_handler
-from shared.result import Result
 
 
 class GetResourceOperationResult(BaseModel):

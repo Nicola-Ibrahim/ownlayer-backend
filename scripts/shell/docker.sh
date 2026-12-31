@@ -186,6 +186,12 @@ configured_docker_start() {
     fail 'BACKEND_DEPLOYMENT_PROVIDER_ENABLED is invalid in the Doppler dev config.'
     return 1
   }
+  for setting in WORKER_DATABASE_URL WORKER_MIGRATION_DATABASE_URL; do
+    if [[ -z "${!setting:-}" ]]; then
+      fail "Worker startup requires $setting in the Doppler dev config."
+      return 1
+    fi
+  done
   resource_enabled=false
   if infrastructure_enabled "$local_enabled" || infrastructure_enabled "$rds_enabled" ||
     infrastructure_enabled "$ec2_enabled"; then
@@ -195,7 +201,8 @@ configured_docker_start() {
     {
       infrastructure_enabled "$server_enabled" ||
         infrastructure_enabled "$terraform_enabled" ||
-        infrastructure_enabled "$resource_enabled" ||
+        infrastructure_enabled "$rds_enabled" ||
+        infrastructure_enabled "$ec2_enabled" ||
         infrastructure_enabled "$verification_enabled" ||
         infrastructure_enabled "$deployment_enabled"
     }; then
@@ -271,8 +278,7 @@ configured_docker_start() {
       --profile infrastructure up "$build_option"
   elif [[ "$with_local_docker" == true ]]; then
     compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
-      --profile infrastructure --profile local-docker up "$build_option" \
-      --scale worker=0 --scale provisioning-worker=0
+      --profile local-docker up "$build_option" --scale worker=0
   else
     compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" up "$build_option"
   fi
