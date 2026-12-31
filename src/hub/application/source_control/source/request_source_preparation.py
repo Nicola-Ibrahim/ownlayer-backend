@@ -217,7 +217,7 @@ class RequestSourcePreparationHandler:
                 dependency_manifest_path=active.dependency_manifest_path,
             )
         await self._outbox.schedule(
-            prepare_source(preparation.id, preparation.generation),
+            prepare_source(preparation.id, preparation.generation, preparation.project_id),
             available_at=preparation.next_attempt_at,
         )
         return RequestSourcePreparationResult(

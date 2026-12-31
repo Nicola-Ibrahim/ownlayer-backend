@@ -8,4 +8,4 @@ from uuid import UUID
 class ExecutionMessage:
     topic: str
     message_id: UUID
-    payload: dict[str, str | int]
+    payload: dict[str, object]

@@ -9,6 +9,12 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from taskiq.kicker import AsyncKicker
 
+from ownlayer_contracts.delivery import PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC
+from ownlayer_contracts.hosting import (
+    HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
+    HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
+    HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC,
+)
 from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_RESULT_TOPIC,
     SERVER_VERIFY_RESULT_TOPIC,
@@ -18,6 +24,11 @@ from ownlayer_contracts.infrastructure import (
 from ownlayer_contracts.resources import (
     RESOURCE_OPERATION_RESULT_TOPIC,
     RESOURCE_OPERATION_TOPIC,
+)
+from ownlayer_contracts.source_control import (
+    PRIVATE_REPOSITORY_CREATION_RESULT_TOPIC,
+    SOURCE_IMPORT_RESULT_TOPIC,
+    SOURCE_PREPARATION_RESULT_TOPIC,
 )
 from shared.db.engine import create_async_database_engine
 from shared.outbox.relay import OutboxRelay, serve_relay_loop
@@ -32,6 +43,13 @@ class ResultPublisher:
             SERVER_CONFIGURE_RESULT_TOPIC,
             TERRAFORM_RESULT_TOPIC,
             RESOURCE_OPERATION_RESULT_TOPIC,
+            PRIVATE_REPOSITORY_CREATION_RESULT_TOPIC,
+            SOURCE_IMPORT_RESULT_TOPIC,
+            SOURCE_PREPARATION_RESULT_TOPIC,
+            HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
+            HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
+            HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC,
+            PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
         }:
             broker = server_verification_result_broker
         elif topic == SERVER_VERIFY_V2_TOPIC:

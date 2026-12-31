@@ -2,7 +2,6 @@ import asyncio
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from hub.domain.delivery.source_revision import SourceRevision
 from worker.jobs.source_control.inspection import inspect_source_archive
 from worker.providers.github.archive import ZipSourceArchiveInspector
 
@@ -31,11 +30,11 @@ def test_source_inspection_returns_bounded_fastapi_summary_without_source_conten
                     ".env": b"PRIVATE=not-returned\n",
                 }
             ),
-            SourceRevision("a" * 40),
+            "a" * 40,
         )
     )
 
-    assert result.source_revision.commit_sha == "a" * 40
+    assert result.commit_sha == "a" * 40
     assert result.application_type == "fastapi"
     assert result.detected_frameworks == ("fastapi",)
     assert result.dockerfile_paths == ("Dockerfile",)
@@ -49,7 +48,7 @@ def test_source_inspection_marks_multiple_application_types_ambiguous():
         inspect_source_archive(
             ZipSourceArchiveInspector(),
             _archive({"requirements.txt": b"fastapi>=0.1\ndjango>=5\n", "main.py": b""}),
-            SourceRevision("b" * 40),
+            "b" * 40,
         )
     )
 
@@ -67,7 +66,7 @@ def test_source_inspection_detects_a_uniquely_imported_fastapi_application():
                     "main.py": b"from fastapi import FastAPI as Api\napp = Api()\n",
                 }
             ),
-            SourceRevision("c" * 40),
+            "c" * 40,
         )
     )
 
@@ -85,14 +84,12 @@ def test_source_inspection_requires_explicit_choices_when_detection_is_ambiguous
         }
     )
 
-    ambiguous = asyncio.run(
-        inspect_source_archive(ZipSourceArchiveInspector(), archive, SourceRevision("d" * 40))
-    )
+    ambiguous = asyncio.run(inspect_source_archive(ZipSourceArchiveInspector(), archive, "d" * 40))
     explicit = asyncio.run(
         inspect_source_archive(
             ZipSourceArchiveInspector(),
             archive,
-            SourceRevision("d" * 40),
+            "d" * 40,
             requested_application_module="main:app",
             requested_dependency_manifest_path="requirements.txt",
         )
@@ -109,7 +106,7 @@ def test_source_inspection_does_not_infer_a_fastapi_entrypoint_without_imports()
         inspect_source_archive(
             ZipSourceArchiveInspector(),
             _archive({"requirements.txt": b"fastapi>=0.1\n", "main.py": b"app = FastAPI()\n"}),
-            SourceRevision("e" * 40),
+            "e" * 40,
         )
     )
 

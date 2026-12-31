@@ -21,13 +21,15 @@ _NON_RETRYABLE_SOURCE_ERRORS = {
 class GitHubImageBuildSourceProvider(ImageBuildSourceProvider):
     def __init__(
         self,
-        access: GitHubExecutionContextReader,
+        access: GitHubExecutionContextReader | None,
         github: GitHubSourceProvider,
     ) -> None:
         self._access = access
         self._github = github
 
     async def source_archive(self, build: ImageBuild) -> GitHubSourceArchive:
+        if self._access is None:
+            raise ImageBuildSourceFailure("source_access_unavailable", retryable=False)
         try:
             access = await self._access.repository(
                 project_id=build.project_id,

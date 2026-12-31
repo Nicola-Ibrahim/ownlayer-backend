@@ -6,13 +6,13 @@ import json
 import re
 import tomllib
 from collections.abc import Iterable
+from typing import Literal
 
-from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.errors import DomainError
 from hub.domain.source_control.source_import_review import (
     select_source_import_paths as _select_source_import_paths,
 )
-from hub.domain.source_control.source_preparation import SourceInspection
+from ownlayer_contracts.source_control import SourcePreparationObservation
 from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import (
     SourceArchiveContent,
@@ -46,11 +46,11 @@ def select_source_import_paths(
 async def inspect_source_archive(
     inspector: SourceArchiveInspector,
     archive: bytes,
-    source_revision: SourceRevision,
+    commit_sha: str,
     *,
     requested_application_module: str | None = None,
     requested_dependency_manifest_path: str | None = None,
-) -> SourceInspection:
+) -> SourcePreparationObservation:
     inspection = await asyncio.to_thread(inspector.inspect, archive)
     files = inspection.files
     dockerfiles = tuple(item.path for item in files if item.path.rsplit("/", 1)[-1] == "Dockerfile")
@@ -71,7 +71,7 @@ async def inspect_source_archive(
         _detect_fastapi_module, inspector, archive, files
     )
     frameworks = _detected_frameworks(contents)
-    application_type = (
+    application_type: Literal["fastapi", "unsupported", "unknown", "ambiguous"] = (
         "ambiguous"
         if len(frameworks) > 1
         else "unknown"
@@ -89,8 +89,8 @@ async def inspect_source_archive(
     deployment_files = tuple(item.path for item in files if _is_deployment_configuration(item.path))
     reported = (dockerfiles, manifests, workflows, deployment_files)
     warnings = tuple(sorted({warning for item in files for warning in item.warnings}))
-    return SourceInspection(
-        source_revision=source_revision,
+    return SourcePreparationObservation(
+        commit_sha=commit_sha,
         archive_sha256=inspection.sha256,
         expanded_size_bytes=inspection.expanded_size_bytes,
         application_type=application_type,

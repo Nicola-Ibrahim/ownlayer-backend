@@ -7,8 +7,7 @@ from hub.domain.delivery.application_deployment import (
     ApplicationDeployment,
     ApplicationDeploymentStatus,
 )
-from hub.domain.errors import DomainError, TransitionViolation
-from hub.domain.hosting.onboarding import ProjectOnboarding
+from hub.domain.errors import TransitionViolation
 from hub.domain.services.active_release import ActiveServiceRelease
 from worker.jobs.deployments.contracts import (
     ApplicationDeploymentExecutionRepository,
@@ -82,7 +81,6 @@ class CustomerWorkflowApplicationDeploymentJob:
         observed_at = observation.observed_at
         updated = deployment
         active_release = None
-        completed_onboarding: ProjectOnboarding | None = None
         if observation.run_id is not None and deployment.external_workflow_run_id is None:
             updated = deployment.record_external_workflow_run(run_id=observation.run_id)
 
@@ -106,25 +104,6 @@ class CustomerWorkflowApplicationDeploymentJob:
                 )
                 if not active_release.supersedes(candidate.active_release):
                     active_release = None
-                onboarding = candidate.onboarding
-                if (
-                    active_release is not None
-                    and onboarding is not None
-                    and onboarding.parameters is not None
-                    and updated.project_environment_id is not None
-                    and updated.ready_at is not None
-                    and onboarding.parameters.production_environment_id
-                    == updated.project_environment_id
-                    and onboarding.completed_at is None
-                ):
-                    try:
-                        completed_onboarding = onboarding.record_production_deployment(
-                            deployment_id=updated.id,
-                            environment_id=updated.project_environment_id,
-                            completed_at=updated.ready_at,
-                        )
-                    except DomainError:
-                        completed_onboarding = None
             next_observation_at = None
         elif observation.status == "failed":
             updated = updated.fail_external(failure_code="workflow_failed", now=observed_at)
@@ -149,7 +128,6 @@ class CustomerWorkflowApplicationDeploymentJob:
             deployment=updated,
             next_observation_at=next_observation_at,
             active_release=active_release,
-            onboarding=completed_onboarding,
         )
 
     async def _record_dispatched_run(

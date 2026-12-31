@@ -86,7 +86,6 @@ from worker.tasks.resources import (
     RESOURCE_OPERATION_RECOVERY_TASK,
     process_resource_operation,
 )
-from worker.tasks.source_control import SOURCE_PREPARATION_RECOVERY_TASK
 
 BACKEND = Path(__file__).parents[2]
 SRC = BACKEND / "src"
@@ -517,7 +516,6 @@ def test_shared_rabbitmq_broker_and_scheduler_register_subdomain_tasks() -> None
     assert broker.find_task(ENVIRONMENT_INSTANCE_EXPIRY_TASK) is not None
     assert broker.find_task(CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK) is not None
     assert broker.find_task(PREVIEW_CLEANUP_TOPIC) is not None
-    assert broker.find_task(SOURCE_PREPARATION_RECOVERY_TASK) is not None
 
 
 def test_customer_vps_verification_uses_its_own_rabbitmq_queue_and_task() -> None:

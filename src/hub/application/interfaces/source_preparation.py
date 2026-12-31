@@ -15,9 +15,17 @@ class SourcePreparationRepository(ABC):
     async def get(self, *, project_id: UUID, preparation_id: UUID) -> SourcePreparation | None: ...
 
     @abstractmethod
+    async def get_for_update(
+        self, *, project_id: UUID, preparation_id: UUID
+    ) -> SourcePreparation | None: ...
+
+    @abstractmethod
     async def get_active(
         self, *, project_id: UUID, repository_id: UUID
     ) -> SourcePreparation | None: ...
 
     @abstractmethod
     async def add(self, preparation: SourcePreparation) -> bool: ...
+
+    @abstractmethod
+    async def save(self, preparation: SourcePreparation, *, expected_version: int) -> bool: ...

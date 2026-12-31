@@ -211,7 +211,11 @@ class ProjectOnboarding:
             if self.failure_code is None:
                 raise DomainError("Delivery disconnection failure state is incomplete.")
         elif (
-            self.stage is not ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED
+            self.stage
+            not in {
+                ProjectOnboardingStage.CONFIGURATION_PUBLICATION_FAILED,
+                ProjectOnboardingStage.DELIVERY_CONFIGURATION_FAILED,
+            }
             and self.failure_code is not None
         ):
             raise DomainError("Onboarding failure details do not match its lifecycle stage.")

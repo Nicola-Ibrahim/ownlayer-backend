@@ -27,6 +27,7 @@ from hub.domain.projects.environment import (
     EnvironmentName,
 )
 from worker.jobs.source_control.contracts import (
+    GitHubDeploymentEnvironment,
     GitHubDeploymentExecutionContext,
     GitHubInstallation,
 )
@@ -133,7 +134,11 @@ def make_provider(monkeypatch, github: GitHubFake, project) -> GitHubActionsDepl
                 slug="example/api",
                 default_branch="main",
                 installation_id=456,
-                environment=environment,
+                environment=GitHubDeploymentEnvironment(
+                    id=environment.id,
+                    name="production",
+                    domain=environment.domain.value,
+                ),
                 configuration_commit_sha=CONFIGURATION_SHA,
             )
 

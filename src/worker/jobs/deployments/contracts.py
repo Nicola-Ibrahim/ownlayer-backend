@@ -17,7 +17,6 @@ from hub.domain.delivery.application_deployment import (
 )
 from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.environments.instance import EnvironmentInstance
-from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.services.active_release import ActiveServiceRelease
 from ownlayer_contracts import (
     ExecutionMessage,
@@ -105,7 +104,6 @@ class ApplicationDeploymentTransitionCandidate:
     observed_at: datetime
     environment: EnvironmentInstance | None = None
     service_id: UUID | None = None
-    onboarding: ProjectOnboarding | None = None
     active_release: ActiveServiceRelease | None = None
 
 
@@ -155,7 +153,6 @@ class ApplicationDeploymentExecutionRepository(ABC):
         deployment: ApplicationDeployment,
         next_observation_at: datetime | None,
         active_release: ActiveServiceRelease | None = None,
-        onboarding: ProjectOnboarding | None = None,
     ) -> bool: ...
 
     @abstractmethod

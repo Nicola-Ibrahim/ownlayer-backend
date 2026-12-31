@@ -164,9 +164,13 @@ def test_execution_messages_have_canonical_topics_and_json_payloads() -> None:
             },
         ),
         (
-            prepare_source(preparation_id, 10),
+            prepare_source(preparation_id, 10, UUID(int=2)),
             SOURCE_PREPARATION_TOPIC,
-            {"preparation_id": str(preparation_id), "generation": 10},
+            {
+                "preparation_id": str(preparation_id),
+                "generation": 10,
+                "project_id": str(UUID(int=2)),
+            },
         ),
         (
             create_private_repository(creation_id),
@@ -242,7 +246,7 @@ def test_execution_messages_have_canonical_topics_and_json_payloads() -> None:
             "developers-hub:hosting-delivery-disconnect:00000000-0000-0000-0000-000000000001:4",
         ),
         (
-            prepare_source(UUID(int=1), 4),
+            prepare_source(UUID(int=1), 4, UUID(int=2)),
             "ownlayer:source-preparation:00000000-0000-0000-0000-000000000001:4",
         ),
         (

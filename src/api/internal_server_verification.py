@@ -38,6 +38,8 @@ class WorkerContextSettings(BaseSettings):
     local_provider_enabled: bool = False
     rds_provider_enabled: bool = False
     ec2_vm_provider_enabled: bool = False
+    source_control_execution_enabled: bool = False
+    hosting_execution_enabled: bool = False
     worker_execution_token: SecretStr | None = Field(default=None, min_length=32, repr=False)
 
     @model_validator(mode="after")
@@ -50,6 +52,8 @@ class WorkerContextSettings(BaseSettings):
             or self.local_provider_enabled
             or self.rds_provider_enabled
             or self.ec2_vm_provider_enabled
+            or self.source_control_execution_enabled
+            or self.hosting_execution_enabled
         ) and self.worker_execution_token is None:
             raise ValueError("Enabled Worker execution requires its service token")
         return self

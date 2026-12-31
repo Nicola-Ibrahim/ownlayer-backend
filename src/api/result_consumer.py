@@ -19,8 +19,21 @@ from taskiq.serializers import JSONSerializer
 from api.composition import make_api_container
 from backend_settings import BackendSettings
 from hub.application.shared.errors import HubApplicationError
+from hub.hosting_execution_contracts import HostingExecution
 from hub.resource_execution_contracts import ResourceExecution
 from hub.server_verification_contracts import ServerVerificationExecution
+from hub.source_control_execution_contracts import SourceControlExecution
+from ownlayer_contracts.delivery import (
+    PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
+    ProductionDeploymentCompletedResultMessage,
+)
+from ownlayer_contracts.hosting import (
+    HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
+    HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
+    HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC,
+    HostingConfigurationPublicationResultMessage,
+    HostingExecutionResultMessage,
+)
 from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_RESULT_TOPIC,
     SERVER_VERIFY_RESULT_TOPIC,
@@ -32,6 +45,14 @@ from ownlayer_contracts.infrastructure import (
 from ownlayer_contracts.resources import (
     RESOURCE_OPERATION_RESULT_TOPIC,
     ResourceExecutionResultMessage,
+)
+from ownlayer_contracts.source_control import (
+    PRIVATE_REPOSITORY_CREATION_RESULT_TOPIC,
+    SOURCE_IMPORT_RESULT_TOPIC,
+    SOURCE_PREPARATION_RESULT_TOPIC,
+    PrivateRepositoryCreationResultMessage,
+    SourceImportResultMessage,
+    SourcePreparationResultMessage,
 )
 from shared.db.errors import DatabaseFailure
 from shared.db.settings import DatabaseSettings
@@ -62,6 +83,34 @@ class ResultExecution(Protocol):
 
     async def apply_resource_execution_result(
         self, message: ResourceExecutionResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_private_repository_creation_result(
+        self, message: PrivateRepositoryCreationResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_source_import_result(
+        self, message: SourceImportResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_source_preparation_result(
+        self, message: SourcePreparationResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_hosting_configuration_publication_result(
+        self, message: HostingConfigurationPublicationResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_hosting_delivery_configuration_result(
+        self, message: HostingExecutionResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_hosting_delivery_disconnection_result(
+        self, message: HostingExecutionResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_production_deployment_completed_result(
+        self, message: ProductionDeploymentCompletedResultMessage
     ) -> Result[None]: ...
 
 
@@ -108,12 +157,87 @@ class ScopedServerVerificationExecution:
             execution = cast(ResourceExecution, await request_scope.get(ResourceExecution))
             return await execution.apply_resource_execution_result(message)
 
+    async def apply_private_repository_creation_result(
+        self, message: PrivateRepositoryCreationResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(
+                SourceControlExecution, await request_scope.get(SourceControlExecution)
+            )
+            return await execution.apply_private_repository_creation_result(message)
+
+    async def apply_source_import_result(self, message: SourceImportResultMessage) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(
+                SourceControlExecution, await request_scope.get(SourceControlExecution)
+            )
+            return await execution.apply_source_import_result(message)
+
+    async def apply_source_preparation_result(
+        self, message: SourcePreparationResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(
+                SourceControlExecution, await request_scope.get(SourceControlExecution)
+            )
+            return await execution.apply_source_preparation_result(message)
+
+    async def apply_hosting_configuration_publication_result(
+        self, message: HostingConfigurationPublicationResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(HostingExecution, await request_scope.get(HostingExecution))
+            return await execution.apply_hosting_configuration_publication_result(message)
+
+    async def apply_hosting_delivery_configuration_result(
+        self, message: HostingExecutionResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(HostingExecution, await request_scope.get(HostingExecution))
+            return await execution.apply_hosting_delivery_configuration_result(message)
+
+    async def apply_hosting_delivery_disconnection_result(
+        self, message: HostingExecutionResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(HostingExecution, await request_scope.get(HostingExecution))
+            return await execution.apply_hosting_delivery_disconnection_result(message)
+
+    async def apply_production_deployment_completed_result(
+        self, message: ProductionDeploymentCompletedResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(HostingExecution, await request_scope.get(HostingExecution))
+            return await execution.apply_production_deployment_completed_result(message)
+
 
 ExecutionResultMessage = (
     ServerVerificationResultMessage
     | ServerConfigurationResultMessage
     | TerraformExecutionResultMessage
     | ResourceExecutionResultMessage
+    | PrivateRepositoryCreationResultMessage
+    | SourceImportResultMessage
+    | SourcePreparationResultMessage
+    | HostingConfigurationPublicationResultMessage
+    | HostingExecutionResultMessage
+    | ProductionDeploymentCompletedResultMessage
+)
+
+_RESULT_TOPICS = frozenset(
+    {
+        SERVER_VERIFY_RESULT_TOPIC,
+        SERVER_CONFIGURE_RESULT_TOPIC,
+        TERRAFORM_RESULT_TOPIC,
+        RESOURCE_OPERATION_RESULT_TOPIC,
+        PRIVATE_REPOSITORY_CREATION_RESULT_TOPIC,
+        SOURCE_IMPORT_RESULT_TOPIC,
+        SOURCE_PREPARATION_RESULT_TOPIC,
+        HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
+        HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
+        HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC,
+        PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
+    }
 )
 
 
@@ -124,10 +248,7 @@ def _result_message(body: bytes) -> tuple[TaskiqMessage, ExecutionResultMessage]
         if (
             task.task_name
             not in {
-                SERVER_VERIFY_RESULT_TOPIC,
-                SERVER_CONFIGURE_RESULT_TOPIC,
-                TERRAFORM_RESULT_TOPIC,
-                RESOURCE_OPERATION_RESULT_TOPIC,
+                *_RESULT_TOPICS,
             }
             or task.args
         ):
@@ -146,8 +267,25 @@ def _result_message(body: bytes) -> tuple[TaskiqMessage, ExecutionResultMessage]
             message = ServerVerificationResultMessage.model_validate_json(payload)
         elif task.task_name == SERVER_CONFIGURE_RESULT_TOPIC:
             message = ServerConfigurationResultMessage.model_validate_json(payload)
-        else:
+        elif task.task_name == TERRAFORM_RESULT_TOPIC:
             message = TerraformExecutionResultMessage.model_validate_json(payload)
+        elif task.task_name == PRIVATE_REPOSITORY_CREATION_RESULT_TOPIC:
+            message = PrivateRepositoryCreationResultMessage.model_validate_json(payload)
+        elif task.task_name == SOURCE_IMPORT_RESULT_TOPIC:
+            message = SourceImportResultMessage.model_validate_json(payload)
+        elif task.task_name == SOURCE_PREPARATION_RESULT_TOPIC:
+            message = SourcePreparationResultMessage.model_validate_json(payload)
+        elif task.task_name == HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC:
+            message = HostingConfigurationPublicationResultMessage.model_validate_json(payload)
+        elif task.task_name in {
+            HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
+            HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC,
+        }:
+            message = HostingExecutionResultMessage.model_validate_json(payload)
+        elif task.task_name == PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC:
+            message = ProductionDeploymentCompletedResultMessage.model_validate_json(payload)
+        else:
+            raise InvalidResultDelivery("Unexpected execution result topic")
         return task, message
     except InvalidResultDelivery:
         raise
@@ -183,6 +321,34 @@ async def apply_server_verification_result(
         message, ResourceExecutionResultMessage
     ):
         result = await execution.apply_resource_execution_result(message)
+    elif task.task_name == PRIVATE_REPOSITORY_CREATION_RESULT_TOPIC and isinstance(
+        message, PrivateRepositoryCreationResultMessage
+    ):
+        result = await execution.apply_private_repository_creation_result(message)
+    elif task.task_name == SOURCE_IMPORT_RESULT_TOPIC and isinstance(
+        message, SourceImportResultMessage
+    ):
+        result = await execution.apply_source_import_result(message)
+    elif task.task_name == SOURCE_PREPARATION_RESULT_TOPIC and isinstance(
+        message, SourcePreparationResultMessage
+    ):
+        result = await execution.apply_source_preparation_result(message)
+    elif task.task_name == HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC and isinstance(
+        message, HostingConfigurationPublicationResultMessage
+    ):
+        result = await execution.apply_hosting_configuration_publication_result(message)
+    elif task.task_name == HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC and isinstance(
+        message, HostingExecutionResultMessage
+    ):
+        result = await execution.apply_hosting_delivery_configuration_result(message)
+    elif task.task_name == HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC and isinstance(
+        message, HostingExecutionResultMessage
+    ):
+        result = await execution.apply_hosting_delivery_disconnection_result(message)
+    elif task.task_name == PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC and isinstance(
+        message, ProductionDeploymentCompletedResultMessage
+    ):
+        result = await execution.apply_production_deployment_completed_result(message)
     else:
         raise InvalidResultDelivery("Result task name and contract do not match")
     if result.is_fail:

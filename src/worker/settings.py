@@ -102,6 +102,16 @@ class ServerVerificationWorkerSettings(BaseSettings):
         default=False,
         validation_alias=AliasChoices("BACKEND_EC2_VM_PROVIDER_ENABLED", "ec2_vm_provider_enabled"),
     )
+    source_control_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "BACKEND_SOURCE_CONTROL_EXECUTION_ENABLED", "source_control_enabled"
+        ),
+    )
+    hosting_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("BACKEND_HOSTING_EXECUTION_ENABLED", "hosting_enabled"),
+    )
     environment: str = "dev"
     database_url: SecretStr | None = Field(
         default=None,
@@ -132,6 +142,8 @@ class ServerVerificationWorkerSettings(BaseSettings):
             or self.local_provider_enabled
             or self.rds_provider_enabled
             or self.ec2_vm_provider_enabled
+            or self.source_control_enabled
+            or self.hosting_enabled
         ) and (self.backend_context_url is None or self.backend_context_token is None):
             raise ValueError(
                 "Enabled Worker infrastructure execution requires Backend context credentials"

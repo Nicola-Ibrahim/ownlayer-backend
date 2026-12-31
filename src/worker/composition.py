@@ -16,13 +16,10 @@ from hub.infra.persistence.delivery.image_build_models import (
 )
 from hub.infra.persistence.environments import models as _environments
 from hub.infra.persistence.infrastructure import models as _infrastructure
-from hub.infra.persistence.onboarding import models as _onboarding
 from hub.infra.persistence.organizations import models as _organizations
 from hub.infra.persistence.projects import models as _projects
 from hub.infra.persistence.services import models as _services
 from hub.infra.persistence.source_control import models as _source_control
-from hub.infra.persistence.source_control import operation_models as _source_operations
-from hub.infra.persistence.source_control import preparation_models as _source_preparation
 from identity.infra.persistence.models import session as _identity_sessions
 from identity.infra.persistence.models import user as _identity_users
 from shared.db.providers import DatabaseProvider, ExternalDatabase
@@ -69,13 +66,10 @@ def make_worker_container(
         _application_deployment_row,
         _environments,
         _infrastructure,
-        _onboarding,
         _organizations,
         _projects,
         _services,
         _source_control,
-        _source_operations,
-        _source_preparation,
         _identity_sessions,
         _identity_users,
         _outbox_models,

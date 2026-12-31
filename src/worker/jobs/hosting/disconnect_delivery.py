@@ -1,14 +1,17 @@
-"""Remove managed deployment credentials from GitHub environments."""
+"""Remove managed credentials from approved GitHub environments."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from ownlayer_contracts.hosting import (
+    HostingExecutionContextRequest,
+    HostingExecutionResultMessage,
     disconnect_hosting_delivery,
+    hosting_delivery_disconnection_result,
 )
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _MANAGED_SECRET_NAMES, _error_code, _operation_error
-from worker.jobs.hosting.contracts import HostingDeliveryExecution
+from worker.jobs.hosting.contracts import HostingExecutionContextReader
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.contracts import GitHubDeploymentProvider
@@ -17,41 +20,37 @@ from worker.providers.github.contracts import GitHubDeploymentProvider
 class DisconnectHostingDeliveryJob:
     def __init__(
         self,
-        execution: HostingDeliveryExecution,
+        context: HostingExecutionContextReader,
         github: GitHubDeploymentProvider,
         recovery: OutboxRecovery,
     ) -> None:
-        self._execution = execution
+        self._context = context
         self._github = github
         self._recovery = recovery
 
     async def execute(self, project_id: UUID, revision: int) -> bool:
         try:
-            loaded = await self._execution.load_disconnection(
-                project_id=project_id, revision=revision
+            loaded = await self._context.load_disconnection(
+                HostingExecutionContextRequest(project_id=project_id, revision=revision)
             )
-            if loaded is None:
-                return False
-            repository, connection = loaded.repository, loaded.connection
-            if (
-                not repository.connected
-                or not connection.connected
-                or connection.installation_id is None
-            ):
+            if loaded.installation_id < 1:
                 raise _operation_error(
                     "connector_disconnected",
                     "Reconnect GitHub to finish delivery disconnection",
                     "conflict",
                 )
-            assert connection.installation_id is not None
+            installation = GitHubInstallation(loaded.installation_id)
             for environment in ("development", "production"):
                 for secret_name in _MANAGED_SECRET_NAMES:
                     await self._github.delete_deployment_environment_secret(
-                        GitHubInstallation(connection.installation_id),
-                        repository.slug.value,
-                        environment,
-                        secret_name,
+                        installation, loaded.repository_slug, environment, secret_name
                     )
+            result = HostingExecutionResultMessage(
+                project_id=project_id,
+                revision=revision,
+                outcome="succeeded",
+                occurred_at=datetime.now(UTC),
+            )
         except WorkerFailure as error:
             if error.kind in {"unavailable", "upstream_failure"}:
                 await self._recovery.rearm(
@@ -59,12 +58,12 @@ class DisconnectHostingDeliveryJob:
                     cooldown=timedelta(seconds=30),
                 )
                 return False
-            await self._execution.fail_disconnection(
+            result = HostingExecutionResultMessage(
                 project_id=project_id,
                 revision=revision,
-                code=_error_code(error.code),
+                outcome="failed",
+                occurred_at=datetime.now(UTC),
+                error_code=_error_code(error.code),
             )
-            return False
-        return await self._execution.complete_disconnection(
-            project_id=project_id, revision=revision
-        )
+        await self._recovery.enqueue((hosting_delivery_disconnection_result(result),))
+        return result.outcome == "succeeded"

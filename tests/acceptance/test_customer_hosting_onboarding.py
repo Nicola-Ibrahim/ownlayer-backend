@@ -1,6 +1,7 @@
 """Exercise durable source inspection through reviewed hosting configuration."""
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from uuid import UUID, uuid4
@@ -21,6 +22,16 @@ from hub.application.delivery.image_builds.request_image_build import (
 from hub.application.hosting.accept_merged_configuration import (
     AcceptMergedConfigurationCommand,
     AcceptMergedConfigurationHandler,
+)
+from hub.application.hosting.complete_execution import (
+    CompleteHostingConfigurationPublicationCommand,
+    CompleteHostingConfigurationPublicationHandler,
+    CompleteHostingDeliveryConfigurationCommand,
+    CompleteHostingDeliveryConfigurationHandler,
+)
+from hub.application.hosting.complete_production_deployment import (
+    CompleteProductionDeploymentCommand,
+    CompleteProductionDeploymentHandler,
 )
 from hub.application.hosting.configure_deployment_environments import (
     ConfigureDeploymentEnvironmentsCommand,
@@ -51,6 +62,10 @@ from hub.application.interfaces.source_control import (
     RepositoryProviderAccess,
     RepositoryProviderContext,
 )
+from hub.application.source_control.complete_source_preparation import (
+    CompleteSourcePreparationCommand,
+    CompleteSourcePreparationHandler,
+)
 from hub.application.source_control.source.request_source_preparation import (
     RequestSourcePreparationCommand,
     RequestSourcePreparationHandler,
@@ -79,11 +94,33 @@ from identity.contracts import AuthenticatedPrincipal
 from ownlayer_contracts import (
     ExecutionMessage,
 )
+from ownlayer_contracts.delivery import ProductionDeploymentCompletedResultMessage
 from ownlayer_contracts.hosting import (
+    HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
+    HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
+    HostingBlueprintParametersContext,
+    HostingConfigurationPublicationExecutionContext,
+    HostingConfigurationPublicationResultMessage,
+    HostingDatabaseDependency,
+    HostingDeliveryConfigurationExecutionContext,
+    HostingDeliveryEnvironmentContext,
+    HostingDeliveryServerContext,
+    HostingDeploymentSpecification,
+    HostingDisconnectionExecutionContext,
+    HostingExecutionContextRequest,
+    HostingExecutionResultMessage,
+    HostingHealthCheck,
+    HostingRuntimeVariable,
+    HostingServiceContext,
     configure_hosting_delivery,
     publish_hosting_configuration,
 )
 from ownlayer_contracts.infrastructure import HostingServerCredentialContext
+from ownlayer_contracts.source_control import (
+    SourcePreparationExecutionContext,
+    SourcePreparationObservation,
+    SourcePreparationResultMessage,
+)
 from worker.jobs.builds.contracts import (
     ExternalImageBuildObservation,
     ImageBuildTransitionCandidate,
@@ -98,14 +135,10 @@ from worker.jobs.deployments.customer_workflow import (
 )
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
 from worker.jobs.hosting.contracts import (
-    HostingConfigurationPublicationContext,
-    HostingDeliveryConfigurationContext,
-    HostingDeliveryContext,
-    HostingDeliveryExecution,
-    HostingServerConfiguration,
+    HostingExecutionContextReader,
 )
 from worker.jobs.hosting.publish_configuration import PublishHostingConfigurationJob
-from worker.jobs.source_control.contracts import SourcePreparationClaim
+from worker.jobs.source_control.contracts import ExternalSourceOperationExecution
 from worker.jobs.source_control.prepare_source import PrepareSourceJob
 from worker.providers.github.archive import ZipSourceArchiveInspector
 from worker.providers.github.contracts import GitHubSourceArchive
@@ -123,6 +156,9 @@ class _Outbox:
 
     async def schedule(self, message):
         self.messages.append(message)
+
+    async def enqueue(self, messages):
+        self.messages.extend(messages)
 
     async def rearm(self, messages, *, now=None, cooldown=None):
         del now, cooldown
@@ -142,7 +178,6 @@ class HostingScenario:
         self.development_server_id = development_server.id
         self.production_server_id = production_server.id
         self.source_preparation: SourcePreparation | None = None
-        self.source_claim: SourcePreparationClaim | None = None
         self.scheduled_source: tuple | None = None
         self.onboarding = ProjectOnboarding.start(
             onboarding_id=uuid4(),
@@ -280,6 +315,16 @@ class PreparationStore:
         self.scenario.source_preparation = preparation
         return True
 
+    async def get_for_update(self, *, project_id, preparation_id):
+        return await self.get(project_id=project_id, preparation_id=preparation_id)
+
+    async def save(self, preparation, *, expected_version):
+        current = self.scenario.source_preparation
+        if current is None or current.version != expected_version:
+            return False
+        self.scenario.source_preparation = preparation
+        return True
+
     async def get(self, *, project_id, preparation_id):
         item = self.scenario.source_preparation
         if item is not None and (item.project_id, item.id) == (project_id, preparation_id):
@@ -300,30 +345,37 @@ class SourceScheduler:
         )
 
 
-class SourceQueue:
+class SourceExecutionContext(ExternalSourceOperationExecution):
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario
 
-    async def claim_candidate(self, *, preparation_id, generation):
-        preparation = self.scenario.source_preparation
-        assert preparation is not None and preparation.id == preparation_id
-        assert preparation.generation == generation
-        token = uuid4()
-        claimed = preparation.claim(token=token, now=NOW, duration=timedelta(minutes=1))
-        claim = SourcePreparationClaim(
-            preparation=claimed,
-            claim_token=token,
-            repository=self.scenario.repository.slug,
-            credential=GitHubInstallation(installation_id=456),
-        )
-        self.scenario.source_claim = claim
-        return claim
+    async def load_creation(self, creation_id):
+        del creation_id
+        return None
 
-    async def persist_transition(self, *, expected, updated, available_at):
-        assert expected is self.scenario.source_claim
-        assert available_at is None
-        self.scenario.source_preparation = updated
-        return True
+    async def load_import(self, import_id):
+        del import_id
+        return None
+
+    async def load_preparation(self, *, preparation_id, project_id, generation):
+        preparation = self.scenario.source_preparation
+        if (
+            preparation is None
+            or preparation.id != preparation_id
+            or preparation.project_id != project_id
+            or preparation.generation != generation
+            or preparation.status.value != "pending"
+        ):
+            return None
+        return SourcePreparationExecutionContext(
+            preparation_id=preparation_id,
+            generation=generation,
+            project_id=project_id,
+            repository_id=preparation.repository_id,
+            installation_id=456,
+            repository_slug=self.scenario.repository.slug.value,
+            requested_ref=preparation.requested_ref,
+        )
 
 
 class OnboardingStore:
@@ -517,20 +569,17 @@ class DeploymentQueue:
             deployment=deployment,
             observed_at=self.scenario.delivery_time,
             service_id=self.scenario.service.id,
-            onboarding=self.scenario.onboarding,
             active_release=self.scenario.active_releases.get(environment_id),
         )
 
     async def persist_external_transition(
-        self, *, expected, deployment, next_observation_at, active_release=None, onboarding=None
+        self, *, expected, deployment, next_observation_at, active_release=None
     ):
         if self.scenario.deployments.get(deployment.id) != expected.deployment:
             return False
         self.scenario.deployments[deployment.id] = deployment
         if active_release is not None:
             self.scenario.active_releases[active_release.environment_id] = active_release
-        if onboarding is not None:
-            self.scenario.onboarding = onboarding
         self.scenario.next_deployment_observation_at = next_observation_at
         return True
 
@@ -671,126 +720,186 @@ class ServerConfigurationStore:
         return operation
 
 
-class HostingExecution(HostingDeliveryExecution):
-    """In-memory implementation of the Worker-owned hosting persistence contract."""
+class HostingExecution(HostingExecutionContextReader):
+    """In-memory stand-in for the private Backend execution context boundary."""
 
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario
 
-    async def load_disconnection(self, *, project_id, revision):
-        if not self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_DISCONNECTING):
-            return None
-        connection = await IntegrationStore(self.scenario).get_source_control_connection(
-            project_id=project_id, connector_id=self.scenario.connector_id
+    async def load_disconnection(self, request: HostingExecutionContextRequest):
+        self._require(request, ProjectOnboardingStage.DELIVERY_DISCONNECTING)
+        return HostingDisconnectionExecutionContext(
+            project_id=request.project_id,
+            revision=request.revision,
+            repository_slug=self.scenario.repository.slug.value,
+            installation_id=456,
         )
-        return HostingDeliveryContext(self.scenario.repository, connection)
 
-    async def complete_disconnection(self, *, project_id, revision):
-        if not self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_DISCONNECTING):
-            return False
-        self.scenario.onboarding = self.scenario.onboarding.complete_delivery_disconnect()
-        return True
-
-    async def fail_disconnection(self, *, project_id, revision, code):
-        if self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_DISCONNECTING):
-            self.scenario.onboarding = self.scenario.onboarding.fail_delivery_disconnect(
-                error_code=code
-            )
-
-    async def load_configuration_publication(self, *, project_id, revision):
-        if not self._matches(project_id, revision, ProjectOnboardingStage.CONFIGURATION_PUBLISHING):
-            return None
+    async def load_configuration_publication(self, request: HostingExecutionContextRequest):
+        self._require(request, ProjectOnboardingStage.CONFIGURATION_PUBLISHING)
+        onboarding = self.scenario.onboarding
+        parameters = onboarding.parameters
         preparation = self.scenario.source_preparation
-        if preparation is None or preparation.result is None:
-            return None
-        connection = await IntegrationStore(self.scenario).get_source_control_connection(
-            project_id=project_id, connector_id=self.scenario.connector_id
-        )
-        return HostingConfigurationPublicationContext(
-            onboarding=self.scenario.onboarding,
-            project=self.scenario.project,
-            service=self.scenario.service,
-            repository=self.scenario.repository,
-            connection=connection,
-            source_inspection=preparation.result,
+        assert parameters is not None and onboarding.blueprint is not None
+        assert preparation is not None and preparation.result is not None
+        service = self.scenario.service
+        specification = service.specification
+        return HostingConfigurationPublicationExecutionContext(
+            project_id=request.project_id,
+            revision=request.revision,
+            blueprint_id=onboarding.blueprint.id,
+            blueprint_version=onboarding.blueprint.version,
+            parameters=HostingBlueprintParametersContext(
+                service_id=parameters.service_id,
+                development_environment_id=parameters.development_environment_id,
+                production_environment_id=parameters.production_environment_id,
+                development_server_id=parameters.development_server_id,
+                production_server_id=parameters.production_server_id,
+                development_domain=parameters.development_domain,
+                production_domain=parameters.production_domain,
+                development_host_key_fingerprint=parameters.development_host_key_fingerprint,
+                production_host_key_fingerprint=parameters.production_host_key_fingerprint,
+                service_configuration_revision=service.configuration_revision,
+            ),
+            service=HostingServiceContext(
+                service_id=service.id,
+                source_repository_id=service.source_repository_id,
+                configuration_revision=service.configuration_revision,
+                specification=HostingDeploymentSpecification(
+                    service_name=specification.service_name,
+                    dockerfile=specification.dockerfile,
+                    build_context=specification.build_context,
+                    port=specification.port,
+                    health_check=HostingHealthCheck(
+                        path=specification.health_check.path,
+                        timeout_seconds=specification.health_check.timeout_seconds,
+                    ),
+                    dependencies=tuple(
+                        HostingDatabaseDependency(kind=item.kind, version=item.version)
+                        for item in specification.dependencies
+                    ),
+                    environment=tuple(
+                        HostingRuntimeVariable(
+                            name=item.name,
+                            public_value=item.public_value,
+                            secret_configured=item.secret_reference is not None,
+                        )
+                        for item in specification.environment
+                    ),
+                ),
+            ),
+            repository_slug=self.scenario.repository.slug.value,
+            default_branch=self.scenario.repository.default_branch,
+            installation_id=456,
+            source_commit_sha=onboarding.source_commit_sha,
+            source_inspection=_source_observation(preparation.result),
         )
 
-    async def complete_configuration_publication(
-        self,
-        *,
-        project_id,
-        revision,
-        pull_request_number,
-        branch,
-        pull_request_url,
-        head_commit_sha,
-    ):
-        if not self._matches(project_id, revision, ProjectOnboardingStage.CONFIGURATION_PUBLISHING):
-            return False
-        self.scenario.onboarding = self.scenario.onboarding.propose_configuration(
-            pull_request_number=pull_request_number,
-            branch=branch,
-            pull_request_url=pull_request_url,
-            head_commit_sha=head_commit_sha,
-        )
-        return True
-
-    async def fail_configuration_publication(self, *, project_id, revision, code):
-        if self._matches(project_id, revision, ProjectOnboardingStage.CONFIGURATION_PUBLISHING):
-            self.scenario.onboarding = self.scenario.onboarding.fail_configuration_publication(
-                error_code=code
-            )
-
-    async def load_delivery_configuration(self, *, project_id, revision):
-        if not self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_CONFIGURING):
-            return None
-        parameters = self.scenario.onboarding.parameters
-        if parameters is None:
-            return None
-        connection = await IntegrationStore(self.scenario).get_source_control_connection(
-            project_id=project_id, connector_id=self.scenario.connector_id
-        )
-        servers = []
-        for server_id in (parameters.development_server_id, parameters.production_server_id):
-            server = self.scenario.servers.get(server_id)
-            if server is None:
-                return None
-            operation = self.scenario.server_configurations.get(server_id)
-            servers.append(
-                HostingServerConfiguration(
-                    server=server,
-                    operation_id=None if operation is None else operation.id,
-                    generation=None if operation is None else operation.dispatch_generation,
-                    status=None if operation is None else operation.status,
+    async def load_delivery_configuration(self, request: HostingExecutionContextRequest):
+        self._require(request, ProjectOnboardingStage.DELIVERY_CONFIGURING)
+        onboarding = self.scenario.onboarding
+        parameters = onboarding.parameters
+        assert parameters is not None
+        environments = {item.id: item for item in self.scenario.project.environments}
+        delivery_environments = []
+        server_contexts = []
+        for name, environment_id, server_id in (
+            (
+                "development",
+                parameters.development_environment_id,
+                parameters.development_server_id,
+            ),
+            (
+                "production",
+                parameters.production_environment_id,
+                parameters.production_server_id,
+            ),
+        ):
+            environment = environments[environment_id]
+            delivery_environments.append(
+                HostingDeliveryEnvironmentContext(
+                    environment_id=environment.id,
+                    server_id=server_id,
+                    name=name,
+                    domain=environment.domain.value,
+                    required_reviewer_ids=(
+                        onboarding.production_reviewer_ids if name == "production" else ()
+                    ),
+                    ssh_username="developers-hub-deploy",
                 )
             )
-        return HostingDeliveryConfigurationContext(
-            onboarding=self.scenario.onboarding,
-            project=self.scenario.project,
-            repository=self.scenario.repository,
-            connection=connection,
-            servers=(servers[0], servers[1]),
-        )
-
-    async def complete_delivery_configuration(self, *, project_id, revision):
-        if not self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_CONFIGURING):
-            return False
-        self.scenario.onboarding = self.scenario.onboarding.complete_delivery_configuration()
-        return True
-
-    async def fail_delivery_configuration(self, *, project_id, revision, code):
-        if self._matches(project_id, revision, ProjectOnboardingStage.DELIVERY_CONFIGURING):
-            self.scenario.onboarding = self.scenario.onboarding.fail_delivery_configuration(
-                error_code=code
+            server = self.scenario.servers[server_id]
+            configuration = self.scenario.server_configurations.get(server_id)
+            server_contexts.append(
+                HostingDeliveryServerContext(
+                    server_id=server_id,
+                    server_version=server.version,
+                    verified=server.status is CustomerServerStatus.VERIFIED,
+                    configuration_succeeded=(
+                        configuration is not None
+                        and configuration.status is ServerConfigurationStatus.SUCCEEDED
+                    ),
+                )
             )
-
-    def _matches(self, project_id, revision, stage):
-        onboarding = self.scenario.onboarding
-        return (
-            project_id == self.scenario.project_id
-            and revision == onboarding.revision
-            and onboarding.stage is stage
+        return HostingDeliveryConfigurationExecutionContext(
+            project_id=request.project_id,
+            revision=request.revision,
+            repository_slug=self.scenario.repository.slug.value,
+            installation_id=456,
+            environments=(delivery_environments[0], delivery_environments[1]),
+            servers=(server_contexts[0], server_contexts[1]),
         )
+
+    def _require(self, request, stage):
+        if (
+            request.project_id != self.scenario.project_id
+            or request.revision != self.scenario.onboarding.revision
+            or self.scenario.onboarding.stage is not stage
+        ):
+            raise AssertionError("Worker requested context for a stale onboarding revision")
+
+
+def _source_observation(inspection):
+    return SourcePreparationObservation(
+        commit_sha=inspection.source_revision.commit_sha,
+        archive_sha256=inspection.archive_sha256,
+        expanded_size_bytes=inspection.expanded_size_bytes,
+        application_type=inspection.application_type,
+        detected_frameworks=inspection.detected_frameworks,
+        dockerfile_paths=inspection.dockerfile_paths,
+        dependency_manifest_paths=inspection.dependency_manifest_paths,
+        ci_workflow_paths=inspection.ci_workflow_paths,
+        deployment_configuration_paths=inspection.deployment_configuration_paths,
+        warnings=inspection.warnings,
+        path_lists_truncated=inspection.path_lists_truncated,
+        manifest_scan_limited=inspection.manifest_scan_limited,
+        application_module=inspection.application_module,
+        dependency_manifest_path=inspection.dependency_manifest_path,
+    )
+
+
+async def _apply_hosting_result(scenario: HostingScenario, execution_message: ExecutionMessage):
+    repository = OnboardingStore(scenario)
+    if execution_message.topic == HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC:
+        handler = CompleteHostingConfigurationPublicationHandler(repository)
+        await handler.execute(
+            CompleteHostingConfigurationPublicationCommand(
+                message=HostingConfigurationPublicationResultMessage.model_validate_json(
+                    json.dumps(execution_message.payload)
+                )
+            )
+        )
+    elif execution_message.topic == HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC:
+        handler = CompleteHostingDeliveryConfigurationHandler(repository)
+        await handler.execute(
+            CompleteHostingDeliveryConfigurationCommand(
+                message=HostingExecutionResultMessage.model_validate_json(
+                    json.dumps(execution_message.payload)
+                )
+            )
+        )
+    else:
+        raise AssertionError(f"Unexpected hosting result topic: {execution_message.topic}")
 
 
 class ServerConfigurationScheduler:
@@ -880,14 +989,25 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             preparation.created_at,
         )
 
+        outbox = _Outbox()
         worker = PrepareSourceJob(
-            SourceQueue(scenario), scenario.github, ZipSourceArchiveInspector()
+            SourceExecutionContext(scenario),
+            scenario.github,
+            ZipSourceArchiveInspector(),
+            outbox,
         )
         processed = await worker.execute(
             preparation_id=preparation.preparation_id,
             generation=preparation.generation,
+            project_id=scenario.project_id,
         )
-        assert processed, scenario.source_preparation
+        assert processed
+        result_message = SourcePreparationResultMessage.model_validate_json(
+            json.dumps(outbox.messages[-1].payload)
+        )
+        await CompleteSourcePreparationHandler(PreparationStore(scenario), _Outbox()).execute(
+            CompleteSourcePreparationCommand(message=result_message)
+        )
         inspected = scenario.source_preparation
         assert inspected is not None and inspected.result is not None
         assert inspected.result.source_revision.commit_sha == COMMIT
@@ -950,6 +1070,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             outbox,
         )
         assert await publication_worker.execute(scenario.project_id, proposed.revision)
+        await _apply_hosting_result(scenario, outbox.messages[-1])
         assert scenario.onboarding.stage is ProjectOnboardingStage.CONFIGURATION_PROPOSED
         assert scenario.onboarding.configuration_pull_request_number == 23
         assert scenario.onboarding.configuration_pull_request_url == (
@@ -1048,6 +1169,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert await delivery_worker.execute(
             scenario.project_id, configured_delivery.onboarding_revision
         )
+        await _apply_hosting_result(scenario, delivery_outbox.messages[-1])
         assert scenario.onboarding.stage is ProjectOnboardingStage.DELIVERY_CONFIGURED
         configured_environments = {item.name: item for item in scenario.github_environments}
         assert configured_environments["development"].required_reviewer_ids == ()
@@ -1156,6 +1278,17 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert production_deployment.artifact == development_deployment.artifact
         assert scenario.active_releases[scenario.production_id].deployment_id == (
             production_deployment.id
+        )
+        await CompleteProductionDeploymentHandler(OnboardingStore(scenario)).execute(
+            CompleteProductionDeploymentCommand(
+                message=ProductionDeploymentCompletedResultMessage(
+                    project_id=scenario.project_id,
+                    deployment_id=production_deployment.id,
+                    environment_id=scenario.production_id,
+                    generation=production_deployment.generation,
+                    completed_at=production_deployment.ready_at,
+                )
+            )
         )
         assert scenario.onboarding.completed_at == production_deployment.ready_at
 

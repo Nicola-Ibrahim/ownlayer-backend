@@ -31,7 +31,7 @@ _NON_RETRYABLE_ACCESS_ERRORS = {
 class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
     def __init__(
         self,
-        access: GitHubExecutionContextReader,
+        access: GitHubExecutionContextReader | None,
         github: GitHubWorkflowProvider,
         deployments: GitHubDeploymentProvider,
     ) -> None:
@@ -204,6 +204,10 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
             ) from error
 
     async def _provider_access(self, build: ImageBuild) -> tuple[str, str, GitHubInstallation]:
+        if self._access is None:
+            raise ExternalImageBuildProviderFailure(
+                "customer_workflow_access_unavailable", retryable=False
+            )
         try:
             access = await self._access.repository(
                 project_id=build.project_id, repository_id=build.repository_id

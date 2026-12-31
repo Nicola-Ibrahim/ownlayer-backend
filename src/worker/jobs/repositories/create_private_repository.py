@@ -1,18 +1,16 @@
-"""Execute an accepted private GitHub repository creation."""
+"""Execute accepted GitHub repository creation and publish a versioned result."""
 
-from datetime import timedelta
-from uuid import NAMESPACE_URL, UUID, uuid5
+import re
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
-from hub.domain.source_control.repository_creation import (
-    PrivateRepositoryCreation,
-    RepositoryCreationStatus,
-)
 from ownlayer_contracts.source_control import (
+    PrivateRepositoryCreationResultMessage,
     create_private_repository,
+    private_repository_creation_result,
 )
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery
-from worker.jobs.source_control.common import safe_error_code, same_connection
 from worker.jobs.source_control.contracts import (
     ExternalSourceOperationExecution,
     GitHubInstallation,
@@ -34,25 +32,30 @@ class CreatePrivateRepositoryJob:
         self._recovery = recovery
 
     async def execute(self, creation_id: UUID) -> bool:
-        context = await self._execution.load_creation(creation_id)
-        if context is None or context.operation.status is not RepositoryCreationStatus.PENDING:
+        try:
+            context = await self._execution.load_creation(creation_id)
+        except WorkerFailure as error:
+            if error.kind in {"unavailable", "upstream_failure"}:
+                await self._recovery.rearm(
+                    (create_private_repository(creation_id),), cooldown=timedelta(seconds=30)
+                )
+                return False
+            await self._outcome_failed(creation_id, error.code)
             return False
-        creation, connection = context.operation, context.connection
-        if not same_connection(creation, connection):
-            await self._fail_creation(creation, "connector_disconnected")
+        if context is None:
             return False
-        installation = GitHubInstallation(creation.installation_id)
+        installation = GitHubInstallation(context.installation_id)
         try:
             repository = await self._github.create_private_repository(
                 installation,
-                creation.account_login,
-                creation.name,
-                creation.description,
-                operation_id=creation.id,
+                context.account_login,
+                context.name,
+                context.description,
+                operation_id=context.creation_id,
             )
             if (
                 not repository.private
-                or repository.slug.partition("/")[0].casefold() != creation.account_login.casefold()
+                or repository.slug.partition("/")[0].casefold() != context.account_login.casefold()
             ):
                 raise WorkerFailure(
                     "provider_repository_mismatch",
@@ -62,45 +65,54 @@ class CreatePrivateRepositoryJob:
             if not await self._authorization.has_repository_write_access(
                 installation,
                 repository.slug,
-                creation.github_user_id,
-                creation.github_user_login,
+                context.github_user_id,
+                context.github_user_login,
             ):
                 raise WorkerFailure(
                     "github_repository_access_denied",
-                    "The GitHub user who authorized this connection cannot write "
-                    "to this repository",
+                    "The GitHub authorizing user cannot write to this repository",
                     kind="forbidden",
                 )
         except WorkerFailure as error:
             if error.kind in {"unavailable", "upstream_failure"}:
                 await self._recovery.rearm(
-                    (create_private_repository(creation.id),),
-                    cooldown=timedelta(seconds=30),
+                    (create_private_repository(creation_id),), cooldown=timedelta(seconds=30)
                 )
                 return False
-            await self._fail_creation(creation, safe_error_code(error.code))
+            await self._outcome_failed(creation_id, error.code)
             return False
 
-        assert connection is not None
-        candidate = connection.connect_repository(
-            repository_id=uuid5(NAMESPACE_URL, f"developers-hub:repository:{creation.id}"),
-            provider_repository_id=repository.provider_repository_id,
-            slug=repository.slug,
-            web_url=repository.web_url,
-            default_branch=repository.default_branch,
+        await self._recovery.enqueue(
+            (
+                private_repository_creation_result(
+                    PrivateRepositoryCreationResultMessage(
+                        creation_id=creation_id,
+                        outcome="succeeded",
+                        provider_repository_id=repository.provider_repository_id,
+                        slug=repository.slug,
+                        web_url=repository.web_url,
+                        default_branch=repository.default_branch,
+                        occurred_at=datetime.now(UTC),
+                    )
+                ),
+            )
         )
-        completed = creation.succeed(
-            provider_repository_id=repository.provider_repository_id,
-            slug=repository.slug,
-            web_url=repository.web_url,
-            default_branch=repository.default_branch,
-        )
-        return await self._execution.complete_creation(
-            expected=creation, completed=completed, candidate=candidate
+        return True
+
+    async def _outcome_failed(self, creation_id: UUID, error_code: str) -> None:
+        await self._recovery.enqueue(
+            (
+                private_repository_creation_result(
+                    PrivateRepositoryCreationResultMessage(
+                        creation_id=creation_id,
+                        outcome="failed",
+                        error_code=_safe_error_code(error_code),
+                        occurred_at=datetime.now(UTC),
+                    )
+                ),
+            )
         )
 
-    async def _fail_creation(self, creation: PrivateRepositoryCreation, error_code: str) -> None:
-        await self._execution.fail_creation(
-            expected=creation,
-            failed=creation.fail(error_code=error_code),
-        )
+
+def _safe_error_code(value: str) -> str:
+    return value if re.fullmatch(r"[a-z][a-z0-9_]{0,79}", value) else "provider_failure"

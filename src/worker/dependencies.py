@@ -20,7 +20,11 @@ from worker.jobs.builds.contracts import (
 )
 from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
 from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
-from worker.jobs.deployments.context import BackendDeploymentDatabaseContextReader
+from worker.jobs.deployments.context import (
+    BackendDeploymentDatabaseContextReader,
+    BackendPreviewCleanupExecution,
+    DisabledPreviewCleanupExecution,
+)
 from worker.jobs.deployments.contracts import (
     ApplicationDeploymentExecutionRepository,
     ContainerDeploymentProvider,
@@ -51,15 +55,17 @@ from worker.jobs.deployments.preview import (
 )
 from worker.jobs.deployments.recovery import RecoverApplicationDeploymentExecutionsJob
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
-from worker.jobs.hosting.context import BackendHostingServerCredentialContextReader
+from worker.jobs.hosting.context import (
+    BackendHostingExecutionContextReader,
+    BackendHostingServerCredentialContextReader,
+)
 from worker.jobs.hosting.contracts import (
     HostingConfigurationRenderer,
-    HostingDeliveryExecution,
+    HostingExecutionContextReader,
     HostingServerCredentialContextReader,
 )
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.hosting.publish_configuration import PublishHostingConfigurationJob
-from worker.jobs.hosting.recovery import RecoverHostingMutationsJob
 from worker.jobs.outbox_contracts import OutboxRecovery, WorkerOutbox
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
 from worker.jobs.resources.context import BackendResourceExecutionContextReader
@@ -86,18 +92,17 @@ from worker.jobs.servers.verify import (
     ServerVerificationContextReader,
     VerifyServerJob,
 )
+from worker.jobs.source_control.context import (
+    BackendExternalSourceOperationExecution,
+    BackendGitHubExecutionContextReader,
+)
 from worker.jobs.source_control.contracts import (
     ExternalSourceOperationExecution,
     GitHubExecutionContextReader,
     SourceArchiveInspector,
-    SourcePreparationExecutionRepository,
 )
 from worker.jobs.source_control.prepare_source import PrepareSourceJob
 from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
-from worker.jobs.source_control.recover_external_operations import (
-    RecoverExternalSourceOperationsJob,
-)
-from worker.jobs.source_control.recover_preparations import RecoverSourcePreparationsJob
 from worker.jobs.terraform.contracts import TerraformExecutor
 from worker.jobs.terraform.execute import ExecuteTerraformJob, TerraformExecutionContextReader
 from worker.persistence.application_deployments import (
@@ -106,9 +111,6 @@ from worker.persistence.application_deployments import (
 from worker.persistence.effect_guards import (
     PostgresDeploymentEffectGuard,
 )
-from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
-from worker.persistence.github_access import SQLAlchemyGitHubExecutionReader
-from worker.persistence.hosting import SQLAlchemyHostingDeliveryExecution
 from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionRepository
 from worker.persistence.infrastructure_execution import (
     SQLAlchemyServerConfigurationExecution,
@@ -120,10 +122,6 @@ from worker.persistence.runtime_environment import (
     SQLAlchemyDeploymentRuntimeEnvironmentReader,
 )
 from worker.persistence.server_verification_execution import SQLAlchemyServerVerificationExecution
-from worker.persistence.source_operations import SQLAlchemyExternalSourceOperationExecution
-from worker.persistence.source_preparation import (
-    SQLAlchemySourcePreparationExecutionRepository,
-)
 from worker.providers.ansible.configurator import AnsibleCustomerVpsConfigurator
 from worker.providers.ansible.openssh import OpenSshVpsVerifier
 from worker.providers.aws.ec2_vm import AwsEc2VirtualMachineProvider
@@ -189,7 +187,6 @@ class ApplicationWorkerProvider(Provider):
     recover_deployment_executions = provide(
         RecoverApplicationDeploymentExecutionsJob, scope=Scope.REQUEST
     )
-    recover_source_preparations = provide(RecoverSourcePreparationsJob, scope=Scope.REQUEST)
 
     @provide(scope=Scope.REQUEST)
     def expire_resource_leases_job(
@@ -260,17 +257,15 @@ class ApplicationWorkerProvider(Provider):
         provides=PreviewApplicationDeploymentExecution,
     )
 
-    source_preparation_execution_repository = provide(
-        SQLAlchemySourcePreparationExecutionRepository,
-        provides=SourcePreparationExecutionRepository,
-        scope=Scope.APP,
-    )
-
-    external_source_operation_execution = provide(
-        SQLAlchemyExternalSourceOperationExecution,
-        provides=ExternalSourceOperationExecution,
-        scope=Scope.APP,
-    )
+    @provide(scope=Scope.APP, provides=ExternalSourceOperationExecution | None)
+    def external_source_operation_execution(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> ExternalSourceOperationExecution | None:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            return None
+        return BackendExternalSourceOperationExecution(
+            settings.backend_context_url, settings.backend_context_token
+        )
 
     deployment_runtime_environment_reader = provide(
         SQLAlchemyDeploymentRuntimeEnvironmentReader,
@@ -438,7 +433,17 @@ class ApplicationWorkerProvider(Provider):
         CustomerWorkflowApplicationDeploymentJob, scope=Scope.REQUEST
     )
 
-    source_preparation_worker = provide(PrepareSourceJob, scope=Scope.REQUEST)
+    @provide(scope=Scope.REQUEST)
+    def source_preparation_worker(
+        self,
+        execution: ExternalSourceOperationExecution | None,
+        github: GitHubSourceProvider,
+        inspector: SourceArchiveInspector,
+        recovery: OutboxRecovery,
+    ) -> PrepareSourceJob | None:
+        if execution is None:
+            return None
+        return PrepareSourceJob(execution, github, inspector, recovery)
 
     @provide(scope=Scope.APP)
     def image_builder(self, settings: BackendSettings) -> Iterator[ImageBuilder | None]:
@@ -678,51 +683,66 @@ class WorkerExecutionProvider(Provider):
     def transactional_outbox(self, session: AsyncSession) -> WorkerOutbox:
         return SQLAlchemyOutboxWriter(session)
 
-    @provide(scope=Scope.APP, provides=GitHubExecutionContextReader)
+    @provide(scope=Scope.APP, provides=GitHubExecutionContextReader | None)
     def github_execution_context_reader(
-        self, sessions: async_sessionmaker[AsyncSession]
-    ) -> GitHubExecutionContextReader:
-        return SQLAlchemyGitHubExecutionReader(sessions)
+        self, settings: ServerVerificationWorkerSettings
+    ) -> GitHubExecutionContextReader | None:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            return None
+        return BackendGitHubExecutionContextReader(
+            settings.backend_context_url, settings.backend_context_token
+        )
 
     hosting_configuration_renderer = provide(
         FastApiVpsHostingConfigurationRenderer,
         provides=HostingConfigurationRenderer,
         scope=Scope.APP,
     )
-    hosting_delivery_execution = provide(
-        SQLAlchemyHostingDeliveryExecution,
-        provides=HostingDeliveryExecution,
-        scope=Scope.APP,
-    )
+
+    @provide(scope=Scope.APP, provides=HostingExecutionContextReader | None)
+    def hosting_execution_context_reader(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> HostingExecutionContextReader | None:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            return None
+        return BackendHostingExecutionContextReader(
+            settings.backend_context_url, settings.backend_context_token
+        )
 
     @provide(scope=Scope.REQUEST)
     def private_repository_creation_worker(
         self,
-        execution: ExternalSourceOperationExecution,
+        execution: ExternalSourceOperationExecution | None,
         github: GitHubRepositoryPublisher,
         authorization: GitHubWriteAuthorization,
         recovery: OutboxRecovery,
-    ) -> CreatePrivateRepositoryJob:
+    ) -> CreatePrivateRepositoryJob | None:
+        if execution is None:
+            return None
         return CreatePrivateRepositoryJob(execution, github, authorization, recovery)
 
     @provide(scope=Scope.REQUEST)
     def hosting_configuration_publication_worker(
         self,
-        execution: HostingDeliveryExecution,
+        execution: HostingExecutionContextReader | None,
         github: GitHubConfigurationPublisher,
         renderer: HostingConfigurationRenderer,
         recovery: OutboxRecovery,
-    ) -> PublishHostingConfigurationJob:
+    ) -> PublishHostingConfigurationJob | None:
+        if execution is None:
+            return None
         return PublishHostingConfigurationJob(execution, github, renderer, recovery)
 
     @provide(scope=Scope.REQUEST)
     def hosting_delivery_configuration_worker(
         self,
-        execution: HostingDeliveryExecution,
+        execution: HostingExecutionContextReader | None,
         github: GitHubDeploymentProvider,
         settings: ServerVerificationWorkerSettings,
         recovery: OutboxRecovery,
-    ) -> ConfigureHostingDeliveryJob:
+    ) -> ConfigureHostingDeliveryJob | None:
+        if execution is None:
+            return None
         server_context: HostingServerCredentialContextReader | None = None
         if settings.backend_context_url is not None and settings.backend_context_token is not None:
             server_context = BackendHostingServerCredentialContextReader(
@@ -733,38 +753,36 @@ class WorkerExecutionProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def hosting_delivery_disconnection_worker(
         self,
-        execution: HostingDeliveryExecution,
+        execution: HostingExecutionContextReader | None,
         github: GitHubDeploymentProvider,
         recovery: OutboxRecovery,
-    ) -> DisconnectHostingDeliveryJob:
+    ) -> DisconnectHostingDeliveryJob | None:
+        if execution is None:
+            return None
         return DisconnectHostingDeliveryJob(execution, github, recovery)
-
-    @provide(scope=Scope.REQUEST)
-    def recover_hosting_mutations(self, recovery: OutboxRecovery) -> RecoverHostingMutationsJob:
-        return RecoverHostingMutationsJob(recovery)
 
     @provide(scope=Scope.REQUEST)
     def source_import_worker(
         self,
-        execution: ExternalSourceOperationExecution,
+        execution: ExternalSourceOperationExecution | None,
         github: GitHubRepositoryPublisher,
         authorization: GitHubWriteAuthorization,
         inspector: SourceArchiveInspector,
         recovery: OutboxRecovery,
-    ) -> PublishSourceImportJob:
+    ) -> PublishSourceImportJob | None:
+        if execution is None:
+            return None
         return PublishSourceImportJob(execution, github, authorization, inspector, recovery)
 
-    @provide(scope=Scope.REQUEST)
-    def recover_external_source_operations(
-        self, recovery: OutboxRecovery
-    ) -> RecoverExternalSourceOperationsJob:
-        return RecoverExternalSourceOperationsJob(recovery)
-
-    preview_cleanup_execution = provide(
-        SQLAlchemyPreviewCleanupExecution,
-        provides=PreviewCleanupExecution,
-        scope=Scope.APP,
-    )
+    @provide(scope=Scope.APP, provides=PreviewCleanupExecution)
+    def preview_cleanup_execution(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> PreviewCleanupExecution:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            return DisabledPreviewCleanupExecution()
+        return BackendPreviewCleanupExecution(
+            settings.backend_context_url, settings.backend_context_token
+        )
 
     @provide(scope=Scope.APP, provides=EnvironmentCleanupRequester)
     def environment_cleanup_requester(

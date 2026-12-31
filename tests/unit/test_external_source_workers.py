@@ -1,21 +1,20 @@
 import asyncio
 import hashlib
-from datetime import UTC, datetime, timedelta
+import json
+from base64 import b64encode
+from datetime import timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from hub.application.interfaces.source_control import GitHubRepository
-from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from hub.domain.source_control.repository_creation import (
-    PrivateRepositoryCreation,
-    RepositoryCreationStatus,
-)
-from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
 from migrations.metadata import registered_metadata
 from ownlayer_contracts.source_control import (
+    PrivateRepositoryCreationExecutionContext,
+    PrivateRepositoryCreationResultMessage,
+    SourceImportExecutionContext,
+    SourceImportResultMessage,
     create_private_repository,
 )
-from shared.unit_of_work import UnitOfWork
 from worker.errors import WorkerFailure
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
@@ -27,10 +26,8 @@ from worker.jobs.source_control.contracts import (
 from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
 from worker.providers.github.contracts import GitHubRepositoryPublisher, GitHubWriteAuthorization
 
-NOW = datetime(2026, 12, 28, tzinfo=UTC)
 
-
-def test_durable_source_operation_models_are_registered_for_migrations():
+def test_source_control_business_records_remain_backend_owned():
     metadata = registered_metadata()
 
     assert {
@@ -38,57 +35,6 @@ def test_durable_source_operation_models_are_registered_for_migrations():
         "source_imports",
         "source_import_archives",
     } <= set(metadata.tables)
-    assert {
-        constraint.name
-        for constraint in metadata.tables["private_repository_creations"].constraints
-    } >= {
-        "ck_private_repository_creations_status_value",
-        "ck_private_repository_creations_result_state",
-    }
-    assert {constraint.name for constraint in metadata.tables["source_imports"].constraints} >= {
-        "ck_source_imports_status_value",
-        "ck_source_imports_archive_size",
-        "ck_source_imports_result_state",
-    }
-
-
-class _ActionContainer:
-    def __init__(self, providers):
-        self.providers = providers
-
-    def __call__(self, *, scope=None, context=None):
-        del scope, context
-        return self
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_args):
-        return None
-
-    async def get(self, dependency):
-        if dependency is UnitOfWork:
-            return _ImmediateUnitOfWork()
-        return self.providers[dependency]
-
-
-class _ImmediateUnitOfWork:
-    async def run(self, action):
-        return await action()
-
-
-def _connection(operation):
-    return SourceControlConnection(
-        operation.connector_id,
-        operation.project_id,
-        SourceControlProvider.GITHUB,
-        operation.account_login,
-        uuid4(),
-        installation_id=operation.installation_id,
-        account_id=789,
-        github_user_id=operation.github_user_id,
-        github_user_login=operation.github_user_login,
-    )
 
 
 def _repository() -> GitHubRepository:
@@ -101,12 +47,11 @@ def _repository() -> GitHubRepository:
     )
 
 
-def _creation() -> PrivateRepositoryCreation:
-    return PrivateRepositoryCreation(
-        id=uuid4(),
+def _creation_context() -> PrivateRepositoryCreationExecutionContext:
+    return PrivateRepositoryCreationExecutionContext(
+        creation_id=uuid4(),
         project_id=uuid4(),
         connector_id=uuid4(),
-        requested_by=uuid4(),
         installation_id=456,
         account_login="customer",
         github_user_id=987654,
@@ -116,129 +61,91 @@ def _creation() -> PrivateRepositoryCreation:
     )
 
 
-def _creation_worker(creation, provider, authorization, *, save_results=(True,)):
-    save_iter = iter(save_results)
-
+def _creation_worker(context, provider, authorization):
     class Execution:
-        current = creation
-
         async def load_creation(self, creation_id):
-            if creation_id != self.current.id:
-                return None
-            from worker.jobs.source_control.contracts import PrivateRepositoryCreationContext
+            return context if creation_id == context.creation_id else None
 
-            return PrivateRepositoryCreationContext(self.current, _connection(self.current))
-
-        async def complete_creation(self, *, expected, completed, candidate):
-            del candidate
-            if self.current != expected:
-                return False
-            saved = next(save_iter)
-            if saved:
-                self.current = completed
-            return saved
-
-        async def fail_creation(self, *, expected, failed):
-            if self.current != expected:
-                return False
-            self.current = failed
-            return True
-
-    execution = Execution()
-    outbox = AsyncMock(spec=OutboxRecovery)
-    worker = CreatePrivateRepositoryJob(execution, provider, authorization, outbox)
-    return worker, execution, outbox, lambda: execution.current
+    recovery = AsyncMock(spec=OutboxRecovery)
+    worker = CreatePrivateRepositoryJob(Execution(), provider, authorization, recovery)
+    return worker, recovery
 
 
-def test_private_repository_worker_persists_provider_result_and_ignores_duplicate_delivery():
-    creation = _creation()
+def _result_message(recovery, model):
+    execution_message = recovery.enqueue.await_args.args[0][0]
+    return (
+        model.model_validate_json(json.dumps(execution_message.payload)),
+        execution_message,
+    )
+
+
+def test_repository_creation_publishes_versioned_result_and_is_duplicate_safe():
+    context = _creation_context()
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
+    provider.create_private_repository.return_value = _repository()
     provider.create_private_repository.return_value = _repository()
     authorization = AsyncMock(spec=GitHubWriteAuthorization)
     authorization.has_repository_write_access.return_value = True
+    worker, recovery = _creation_worker(context, provider, authorization)
 
-    worker, execution, _outbox, current = _creation_worker(creation, provider, authorization)
-
-    assert asyncio.run(worker.execute(creation.id))
-    assert current().status is RepositoryCreationStatus.SUCCEEDED
-    assert current().provider_repository_id == "1234"
+    assert asyncio.run(worker.execute(context.creation_id))
+    result, execution_message = _result_message(recovery, PrivateRepositoryCreationResultMessage)
+    assert result.outcome == "succeeded"
+    assert result.provider_repository_id == "1234"
     provider.create_private_repository.assert_awaited_once_with(
         provider.create_private_repository.await_args.args[0],
         "customer",
         "sample",
         "sample repository",
-        operation_id=creation.id,
+        operation_id=context.creation_id,
     )
 
-    assert not asyncio.run(worker.execute(creation.id))
-    assert provider.create_private_repository.await_count == 1
-    assert execution.current.status is RepositoryCreationStatus.SUCCEEDED
+    assert asyncio.run(worker.execute(context.creation_id))
+    assert provider.create_private_repository.await_count == 2
+    second_result, second_message = _result_message(
+        recovery, PrivateRepositoryCreationResultMessage
+    )
+    assert second_result.provider_repository_id == result.provider_repository_id
+    assert second_message.message_id == execution_message.message_id
 
 
-def test_private_repository_worker_rearms_provider_timeout_without_failing_operation():
-    creation = _creation()
+def test_repository_creation_rearms_provider_timeout_without_reporting_failure():
+    context = _creation_context()
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.create_private_repository.side_effect = WorkerFailure(
         "provider_unavailable", "GitHub timed out", kind="upstream_failure"
     )
     authorization = AsyncMock(spec=GitHubWriteAuthorization)
-    worker, execution, outbox, current = _creation_worker(creation, provider, authorization)
+    worker, recovery = _creation_worker(context, provider, authorization)
 
-    assert not asyncio.run(worker.execute(creation.id))
-    assert current().status is RepositoryCreationStatus.PENDING
-    outbox.rearm.assert_awaited_once()
-    assert outbox.rearm.await_args.args[0] == (create_private_repository(creation.id),)
-    assert outbox.rearm.await_args.kwargs == {"cooldown": timedelta(seconds=30)}
-    assert execution.current.status is RepositoryCreationStatus.PENDING
-
-
-def test_interrupted_private_repository_worker_leaves_operation_pending_for_recovery():
-    creation = _creation()
-    provider = AsyncMock(spec=GitHubRepositoryPublisher)
-    provider.create_private_repository.side_effect = asyncio.CancelledError
-    authorization = AsyncMock(spec=GitHubWriteAuthorization)
-    worker, execution, _outbox, current = _creation_worker(creation, provider, authorization)
-
-    try:
-        asyncio.run(worker.execute(creation.id))
-    except asyncio.CancelledError:
-        pass
-    else:
-        raise AssertionError("Worker cancellation must propagate to TaskIQ")
-
-    assert current().status is RepositoryCreationStatus.PENDING
-    assert execution.current.status is RepositoryCreationStatus.PENDING
+    assert not asyncio.run(worker.execute(context.creation_id))
+    recovery.rearm.assert_awaited_once_with(
+        (create_private_repository(context.creation_id),), cooldown=timedelta(seconds=30)
+    )
+    recovery.enqueue.assert_not_awaited()
 
 
-def test_private_repository_worker_reconciles_provider_success_after_local_save_failure():
-    creation = _creation()
+def test_repository_creation_reports_revoked_provider_access_as_failure():
+    context = _creation_context()
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.create_private_repository.return_value = _repository()
     authorization = AsyncMock(spec=GitHubWriteAuthorization)
-    authorization.has_repository_write_access.return_value = True
+    authorization.has_repository_write_access.return_value = False
+    worker, recovery = _creation_worker(context, provider, authorization)
 
-    worker, _execution, _outbox, current = _creation_worker(
-        creation, provider, authorization, save_results=(False, True)
-    )
-
-    assert not asyncio.run(worker.execute(creation.id))
-    assert current().status is RepositoryCreationStatus.PENDING
-    assert asyncio.run(worker.execute(creation.id))
-    assert current().status is RepositoryCreationStatus.SUCCEEDED
-    assert provider.create_private_repository.await_count == 2
-    operation_ids = {
-        call.kwargs["operation_id"] for call in provider.create_private_repository.await_args_list
-    }
-    assert operation_ids == {creation.id}
+    assert not asyncio.run(worker.execute(context.creation_id))
+    result, _ = _result_message(recovery, PrivateRepositoryCreationResultMessage)
+    assert result.outcome == "failed"
+    assert result.error_code == "github_repository_access_denied"
+    provider.create_private_repository.assert_awaited_once()
 
 
-def test_source_import_worker_reads_durable_archive_and_persists_actual_result():
+def test_source_import_publishes_result_without_backend_persistence_access():
     archive = b"durably-staged-source-archive"
-    source_import = SourceImport(
-        id=uuid4(),
+    context = SourceImportExecutionContext(
+        import_id=uuid4(),
         project_id=uuid4(),
         connector_id=uuid4(),
-        requested_by=uuid4(),
         installation_id=456,
         account_login="customer",
         github_user_id=987654,
@@ -248,14 +155,15 @@ def test_source_import_worker_reads_durable_archive_and_persists_actual_result()
         description="sample repository",
         exclude_paths=(),
         approved_warning_paths=(),
+        archive=b64encode(archive),
     )
     inspection = SourceArchiveInspection(
-        sha256=source_import.archive_sha256,
+        sha256=context.archive_sha256,
         expanded_size_bytes=4,
         files=(SourceArchiveFile("main.py", 4, "a" * 64, ()),),
     )
 
-    class _Inspector:
+    class Inspector:
         def inspect(self, value):
             assert value == archive
             return inspection
@@ -265,51 +173,23 @@ def test_source_import_worker_reads_durable_archive_and_persists_actual_result()
             assert paths == frozenset({"main.py"})
             return (SourceArchiveContent("main.py", b"safe"),)
 
+    class Execution:
+        async def load_import(self, import_id):
+            return context if import_id == context.import_id else None
+
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.import_private_repository.return_value = _repository()
     authorization = AsyncMock(spec=GitHubWriteAuthorization)
     authorization.has_repository_write_access.return_value = True
-
-    from worker.jobs.source_control.contracts import SourceImportContext
-
-    class Execution:
-        def __init__(self) -> None:
-            self.operation = source_import
-            self.archive = archive
-
-        async def load_import(self, import_id):
-            if import_id != self.operation.id or self.archive is None:
-                return None
-            return SourceImportContext(self.operation, self.archive, _connection(self.operation))
-
-        async def complete_import(self, *, expected, completed, candidate):
-            del candidate
-            if self.operation != expected:
-                return False
-            self.operation = completed
-            self.archive = None
-            return True
-
-        async def fail_import(self, *, expected, failed):
-            if self.operation != expected:
-                return False
-            self.operation = failed
-            self.archive = None
-            return True
-
-    execution = Execution()
     recovery = AsyncMock(spec=OutboxRecovery)
-    worker = PublishSourceImportJob(execution, provider, authorization, _Inspector(), recovery)
+    worker = PublishSourceImportJob(Execution(), provider, authorization, Inspector(), recovery)
 
-    assert asyncio.run(worker.execute(source_import.id))
-    assert execution.operation.status is SourceImportStatus.SUCCEEDED
-    assert execution.operation.provider_repository_id == "1234"
-    assert execution.operation.repository_id is not None
+    assert asyncio.run(worker.execute(context.import_id))
+    result, _ = _result_message(recovery, SourceImportResultMessage)
+    assert result.outcome == "succeeded"
+    assert result.provider_repository_id == "1234"
     provider.import_private_repository.assert_awaited_once()
-    assert provider.import_private_repository.await_args.kwargs["import_id"] == source_import.id
+    assert provider.import_private_repository.await_args.kwargs["import_id"] == context.import_id
     assert provider.import_private_repository.await_args.kwargs["archive_sha256"] == (
-        source_import.archive_sha256
+        context.archive_sha256
     )
-    assert execution.archive is None
-    assert not asyncio.run(worker.execute(source_import.id))
-    assert provider.import_private_repository.await_count == 1

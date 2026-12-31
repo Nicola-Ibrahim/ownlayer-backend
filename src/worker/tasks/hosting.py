@@ -1,6 +1,5 @@
 """TaskIQ registrations for durable customer hosting mutations."""
 
-from datetime import timedelta
 from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
@@ -14,10 +13,6 @@ from worker.brokers import application_broker as broker
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.hosting.publish_configuration import PublishHostingConfigurationJob
-from worker.jobs.hosting.recovery import RecoverHostingMutationsJob
-from worker.settings import TaskiqSettings
-
-HOSTING_MUTATION_RECOVERY_TASK = "hosting.mutation.recover.v1"
 
 
 @broker.task(
@@ -27,8 +22,10 @@ HOSTING_MUTATION_RECOVERY_TASK = "hosting.mutation.recover.v1"
 async def publish_hosting_configuration(
     project_id: UUID,
     revision: int,
-    worker: FromDishka[PublishHostingConfigurationJob],
+    worker: FromDishka[PublishHostingConfigurationJob | None],
 ) -> None:
+    if worker is None:
+        raise RuntimeError("Hosting configuration publication is disabled")
     await worker.execute(project_id, revision)
 
 
@@ -39,8 +36,10 @@ async def publish_hosting_configuration(
 async def configure_hosting_delivery(
     project_id: UUID,
     revision: int,
-    worker: FromDishka[ConfigureHostingDeliveryJob],
+    worker: FromDishka[ConfigureHostingDeliveryJob | None],
 ) -> None:
+    if worker is None:
+        raise RuntimeError("Hosting delivery configuration is disabled")
     await worker.execute(project_id, revision)
 
 
@@ -51,21 +50,8 @@ async def configure_hosting_delivery(
 async def disconnect_hosting_delivery(
     project_id: UUID,
     revision: int,
-    worker: FromDishka[DisconnectHostingDeliveryJob],
+    worker: FromDishka[DisconnectHostingDeliveryJob | None],
 ) -> None:
+    if worker is None:
+        raise RuntimeError("Hosting delivery disconnection is disabled")
     await worker.execute(project_id, revision)
-
-
-@broker.task(
-    task_name=HOSTING_MUTATION_RECOVERY_TASK,
-    schedule=[{"interval": 30}],
-    retry_on_error=True,
-    max_retries=5,
-    delay=5,
-)
-@inject(patch_module=True)
-async def recover_hosting_mutations(
-    handler: FromDishka[RecoverHostingMutationsJob],
-    settings: FromDishka[TaskiqSettings],
-) -> int:
-    return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))

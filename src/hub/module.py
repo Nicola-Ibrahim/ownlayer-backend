@@ -58,6 +58,7 @@ from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.image_build import ImageBuildRetryPolicy
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
 from hub.environment_execution_contracts import EnvironmentExecution
+from hub.hosting_execution_contracts import HostingExecution
 from hub.infra.facade import HubFacade
 from hub.infra.github.authorization import GitHubAuthorization
 from hub.infra.github.client import GitHubClient
@@ -117,6 +118,7 @@ from hub.infra.security.server_credentials import (
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
 from hub.resource_execution_contracts import ResourceExecution
 from hub.server_verification_contracts import ServerVerificationExecution
+from hub.source_control_execution_contracts import SourceControlExecution
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.contracts import RequestCredentials
 from shared.mediator import HandlerRegistry
@@ -131,6 +133,8 @@ class HubModule(Provider):
     webhook_processor = alias(HubFacade, provides=GitHubWebhookProcessor)
     server_verification_execution = alias(HubFacade, provides=ServerVerificationExecution)
     resource_execution = alias(HubFacade, provides=ResourceExecution)
+    source_control_execution = alias(HubFacade, provides=SourceControlExecution)
+    hosting_execution = alias(HubFacade, provides=HostingExecution)
 
     database_credential_generator = provide(
         SecureDatabaseCredentialGenerator,

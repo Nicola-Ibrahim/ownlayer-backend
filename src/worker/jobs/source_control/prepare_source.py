@@ -1,101 +1,140 @@
-"""Execute a claimed source preparation without holding database locks."""
+"""Inspect an immutable GitHub source revision and publish its result."""
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from hub.domain.delivery.source_revision import SourceRevision
-from hub.domain.errors import DomainError
+from ownlayer_contracts.source_control import (
+    SourcePreparationResultMessage,
+    prepare_source,
+    source_preparation_result,
+)
 from worker.errors import WorkerFailure
+from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.contracts import (
+    ExternalSourceOperationExecution,
+    GitHubInstallation,
     SourceArchiveInspector,
-    SourcePreparationClaim,
-    SourcePreparationExecutionRepository,
 )
 from worker.jobs.source_control.inspection import inspect_source_archive
 from worker.providers.github.contracts import GitHubSourceProvider
-
-_FAILURE_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
 
 
 class PrepareSourceJob:
     def __init__(
         self,
-        repository: SourcePreparationExecutionRepository,
+        execution: ExternalSourceOperationExecution,
         github: GitHubSourceProvider,
         inspector: SourceArchiveInspector,
+        recovery: OutboxRecovery,
     ) -> None:
-        self._repository = repository
+        self._execution = execution
         self._github = github
         self._inspector = inspector
+        self._recovery = recovery
 
-    async def execute(self, *, preparation_id: UUID, generation: int) -> bool:
-        claim = await self._repository.claim_candidate(
-            preparation_id=preparation_id, generation=generation
-        )
-        if claim is None:
+    async def execute(self, *, preparation_id: UUID, generation: int, project_id: UUID) -> bool:
+        try:
+            context = await self._execution.load_preparation(
+                preparation_id=preparation_id,
+                project_id=project_id,
+                generation=generation,
+            )
+        except WorkerFailure as error:
+            if error.kind in {"unavailable", "upstream_failure"}:
+                await self._rearm(preparation_id, generation, project_id)
+                return False
+            await self._publish_failure(
+                preparation_id, project_id, generation, error.code, retryable=False
+            )
             return False
-        if claim.unavailable_code is not None:
-            return await self._fail(claim, claim.unavailable_code, retryable=False)
-        if claim.repository is None or claim.credential is None:
-            return await self._fail(claim, "connector_credentials_unavailable", retryable=False)
+        if context is None:
+            return False
 
         try:
+            credential = GitHubInstallation(context.installation_id)
             commit = await self._github.resolve_commit(
-                claim.credential, claim.repository.value, claim.preparation.requested_ref
+                credential, context.repository_slug, context.requested_ref
             )
-            revision = SourceRevision(commit.sha)
             archive = await self._github.get_source_archive(
-                claim.credential, claim.repository.value, revision
+                credential, context.repository_slug, SourceRevision(commit.sha)
             )
-            if archive.source_revision != revision:
-                return await self._fail(claim, "source_revision_mismatch", retryable=False)
+            if archive.source_revision.commit_sha != commit.sha:
+                raise WorkerFailure(
+                    "source_revision_mismatch",
+                    "GitHub archive did not match the resolved immutable commit",
+                    kind="conflict",
+                )
             inspection = await inspect_source_archive(
                 self._inspector,
                 archive.content,
-                revision,
-                requested_application_module=claim.preparation.application_module,
-                requested_dependency_manifest_path=claim.preparation.dependency_manifest_path,
-            )
-            updated = claim.preparation.succeed(
-                token=claim.claim_token,
-                now=datetime.now(UTC),
-                result=inspection,
-            )
-            return await self._repository.persist_transition(
-                expected=claim, updated=updated, available_at=None
+                commit.sha,
+                requested_application_module=context.application_module,
+                requested_dependency_manifest_path=context.dependency_manifest_path,
             )
         except WorkerFailure as error:
-            return await self._fail(
-                claim,
-                _failure_code(error.code),
-                retryable=error.kind in {"unavailable", "upstream_failure"},
+            retryable = error.kind in {"unavailable", "upstream_failure"}
+            await self._publish_failure(
+                preparation_id, project_id, generation, error.code, retryable=retryable
             )
-        except DomainError:
-            return await self._fail(claim, "source_inspection_invalid", retryable=False)
-        except Exception:
-            return await self._fail(claim, "source_preparation_failed", retryable=True)
-
-    async def _fail(
-        self, claim: SourcePreparationClaim, error_code: str, *, retryable: bool
-    ) -> bool:
-        try:
-            updated = claim.preparation.fail(
-                token=claim.claim_token,
-                now=datetime.now(UTC),
-                error_code=error_code,
-                retryable=retryable,
-            )
-        except DomainError:
             return False
-        return await self._repository.persist_transition(
-            expected=claim,
-            updated=updated,
-            available_at=(updated.next_attempt_at if updated.status.value == "pending" else None),
+        except Exception:
+            await self._publish_failure(
+                preparation_id,
+                project_id,
+                generation,
+                "source_preparation_failed",
+                retryable=True,
+            )
+            return False
+
+        await self._recovery.enqueue(
+            (
+                source_preparation_result(
+                    SourcePreparationResultMessage(
+                        preparation_id=preparation_id,
+                        project_id=project_id,
+                        generation=generation,
+                        outcome="succeeded",
+                        occurred_at=datetime.now(UTC),
+                        inspection=inspection,
+                    )
+                ),
+            )
+        )
+        return True
+
+    async def _publish_failure(
+        self,
+        preparation_id: UUID,
+        project_id: UUID,
+        generation: int,
+        error_code: str,
+        *,
+        retryable: bool,
+    ) -> None:
+        code = (
+            error_code if re.fullmatch(r"[a-z][a-z0-9_]{0,79}", error_code) else "provider_failure"
+        )
+        await self._recovery.enqueue(
+            (
+                source_preparation_result(
+                    SourcePreparationResultMessage(
+                        preparation_id=preparation_id,
+                        project_id=project_id,
+                        generation=generation,
+                        outcome="failed",
+                        occurred_at=datetime.now(UTC),
+                        error_code=code,
+                        retryable=retryable,
+                    )
+                ),
+            )
         )
 
-
-def _failure_code(value: str) -> str:
-    if _FAILURE_CODE.fullmatch(value):
-        return value
-    return "provider_failure"
+    async def _rearm(self, preparation_id: UUID, generation: int, project_id: UUID) -> None:
+        await self._recovery.rearm(
+            (prepare_source(preparation_id, generation, project_id),),
+            cooldown=timedelta(seconds=30),
+        )

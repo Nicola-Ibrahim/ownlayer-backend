@@ -118,6 +118,8 @@ x-backend-environment: &backend-environment
   BACKEND_EC2_VM_TARGET_MAX_MEMORY_BYTES:
   BACKEND_EC2_VM_TARGET_MAX_STORAGE_BYTES:
   BACKEND_DEPLOYMENT_PROVIDER_ENABLED:
+  BACKEND_SOURCE_CONTROL_EXECUTION_ENABLED:
+  BACKEND_HOSTING_EXECUTION_ENABLED:
   BACKEND_OPA_URL:
   BACKEND_GITHUB_API_URL:
   BACKEND_INSTALLATION_ID:
@@ -144,6 +146,8 @@ x-api-environment: &api-environment
   BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
   BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
   BACKEND_TERRAFORM_EXECUTION_ENABLED:
+  BACKEND_SOURCE_CONTROL_EXECUTION_ENABLED:
+  BACKEND_HOSTING_EXECUTION_ENABLED:
   BACKEND_AWS_CONNECTION_ACCESS_KEY_ID:
   BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY:
   BACKEND_AWS_CONNECTION_SESSION_TOKEN:
@@ -297,6 +301,8 @@ services:
       <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker, *worker-context-environment]
       WORKER_DATABASE_URL:
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
+      BACKEND_SOURCE_CONTROL_EXECUTION_ENABLED:
+      BACKEND_HOSTING_EXECUTION_ENABLED:
       WORKER_ROLE: application
     networks: [default, private_execution]
     stop_grace_period: 60s
@@ -318,6 +324,7 @@ services:
     environment:
       <<: [*backend-environment, *database-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
+      BACKEND_HOSTING_EXECUTION_ENABLED:
       BACKEND_RESOURCE_KEY: ""
       WORKER_DATABASE_URL:
       WORKER_ROLE: provisioning

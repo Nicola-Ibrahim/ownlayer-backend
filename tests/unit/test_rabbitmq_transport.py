@@ -15,10 +15,22 @@ from api.command_relay import TaskiqCommandPublisher
 from api.result_consumer import (
     InvalidResultDelivery,
     _result_message,
+    apply_server_verification_result,
     consume_result_delivery,
     declare_result_topology,
 )
 from hub.application.shared.errors import HubApplicationError
+from ownlayer_contracts.delivery import (
+    PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
+    ProductionDeploymentCompletedResultMessage,
+)
+from ownlayer_contracts.hosting import (
+    HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
+    HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
+    HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC,
+    HostingConfigurationPublicationResultMessage,
+    HostingExecutionResultMessage,
+)
 from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_RESULT_TOPIC,
     SERVER_CONFIGURE_TOPIC,
@@ -28,6 +40,14 @@ from ownlayer_contracts.infrastructure import (
     TerraformExecutionResultMessage,
 )
 from ownlayer_contracts.resources import RESOURCE_OPERATION_TOPIC
+from ownlayer_contracts.source_control import (
+    PRIVATE_REPOSITORY_CREATION_RESULT_TOPIC,
+    SOURCE_IMPORT_RESULT_TOPIC,
+    SOURCE_PREPARATION_RESULT_TOPIC,
+    PrivateRepositoryCreationResultMessage,
+    SourceImportResultMessage,
+    SourcePreparationResultMessage,
+)
 from shared.messaging import rabbitmq_permissions
 from shared.messaging.rabbitmq import (
     AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
@@ -173,6 +193,115 @@ def test_result_consumer_dispatches_configuration_and_terraform_contracts(
     assert execution.applied == message
     delivery.ack.assert_awaited_once_with()
     delivery.reject.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("message", "task_name", "method"),
+    [
+        (
+            PrivateRepositoryCreationResultMessage(
+                creation_id=uuid4(),
+                outcome="succeeded",
+                occurred_at=datetime.now(UTC),
+                provider_repository_id="123",
+                slug="owner/repository",
+                web_url="https://github.com/owner/repository",
+                default_branch="main",
+            ),
+            PRIVATE_REPOSITORY_CREATION_RESULT_TOPIC,
+            "apply_private_repository_creation_result",
+        ),
+        (
+            SourceImportResultMessage(
+                import_id=uuid4(),
+                outcome="failed",
+                occurred_at=datetime.now(UTC),
+                error_code="provider_failure",
+            ),
+            SOURCE_IMPORT_RESULT_TOPIC,
+            "apply_source_import_result",
+        ),
+        (
+            SourcePreparationResultMessage(
+                preparation_id=uuid4(),
+                project_id=uuid4(),
+                generation=2,
+                outcome="failed",
+                occurred_at=datetime.now(UTC),
+                error_code="provider_failure",
+                retryable=True,
+            ),
+            SOURCE_PREPARATION_RESULT_TOPIC,
+            "apply_source_preparation_result",
+        ),
+        (
+            HostingConfigurationPublicationResultMessage(
+                project_id=uuid4(),
+                revision=2,
+                outcome="failed",
+                occurred_at=datetime.now(UTC),
+                error_code="provider_failure",
+            ),
+            HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
+            "apply_hosting_configuration_publication_result",
+        ),
+        (
+            HostingExecutionResultMessage(
+                project_id=uuid4(),
+                revision=3,
+                outcome="succeeded",
+                occurred_at=datetime.now(UTC),
+            ),
+            HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
+            "apply_hosting_delivery_configuration_result",
+        ),
+        (
+            HostingExecutionResultMessage(
+                project_id=uuid4(),
+                revision=4,
+                outcome="failed",
+                occurred_at=datetime.now(UTC),
+                error_code="provider_failure",
+            ),
+            HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC,
+            "apply_hosting_delivery_disconnection_result",
+        ),
+        (
+            ProductionDeploymentCompletedResultMessage(
+                project_id=uuid4(),
+                deployment_id=uuid4(),
+                environment_id=uuid4(),
+                generation=3,
+                completed_at=datetime.now(UTC),
+            ),
+            PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
+            "apply_production_deployment_completed_result",
+        ),
+    ],
+)
+def test_result_consumer_dispatches_source_and_hosting_contracts(
+    message, task_name, method
+) -> None:
+    task = TaskiqMessage(
+        task_id=str(uuid4()),
+        task_name=task_name,
+        labels={},
+        args=[],
+        kwargs=message.model_dump(mode="json"),
+    )
+    parsed_task, parsed_message = _result_message(
+        JSONSerializer().dumpb(task.model_dump(mode="json"))
+    )
+    applied: list[object] = []
+
+    async def apply(value):
+        applied.append(value)
+        return Result.ok(None)
+
+    execution = SimpleNamespace(**{method: apply})
+    asyncio.run(apply_server_verification_result(parsed_task, parsed_message, execution))
+
+    assert applied == [message]
 
 
 def test_result_consumer_dead_letters_invalid_task_envelope() -> None:

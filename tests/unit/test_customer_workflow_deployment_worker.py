@@ -17,8 +17,6 @@ from hub.domain.delivery.specification import (
     ApplicationResources,
     DeploymentSpecification,
 )
-from hub.domain.hosting.blueprint import FASTAPI_VPS_POSTGRESQL, HostingBlueprintParameters
-from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.projects.environment import (
     Environment,
     EnvironmentDomain,
@@ -104,17 +102,11 @@ class QueueFake:
     def __init__(
         self,
         deployment: ApplicationDeployment,
-        onboarding: ProjectOnboarding | None = None,
         active_release: ActiveServiceRelease | None = None,
     ):
         self.deployment = deployment
-        self.onboarding = onboarding
         self.active_release = active_release
-        self.service_id = (
-            onboarding.parameters.service_id
-            if onboarding is not None and onboarding.parameters is not None
-            else uuid4()
-        )
+        self.service_id = uuid4()
         self.observed_at = NOW + timedelta(seconds=5)
         self.scheduled: list[datetime | None] = []
         self.active_releases = []
@@ -135,18 +127,15 @@ class QueueFake:
             self.deployment,
             self.observed_at,
             service_id=self.service_id,
-            onboarding=self.onboarding,
             active_release=self.active_release,
         )
 
     async def persist_external_transition(
-        self, *, expected, deployment, next_observation_at, active_release=None, onboarding=None
+        self, *, expected, deployment, next_observation_at, active_release=None
     ):
         if self.deployment != expected.deployment:
             return False
         self.deployment = deployment
-        if onboarding is not None:
-            self.onboarding = onboarding
         self.scheduled.append(next_observation_at)
         if active_release is not None:
             self.active_releases.append(active_release)
@@ -263,48 +252,11 @@ def test_delayed_older_deployment_cannot_replace_newer_active_release():
     assert queue.active_releases == []
 
 
-def test_verified_production_deployment_records_onboarding_completion():
+def test_verified_production_deployment_does_not_mutate_hub_onboarding():
     requested = requested_deployment()
-    assert requested.project_environment_id is not None
-    onboarding = (
-        ProjectOnboarding.start(
-            onboarding_id=uuid4(),
-            project_id=requested.project_id,
-            organization_id=uuid4(),
-        )
-        .select_blueprint(
-            blueprint=FASTAPI_VPS_POSTGRESQL,
-            parameters=HostingBlueprintParameters(
-                service_id=uuid4(),
-                development_environment_id=uuid4(),
-                production_environment_id=requested.project_environment_id,
-                development_server_id=uuid4(),
-                production_server_id=uuid4(),
-                development_domain="dev.example.com",
-                production_domain="api.example.com",
-                development_host_key_fingerprint="SHA256:" + "a" * 43,
-                production_host_key_fingerprint="SHA256:" + "b" * 43,
-            ),
-        )
-        .propose_configuration(
-            pull_request_number=1,
-            branch="developers-hub/config",
-            pull_request_url="https://github.com/customer/api/pull/1",
-            head_commit_sha="a" * 40,
-        )
-        .accept_merged_configuration(
-            pull_request_number=1,
-            branch="developers-hub/config",
-            head_commit_sha="b" * 40,
-            merged=True,
-            approved_review_count=1,
-        )
-        .begin_delivery_configuration(production_reviewer_ids=(1234,))
-        .complete_delivery_configuration()
-    )
     started = requested.start_external(generation=1, now=NOW + timedelta(seconds=5))
     started = started.continue_external_observation(next_observation_at=NOW + timedelta(seconds=20))
-    queue = QueueFake(started, onboarding=onboarding)
+    queue = QueueFake(started)
     provider = ProviderFake(
         ExternalDeploymentObservation.from_provider(
             run_id="9877",
@@ -323,9 +275,7 @@ def test_verified_production_deployment_records_onboarding_completion():
 
     assert processed
     assert queue.deployment.status is ApplicationDeploymentStatus.READY
-    assert queue.onboarding is not None
-    assert queue.onboarding.completed_at == queue.deployment.ready_at
-    assert queue.onboarding.completion_deployment_id == queue.deployment.id
+    assert queue.deployment.ready_at is not None
 
 
 def test_terminal_provider_failure_is_persisted_without_a_public_endpoint():

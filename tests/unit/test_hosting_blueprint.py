@@ -77,11 +77,18 @@ from hub.domain.source_control.source_preparation import SourceInspection, Sourc
 from hub.infra.persistence.onboarding.mapping import onboarding_from_row, onboarding_values
 from identity.contracts import AuthenticatedPrincipal
 from ownlayer_contracts.hosting import (
+    HostingBlueprintParametersContext,
+    HostingConfigurationPublicationExecutionContext,
+    HostingDatabaseDependency,
+    HostingDeploymentSpecification,
+    HostingHealthCheck,
+    HostingRuntimeVariable,
+    HostingServiceContext,
     publish_hosting_configuration,
 )
+from ownlayer_contracts.source_control import SourcePreparationObservation
 from worker.providers.hosting.configuration_renderer import (
     FastApiVpsHostingConfigurationRenderer,
-    render_fastapi_vps_postgresql,
 )
 
 NOW = datetime(2026, 12, 13, tzinfo=UTC)
@@ -165,16 +172,11 @@ def test_fastapi_blueprint_renders_deterministic_customer_files_without_secrets(
         production_host_key_fingerprint=FINGERPRINT,
     )
 
-    generated = render_fastapi_vps_postgresql(
-        service=service, parameters=parameters, source_inspection=_source_inspection()
-    )
+    generated = _render(service, parameters, _source_inspection())
     files = {item.path: item.content for item in generated}
 
     assert files == {
-        item.path: item.content
-        for item in render_fastapi_vps_postgresql(
-            service=service, parameters=parameters, source_inspection=_source_inspection()
-        )
+        item.path: item.content for item in _render(service, parameters, _source_inspection())
     }
     assert files["deployment/compose.yaml"].count("postgres-data") == 2
     workflow = yaml.load(
@@ -431,12 +433,7 @@ def test_legacy_blueprint_keeps_its_original_generated_identity():
         production_host_key_fingerprint=FINGERPRINT,
     )
 
-    files = FastApiVpsHostingConfigurationRenderer().render(
-        blueprint=FASTAPI_VPS_POSTGRESQL_V1_0,
-        service=service,
-        parameters=parameters,
-        source_inspection=_source_inspection(),
-    )
+    files = _render(service, parameters, _source_inspection(), FASTAPI_VPS_POSTGRESQL_V1_0)
 
     workflow = next(
         item.content for item in files if item.path.endswith("developers-hub-build.yml")
@@ -461,12 +458,7 @@ def test_blueprint_renderer_generates_only_a_missing_fastapi_dockerfile():
         production_host_key_fingerprint=FINGERPRINT,
     )
 
-    files = FastApiVpsHostingConfigurationRenderer().render(
-        blueprint=FASTAPI_VPS_POSTGRESQL,
-        service=service,
-        parameters=parameters,
-        source_inspection=_source_inspection(dockerfiles=()),
-    )
+    files = _render(service, parameters, _source_inspection(dockerfiles=()))
 
     dockerfiles = [item for item in files if item.path == "Dockerfile"]
     assert len(dockerfiles) == 1
@@ -489,11 +481,11 @@ def test_current_blueprint_uses_ownlayer_customer_configuration_names():
         production_host_key_fingerprint=FINGERPRINT,
     )
 
-    files = FastApiVpsHostingConfigurationRenderer().render(
-        blueprint=FASTAPI_VPS_POSTGRESQL_V1_2,
-        service=service,
-        parameters=parameters,
-        source_inspection=_source_inspection(dockerfiles=()),
+    files = _render(
+        service,
+        parameters,
+        _source_inspection(dockerfiles=()),
+        FASTAPI_VPS_POSTGRESQL_V1_2,
     )
     contents = {item.path: item.content for item in files}
 
@@ -538,12 +530,7 @@ def test_versioned_templates_share_only_byte_identical_assets():
     rendered = {
         blueprint.version: {
             item.path: item.content
-            for item in FastApiVpsHostingConfigurationRenderer().render(
-                blueprint=blueprint,
-                service=service,
-                parameters=parameters,
-                source_inspection=_source_inspection(),
-            )
+            for item in _render(service, parameters, _source_inspection(), blueprint)
         }
         for blueprint in blueprints
     }
@@ -580,12 +567,7 @@ def test_previous_blueprint_keeps_legacy_paths_for_reproducibility():
         production_host_key_fingerprint=FINGERPRINT,
     )
 
-    files = FastApiVpsHostingConfigurationRenderer().render(
-        blueprint=FASTAPI_VPS_POSTGRESQL,
-        service=service,
-        parameters=parameters,
-        source_inspection=_source_inspection(dockerfiles=()),
-    )
+    files = _render(service, parameters, _source_inspection(dockerfiles=()))
 
     assert any(item.path == ".github/workflows/developers-hub-build.yml" for item in files)
     assert any("/var/lib/developers-hub/services/" in item.content for item in files)
@@ -606,11 +588,8 @@ def test_blueprint_renderer_preserves_customer_dockerfile_without_generating_rep
         production_host_key_fingerprint=FINGERPRINT,
     )
 
-    files = FastApiVpsHostingConfigurationRenderer().render(
-        blueprint=FASTAPI_VPS_POSTGRESQL,
-        service=service,
-        parameters=parameters,
-        source_inspection=_source_inspection(dockerfiles=("Dockerfile",), module=None),
+    files = _render(
+        service, parameters, _source_inspection(dockerfiles=("Dockerfile",), module=None)
     )
 
     assert all(item.path != "Dockerfile" for item in files)
@@ -631,11 +610,10 @@ def test_blueprint_renderer_leaves_detected_customer_delivery_files_out_of_the_p
         production_host_key_fingerprint=FINGERPRINT,
     )
 
-    files = FastApiVpsHostingConfigurationRenderer().render(
-        blueprint=FASTAPI_VPS_POSTGRESQL,
-        service=service,
-        parameters=parameters,
-        source_inspection=_source_inspection(
+    files = _render(
+        service,
+        parameters,
+        _source_inspection(
             workflows=(".github/workflows/developers-hub-build.yml",),
             deployment_files=("deployment/compose.yaml", "hub.yaml"),
         ),
@@ -920,6 +898,75 @@ def _source_inspection(
         application_module=module,
         dependency_manifest_path=manifest,
     )
+
+
+def _render(service, parameters, inspection, blueprint=FASTAPI_VPS_POSTGRESQL):
+    context = HostingConfigurationPublicationExecutionContext(
+        project_id=service.project_id,
+        revision=1,
+        blueprint_id=blueprint.id,
+        blueprint_version=blueprint.version,
+        parameters=HostingBlueprintParametersContext(
+            service_id=parameters.service_id,
+            development_environment_id=parameters.development_environment_id,
+            production_environment_id=parameters.production_environment_id,
+            development_server_id=parameters.development_server_id,
+            production_server_id=parameters.production_server_id,
+            development_domain=parameters.development_domain,
+            production_domain=parameters.production_domain,
+            development_host_key_fingerprint=parameters.development_host_key_fingerprint,
+            production_host_key_fingerprint=parameters.production_host_key_fingerprint,
+            service_configuration_revision=service.configuration_revision,
+        ),
+        service=HostingServiceContext(
+            service_id=service.id,
+            source_repository_id=service.source_repository_id,
+            configuration_revision=service.configuration_revision,
+            specification=HostingDeploymentSpecification(
+                service_name=service.specification.service_name,
+                dockerfile=service.specification.dockerfile,
+                build_context=service.specification.build_context,
+                port=service.specification.port,
+                health_check=HostingHealthCheck(
+                    path=service.specification.health_check.path,
+                    timeout_seconds=service.specification.health_check.timeout_seconds,
+                ),
+                dependencies=tuple(
+                    HostingDatabaseDependency(kind=item.kind, version=item.version)
+                    for item in service.specification.dependencies
+                ),
+                environment=tuple(
+                    HostingRuntimeVariable(
+                        name=item.name,
+                        public_value=item.public_value,
+                        secret_configured=item.secret_reference is not None,
+                    )
+                    for item in service.specification.environment
+                ),
+            ),
+        ),
+        repository_slug="customer/api",
+        default_branch="main",
+        installation_id=123,
+        source_commit_sha=inspection.source_revision.commit_sha,
+        source_inspection=SourcePreparationObservation(
+            commit_sha=inspection.source_revision.commit_sha,
+            archive_sha256=inspection.archive_sha256,
+            expanded_size_bytes=inspection.expanded_size_bytes,
+            application_type=inspection.application_type,
+            detected_frameworks=inspection.detected_frameworks,
+            dockerfile_paths=inspection.dockerfile_paths,
+            dependency_manifest_paths=inspection.dependency_manifest_paths,
+            ci_workflow_paths=inspection.ci_workflow_paths,
+            deployment_configuration_paths=inspection.deployment_configuration_paths,
+            warnings=inspection.warnings,
+            path_lists_truncated=inspection.path_lists_truncated,
+            manifest_scan_limited=inspection.manifest_scan_limited,
+            application_module=inspection.application_module,
+            dependency_manifest_path=inspection.dependency_manifest_path,
+        ),
+    )
+    return FastApiVpsHostingConfigurationRenderer().render(context)
 
 
 def _selection_fixture():

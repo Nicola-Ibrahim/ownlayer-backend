@@ -8,8 +8,10 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from api.composition import make_api_container
+from api.internal_hosting import router as hosting_router
 from api.internal_resources import router as resource_router
 from api.internal_server_verification import WorkerContextSettings, router
+from api.internal_source_control import router as source_control_router
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
 
@@ -35,4 +37,6 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(router)
 app.include_router(resource_router)
+app.include_router(source_control_router)
+app.include_router(hosting_router)
 setup_dishka(container, app)

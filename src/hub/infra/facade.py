@@ -16,6 +16,19 @@ from hub.application.environments.expire_instances import (
 from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
 )
+from hub.application.hosting.complete_execution import (
+    CompleteHostingConfigurationPublicationCommand,
+    CompleteHostingDeliveryConfigurationCommand,
+    CompleteHostingDeliveryDisconnectionCommand,
+)
+from hub.application.hosting.complete_production_deployment import (
+    CompleteProductionDeploymentCommand,
+)
+from hub.application.hosting.get_execution_context import (
+    GetHostingConfigurationPublicationContextCommand,
+    GetHostingDeliveryConfigurationContextCommand,
+    GetHostingDisconnectionContextCommand,
+)
 from hub.application.infrastructure.servers.complete_server_configuration import (
     CompleteServerConfigurationCommand,
 )
@@ -56,6 +69,26 @@ from hub.application.resources.request_reconciliation import (
     RequestResourceReconciliationResult,
 )
 from hub.application.shared.errors import HubApplicationError, ledger_unavailable
+from hub.application.source_control.complete_external_operation import (
+    CompletePrivateRepositoryCreationCommand,
+    CompleteSourceImportCommand,
+)
+from hub.application.source_control.complete_source_preparation import (
+    CompleteSourcePreparationCommand,
+)
+from hub.application.source_control.get_execution_context import (
+    GetPrivateRepositoryCreationContextCommand,
+    GetSourceImportContextCommand,
+    GetSourcePreparationContextCommand,
+)
+from hub.application.source_control.get_github_execution_context import (
+    GetGitHubDeploymentExecutionContextCommand,
+    GetGitHubRepositoryExecutionContextCommand,
+)
+from hub.application.source_control.get_preview_cleanup_context import (
+    GetPreviewCleanupCandidatesCommand,
+    GetPullRequestPreviewCleanupCandidatesCommand,
+)
 from hub.authorization import authorize_operation
 from hub.contracts import (
     GitHubWebhookProcessor,
@@ -67,11 +100,13 @@ from hub.environment_execution_contracts import (
     EnvironmentExecution,
     ExpireEnvironmentInstancesResult,
 )
+from hub.hosting_execution_contracts import HostingExecution
 from hub.resource_execution_contracts import ResourceExecution
 from hub.server_verification_contracts import (
     ServerVerificationContext,
     ServerVerificationExecution,
 )
+from hub.source_control_execution_contracts import SourceControlExecution
 from identity.contracts import (
     AuthenticatedPrincipal,
     IdentityAuthenticationRejected,
@@ -79,6 +114,21 @@ from identity.contracts import (
     IdentitySessionAuthority,
 )
 from identity.contracts import IdentityFacade as IdentityFacadeContract
+from ownlayer_contracts.delivery import ProductionDeploymentCompletedResultMessage
+from ownlayer_contracts.github_access import (
+    GitHubDeploymentExecutionContext,
+    GitHubDeploymentExecutionRequest,
+    GitHubRepositoryExecutionContext,
+    GitHubRepositoryExecutionRequest,
+)
+from ownlayer_contracts.hosting import (
+    HostingConfigurationPublicationExecutionContext,
+    HostingConfigurationPublicationResultMessage,
+    HostingDeliveryConfigurationExecutionContext,
+    HostingDisconnectionExecutionContext,
+    HostingExecutionContextRequest,
+    HostingExecutionResultMessage,
+)
 from ownlayer_contracts.infrastructure import (
     HostingServerCredentialContext,
     HostingServerCredentialContextRequest,
@@ -90,6 +140,12 @@ from ownlayer_contracts.infrastructure import (
     TerraformExecutionContextRequest,
     TerraformExecutionResultMessage,
 )
+from ownlayer_contracts.preview_cleanup import (
+    PreviewCleanupCandidates,
+    PreviewCleanupCandidatesRequest,
+    PullRequestPreviewCleanupCandidates,
+    PullRequestPreviewCleanupRequest,
+)
 from ownlayer_contracts.resources import (
     DatabaseRuntimeContext,
     DatabaseRuntimeContextRequest,
@@ -97,6 +153,15 @@ from ownlayer_contracts.resources import (
     ResourceExecutionContextRequest,
     ResourceExecutionResultMessage,
     ResourceReconciliationRequest,
+)
+from ownlayer_contracts.source_control import (
+    PrivateRepositoryCreationExecutionContext,
+    PrivateRepositoryCreationResultMessage,
+    SourceImportExecutionContext,
+    SourceImportResultMessage,
+    SourcePreparationExecutionContext,
+    SourcePreparationExecutionRequest,
+    SourcePreparationResultMessage,
 )
 from shared.authorization.contracts import (
     AuthenticationRequired,
@@ -131,6 +196,8 @@ class HubFacade(
     GitHubWebhookProcessor,
     ServerVerificationExecution,
     ResourceExecution,
+    SourceControlExecution,
+    HostingExecution,
 ):
     def __init__(
         self,
@@ -259,6 +326,156 @@ class HubFacade(
             else CompleteTerraformApplyCommand(message=message)
         )
         result = await self._execute(handler_command, trusted_internal=True)
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def apply_private_repository_creation_result(
+        self, message: PrivateRepositoryCreationResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompletePrivateRepositoryCreationCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def get_private_repository_creation_context(
+        self, creation_id: UUID
+    ) -> Result[PrivateRepositoryCreationExecutionContext]:
+        return await self._execute(
+            GetPrivateRepositoryCreationContextCommand(creation_id=creation_id),
+            trusted_internal=True,
+        )
+
+    async def get_github_repository_execution_context(
+        self, request: GitHubRepositoryExecutionRequest
+    ) -> Result[GitHubRepositoryExecutionContext]:
+        return await self._execute(
+            GetGitHubRepositoryExecutionContextCommand(request=request), trusted_internal=True
+        )
+
+    async def get_preview_cleanup_candidates(
+        self, request: PreviewCleanupCandidatesRequest
+    ) -> Result[PreviewCleanupCandidates]:
+        return await self._execute(
+            GetPreviewCleanupCandidatesCommand(request=request), trusted_internal=True
+        )
+
+    async def get_pull_request_preview_cleanup_candidates(
+        self, request: PullRequestPreviewCleanupRequest
+    ) -> Result[PullRequestPreviewCleanupCandidates]:
+        return await self._execute(
+            GetPullRequestPreviewCleanupCandidatesCommand(request=request),
+            trusted_internal=True,
+        )
+
+    async def get_github_deployment_execution_context(
+        self, request: GitHubDeploymentExecutionRequest
+    ) -> Result[GitHubDeploymentExecutionContext]:
+        return await self._execute(
+            GetGitHubDeploymentExecutionContextCommand(request=request), trusted_internal=True
+        )
+
+    async def get_source_import_context(
+        self, import_id: UUID
+    ) -> Result[SourceImportExecutionContext]:
+        return await self._execute(
+            GetSourceImportContextCommand(import_id=import_id), trusted_internal=True
+        )
+
+    async def get_source_preparation_context(
+        self, request: SourcePreparationExecutionRequest
+    ) -> Result[SourcePreparationExecutionContext]:
+        return await self._execute(
+            GetSourcePreparationContextCommand(request=request), trusted_internal=True
+        )
+
+    async def apply_source_import_result(self, message: SourceImportResultMessage) -> Result[None]:
+        result = await self._execute(
+            CompleteSourceImportCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def apply_source_preparation_result(
+        self, message: SourcePreparationResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteSourcePreparationCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def apply_hosting_configuration_publication_result(
+        self, message: HostingConfigurationPublicationResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteHostingConfigurationPublicationCommand(message=message),
+            trusted_internal=True,
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def get_hosting_configuration_publication_context(
+        self, request: HostingExecutionContextRequest
+    ) -> Result[HostingConfigurationPublicationExecutionContext]:
+        return await self._execute(
+            GetHostingConfigurationPublicationContextCommand(request=request),
+            trusted_internal=True,
+        )
+
+    async def get_hosting_delivery_configuration_context(
+        self, request: HostingExecutionContextRequest
+    ) -> Result[HostingDeliveryConfigurationExecutionContext]:
+        return await self._execute(
+            GetHostingDeliveryConfigurationContextCommand(request=request),
+            trusted_internal=True,
+        )
+
+    async def get_hosting_disconnection_context(
+        self, request: HostingExecutionContextRequest
+    ) -> Result[HostingDisconnectionExecutionContext]:
+        return await self._execute(
+            GetHostingDisconnectionContextCommand(request=request), trusted_internal=True
+        )
+
+    async def apply_hosting_delivery_configuration_result(
+        self, message: HostingExecutionResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteHostingDeliveryConfigurationCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def apply_hosting_delivery_disconnection_result(
+        self, message: HostingExecutionResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteHostingDeliveryDisconnectionCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def apply_production_deployment_completed_result(
+        self, message: ProductionDeploymentCompletedResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteProductionDeploymentCommand(message=message), trusted_internal=True
+        )
         return result.on_match(
             lambda _: Result.ok(None),
             lambda failure: Result.fail(failure.error, details=failure.details),

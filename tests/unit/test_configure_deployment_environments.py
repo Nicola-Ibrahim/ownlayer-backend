@@ -44,11 +44,12 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from ownlayer_contracts.hosting import (
+    HostingDisconnectionExecutionContext,
     configure_hosting_delivery,
     disconnect_hosting_delivery,
 )
 from shared.unit_of_work import UnitOfWork
-from worker.jobs.hosting.contracts import HostingDeliveryContext, HostingDeliveryExecution
+from worker.jobs.hosting.contracts import HostingExecutionContextReader
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.outbox_contracts import OutboxRecovery
 from worker.jobs.source_control.contracts import GitHubInstallation as WorkerGitHubInstallation
@@ -365,31 +366,20 @@ def test_delivery_disconnection_worker_removes_managed_secrets_then_records_succ
     fixture.onboardings.get.return_value = disconnecting
     fixture.onboardings.get_for_update.return_value = disconnecting
     github = AsyncMock(spec=GitHubDeploymentProvider)
-    connections = AsyncMock(spec=SourceControlConnectionRepository)
-    connections.get_source_control_connection.return_value = SourceControlConnection(
-        fixture.repository.connection_id,
-        fixture.project_id,
-        SourceControlProvider.GITHUB,
-        "customer",
-        uuid4(),
+    execution = AsyncMock(spec=HostingExecutionContextReader)
+    execution.load_disconnection.return_value = HostingDisconnectionExecutionContext(
+        project_id=fixture.project_id,
+        revision=disconnecting.revision,
+        repository_slug="customer/api",
         installation_id=456,
-        account_id=789,
-        github_user_id=987654,
-        github_user_login="octocat",
     )
-    execution = AsyncMock(spec=HostingDeliveryExecution)
-    execution.load_disconnection.return_value = HostingDeliveryContext(
-        fixture.repository, connections.get_source_control_connection.return_value
-    )
-    execution.complete_disconnection.return_value = True
     recovery = AsyncMock(spec=OutboxRecovery)
     worker = DisconnectHostingDeliveryJob(execution, github, recovery)
 
     assert asyncio.run(worker.execute(fixture.project_id, disconnecting.revision))
 
-    execution.complete_disconnection.assert_awaited_once_with(
-        project_id=fixture.project_id, revision=disconnecting.revision
-    )
+    recovery.enqueue.assert_awaited_once()
+    assert recovery.enqueue.await_args.args[0][0].topic.endswith("result.v1")
     assert github.delete_deployment_environment_secret.await_count == 12
     assert {
         call.args[2] for call in github.delete_deployment_environment_secret.await_args_list

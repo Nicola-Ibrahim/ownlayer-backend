@@ -1,6 +1,9 @@
 """Versioned build, deployment and preview execution messages."""
 
+from datetime import datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ownlayer_contracts import ExecutionMessage
 
@@ -11,6 +14,50 @@ APPLICATION_DEPLOY_TOPIC = "application.deploy.v1"
 APPLICATION_DEPLOY_WORKFLOW_TOPIC = "application.deploy.workflow.v1"
 PREVIEW_DEPLOY_TOPIC = "preview.deploy.v1"
 PREVIEW_CLEANUP_TOPIC = "preview.cleanup.v1"
+PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC = (
+    "onboarding.production-deployment.completed.result.v1"
+)
+
+
+class ProductionDeploymentCompletedResultMessage(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    project_id: UUID
+    deployment_id: UUID
+    environment_id: UUID
+    generation: int = Field(ge=1)
+    completed_at: datetime
+
+    @field_validator("completed_at")
+    @classmethod
+    def timestamp_must_be_aware(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Result timestamp must include a timezone")
+        return value
+
+
+def production_deployment_completed(
+    *,
+    project_id: UUID,
+    deployment_id: UUID,
+    environment_id: UUID,
+    generation: int,
+    completed_at: datetime,
+) -> ExecutionMessage:
+    return ExecutionMessage(
+        topic=PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
+        message_id=uuid5(
+            NAMESPACE_URL,
+            f"developers-hub:production-deployment-completed:{deployment_id}:{generation}",
+        ),
+        payload={
+            "project_id": str(project_id),
+            "deployment_id": str(deployment_id),
+            "environment_id": str(environment_id),
+            "generation": generation,
+            "completed_at": completed_at.isoformat(),
+        },
+    )
 
 
 def image_build(build_id: UUID, generation: int) -> ExecutionMessage:
@@ -32,7 +79,7 @@ def workflow_image_build(
         if version is not None
         else uuid5(NAMESPACE_URL, f"developers-hub:build:{build_id}:{generation}")
     )
-    payload: dict[str, str | int] = {"build_id": str(build_id), "generation": generation}
+    payload: dict[str, object] = {"build_id": str(build_id), "generation": generation}
     if version is not None:
         payload["version"] = version
     return ExecutionMessage(IMAGE_BUILD_WORKFLOW_TOPIC, message_id, payload)
@@ -67,7 +114,7 @@ def workflow_application_deploy(
         if version is not None
         else uuid5(NAMESPACE_URL, f"developers-hub:deployment:{deployment_id}:{generation}")
     )
-    payload: dict[str, str | int] = {
+    payload: dict[str, object] = {
         "deployment_id": str(deployment_id),
         "generation": generation,
     }

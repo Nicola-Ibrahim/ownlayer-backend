@@ -1,57 +1,70 @@
 """Renderer for the reviewed FastAPI on customer VPS blueprint, version 1.0.0."""
 
 import json
+from dataclasses import dataclass
 from importlib.resources import files as package_files
 from uuid import UUID
 
-from hub.domain.errors import DomainError
-from hub.domain.hosting.blueprint import (
-    FASTAPI_VPS_POSTGRESQL,
-    FASTAPI_VPS_POSTGRESQL_V1_0,
-    FASTAPI_VPS_POSTGRESQL_V1_2,
-    HostingBlueprint,
-    HostingBlueprintParameters,
+from ownlayer_contracts.hosting import (
+    HostingBlueprintParametersContext,
+    HostingConfigurationPublicationExecutionContext,
+    HostingServiceContext,
 )
-from hub.domain.services.service import Service
-from hub.domain.source_control.source_preparation import SourceInspection
+from ownlayer_contracts.source_control import SourcePreparationObservation
+from worker.errors import WorkerFailure
 from worker.jobs.hosting.contracts import GeneratedConfigurationFile, HostingConfigurationRenderer
+
+
+@dataclass(frozen=True, slots=True)
+class _Blueprint:
+    id: str
+    version: str
 
 
 class FastApiVpsHostingConfigurationRenderer(HostingConfigurationRenderer):
     def render(
         self,
-        *,
-        blueprint: HostingBlueprint,
-        service: Service,
-        parameters: HostingBlueprintParameters,
-        source_inspection: SourceInspection,
+        context: HostingConfigurationPublicationExecutionContext,
     ) -> tuple[GeneratedConfigurationFile, ...]:
-        if blueprint not in {
-            FASTAPI_VPS_POSTGRESQL_V1_0,
-            FASTAPI_VPS_POSTGRESQL,
-            FASTAPI_VPS_POSTGRESQL_V1_2,
+        blueprint = _Blueprint(context.blueprint_id, context.blueprint_version)
+        if (blueprint.id, blueprint.version) not in {
+            ("fastapi-vps-postgresql", "1.0.0"),
+            ("fastapi-vps-postgresql", "1.1.0"),
+            ("fastapi-vps-postgresql", "1.2.0"),
         }:
-            raise DomainError("Hosting blueprint renderer is unavailable.")
+            raise WorkerFailure(
+                "hosting_blueprint_unavailable",
+                "Hosting blueprint renderer is unavailable",
+                kind="conflict",
+            )
         return render_fastapi_vps_postgresql(
-            service=service,
-            parameters=parameters,
+            service=context.service,
+            parameters=context.parameters,
             blueprint=blueprint,
-            source_inspection=source_inspection,
+            source_inspection=context.source_inspection,
         )
 
 
 def render_fastapi_vps_postgresql(
     *,
-    service: Service,
-    parameters: HostingBlueprintParameters,
-    source_inspection: SourceInspection,
-    blueprint: HostingBlueprint = FASTAPI_VPS_POSTGRESQL,
+    service: HostingServiceContext,
+    parameters: HostingBlueprintParametersContext,
+    source_inspection: SourcePreparationObservation,
+    blueprint: _Blueprint,
 ) -> tuple[GeneratedConfigurationFile, ...]:
     """Render safe, reproducible configuration without embedding secret values."""
-    if service.id != parameters.service_id:
-        raise DomainError("Blueprint service does not match the selected service identity.")
+    if service.service_id != parameters.service_id:
+        raise WorkerFailure(
+            "hosting_service_mismatch",
+            "Blueprint service does not match the selected service identity",
+            kind="conflict",
+        )
     if source_inspection.application_type != "fastapi":
-        raise DomainError("The selected blueprint requires a FastAPI source inspection.")
+        raise WorkerFailure(
+            "hosting_source_unsupported",
+            "The selected blueprint requires a FastAPI source inspection",
+            kind="conflict",
+        )
 
     specification = service.specification
     reserved_environment_names = {
@@ -64,7 +77,11 @@ def render_fastapi_vps_postgresql(
     if reserved_environment_names.intersection(
         variable.name for variable in specification.environment
     ):
-        raise DomainError("Service environment variables conflict with blueprint-owned settings.")
+        raise WorkerFailure(
+            "hosting_environment_conflict",
+            "Service environment variables conflict with blueprint-owned settings",
+            kind="conflict",
+        )
     compose_build_context = (
         ".." if specification.build_context == "." else f"../{specification.build_context}"
     )
@@ -151,7 +168,7 @@ def render_fastapi_vps_postgresql(
         "format_version": "1",
         "blueprint": {"id": blueprint.id, "version": blueprint.version},
         "service": {
-            "id": str(service.id),
+            "id": str(service.service_id),
             "name": specification.service_name,
             "configuration_revision": service.configuration_revision,
             "source_repository_id": str(service.source_repository_id),
@@ -218,7 +235,7 @@ def render_fastapi_vps_postgresql(
             + "".join(
                 f"# Set {item.name} in the protected environment file.\n"
                 for item in specification.environment
-                if item.secret_reference is not None
+                if item.secret_configured
             ),
         ),
         GeneratedConfigurationFile(
@@ -227,22 +244,26 @@ def render_fastapi_vps_postgresql(
         GeneratedConfigurationFile(
             "deployment/scripts/restore-postgres.sh", _restore_script(blueprint)
         ),
-        *_backup_systemd_files(service.id, blueprint),
+        *_backup_systemd_files(service.service_id, blueprint),
         GeneratedConfigurationFile(
-            "deployment/OPERATIONS.md", _operations_guide(service.id, blueprint)
+            "deployment/OPERATIONS.md", _operations_guide(service.service_id, blueprint)
         ),
         GeneratedConfigurationFile("deployment/.gitignore", "/backups/\n*.dump\n"),
     )
     if service.specification.dockerfile not in source_inspection.dockerfile_paths:
         if source_inspection.dockerfile_paths:
-            raise DomainError(
-                "The service Dockerfile must match an existing repository Dockerfile."
+            raise WorkerFailure(
+                "hosting_dockerfile_mismatch",
+                "The service Dockerfile must match an existing repository Dockerfile",
+                kind="conflict",
             )
         application_module = source_inspection.application_module
         manifest_path = source_inspection.dependency_manifest_path
         if application_module is None or manifest_path is None:
-            raise DomainError(
-                "Source inspection needs an explicit FastAPI entry point and dependency manifest."
+            raise WorkerFailure(
+                "hosting_source_incomplete",
+                "Source inspection needs an explicit FastAPI entry point and dependency manifest",
+                kind="conflict",
             )
         build_context = service.specification.build_context
         relative_manifest = (
@@ -253,8 +274,10 @@ def render_fastapi_vps_postgresql(
             else None
         )
         if not relative_manifest:
-            raise DomainError(
-                "The selected dependency manifest must be inside the service build context."
+            raise WorkerFailure(
+                "hosting_manifest_outside_context",
+                "The selected dependency manifest must be inside the service build context",
+                kind="conflict",
             )
         filename = relative_manifest.rsplit("/", 1)[-1].casefold()
         if filename == "pyproject.toml":
@@ -272,8 +295,10 @@ def render_fastapi_vps_postgresql(
                 "&& pip install --no-cache-dir 'uvicorn[standard]'"
             )
         else:
-            raise DomainError(
-                "The selected dependency manifest is not supported by the FastAPI blueprint."
+            raise WorkerFailure(
+                "hosting_manifest_unsupported",
+                "The selected dependency manifest is not supported by the FastAPI blueprint",
+                kind="conflict",
             )
         dockerfile_template = (
             package_files(__package__)
@@ -286,7 +311,11 @@ def render_fastapi_vps_postgresql(
             .replace("@@PORT@@", str(specification.port))
         )
         if "@@" in dockerfile:
-            raise DomainError("FastAPI application template contains an unresolved setting.")
+            raise WorkerFailure(
+                "hosting_template_invalid",
+                "FastAPI application template contains an unresolved setting",
+                kind="conflict",
+            )
         files = (*files, GeneratedConfigurationFile(service.specification.dockerfile, dockerfile))
     customer_files = set(source_inspection.dockerfile_paths)
     customer_files.update(source_inspection.ci_workflow_paths)
@@ -294,15 +323,17 @@ def render_fastapi_vps_postgresql(
     return tuple(item for item in files if item.path not in customer_files)
 
 
-def _github_build_workflow(service: Service, blueprint: HostingBlueprint) -> str:
+def _github_build_workflow(service: HostingServiceContext, blueprint: _Blueprint) -> str:
     return _render_workflow_template("build-workflow.yml", service, blueprint)
 
 
-def _github_deployment_workflow(service: Service, blueprint: HostingBlueprint) -> str:
+def _github_deployment_workflow(service: HostingServiceContext, blueprint: _Blueprint) -> str:
     return _render_workflow_template("deployment-workflow.yml", service, blueprint)
 
 
-def _render_workflow_template(filename: str, service: Service, blueprint: HostingBlueprint) -> str:
+def _render_workflow_template(
+    filename: str, service: HostingServiceContext, blueprint: _Blueprint
+) -> str:
     if filename == "build-workflow.yml":
         version = "1.0.0" if blueprint.version == "1.0.0" else "1.1.0"
         template_path = (
@@ -325,7 +356,7 @@ def _render_workflow_template(filename: str, service: Service, blueprint: Hostin
     template = package_files(__package__).joinpath(*template_path).read_text(encoding="utf-8")
     specification = service.specification
     replacements = {
-        "@@SERVICE_ID@@": str(service.id),
+        "@@SERVICE_ID@@": str(service.service_id),
         "@@SERVICE_NAME@@": specification.service_name,
         "@@BUILD_CONTEXT_JSON@@": json.dumps(specification.build_context),
         "@@DOCKERFILE_JSON@@": json.dumps(specification.dockerfile),
@@ -363,7 +394,7 @@ def _caddyfile(domain: str, port: int) -> str:
 
 
 def _backup_systemd_files(
-    service_id: UUID, blueprint: HostingBlueprint
+    service_id: UUID, blueprint: _Blueprint
 ) -> tuple[GeneratedConfigurationFile, ...]:
     brand = "ownlayer" if blueprint.version == "1.2.0" else "developers-hub"
     service_name = f"{brand}-backup-{service_id}"
@@ -411,21 +442,21 @@ def _backup_systemd_files(
     return tuple(files)
 
 
-def _backup_script(blueprint: HostingBlueprint) -> str:
+def _backup_script(blueprint: _Blueprint) -> str:
     return _render_static_template("backup-postgres.sh", blueprint)
 
 
-def _restore_script(blueprint: HostingBlueprint) -> str:
+def _restore_script(blueprint: _Blueprint) -> str:
     return _render_static_template("restore-postgres.sh", blueprint)
 
 
-def _operations_guide(service_id: UUID, blueprint: HostingBlueprint) -> str:
+def _operations_guide(service_id: UUID, blueprint: _Blueprint) -> str:
     return _render_static_template("operations.md", blueprint, {"@@SERVICE_ID@@": str(service_id)})
 
 
 def _render_static_template(
     filename: str,
-    blueprint: HostingBlueprint,
+    blueprint: _Blueprint,
     replacements: dict[str, str] | None = None,
 ) -> str:
     version = blueprint.version

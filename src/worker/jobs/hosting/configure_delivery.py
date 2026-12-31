@@ -1,17 +1,14 @@
-"""Configure GitHub deployment environments for the accepted hosting setup."""
+"""Configure approved GitHub environments and report the provider observation."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
-from hub.domain.infrastructure.server import (
-    DEPLOYMENT_SSH_USERNAME,
-    CustomerServerStatus,
-)
-from hub.domain.infrastructure.server_configuration import ServerConfigurationStatus
-from hub.domain.source_control.connection import SourceControlProvider
 from ownlayer_contracts.hosting import (
+    HostingExecutionContextRequest,
+    HostingExecutionResultMessage,
     configure_hosting_delivery,
+    hosting_delivery_configuration_result,
 )
 from ownlayer_contracts.infrastructure import (
     HostingServerCredentialContext,
@@ -20,7 +17,7 @@ from ownlayer_contracts.infrastructure import (
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.common import _error_code, _operation_error
 from worker.jobs.hosting.contracts import (
-    HostingDeliveryExecution,
+    HostingExecutionContextReader,
     HostingServerCredentialContextReader,
 )
 from worker.jobs.outbox_contracts import OutboxRecovery
@@ -35,118 +32,81 @@ from worker.providers.github.contracts import (
 class ConfigureHostingDeliveryJob:
     def __init__(
         self,
-        execution: HostingDeliveryExecution,
+        context: HostingExecutionContextReader,
         github: GitHubDeploymentProvider,
         server_context: HostingServerCredentialContextReader | None,
         recovery: OutboxRecovery,
     ) -> None:
-        self._execution = execution
+        self._context = context
         self._github = github
         self._server_context = server_context
         self._recovery = recovery
 
     async def execute(self, project_id: UUID, revision: int) -> bool:
         try:
-            loaded = await self._execution.load_delivery_configuration(
-                project_id=project_id, revision=revision
+            loaded = await self._context.load_delivery_configuration(
+                HostingExecutionContextRequest(project_id=project_id, revision=revision)
             )
-            if loaded is None:
-                return False
-            onboarding = loaded.onboarding
-            parameters = onboarding.parameters
-            if parameters is None:
-                return False
-            repository, connection = loaded.repository, loaded.connection
-            if not repository.connected or repository.provider is not SourceControlProvider.GITHUB:
+            if self._server_context is None:
                 raise _operation_error(
-                    "repository_not_found", "Connected GitHub repository was not found", "conflict"
+                    "server_credentials_unavailable",
+                    "Authorized server credential context is unavailable",
+                    "unavailable",
                 )
-            if not connection.connected or connection.installation_id is None:
-                raise _operation_error(
-                    "connector_disconnected", "GitHub is disconnected", "conflict"
-                )
-            project = loaded.project
-            environments = {item.id: item for item in project.environments}
-            development_environment = environments.get(parameters.development_environment_id)
-            production_environment = environments.get(parameters.production_environment_id)
-            if (
-                development_environment is None
-                or production_environment is None
-                or development_environment.domain is None
-                or production_environment.domain is None
-            ):
-                raise _operation_error(
-                    "environment_hosting_changed",
-                    "Approved environment hosting is unavailable",
-                    "conflict",
-                )
-            resolved = []
-            for record in loaded.servers:
-                server = record.server
-                if (
-                    server.status is not CustomerServerStatus.VERIFIED
-                    or record.status is not ServerConfigurationStatus.SUCCEEDED
-                    or record.operation_id is None
-                    or record.generation is None
-                ):
+            environments = {item.name: item for item in loaded.environments}
+            servers = {item.server_id: item for item in loaded.servers}
+            delivery_environments: list[GitHubDeploymentEnvironment] = []
+            for name in ("development", "production"):
+                environment = environments.get(name)
+                if environment is None:
+                    raise _operation_error(
+                        "environment_hosting_changed",
+                        "Approved environment hosting is unavailable",
+                        "conflict",
+                    )
+                server = servers.get(environment.server_id)
+                if server is None or not server.verified or not server.configuration_succeeded:
                     raise _operation_error(
                         "server_runtime_not_configured",
                         "Server runtime is not configured",
                         "conflict",
                     )
-                if self._server_context is None:
-                    raise _operation_error(
-                        "server_credentials_unavailable",
-                        "Authorized server credential context is unavailable",
-                        "unavailable",
-                    )
                 credential = await self._server_context.get(
                     HostingServerCredentialContextRequest(
-                        project_id=project.id,
+                        project_id=project_id,
                         onboarding_revision=revision,
-                        server_id=server.id,
-                        expected_server_version=server.version,
+                        server_id=server.server_id,
+                        expected_server_version=server.server_version,
                     )
                 )
                 if (
-                    credential.project_id != project.id
+                    credential.project_id != project_id
                     or credential.onboarding_revision != revision
-                    or credential.server_id != server.id
-                    or credential.expected_server_version != server.version
+                    or credential.server_id != server.server_id
+                    or credential.expected_server_version != server.server_version
                 ):
                     raise _operation_error(
                         "server_credentials_unavailable",
                         "Authorized server credentials are unavailable",
                         "conflict",
                     )
-                resolved.append(credential)
-            if parameters.development_server_id == parameters.production_server_id:
-                raise _operation_error(
-                    "distinct_customer_servers_required",
-                    "Development and production require distinct servers",
-                    "invalid",
+                reviewer_ids = environment.required_reviewer_ids
+                delivery_environments.append(
+                    _environment(
+                        name, credential, environment.domain, reviewer_ids, environment.ssh_username
+                    )
                 )
-            delivery_environments = (
-                _environment(
-                    "development",
-                    resolved[0],
-                    development_environment.domain.value,
-                    (),
-                ),
-                _environment(
-                    "production",
-                    resolved[1],
-                    production_environment.domain.value,
-                    onboarding.production_reviewer_ids,
-                ),
-            )
-            assert connection.installation_id is not None
-            for environment in delivery_environments:
+            installation = GitHubInstallation(loaded.installation_id)
+            for github_environment in delivery_environments:
                 await self._github.configure_deployment_environment(
-                    GitHubInstallation(connection.installation_id),
-                    repository.slug.value,
-                    environment,
+                    installation, loaded.repository_slug, github_environment
                 )
+            result = HostingExecutionResultMessage(
+                project_id=project_id,
+                revision=revision,
+                outcome="succeeded",
+                occurred_at=datetime.now(UTC),
+            )
         except WorkerFailure as error:
             if error.kind in {"unavailable", "upstream_failure"}:
                 await self._recovery.rearm(
@@ -154,15 +114,15 @@ class ConfigureHostingDeliveryJob:
                     cooldown=timedelta(seconds=30),
                 )
                 return False
-            await self._execution.fail_delivery_configuration(
+            result = HostingExecutionResultMessage(
                 project_id=project_id,
                 revision=revision,
-                code=_error_code(error.code),
+                outcome="failed",
+                occurred_at=datetime.now(UTC),
+                error_code=_error_code(error.code),
             )
-            return False
-        return await self._execution.complete_delivery_configuration(
-            project_id=project_id, revision=revision
-        )
+        await self._recovery.enqueue((hosting_delivery_configuration_result(result),))
+        return result.outcome == "succeeded"
 
 
 def _environment(
@@ -170,6 +130,7 @@ def _environment(
     server: HostingServerCredentialContext,
     domain: str,
     reviewer_ids: tuple[int, ...],
+    ssh_username: str,
 ) -> GitHubDeploymentEnvironment:
     return GitHubDeploymentEnvironment(
         name=name,
@@ -178,7 +139,7 @@ def _environment(
             GitHubEnvironmentSecret("DEPLOYMENT_ENDPOINT_URL", f"https://{domain}"),
             GitHubEnvironmentSecret("DEPLOY_SSH_HOST", server.hostname),
             GitHubEnvironmentSecret("DEPLOY_SSH_PORT", str(server.port)),
-            GitHubEnvironmentSecret("DEPLOY_SSH_USER", DEPLOYMENT_SSH_USERNAME),
+            GitHubEnvironmentSecret("DEPLOY_SSH_USER", ssh_username),
             GitHubEnvironmentSecret(
                 "DEPLOY_SSH_PRIVATE_KEY", server.private_key.get_secret_value()
             ),

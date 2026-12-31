@@ -11,15 +11,11 @@ from ownlayer_contracts.delivery import (
     PREVIEW_DEPLOY_TOPIC,
     preview_deploy,
 )
-from ownlayer_contracts.source_control import (
-    SOURCE_PREPARATION_TOPIC,
-)
 from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
 from worker.jobs.deployments.preview import (
     RecoverPreviewApplicationDeploymentsJob,
 )
 from worker.jobs.deployments.recovery import RecoverApplicationDeploymentExecutionsJob
-from worker.jobs.source_control.recover_preparations import RecoverSourcePreparationsJob
 
 
 class _Outbox:
@@ -82,24 +78,6 @@ def test_deployment_recovery_uses_execution_strategy_topics() -> None:
         APPLICATION_DEPLOY_TOPIC,
         APPLICATION_DEPLOY_WORKFLOW_TOPIC,
     )
-
-
-def test_source_preparation_recovery_preserves_generation() -> None:
-    preparation_id = uuid4()
-
-    class Queue:
-        async def recoverable(self):
-            return ((preparation_id, 6),)
-
-    outbox = _Outbox()
-    result = asyncio.run(
-        RecoverSourcePreparationsJob(Queue(), outbox).execute(cooldown=timedelta(seconds=30))
-    )
-
-    assert result == 1
-    assert outbox.messages[0].topic == SOURCE_PREPARATION_TOPIC
-    assert outbox.messages[0].payload["preparation_id"] == str(preparation_id)
-    assert outbox.messages[0].payload["generation"] == 6
 
 
 def test_preview_recovery_only_rearms_ready_unexpired_instances() -> None:

@@ -2,16 +2,14 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
-from hub.domain.projects.environment import Environment
-from hub.domain.source_control.connection import SourceControlConnection
-from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
-from hub.domain.source_control.repository_creation import PrivateRepositoryCreation
-from hub.domain.source_control.source_import import SourceImport
-from hub.domain.source_control.source_preparation import SourcePreparation
+from ownlayer_contracts.source_control import (
+    PrivateRepositoryCreationExecutionContext,
+    SourceImportExecutionContext,
+    SourcePreparationExecutionContext,
+)
 
 SourceArchiveWarning = Literal[
     "environment_file",
@@ -75,8 +73,15 @@ class GitHubRepositoryExecutionContext:
 
 
 @dataclass(frozen=True, slots=True)
+class GitHubDeploymentEnvironment:
+    id: UUID
+    name: Literal["development", "production"]
+    domain: str
+
+
+@dataclass(frozen=True, slots=True)
 class GitHubDeploymentExecutionContext(GitHubRepositoryExecutionContext):
-    environment: Environment
+    environment: GitHubDeploymentEnvironment
     configuration_commit_sha: str
 
 
@@ -96,76 +101,18 @@ class GitHubExecutionContextReader(ABC):
     ) -> GitHubDeploymentExecutionContext: ...
 
 
-@dataclass(frozen=True, slots=True)
-class PrivateRepositoryCreationContext:
-    operation: PrivateRepositoryCreation
-    connection: SourceControlConnection | None
-
-
-@dataclass(frozen=True, slots=True)
-class SourceImportContext:
-    operation: SourceImport
-    archive: bytes
-    connection: SourceControlConnection | None
-
-
 class ExternalSourceOperationExecution(ABC):
-    @abstractmethod
-    async def load_creation(self, creation_id: UUID) -> PrivateRepositoryCreationContext | None: ...
+    """Fetch validated, one-operation execution inputs from the private Backend facade."""
 
     @abstractmethod
-    async def complete_creation(
-        self,
-        *,
-        expected: PrivateRepositoryCreation,
-        completed: PrivateRepositoryCreation,
-        candidate: ConnectedRepository,
-    ) -> bool: ...
+    async def load_creation(
+        self, creation_id: UUID
+    ) -> PrivateRepositoryCreationExecutionContext | None: ...
 
     @abstractmethod
-    async def fail_creation(
-        self, *, expected: PrivateRepositoryCreation, failed: PrivateRepositoryCreation
-    ) -> bool: ...
+    async def load_import(self, import_id: UUID) -> SourceImportExecutionContext | None: ...
 
     @abstractmethod
-    async def load_import(self, import_id: UUID) -> SourceImportContext | None: ...
-
-    @abstractmethod
-    async def complete_import(
-        self,
-        *,
-        expected: SourceImport,
-        completed: SourceImport,
-        candidate: ConnectedRepository,
-    ) -> bool: ...
-
-    @abstractmethod
-    async def fail_import(self, *, expected: SourceImport, failed: SourceImport) -> bool: ...
-
-
-@dataclass(frozen=True, slots=True)
-class SourcePreparationClaim:
-    preparation: SourcePreparation
-    claim_token: UUID
-    repository: RepositorySlug | None
-    credential: GitHubInstallation | None
-    unavailable_code: str | None = None
-
-
-class SourcePreparationExecutionRepository(ABC):
-    @abstractmethod
-    async def claim_candidate(
-        self, *, preparation_id: UUID, generation: int
-    ) -> SourcePreparationClaim | None: ...
-
-    @abstractmethod
-    async def persist_transition(
-        self,
-        *,
-        expected: SourcePreparationClaim,
-        updated: SourcePreparation,
-        available_at: datetime | None,
-    ) -> bool: ...
-
-    @abstractmethod
-    async def recoverable(self, *, limit: int = 100) -> tuple[tuple[UUID, int], ...]: ...
+    async def load_preparation(
+        self, *, preparation_id: UUID, project_id: UUID, generation: int
+    ) -> SourcePreparationExecutionContext | None: ...

@@ -15,8 +15,7 @@ from hub.domain.delivery.application_deployment import (
 from hub.domain.delivery.image_build import ImageBuildStatus
 from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.environments.instance import EnvironmentDependency, EnvironmentInstance
-from hub.domain.errors import DomainError, TransitionViolation
-from hub.domain.hosting.onboarding import ProjectOnboarding
+from hub.domain.errors import TransitionViolation
 from hub.domain.services.active_release import ActiveServiceRelease
 from hub.infra.persistence.delivery.application_deployment_models import (
     ApplicationDeploymentExecutionLogRow,
@@ -36,8 +35,6 @@ from hub.infra.persistence.environments.models import (
     EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.onboarding.mapping import onboarding_from_row
-from hub.infra.persistence.onboarding.models import ProjectOnboardingRow
 from hub.infra.persistence.services.models import ActiveServiceReleaseRow
 from ownlayer_contracts import (
     ExecutionMessage,
@@ -45,6 +42,7 @@ from ownlayer_contracts import (
 from ownlayer_contracts.delivery import (
     application_deploy,
     preview_deploy,
+    production_deployment_completed,
     workflow_application_deploy,
 )
 from shared.db.database_time import database_now
@@ -549,18 +547,10 @@ class SQLAlchemyApplicationDeploymentExecutionRepository(
                     ImageBuildRow.id == row.build_id,
                 )
             )
-            onboarding_row = await session.scalar(
-                select(ProjectOnboardingRow).where(
-                    ProjectOnboardingRow.project_id == row.project_id
-                )
-            )
             return ApplicationDeploymentTransitionCandidate(
                 application_deployment_from_row(row),
                 await database_now(session),
                 service_id=build_service_id,
-                onboarding=(
-                    None if onboarding_row is None else onboarding_from_row(onboarding_row)
-                ),
                 active_release=(
                     None
                     if build_service_id is None or row.project_environment_id is None
@@ -580,7 +570,6 @@ class SQLAlchemyApplicationDeploymentExecutionRepository(
         deployment: ApplicationDeployment,
         next_observation_at: datetime | None,
         active_release: ActiveServiceRelease | None = None,
-        onboarding: ProjectOnboarding | None = None,
     ) -> bool:
         async with self._sessions() as session, session.begin():
             if active_release is not None:
@@ -596,36 +585,6 @@ class SQLAlchemyApplicationDeploymentExecutionRepository(
                 if (
                     current_release is not None
                     and current_release.accepted_at >= active_release.accepted_at
-                ):
-                    return False
-            onboarding_row = None
-            if onboarding is not None:
-                expected_onboarding = expected.onboarding
-                if (
-                    expected_onboarding is None
-                    or deployment.status is not ApplicationDeploymentStatus.READY
-                    or deployment.project_environment_id is None
-                    or deployment.ready_at is None
-                ):
-                    return False
-                try:
-                    expected_update = expected_onboarding.record_production_deployment(
-                        deployment_id=deployment.id,
-                        environment_id=deployment.project_environment_id,
-                        completed_at=deployment.ready_at,
-                    )
-                except DomainError:
-                    return False
-                if onboarding != expected_update:
-                    return False
-                onboarding_row = await session.scalar(
-                    select(ProjectOnboardingRow)
-                    .where(ProjectOnboardingRow.project_id == expected_onboarding.project_id)
-                    .with_for_update()
-                )
-                if (
-                    onboarding_row is None
-                    or onboarding_from_row(onboarding_row) != expected_onboarding
                 ):
                     return False
             row = await session.scalar(
@@ -699,11 +658,24 @@ class SQLAlchemyApplicationDeploymentExecutionRepository(
                         ),
                     )
                 )
-            if onboarding_row is not None:
-                assert onboarding is not None
-                onboarding_row.revision = onboarding.revision
-                onboarding_row.completed_at = onboarding.completed_at
-                onboarding_row.completion_deployment_id = onboarding.completion_deployment_id
+            if (
+                deployment.status is ApplicationDeploymentStatus.READY
+                and deployment.project_environment_id is not None
+                and deployment.ready_at is not None
+            ):
+                completion_message = production_deployment_completed(
+                    project_id=deployment.project_id,
+                    deployment_id=deployment.id,
+                    environment_id=deployment.project_environment_id,
+                    generation=deployment.generation,
+                    completed_at=deployment.ready_at,
+                )
+                await enqueue_outbox_message(
+                    session,
+                    completion_message.topic,
+                    completion_message.payload,
+                    message_id=completion_message.message_id,
+                )
             if next_observation_at is not None:
                 _outbox_message = workflow_application_deploy(
                     deployment.id, deployment.generation, version=deployment.version

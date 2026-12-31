@@ -8,14 +8,17 @@ from hub.domain.delivery.application_deployment import (
     ApplicationDeploymentExecutionStrategy,
     ApplicationEndpoint,
 )
-from hub.domain.projects.environment import Environment
 from worker.errors import WorkerFailure
 from worker.jobs.deployments.contracts import (
     CustomerWorkflowDeploymentProvider,
     ExternalDeploymentObservation,
     ExternalDeploymentProviderFailure,
 )
-from worker.jobs.source_control.contracts import GitHubExecutionContextReader, GitHubInstallation
+from worker.jobs.source_control.contracts import (
+    GitHubDeploymentEnvironment,
+    GitHubExecutionContextReader,
+    GitHubInstallation,
+)
 from worker.providers.github.contracts import GitHubDeploymentProvider, GitHubWorkflowProvider
 
 _WORKFLOW_PATH = ".github/workflows/developers-hub-deploy.yml"
@@ -32,7 +35,7 @@ _NON_RETRYABLE_ACCESS_ERRORS = {
 class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
     def __init__(
         self,
-        access: GitHubExecutionContextReader,
+        access: GitHubExecutionContextReader | None,
         github: GitHubWorkflowProvider,
         deployments: GitHubDeploymentProvider,
     ) -> None:
@@ -49,7 +52,6 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
             environment,
             configuration_commit_sha,
         ) = await self._provider_access(deployment)
-        assert environment.domain is not None
         workflow_id = await self._workflow_id(credential, slug)
         try:
             return await self._github.trigger_workflow(
@@ -64,7 +66,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                     "source_commit_sha": deployment.artifact.source_revision.commit_sha,
                     "configuration_commit_sha": configuration_commit_sha,
                     "configuration_digest": deployment.artifact.configuration_digest,
-                    "environment": environment.name.value,
+                    "environment": environment.name,
                     "image_digest": deployment.artifact.digest,
                     "environment_id": str(environment.id),
                 },
@@ -81,7 +83,6 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
         slug, _, credential, environment, configuration_commit_sha = await self._provider_access(
             deployment
         )
-        assert environment.domain is not None
         workflow_id = await self._workflow_id(credential, slug)
         try:
             runs = await self._github.list_workflow_runs(credential, slug, workflow_id)
@@ -142,8 +143,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                     and record.customer_deployment.build_id == deployment.build_id
                     and record.customer_deployment.workflow_run_id == run.id
                     and record.customer_deployment.environment_id == environment.id
-                    and record.customer_deployment.endpoint_url
-                    == f"https://{environment.domain.value}"
+                    and record.customer_deployment.endpoint_url == f"https://{environment.domain}"
                     and record.customer_deployment.source_commit_sha
                     == deployment.artifact.source_revision.commit_sha
                     and record.customer_deployment.configuration_digest
@@ -177,7 +177,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                 run_id=run.id,
                 status="succeeded",
                 endpoint=ApplicationEndpoint(
-                    url=f"https://{environment.domain.value}",
+                    url=f"https://{environment.domain}",
                     routing_reference=f"customer:{deployment.id}",
                 ),
                 observed_at=observed_at,
@@ -190,7 +190,11 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
 
     async def _provider_access(
         self, deployment: ApplicationDeployment
-    ) -> tuple[str, str, GitHubInstallation, Environment, str]:
+    ) -> tuple[str, str, GitHubInstallation, GitHubDeploymentEnvironment, str]:
+        if self._access is None:
+            raise ExternalDeploymentProviderFailure(
+                "customer_deployment_access_unavailable", retryable=False
+            )
         if deployment.project_environment_id is None:
             raise ExternalDeploymentProviderFailure(
                 "deployment_environment_changed", retryable=False
