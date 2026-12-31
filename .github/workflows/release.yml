@@ -76,7 +76,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: src/api/Dockerfile
+          file: backend/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.names.outputs.api }}:${{ steps.names.outputs.candidate }}
@@ -88,7 +88,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: src/worker/Dockerfile
+          file: worker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.names.outputs.worker }}:${{ steps.names.outputs.candidate }}
@@ -127,7 +127,7 @@ jobs:
           version: 0.8.6
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv sync --frozen --python 3.14 --all-extras
+      - run: uv sync --frozen --python 3.14 --all-packages --group dev
       - name: Run packaged acceptance against the scanned image digests
         env:
           PLATFORM_RUN_PACKAGED_ACCEPTANCE: "1"
@@ -135,7 +135,7 @@ jobs:
           PLATFORM_TEST_API_IMAGE: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}
           PLATFORM_TEST_WORKER_IMAGE: ${{ steps.names.outputs.worker }}@${{ steps.worker.outputs.digest }}
           PLATFORM_TEST_OPA_IMAGE: ${{ steps.names.outputs.opa }}@${{ steps.opa.outputs.digest }}
-        run: uv run --frozen --all-extras pytest -q tests/acceptance
+        run: uv run --frozen pytest -q tests/acceptance
       - name: Promote verified image digests to the release version
         env:
           API: ${{ steps.names.outputs.api }}@${{ steps.api.outputs.digest }}

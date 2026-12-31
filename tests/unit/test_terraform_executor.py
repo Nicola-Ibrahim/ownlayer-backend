@@ -93,7 +93,7 @@ def _change(resource_type: str, address: str, actions: list[str]) -> dict[str, o
 
 
 def test_customer_terraform_blueprint_locks_provider_for_readonly_initialization() -> None:
-    blueprint = Path("src/worker/templates/terraform/aws-customer-vps/1.0.0")
+    blueprint = Path("worker/src/worker/templates/terraform/aws-customer-vps/1.0.0")
     lock_file = blueprint / ".terraform.lock.hcl"
 
     assert lock_file.is_file()
@@ -111,12 +111,13 @@ def test_customer_terraform_blueprint_locks_provider_for_readonly_initialization
 
 def test_docker_build_context_includes_the_customer_terraform_blueprint() -> None:
     dockerignore = Path(".dockerignore").read_text().splitlines()
-    dockerfile = Path("src/worker/Dockerfile").read_text()
+    dockerfile = Path("worker/Dockerfile").read_text()
 
-    assert "!src/" in dockerignore
-    assert "!src/**" in dockerignore
+    assert "!worker/" in dockerignore
+    assert "!worker/**" in dockerignore
     assert "**/build" in dockerignore
-    assert "COPY --chown=10001:10001 src/worker/templates/ /app/worker/templates/" in dockerfile
+    assert 'only-include = ["src/worker"]' in Path("worker/pyproject.toml").read_text()
+    assert "COPY worker/src worker/src" in dockerfile
 
 
 def test_plan_summary_returns_only_allowlisted_resource_actions(tmp_path: Path) -> None:

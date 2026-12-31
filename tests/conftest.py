@@ -58,13 +58,13 @@ for setting_name, setting_value in TEST_SETTINGS.items():
 
 
 def migration_config(connection):
-    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    config = Config(str(Path(__file__).parents[1] / "backend/alembic.ini"))
     config.attributes["connection"] = connection
     return config
 
 
 def worker_migration_config(connection):
-    config = Config(str(Path(__file__).parents[1] / "worker-alembic.ini"))
+    config = Config(str(Path(__file__).parents[1] / "worker/alembic.ini"))
     config.attributes["connection"] = connection
     return config
 

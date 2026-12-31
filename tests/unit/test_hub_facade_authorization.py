@@ -4,7 +4,6 @@ import asyncio
 from uuid import uuid4
 
 from dishka import Scope
-from handler_registries import HUB_HANDLERS
 
 from backend_core.authorization.contracts import (
     AuthenticationRequired,
@@ -18,6 +17,7 @@ from backend_core.authorization.contracts import (
 from backend_core.mediator import HandlerRegistration, HandlerRegistry
 from backend_core.result import Result
 from backend_core.unit_of_work import UnitOfWork
+from handler_registries import HUB_HANDLERS
 from hub.application.delivery.workflows.list_workflows import ListWorkflowsQuery
 from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.application.projects.get_project import GetProjectHandler, GetProjectQuery

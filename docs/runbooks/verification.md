@@ -124,9 +124,9 @@ not automate or authorize destructive cleanup.
 ## Test commands
 
 ```sh
-uv run --frozen --all-extras pytest -q tests/unit
-uv run --frozen --all-extras pytest -q
-uv run --frozen --all-extras pytest -q tests/acceptance
+uv run --frozen pytest -q tests/unit
+uv run --frozen pytest -q
+uv run --frozen pytest -q tests/acceptance
 ```
 
 The full suite needs the integration dependencies configured by CI. Packaged acceptance needs

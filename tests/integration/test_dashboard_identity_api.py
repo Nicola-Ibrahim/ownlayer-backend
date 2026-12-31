@@ -5,7 +5,6 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from conftest import add_test_organization_member
 from dishka import Provider, Scope, provide
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -23,6 +22,7 @@ from backend_core.authorization.contracts import (
 )
 from backend_core.authorization.enforcement import authorization_action_for
 from backend_settings import BackendSettings
+from conftest import add_test_organization_member
 from hub.application.resources.list_catalog import ListCatalogQuery
 from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
 from identity.application.profile.update_profile import UpdateProfileCommand

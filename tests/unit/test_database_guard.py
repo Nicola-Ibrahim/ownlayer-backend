@@ -1,4 +1,5 @@
 import pytest
+
 from conftest import validated_test_url
 
 

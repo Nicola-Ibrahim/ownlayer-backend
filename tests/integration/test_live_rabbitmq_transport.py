@@ -12,7 +12,7 @@ from taskiq.exceptions import SendTaskError
 from taskiq.kicker import AsyncKicker
 from taskiq_aio_pika import Exchange, Queue, QueueType
 
-from api.result_consumer import consume_result_delivery, declare_result_topology
+from api.result_consumer import consume_result_delivery
 from backend_core.result import Result
 from ownlayer_contracts.infrastructure import (
     SERVER_VERIFY_RESULT_TOPIC,
@@ -22,6 +22,8 @@ from shared.messaging.rabbitmq import (
     DEAD_LETTER_QUEUE_NAME,
     RESULT_EXCHANGE_NAME,
     RabbitMQSettings,
+    delayed_queue_arguments,
+    task_queue_arguments,
 )
 from worker.brokers import ConfirmedAioPikaBroker, server_verification_result_broker
 from worker.result_relay import ResultPublisher
@@ -248,11 +250,25 @@ def test_result_failure_retries_after_delay_and_invalid_message_goes_to_dlq() ->
             publisher_confirms=True,
             on_return_raises=True,
         )
-        result_queue, _delay_queue = await declare_result_topology(consumer_channel, settings)
         result_exchange = await consumer_channel.declare_exchange(
             RESULT_EXCHANGE_NAME,
             type=ExchangeType.DIRECT,
             durable=True,
+        )
+        await consumer_channel.declare_queue(
+            DEAD_LETTER_QUEUE_NAME,
+            durable=True,
+            arguments={"x-queue-type": "quorum"},
+        )
+        await consumer_channel.declare_queue(
+            f"{settings.result_queue_name}.delay",
+            durable=True,
+            arguments=delayed_queue_arguments(settings.result_queue_name, RESULT_EXCHANGE_NAME),
+        )
+        result_queue = await consumer_channel.declare_queue(
+            settings.result_queue_name,
+            durable=True,
+            arguments=task_queue_arguments(DEAD_LETTER_QUEUE_NAME),
         )
         await result_queue.bind(result_exchange, routing_key=settings.result_queue_name)
         dead_letters = await consumer_channel.get_queue(DEAD_LETTER_QUEUE_NAME)

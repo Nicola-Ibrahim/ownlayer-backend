@@ -12,13 +12,13 @@ x-api-image: &api-image
   image: ${API_IMAGE:-ownlayer/api:local}
   build:
     context: .
-    dockerfile: src/api/Dockerfile
+    dockerfile: backend/Dockerfile
 
 x-worker-image: &worker-image
   image: ${WORKER_IMAGE:-ownlayer/worker:local}
   build:
     context: .
-    dockerfile: src/worker/Dockerfile
+    dockerfile: worker/Dockerfile
 
 x-scheduler-command: &scheduler-command
   - taskiq
@@ -413,7 +413,7 @@ services:
     restart: "no"
     environment:
       WORKER_DATABASE_URL: ${WORKER_MIGRATION_DATABASE_URL:-}
-    command: ["alembic", "-c", "worker-alembic.ini", "upgrade", "head"]
+    command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -431,6 +431,12 @@ services:
         condition: service_completed_successfully
       rabbitmq-permissions:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "worker.result_relay"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 
   backend-result-consumer:
     <<: [*process, *api-image]
@@ -450,6 +456,8 @@ services:
         condition: service_completed_successfully
       rabbitmq-permissions:
         condition: service_completed_successfully
+      server-verification-result-relay:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ownlayer-process-healthcheck", "api.result_consumer"]
       interval: 30s

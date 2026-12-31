@@ -83,7 +83,7 @@ from worker.tasks.resources import (
 )
 
 BACKEND = Path(__file__).parents[2]
-SRC = BACKEND / "src"
+SRC = BACKEND / "backend/src"
 DATABASE_URL = "postgresql+psycopg://runtime:runtime@127.0.0.1:5432/runtime_test"
 
 
@@ -376,7 +376,7 @@ def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> N
 
 
 def test_role_selected_taskiq_entrypoints_are_in_the_runtime_wheel() -> None:
-    pyproject = tomllib.loads((BACKEND / "pyproject.toml").read_text())
+    pyproject = tomllib.loads((BACKEND / "worker/pyproject.toml").read_text())
     included = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["only-include"]
     assert "src/worker" in included
 

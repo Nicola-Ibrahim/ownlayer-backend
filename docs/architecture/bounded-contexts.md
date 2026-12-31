@@ -37,4 +37,4 @@ not own project membership or resource permissions.
 - Shared code contains technical primitives such as database, authorization transport, and outbox;
   it does not own customer business rules.
 
-Source roots: [`src/identity`](../../src/identity/) · [`src/hub`](../../src/hub/) · [shared](../../src/shared/)
+Source roots: [`backend/src/identity`](../../backend/src/identity/) · [`backend/src/hub`](../../backend/src/hub/) · [shared](../../packages/shared/src/shared/)

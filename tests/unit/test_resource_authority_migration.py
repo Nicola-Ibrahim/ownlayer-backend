@@ -31,7 +31,7 @@ class Connection:
 def load_migration():
     path = (
         Path(__file__).resolve().parents[2]
-        / "migrations"
+        / "backend/migrations"
         / "versions"
         / "20261231_resource_execution_authority.py"
     )

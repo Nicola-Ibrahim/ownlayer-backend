@@ -234,7 +234,7 @@ class WorkerSettings(BaseSettings):
         ),
     )
     terraform_blueprint_path: Path = Field(
-        default=Path("/app/worker/templates/terraform/aws-customer-vps/1.0.0"),
+        default=Path(__file__).parent / "templates/terraform/aws-customer-vps/1.0.0",
         validation_alias=AliasChoices(
             "WORKER_TERRAFORM_BLUEPRINT_PATH",
             "BACKEND_TERRAFORM_BLUEPRINT_PATH",
@@ -242,7 +242,7 @@ class WorkerSettings(BaseSettings):
         ),
     )
     customer_vps_playbook_path: Path = Field(
-        default=Path("/app/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"),
+        default=Path(__file__).parent / "templates/ansible/customer-vps/1.0.0/configure_docker.yml",
         validation_alias=AliasChoices(
             "WORKER_CUSTOMER_VPS_PLAYBOOK_PATH",
             "BACKEND_CUSTOMER_VPS_PLAYBOOK_PATH",

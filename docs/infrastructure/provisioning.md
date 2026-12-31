@@ -2,7 +2,7 @@
 
 Customer provisioning runs inside Hub's isolated provisioning worker role. It is separate from
 provisioning infrastructure used to operate Ownlayer itself. Versioned customer Terraform and
-Ansible assets live in [`src/worker/templates`](../../src/worker/templates/).
+Ansible assets live in [`worker/src/worker/templates`](../../worker/src/worker/templates/).
 
 ## VPS registration and verification
 
@@ -41,7 +41,7 @@ cutover, take a customer-controlled PostgreSQL dump, verify its checksum and `pg
 and rehearse restore on a separate host. Transfer it encrypted, configure separate environment
 files and credentials, then switch DNS only after health checks pass. Keep the old host available
 for rollback until the new host is verified. See the blueprint's
-[backup and restore procedure](../../src/hub/infra/hosting/templates/blueprints/fastapi-vps-postgresql/1.2.0/operations.md).
+[backup and restore procedure](../../backend/src/hub/infra/hosting/templates/blueprints/fastapi-vps-postgresql/1.2.0/operations.md).
 
 SSH credentials are encrypted and organization-scoped. API acceptance persists operation and
 outbox state atomically. Workers claim and persist state in short transactions, then perform SSH
@@ -164,4 +164,4 @@ updating the active release. Production requires GitHub environment protection w
 other than the initiator. After handover, customers replace Hub-managed SSH secrets with their own
 and can run the generated workflows without Hub.
 
-Sources: [VPS and Terraform application handlers](../../src/hub/application/infrastructure/) · [customer templates](../../src/worker/templates/) · [hosting templates](../../src/hub/infra/hosting/templates/)
+Sources: [VPS and Terraform application handlers](../../backend/src/hub/application/infrastructure/) · [customer templates](../../worker/src/worker/templates/) · [hosting templates](../../backend/src/hub/infra/hosting/templates/)

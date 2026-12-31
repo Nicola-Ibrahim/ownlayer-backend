@@ -1,69 +1,27 @@
 [project]
-name = "ownlayer-backend"
+name = "ownlayer-workspace"
 version = "0.1.0"
-description = "Ownlayer customer-owned application hosting and infrastructure platform"
-readme = "README.md"
 requires-python = ">=3.14"
-dependencies = [
-    "boto3>=1.35,<2",
-    "alembic>=1.16,<2",
-    "aio-pika>=10.2.8,<11",
-    "cryptography>=44,<52",
-    "dishka>=1.6,<2",
-    "httpx>=0.28,<1",
-    "psycopg[binary]>=3.2,<4",
-    "pydantic>=2.7,<3",
-    "pydantic-settings>=2.8,<3",
-    "sqlalchemy[asyncio]>=2.0,<2.1",
-    "taskiq>=0.12,<1",
-]
+dependencies = []
 
-[project.optional-dependencies]
-api = [
-    "argon2-cffi>=23.1,<26",
-    "fastapi[standard-no-fastapi-cloud-cli]>=0.135,<1",
-    "pyjwt>=2.10,<3",
-    "uvicorn>=0.34,<1",
-]
-messaging = ["taskiq-aio-pika>=0.6.1,<0.7"]
-worker = [
-    "ansible-core>=2.18,<2.19",
-    "docker>=7,<8",
-    "pynacl>=1.5,<2",
-]
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["backend", "worker", "packages/contracts", "packages/shared"]
+
+[tool.uv.sources]
+ownlayer-backend = { workspace = true }
+ownlayer-worker = { workspace = true }
+ownlayer-contracts = { workspace = true }
+ownlayer-shared = { workspace = true }
 
 [dependency-groups]
 dev = ["mypy>=1.15,<2", "pytest>=8.3,<10", "ruff>=0.11,<1"]
 
-[build-system]
-requires = ["hatchling>=1.27,<2"]
-build-backend = "hatchling.build"
-
-[tool.fastapi]
-entrypoint = "api.asgi:app"
-
-[tool.hatch.build.targets.wheel]
-only-include = [
-    "src/api",
-    "src/backend_core",
-    "src/backend_settings.py",
-    "src/hub",
-    "src/identity",
-    "src/ownlayer_contracts",
-    "src/shared",
-    "src/worker",
-]
-exclude = [
-    "src/api/Dockerfile",
-    "src/worker/Dockerfile",
-    "src/worker/templates/ansible/**",
-    "src/worker/templates/terraform/**",
-]
-sources = ["src"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "backend", "tests"]
 markers = [
     "postgres: requires an explicitly configured disposable PostgreSQL test database",
 ]
@@ -71,12 +29,29 @@ markers = [
 [tool.ruff]
 target-version = "py314"
 line-length = 100
+src = ["backend/src", "backend", "worker/src", "packages/contracts/src", "packages/shared/src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.isort]
+known-first-party = [
+    "api",
+    "backend_core",
+    "backend_settings",
+    "conftest",
+    "hub",
+    "identity",
+    "migrations",
+    "ownlayer_contracts",
+    "shared",
+    "tests",
+    "worker",
+]
+
 [tool.mypy]
 python_version = "3.14"
-files = ["src"]
+files = ["backend/src", "worker/src", "packages/contracts/src", "packages/shared/src"]
 strict = true
-exclude = ["^src/hub/infra/templates/catalogs/"]
+exclude = ["^backend/src/hub/infra/templates/catalogs/"]
+

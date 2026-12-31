@@ -6,9 +6,9 @@
 | --- | --- | --- |
 | Ownlayer platform infrastructure | `deployment/terraform/`, `deployment/ansible/`, monitoring and operations scripts | Platform operators |
 | Ownlayer image release | `.github/workflows/release.yml`, API/Worker/OPA Dockerfiles | CI and release workflow |
-| Customer infrastructure execution | `src/worker/templates/`, Hub use cases and isolated provisioning workers | Customer-approved Hub operations |
+| Customer infrastructure execution | `worker/src/worker/templates/`, Hub use cases and isolated provisioning workers | Customer-approved Hub operations |
 
-Shared application hosting templates live under [`src/hub/infra/hosting/templates`](../../src/hub/infra/hosting/templates/).
+Shared application hosting templates live under [`backend/src/hub/infra/hosting/templates`](../../backend/src/hub/infra/hosting/templates/).
 Do not treat customer assets as Ownlayer platform deployment configuration.
 
 ## Local Compose

@@ -17,7 +17,6 @@ from api.result_consumer import (
     _result_message,
     apply_server_verification_result,
     consume_result_delivery,
-    declare_result_topology,
 )
 from backend_core.result import Result
 from hub.application.shared.errors import HubApplicationError
@@ -57,9 +56,6 @@ from shared.messaging import rabbitmq_permissions
 from shared.messaging.rabbitmq import (
     AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
     DEAD_LETTER_QUEUE_NAME,
-    RESULT_DEAD_LETTER_QUEUE_NAME,
-    RESULT_EXCHANGE_NAME,
-    RESULT_QUEUE_NAME,
     RabbitMQSettings,
     make_task_broker,
 )
@@ -493,44 +489,6 @@ def test_result_consumer_dead_letters_after_temporary_retry_limit() -> None:
     delivery.reject.assert_awaited_once_with(requeue=False)
     delivery.ack.assert_not_awaited()
     publish_channel.default_exchange.publish.assert_not_awaited()
-
-
-def test_result_topology_uses_durable_retry_routes_and_preserves_dead_lettering() -> None:
-    queues = [
-        SimpleNamespace(bind=AsyncMock()),
-        SimpleNamespace(bind=AsyncMock()),
-        SimpleNamespace(bind=AsyncMock()),
-    ]
-    channel = SimpleNamespace(
-        declare_exchange=AsyncMock(),
-        declare_queue=AsyncMock(side_effect=queues),
-    )
-
-    asyncio.run(declare_result_topology(channel, _settings()))
-
-    assert [call.args[0] for call in channel.declare_exchange.await_args_list] == [
-        RESULT_EXCHANGE_NAME,
-    ]
-    assert all(
-        call.kwargs == {"type": "direct", "durable": True}
-        for call in channel.declare_exchange.await_args_list
-    )
-    assert not any(queue.bind.await_count for queue in queues)
-    assert channel.declare_queue.await_args_list[0].args == (RESULT_DEAD_LETTER_QUEUE_NAME,)
-    result_arguments = channel.declare_queue.await_args_list[1].kwargs["arguments"]
-    assert result_arguments == {
-        "x-queue-type": "quorum",
-        "x-dead-letter-exchange": "",
-        "x-dead-letter-routing-key": RESULT_DEAD_LETTER_QUEUE_NAME,
-        **AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
-    }
-    delay_arguments = channel.declare_queue.await_args_list[2].kwargs["arguments"]
-    assert delay_arguments == {
-        "x-queue-type": "quorum",
-        "x-dead-letter-exchange": RESULT_EXCHANGE_NAME,
-        "x-dead-letter-routing-key": RESULT_QUEUE_NAME,
-        **AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
-    }
 
 
 def test_confirmed_taskiq_broker_uses_mandatory_confirmed_publisher_channel(monkeypatch) -> None:

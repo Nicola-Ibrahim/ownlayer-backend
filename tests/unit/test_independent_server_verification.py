@@ -975,7 +975,7 @@ def test_internal_context_temporary_failures_are_retryable(monkeypatch) -> None:
 
 
 def test_worker_execution_modules_do_not_import_hub_or_identity_implementations() -> None:
-    root = Path(__file__).parents[2] / "src" / "worker"
+    root = Path(__file__).parents[2] / "worker/src/worker"
     paths = (
         root / "jobs/servers/verify.py",
         root / "persistence/server_verification.py",

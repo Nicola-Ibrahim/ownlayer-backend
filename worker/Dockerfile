@@ -7,12 +7,15 @@ ENV PATH="/app/.venv/bin:$PATH" UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
 COPY --from=uv /uv /bin/uv
 COPY pyproject.toml uv.lock ./
+COPY backend/pyproject.toml backend/pyproject.toml
+COPY worker/pyproject.toml worker/pyproject.toml
+COPY packages/contracts/pyproject.toml packages/contracts/pyproject.toml
+COPY packages/shared/pyproject.toml packages/shared/pyproject.toml
+COPY worker/src worker/src
+COPY packages/contracts/src packages/contracts/src
+COPY packages/shared/src packages/shared/src
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
-    uv sync --frozen --no-dev --no-install-project --extra worker --extra messaging
-COPY README.md ./
-COPY src ./src
-RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
-    uv sync --frozen --no-dev --no-editable --extra worker --extra messaging
+    uv sync --frozen --no-dev --no-editable --package ownlayer-worker
 
 FROM python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS worker
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" \
@@ -43,9 +46,8 @@ RUN set -eu; \
     chmod 0755 /usr/local/bin/terraform; \
     rm /tmp/terraform.zip
 COPY --from=build /app/.venv /app/.venv
-COPY worker-alembic.ini /app/worker-alembic.ini
-COPY worker_migrations /app/worker_migrations
-COPY --chown=10001:10001 src/worker/templates/ /app/worker/templates/
+COPY worker/alembic.ini /app/alembic.ini
+COPY worker/migrations /app/migrations
 COPY --chmod=0755 scripts/docker/process-healthcheck.py /usr/local/bin/ownlayer-process-healthcheck
 COPY --chmod=0755 scripts/docker/worker-start.sh /usr/local/bin/ownlayer-worker-start
 USER 10001:10001

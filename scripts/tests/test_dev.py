@@ -321,11 +321,11 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertFalse((self.root / ".env").exists())
 
     def test_api_and_worker_images_use_non_root_users_and_package_taskiq_entrypoints(self):
-        api_dockerfile = (SOURCE.parent / "src/api/Dockerfile").read_text()
-        worker_dockerfile = (SOURCE.parent / "src/worker/Dockerfile").read_text()
+        api_dockerfile = (SOURCE.parent / "backend/Dockerfile").read_text()
+        worker_dockerfile = (SOURCE.parent / "worker/Dockerfile").read_text()
         opa_dockerfile = (SOURCE.parent / "policies/Dockerfile").read_text()
         worker_start = (SOURCE.parent / "scripts/docker/worker-start.sh").read_text()
-        package_config = (SOURCE.parent / "pyproject.toml").read_text()
+        package_config = (SOURCE.parent / "worker/pyproject.toml").read_text()
         self.assertIn("USER 10001:10001", api_dockerfile)
         self.assertIn("USER 10001:10001", worker_dockerfile)
         self.assertIn('CMD ["fastapi", "run", "--entrypoint", "api.asgi:app"]', api_dockerfile)
@@ -371,7 +371,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertNotIn("unzip", worker_dockerfile)
         self.assertNotIn("util-linux", worker_dockerfile)
         self.assertNotIn("COPY alembic.ini", worker_dockerfile)
-        self.assertIn("COPY worker-alembic.ini", worker_dockerfile)
+        self.assertIn("COPY worker/alembic.ini", worker_dockerfile)
         self.assertNotIn("COPY migrations", worker_dockerfile)
         self.assertIn("--no-editable", api_dockerfile)
         self.assertIn("--no-editable", worker_dockerfile)

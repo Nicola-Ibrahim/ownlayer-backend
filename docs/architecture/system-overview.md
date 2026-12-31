@@ -83,4 +83,4 @@ and scheduler shown is a separate process/container using its owning runtime ima
 | Worker | TaskIQ worker roles, Worker result relay, and scheduler processes |
 | OPA | Authorization policy service |
 
-Sources: [API composition](../../src/api/composition.py) · [Worker composition](../../src/worker/composition.py) · [Compose](../../compose.yaml)
+Sources: [API composition](../../backend/src/api/composition.py) · [Worker composition](../../worker/src/worker/composition.py) · [Compose](../../compose.yaml)

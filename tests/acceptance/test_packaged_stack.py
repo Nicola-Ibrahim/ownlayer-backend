@@ -313,6 +313,7 @@ def test_packaged_stack():
                 service["image"] = api_image
             if name in {
                 "worker",
+                "worker-migrate",
                 "scheduler",
                 "provisioning-worker",
                 "provisioning-scheduler",
@@ -327,6 +328,7 @@ def test_packaged_stack():
             assert model["services"][name]["image"] == api_image
         for name in (
             "worker",
+            "worker-migrate",
             "scheduler",
             "provisioning-worker",
             "provisioning-scheduler",
@@ -357,27 +359,40 @@ def test_packaged_stack():
                 # Commands carry no credential values; provider/SQL response bodies stay private.
                 detail = result.stderr[-3000:]
                 if "up" in args:
-                    migration_logs = subprocess.run(
-                        compose + ["logs", "--no-color", "migrate"],
-                        cwd=path,
-                        env=env,
-                        text=True,
-                        capture_output=True,
-                        check=False,
-                    )
-                    detail += "\n" + migration_logs.stdout[-3000:]
-                    for migration in daemon.containers.list(
-                        all=True,
-                        filters={
-                            "label": [
-                                "com.docker.compose.project=" + project,
-                                "com.docker.compose.service=migrate",
-                            ]
-                        },
+                    for service in ("migrate", "worker-migrate"):
+                        migration_logs = subprocess.run(
+                            compose + ["logs", "--no-color", service],
+                            cwd=path,
+                            env=env,
+                            text=True,
+                            capture_output=True,
+                            check=False,
+                        )
+                        detail += "\n" + migration_logs.stdout[-3000:]
+                    for service in (
+                        "migrate",
+                        "worker-migrate",
+                        "rabbitmq",
+                        "rabbitmq-permissions",
+                        "command-relay",
+                        "scheduler",
+                        "worker",
+                        "provisioning-worker",
+                        "provisioning-scheduler",
+                        "server-verification-result-relay",
+                        "backend-result-consumer",
+                        "internal-execution-api",
+                        "api",
                     ):
-                        detail += "\n" + f"{migration.name}: {migration.status}"
-                        detail += "\n" + migration.logs(tail=80).decode(errors="replace")
-                    for service in ("rabbitmq", "rabbitmq-permissions", "command-relay"):
+                        service_logs = subprocess.run(
+                            compose + ["logs", "--no-color", service],
+                            cwd=path,
+                            env=env,
+                            text=True,
+                            capture_output=True,
+                            check=False,
+                        )
+                        detail += "\n" + service_logs.stdout[-3000:]
                         for container in daemon.containers.list(
                             all=True,
                             filters={
@@ -388,6 +403,7 @@ def test_packaged_stack():
                             },
                         ):
                             detail += "\n" + f"{container.name}: {container.status}"
+                            detail += "\n" + json.dumps(container.attrs["State"])
                             detail += "\n" + container.logs(tail=80).decode(errors="replace")
                 for private_value in [*values.values(), login_password]:
                     detail = detail.replace(private_value, "[REDACTED]")
@@ -495,9 +511,10 @@ def test_packaged_stack():
                     "python",
                     worker_image,
                     "-c",
-                    "from pathlib import Path; assert all(Path(path).is_file() for path in ("
-                    "'/app/worker/templates/terraform/aws-customer-vps/1.0.0/main.tf', "
-                    "'/app/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml'))",
+                    "from importlib.resources import files; root = files('worker'); assert all("
+                    "root.joinpath(path).is_file() for path in ("
+                    "'templates/terraform/aws-customer-vps/1.0.0/main.tf', "
+                    "'templates/ansible/customer-vps/1.0.0/configure_docker.yml'))",
                 ],
                 cwd=path,
                 env=env,
@@ -517,11 +534,8 @@ def test_packaged_stack():
                     "python",
                     runtime_image,
                     "-c",
-                    "from pathlib import Path; import worker; "
-                    "import shutil; root = Path(worker.__file__).parent; "
-                    "assert all(not (root / path).exists() for path in ("
-                    "'templates/terraform/aws-customer-vps/1.0.0/main.tf', "
-                    "'templates/ansible/customer-vps/1.0.0/configure_docker.yml')); "
+                    "import importlib.util, shutil; "
+                    "assert importlib.util.find_spec('worker') is None; "
                     "assert all(shutil.which(name) is None for name in "
                     "('terraform', 'ansible-playbook', 'ssh'))",
                 ],
@@ -533,7 +547,7 @@ def test_packaged_stack():
             )
             if customer_assets.returncode:
                 raise RuntimeError(
-                    "The API image unexpectedly contains customer tooling or templates"
+                    "The API image contains Worker implementation or customer tooling"
                 )
             api = run(compose + ["ps", "-q", "api"])
             seed_fixture = r"""

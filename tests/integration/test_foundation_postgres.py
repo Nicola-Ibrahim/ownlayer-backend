@@ -10,7 +10,6 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from conftest import migration_config, worker_migration_config
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -19,6 +18,7 @@ from sqlalchemy.pool import NullPool
 from api.app import create_app
 from backend_core.authorization.contracts import SessionCredentials
 from backend_settings import BackendSettings
+from conftest import migration_config, worker_migration_config
 from migrations.metadata import registered_metadata
 from shared.db.settings import DatabaseSettings
 

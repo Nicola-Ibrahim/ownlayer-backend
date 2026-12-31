@@ -7,12 +7,12 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import add_test_organization
 from sqlalchemy.orm import Session
 from test_foundation_postgres import client_for
 
 from api.settings.config import APISettings
 from backend_settings import BackendSettings
+from conftest import add_test_organization
 from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
 from identity.infra.persistence.models.session import LoginThrottleRow, SessionRow
 from identity.infra.persistence.models.user import UserRow

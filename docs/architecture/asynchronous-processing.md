@@ -143,8 +143,8 @@ recovery re-arms eligible work. An ambiguous external apply is not blindly repea
 | Provisioning scheduler | Customer infrastructure recovery |
 
 These are separate processes, not bounded contexts or separate Worker images. See [API command
-relay](../../src/api/command_relay.py), [Worker result relay](../../src/worker/result_relay.py), and
-[scheduler selection](../../src/worker/scheduler.py).
+relay](../../backend/src/api/command_relay.py), [Worker result relay](../../worker/src/worker/result_relay.py), and
+[scheduler selection](../../worker/src/worker/scheduler.py).
 
 ## Progress streams
 
@@ -170,4 +170,4 @@ use PostgreSQL notifications with polling fallback; other streams poll their sco
 GitHub workflow status and logs use their provider-specific queries. Facades yield typed progress
 results; the FastAPI route performs JSON serialization at the HTTP presentation boundary.
 
-Sources: [outbox model](../../src/shared/outbox/model.py) · [shared relay loop](../../src/shared/outbox/relay.py) · [worker jobs](../../src/worker/jobs/) · [worker task modules](../../src/worker/tasks/)
+Sources: [outbox model](../../packages/shared/src/shared/outbox/model.py) · [shared relay loop](../../packages/shared/src/shared/outbox/relay.py) · [worker jobs](../../worker/src/worker/jobs/) · [worker task modules](../../worker/src/worker/tasks/)

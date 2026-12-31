@@ -95,8 +95,8 @@ sequenceDiagram
 
 Login, password change, and password setup keep expensive password work outside database
 transactions, then revalidate credentials before persistence. Rejected logins still commit the
-required throttling and lockout state. See the [Identity application](../../src/identity/application/)
-and [Identity Facade](../../src/identity/infra/facade.py).
+required throttling and lockout state. See the [Identity application](../../backend/src/identity/application/)
+and [Identity Facade](../../backend/src/identity/infra/facade.py).
 
 Account deactivation is a deliberate cross-context exception: one ACTION session locks the Identity
 account before Hub locks its project scope in stable project-ID order. It refuses to deactivate an
@@ -196,4 +196,4 @@ generated `import_id` and a `Location` for
 `succeeded`, and `failed`; provider details are available only after success. Source import no
 longer accepts a client-generated `import_id`.
 
-Sources: [API composition](../../src/api/composition.py) · [Hub Facade](../../src/hub/infra/facade.py) · [Identity Facade](../../src/identity/infra/facade.py) · [Unit of Work](../../src/shared/db/unit_of_work.py)
+Sources: [API composition](../../backend/src/api/composition.py) · [Hub Facade](../../backend/src/hub/infra/facade.py) · [Identity Facade](../../backend/src/identity/infra/facade.py) · [Unit of Work](../../packages/shared/src/shared/db/unit_of_work.py)

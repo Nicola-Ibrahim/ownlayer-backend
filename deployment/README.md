@@ -1,7 +1,7 @@
 # Ownlayer platform deployment assets
 
 This directory contains deployment and operations configuration for Ownlayer itself. Customer
-Terraform and Ansible assets are versioned separately under `src/worker/templates/`.
+Terraform and Ansible assets are versioned separately under `worker/src/worker/templates/`.
 
 The legacy single-host EC2 Terraform root is transitional and has not been live-verified. No CI or
 release workflow applies it. For the current local, transitional, and proposed AWS runtime views,

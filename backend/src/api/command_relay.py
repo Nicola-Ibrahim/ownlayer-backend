@@ -120,6 +120,7 @@ async def run() -> None:
         retry_count=5,
         retry_delay_seconds=5,
         retry_max_delay_seconds=120,
+        include_delay_queue=False,
     )
     infrastructure_broker = make_task_broker(
         rabbit,
@@ -127,6 +128,7 @@ async def run() -> None:
         retry_count=5,
         retry_delay_seconds=5,
         retry_max_delay_seconds=120,
+        include_delay_queue=False,
     )
     try:
         relay = OutboxRelay(

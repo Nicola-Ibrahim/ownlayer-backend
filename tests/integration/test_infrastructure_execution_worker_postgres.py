@@ -6,11 +6,11 @@ from uuid import uuid4
 
 import pytest
 from alembic import command
-from conftest import worker_migration_config
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from conftest import worker_migration_config
 from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_RESULT_TOPIC,
     SERVER_CONFIGURE_TOPIC,

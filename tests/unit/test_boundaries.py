@@ -15,16 +15,13 @@ from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
 
 BACKEND = Path(__file__).parents[2]
-SRC = BACKEND / "src"
-ROOTS = {
-    "api",
-    "backend_core",
-    "identity",
-    "hub",
-    "ownlayer_contracts",
-    "shared",
-    "worker",
-}
+SRC = BACKEND / "backend/src"
+SOURCE_DIRS = (
+    BACKEND / "backend/src",
+    BACKEND / "worker/src",
+    BACKEND / "packages/contracts/src",
+    BACKEND / "packages/shared/src",
+)
 CONTEXTS = {"identity", "hub"}
 RETIRED_ROOTS = {
     "containers",
@@ -400,12 +397,32 @@ def violation(module, target):
 
 
 def test_source_import_contracts():
-    actual_roots = {
+    assert {
         path.name for path in SRC.iterdir() if path.is_dir() and not path.name.startswith("__")
+    } == {
+        "api",
+        "backend_core",
+        "hub",
+        "identity",
     }
-    assert actual_roots == ROOTS
+    assert {
+        path.name
+        for path in (BACKEND / "worker/src").iterdir()
+        if path.is_dir() and not path.name.startswith("__")
+    } == {"worker"}
+    assert {
+        path.name
+        for path in (BACKEND / "packages/contracts/src").iterdir()
+        if path.is_dir() and not path.name.startswith("__")
+    } == {"ownlayer_contracts"}
+    assert {
+        path.name
+        for path in (BACKEND / "packages/shared/src").iterdir()
+        if path.is_dir() and not path.name.startswith("__")
+    } == {"shared"}
+    assert not (BACKEND / "src").exists()
     assert (SRC / "api" / "composition.py").is_file()
-    assert (SRC / "worker" / "composition.py").is_file()
+    assert (BACKEND / "worker/src/worker/composition.py").is_file()
     assert (SRC / "hub").is_dir()
     assert not (SRC / "developers_hub").exists()
     assert not (SRC / "devops_hub").exists()
@@ -425,9 +442,9 @@ def test_source_import_contracts():
     sources = {
         "backend_settings": ((SRC / "backend_settings.py").read_text(), False),
     }
-    for root in ROOTS:
-        for path in (SRC / root).rglob("*.py"):
-            parts = path.relative_to(SRC).with_suffix("").parts
+    for source_dir in SOURCE_DIRS:
+        for path in source_dir.rglob("*.py"):
+            parts = path.relative_to(source_dir).with_suffix("").parts
             package = parts[-1] == "__init__"
             module = ".".join(parts[:-1] if package else parts)
             sources[module] = (path.read_text(), package)
@@ -436,9 +453,9 @@ def test_source_import_contracts():
 
 def test_worker_has_no_backend_implementation_or_orm_imports():
     sources = {}
-    for root in ROOTS:
-        for path in (SRC / root).rglob("*.py"):
-            parts = path.relative_to(SRC).with_suffix("").parts
+    for source_dir in SOURCE_DIRS:
+        for path in source_dir.rglob("*.py"):
+            parts = path.relative_to(source_dir).with_suffix("").parts
             package = parts[-1] == "__init__"
             module = ".".join(parts[:-1] if package else parts)
             sources[module] = (path.read_text(), package)
@@ -806,7 +823,8 @@ def test_public_openapi_matches_versioned_ledger_contract():
 
 def test_initial_migration_is_a_single_explicit_snapshot():
     migrations = {
-        path.name: path.read_text() for path in (BACKEND / "migrations/versions").glob("*.py")
+        path.name: path.read_text()
+        for path in (BACKEND / "backend/migrations/versions").glob("*.py")
     }
     assert {
         "initial_schema.py",

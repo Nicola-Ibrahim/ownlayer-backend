@@ -12,7 +12,7 @@ ROOT = Path(__file__).parents[2]
 
 
 def test_customer_docker_playbook_is_packaged_and_fails_closed_on_existing_installations() -> None:
-    playbook = ROOT / "src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
+    playbook = ROOT / "worker/src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
     assert playbook.is_file()
     parsed = yaml.safe_load(playbook.read_text())
     assert len(parsed) == 1
@@ -75,7 +75,7 @@ def test_customer_docker_playbook_is_packaged_and_fails_closed_on_existing_insta
 def test_customer_firewall_preserves_existing_policy_and_allows_only_the_runtime_ports(
     monkeypatch, capsys
 ) -> None:
-    playbook = ROOT / "src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
+    playbook = ROOT / "worker/src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
     parsed = yaml.safe_load(playbook.read_text())[0]
     pre_tasks = {task["name"]: task for task in parsed["pre_tasks"]}
     tasks = {task["name"]: task for task in parsed["tasks"]}
@@ -130,7 +130,7 @@ def test_customer_firewall_preserves_existing_policy_and_allows_only_the_runtime
 def test_rootless_subordinate_id_ranges_skip_ranges_assigned_to_other_users(
     monkeypatch, capsys
 ) -> None:
-    playbook = ROOT / "src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
+    playbook = ROOT / "worker/src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
     parsed = yaml.safe_load(playbook.read_text())[0]
     task = next(
         task
@@ -157,8 +157,8 @@ def test_rootless_subordinate_id_ranges_skip_ranges_assigned_to_other_users(
 
 
 def test_component_images_keep_customer_infrastructure_tools_in_the_worker_image() -> None:
-    api_dockerfile = (ROOT / "src/api/Dockerfile").read_text()
-    worker_dockerfile = (ROOT / "src/worker/Dockerfile").read_text()
+    api_dockerfile = (ROOT / "backend/Dockerfile").read_text()
+    worker_dockerfile = (ROOT / "worker/Dockerfile").read_text()
     opa_dockerfile = (ROOT / "policies/Dockerfile").read_text()
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
@@ -166,14 +166,15 @@ def test_component_images_keep_customer_infrastructure_tools_in_the_worker_image
     provisioning_worker = compose["services"]["provisioning-worker"]
     provisioning_scheduler = compose["services"]["provisioning-scheduler"]
 
-    assert application_worker["build"]["dockerfile"] == "src/worker/Dockerfile"
-    assert provisioning_worker["build"]["dockerfile"] == "src/worker/Dockerfile"
+    assert application_worker["build"]["dockerfile"] == "worker/Dockerfile"
+    assert provisioning_worker["build"]["dockerfile"] == "worker/Dockerfile"
     assert application_worker["build"]["context"] == "."
     assert provisioning_worker["image"] == application_worker["image"]
     assert provisioning_scheduler["image"] == application_worker["image"]
     assert provisioning_worker["environment"]["WORKER_ROLE"] == "provisioning"
     assert not (ROOT / "Dockerfile").exists()
-    assert "--extra worker" in worker_dockerfile
+    assert "--package ownlayer-worker" in worker_dockerfile
+    assert "--package ownlayer-backend" in api_dockerfile
     assert "openssh-client" in worker_dockerfile
     assert "terraform_1.10.5" in worker_dockerfile
     assert "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local" in worker_dockerfile
@@ -186,7 +187,10 @@ def test_component_images_keep_customer_infrastructure_tools_in_the_worker_image
     assert "identity/*.rego /policies/identity/" in opa_dockerfile
     assert "hub/*.rego /policies/hub/" in opa_dockerfile
     assert "tests" not in opa_dockerfile
-    assert "uv sync --frozen --python 3.14 --all-extras" in ci["jobs"]["backend"]["steps"][2]["run"]
+    assert (
+        "uv sync --frozen --python 3.14 --all-packages --group dev"
+        in ci["jobs"]["backend"]["steps"][2]["run"]
+    )
     syntax_check = next(
         step
         for step in ci["jobs"]["backend"]["steps"]
@@ -194,7 +198,7 @@ def test_component_images_keep_customer_infrastructure_tools_in_the_worker_image
     )
     assert "ansible-playbook --syntax-check" in syntax_check["run"]
     assert (
-        "src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
+        "worker/src/worker/templates/ansible/customer-vps/1.0.0/configure_docker.yml"
         in syntax_check["run"]
     )
 
@@ -209,19 +213,17 @@ def test_migration_service_uses_runtime_configuration_source() -> None:
 
 
 def test_dependency_layers_precede_application_source_in_api_and_worker_images() -> None:
-    for image_path, extra in (
-        (ROOT / "src/api/Dockerfile", "--no-dev --no-install-project --extra api"),
-        (
-            ROOT / "src/worker/Dockerfile",
-            "--no-dev --no-install-project --extra worker",
-        ),
+    for image_path, distribution, source_copy in (
+        (ROOT / "backend/Dockerfile", "ownlayer-backend", "COPY backend/src backend/src"),
+        (ROOT / "worker/Dockerfile", "ownlayer-worker", "COPY worker/src worker/src"),
     ):
         dockerfile = image_path.read_text()
         manifest_copy = dockerfile.index("COPY pyproject.toml uv.lock ./")
-        dependency_sync = dockerfile.index(f"uv sync --frozen {extra}")
-        source_copy = dockerfile.index("COPY src ./src")
-        project_sync = dockerfile.index("uv sync --frozen --no-dev --no-editable")
-        assert manifest_copy < dependency_sync < source_copy < project_sync
+        project_copy = dockerfile.index(source_copy)
+        package_sync = dockerfile.index(
+            f"uv sync --frozen --no-dev --no-editable --package {distribution}"
+        )
+        assert manifest_copy < project_copy < package_sync
 
 
 def test_ci_and_release_build_only_component_owned_images() -> None:
@@ -239,8 +241,8 @@ def test_ci_and_release_build_only_component_owned_images() -> None:
         (step["with"].get("context", "."), step["with"].get("file", "Dockerfile"))
         for step in architecture_builds
     } == {
-        (".", "src/api/Dockerfile"),
-        (".", "src/worker/Dockerfile"),
+        (".", "backend/Dockerfile"),
+        (".", "worker/Dockerfile"),
         ("policies", "Dockerfile"),
     }
     assert all(
@@ -266,8 +268,8 @@ def test_ci_and_release_build_only_component_owned_images() -> None:
         if step.get("uses", "").startswith(build_action)
     ]
     expected = {
-        (".", "src/api/Dockerfile"),
-        (".", "src/worker/Dockerfile"),
+        (".", "backend/Dockerfile"),
+        (".", "worker/Dockerfile"),
         ("policies", "Dockerfile"),
     }
     for steps in (ci_builds, release_builds):
@@ -330,9 +332,9 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert services["migrate"]["restart"] == "no"
     assert services["migrate"]["image"].startswith("${API_IMAGE")
     assert services["migrate"]["depends_on"]["postgres"]["condition"] == "service_healthy"
-    assert services["api"]["build"]["dockerfile"] == "src/api/Dockerfile"
-    assert "--extra messaging" in (ROOT / "src/api/Dockerfile").read_text()
-    assert "--extra messaging" in (ROOT / "src/worker/Dockerfile").read_text()
+    assert services["api"]["build"]["dockerfile"] == "backend/Dockerfile"
+    assert "--package ownlayer-backend" in (ROOT / "backend/Dockerfile").read_text()
+    assert "--package ownlayer-worker" in (ROOT / "worker/Dockerfile").read_text()
     assert services["opa"]["build"] == {"context": "policies"}
     assert services["scheduler"]["command"] == services["provisioning-scheduler"]["command"]
     assert services["api"]["image"].startswith("${API_IMAGE")

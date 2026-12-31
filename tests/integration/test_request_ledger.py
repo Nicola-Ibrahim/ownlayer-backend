@@ -6,12 +6,12 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from conftest import add_test_organization
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
+from conftest import add_test_organization
 from hub.application.projects.create_environment import (
     CreateProjectEnvironmentCommand,
     CreateProjectEnvironmentHandler,

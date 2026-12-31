@@ -6,7 +6,7 @@ Install Python 3.14+, `uv`, Docker Engine/Desktop, Docker Compose v5.8.1, and Do
 `developers-hub` project and `dev` host config.
 
 ```sh
-uv sync --frozen --all-extras
+uv sync --frozen --all-packages --group dev
 doppler login
 doppler setup --project developers-hub --config dev
 scripts/dev.sh up
@@ -114,4 +114,4 @@ discovering or connecting repositories.
 | Container name already used | Run `scripts/dev.sh status`; stop with `scripts/dev.sh down` before starting again. Preserve named data volumes. |
 | Provider is disabled or lacks credentials | Confirm the intended optional feature is explicitly enabled and its settings exist in the host `dev` config; do not enable it just to silence validation. |
 
-Sources: [developer CLI](../../scripts/dev.sh) · [Compose](../../compose.yaml) · [settings](../../src/backend_settings.py)
+Sources: [developer CLI](../../scripts/dev.sh) · [Compose](../../compose.yaml) · [settings](../../backend/src/backend_settings.py)

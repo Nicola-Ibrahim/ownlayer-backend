@@ -49,7 +49,7 @@
 
 **Development**
 
-- Dependencies: `uv sync --frozen --all-extras`
+- Dependencies: `uv sync --frozen --all-packages --group dev`
 - Authentication: `doppler login`
 - Configuration: `doppler setup --config dev`
 - Start: `scripts/dev.sh up` (or use the explicit Doppler command documented in `README.md`)
@@ -59,15 +59,15 @@
 
 **Quality**
 
-- Lint: `uv run --all-extras ruff check src migrations tests`
-- Format check: `uv run --all-extras ruff format --check src migrations tests`
-- Types: `uv run --all-extras mypy src`
-- Unit tests: `uv run --all-extras pytest -q tests/unit`
+- Lint: `uv run ruff check backend worker packages tests`
+- Format check: `uv run ruff format --check backend worker packages tests`
+- Types: `uv run mypy`
+- Unit tests: `uv run pytest -q tests/unit`
 - Run affected integration and acceptance tests when applicable.
 
 ## Configuration & Delivery
 
-- Use component-owned `src/api/Dockerfile`, `src/worker/Dockerfile`, and `policies/Dockerfile`.
+- Use component-owned `backend/Dockerfile`, `worker/Dockerfile`, and `policies/Dockerfile`.
 - Publish independent API, Worker, and OPA images; all background roles share one Worker image.
 - Run Worker, outbox relay, and schedulers as independent processes with role-scoped settings and queue permissions.
 - Keep `compose.yaml` for local development and integration testing only; never use it as AWS deployment configuration.
@@ -77,7 +77,7 @@
 - Do not use `.env`, `env_file`, generated environment files, or secret mounts. Never pass Doppler authentication credentials into containers.
 - Keep optional integrations disabled without credentials and fail startup when enabled features lack required settings.
 - Keep host Docker-socket access out of default services; enable it only for the explicit isolated local provisioning profile.
-- Keep Ownlayer deployment configuration under `deployment/` and customer Terraform/Ansible templates under `src/worker/templates/`.
+- Keep Ownlayer deployment configuration under `deployment/` and customer Terraform/Ansible templates under `worker/src/worker/templates/`.
 - Never commit secrets or resolve confidential values into image layers or release artifacts.
 - Validate candidate image digests independently and promote the identical verified API, Worker, and OPA images.
 - Keep the Compose version aligned across documentation, CI, and release validation.

@@ -6,11 +6,11 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from conftest import add_test_organization
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
 
+from conftest import add_test_organization
 from hub.application.delivery.deployments.delete_application_deployment import (
     DeleteApplicationDeploymentCommand,
 )

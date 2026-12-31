@@ -71,4 +71,4 @@ the command relying on stale OPA facts.
 - GitHub webhooks use size limits, HMAC verification, and delivery-ID deduplication. Only the
   fixed trusted cleanup operation is forwarded for OPA authorization.
 
-Sources: [Hub Facade](../../src/hub/infra/facade.py) · [Identity Facade](../../src/identity/infra/facade.py) · [authorization facts](../../src/hub/infra/persistence/authorization_facts.py) · [policies](../../policies/)
+Sources: [Hub Facade](../../backend/src/hub/infra/facade.py) · [Identity Facade](../../backend/src/identity/infra/facade.py) · [authorization facts](../../backend/src/hub/infra/persistence/authorization_facts.py) · [policies](../../policies/)

@@ -64,7 +64,7 @@ from ownlayer_contracts.source_control import (
 )
 from shared.db.errors import DatabaseFailure
 from shared.db.settings import DatabaseSettings
-from shared.messaging.rabbitmq import RabbitMQSettings, declare_result_topology
+from shared.messaging.rabbitmq import RabbitMQSettings
 
 _LOGGER = logging.getLogger(__name__)
 _RETRY_HEADER = "ownlayer-result-retry-count"
@@ -522,7 +522,7 @@ async def run_result_consumer(
             publisher_confirms=True,
             on_return_raises=True,
         )
-        result_queue, _delay_queue = await declare_result_topology(consumer_channel, config)
+        result_queue = await consumer_channel.get_queue(config.result_queue_name)
         async with result_queue.iterator() as iterator:
             async for delivery in iterator:
                 await consume_result_delivery(delivery, execution, publish_channel, config)

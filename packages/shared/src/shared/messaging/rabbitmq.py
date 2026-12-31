@@ -3,7 +3,6 @@
 from typing import Any
 
 from aio_pika import ExchangeType, connect_robust
-from aio_pika.abc import AbstractChannel, AbstractQueue
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from taskiq import AsyncBroker
@@ -201,38 +200,3 @@ class RabbitMQSettings(BaseSettings):
     @property
     def result_consumer_url(self) -> SecretStr:
         return self.result_consumer_amqp_url or self.trusted_result_amqp_url
-
-
-async def declare_result_topology(
-    channel: AbstractChannel,
-    settings: RabbitMQSettings,
-) -> tuple[AbstractQueue, AbstractQueue]:
-    """Declare result routes while retaining persisted queue arguments during cutover."""
-    await channel.declare_exchange(
-        RESULT_EXCHANGE_NAME,
-        type=ExchangeType.DIRECT,
-        durable=True,
-    )
-    await channel.declare_queue(
-        RESULT_DEAD_LETTER_QUEUE_NAME,
-        durable=True,
-        arguments={"x-queue-type": "quorum"},
-    )
-    result_queue = await channel.declare_queue(
-        settings.result_queue_name,
-        durable=True,
-        arguments={
-            **task_queue_arguments(RESULT_DEAD_LETTER_QUEUE_NAME),
-        },
-    )
-    # The result publisher owns exchange-to-queue binding. This consumer identity
-    # must not receive exchange write permission just to install bindings.
-    delay_queue_name = task_queue_name(settings.result_queue_name, delay=True)
-    delay_queue = await channel.declare_queue(
-        delay_queue_name,
-        durable=True,
-        arguments={
-            **delayed_queue_arguments(settings.result_queue_name, RESULT_EXCHANGE_NAME),
-        },
-    )
-    return result_queue, delay_queue

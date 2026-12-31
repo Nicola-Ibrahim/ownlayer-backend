@@ -1,20 +1,18 @@
-# Root contexts are used by the component-owned API and Worker images.
-*
+**
 !pyproject.toml
 !uv.lock
 !README.md
-!alembic.ini
-!worker-alembic.ini
-!worker_migrations/
-!worker_migrations/**
-!src/
-!src/**
-!migrations/
-!migrations/**
+!backend/
+!backend/**
+!worker/
+!worker/**
+!packages/
+!packages/**
 !scripts/
-!scripts/**
+!scripts/docker/
+!scripts/docker/**
 !policies/
-!policies/*.rego
+!policies/**
 
 **/__pycache__
 **/.pytest_cache

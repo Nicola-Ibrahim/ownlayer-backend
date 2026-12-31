@@ -7,7 +7,6 @@ from uuid import uuid4
 
 import pytest
 from dishka import Scope
-from handler_registries import IDENTITY_HANDLERS
 from pydantic import BaseModel
 
 from api.composition import make_api_container
@@ -20,6 +19,7 @@ from backend_core.authorization.contracts import (
 from backend_core.authorization.enforcement import authorization_action_for
 from backend_core.mediator import HandlerDiscovery, Query
 from backend_settings import BackendSettings
+from handler_registries import IDENTITY_HANDLERS
 from hub.application.interfaces.source_control import (
     GitHubDeploymentReader,
     GitHubRepositoryReader,

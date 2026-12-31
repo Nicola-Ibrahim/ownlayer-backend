@@ -4,11 +4,11 @@ import asyncio
 from uuid import UUID
 
 from dishka import Scope
-from handler_registries import HUB_HANDLERS
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.composition import make_api_container
 from backend_settings import BackendSettings
+from handler_registries import HUB_HANDLERS
 from hub.application.interfaces.delivery import (
     ApplicationDeploymentRepository,
     ImageBuildRepository,
