@@ -3,7 +3,7 @@
 import os
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
@@ -86,6 +86,22 @@ class ServerVerificationWorkerSettings(BaseSettings):
         default=False,
         validation_alias=AliasChoices("BACKEND_TERRAFORM_EXECUTION_ENABLED", "terraform_enabled"),
     )
+    deployment_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("BACKEND_DEPLOYMENT_PROVIDER_ENABLED", "deployment_enabled"),
+    )
+    local_provider_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("BACKEND_LOCAL_PROVIDER_ENABLED", "local_provider_enabled"),
+    )
+    rds_provider_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("BACKEND_RDS_PROVIDER_ENABLED", "rds_provider_enabled"),
+    )
+    ec2_vm_provider_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("BACKEND_EC2_VM_PROVIDER_ENABLED", "ec2_vm_provider_enabled"),
+    )
     environment: str = "dev"
     database_url: SecretStr | None = Field(
         default=None,
@@ -97,13 +113,26 @@ class ServerVerificationWorkerSettings(BaseSettings):
 
     @model_validator(mode="after")
     def valid_settings(self) -> ServerVerificationWorkerSettings:
-        if (self.enabled or self.terraform_enabled) and self.database_url is None:
+        if (
+            self.enabled
+            or self.terraform_enabled
+            or self.deployment_enabled
+            or self.local_provider_enabled
+            or self.rds_provider_enabled
+            or self.ec2_vm_provider_enabled
+        ) and self.database_url is None:
             raise ValueError(
                 "Enabled server verification and Terraform execution require the Worker database"
             )
-        if (self.enabled or self.configuration_enabled or self.terraform_enabled) and (
-            self.backend_context_url is None or self.backend_context_token is None
-        ):
+        if (
+            self.enabled
+            or self.configuration_enabled
+            or self.terraform_enabled
+            or self.deployment_enabled
+            or self.local_provider_enabled
+            or self.rds_provider_enabled
+            or self.ec2_vm_provider_enabled
+        ) and (self.backend_context_url is None or self.backend_context_token is None):
             raise ValueError(
                 "Enabled Worker infrastructure execution requires Backend context credentials"
             )
@@ -145,7 +174,14 @@ class WorkerDatabaseSettings(BaseSettings):
 class WorkerBackendSettings(BackendSettings):
     """Worker configuration without the API-only token pepper secret."""
 
+    worker_runtime: ClassVar[bool] = True
     token_pepper: SecretStr | None = None  # type: ignore[assignment]
+    resource_key: SecretStr | None = Field(
+        default=None, exclude=True, validation_alias="WORKER_UNUSED_RESOURCE_KEY"
+    )
+    resource_key_id: str = Field(
+        default="worker-execution", exclude=True, validation_alias="WORKER_UNUSED_RESOURCE_KEY_ID"
+    )
     github_app_slug: str | None = Field(
         default=None, exclude=True, validation_alias="WORKER_UNUSED_GITHUB_APP_SLUG"
     )
@@ -216,11 +252,17 @@ class WorkerBackendSettings(BackendSettings):
                     "github_client_secret",
                     "github_callback_url",
                     "github_webhook_secret",
+                    "resource_key",
+                    "resource_key_id",
+                    "BACKEND_RESOURCE_KEY",
+                    "BACKEND_RESOURCE_KEY_ID",
                     "WORKER_UNUSED_GITHUB_APP_SLUG",
                     "WORKER_UNUSED_GITHUB_CLIENT_ID",
                     "WORKER_UNUSED_GITHUB_CLIENT_SECRET",
                     "WORKER_UNUSED_GITHUB_CALLBACK_URL",
                     "WORKER_UNUSED_GITHUB_WEBHOOK_SECRET",
+                    "WORKER_UNUSED_RESOURCE_KEY",
+                    "WORKER_UNUSED_RESOURCE_KEY_ID",
                 ):
                     values.pop(name, None)
                 return values

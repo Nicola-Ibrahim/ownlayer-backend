@@ -10,6 +10,7 @@ from hub.domain.resources.capacity import Capacity, ResourceAdmission
 from hub.domain.resources.idempotency import IdempotencyKey
 from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import Resource, ResourceStatus
+from ownlayer_contracts.resources import ProviderResourceObservation
 
 if TYPE_CHECKING:
     from hub.application.resources.get_resource import GetResourceResult
@@ -29,6 +30,12 @@ class ResourceRequestReplay:
     resource: Resource | None
     operation: ResourceOperation | None
     requested_ttl_seconds: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceExecutionFacts:
+    resource: Resource
+    operation: ResourceOperation
 
 
 class ResourceRepository(ABC):
@@ -60,9 +67,31 @@ class ResourceRepository(ABC):
     ) -> GetResourceOperationResult | None: ...
 
     @abstractmethod
+    async def find_execution(self, operation_id: UUID) -> ResourceExecutionFacts | None: ...
+
+    @abstractmethod
+    async def get_execution_for_update(
+        self, operation_id: UUID
+    ) -> ResourceExecutionFacts | None: ...
+
+    @abstractmethod
+    async def save_execution_result(
+        self, resource: Resource, operation: ResourceOperation
+    ) -> None: ...
+
+    @abstractmethod
+    async def release_capacity(self, resource_id: UUID, *, at: datetime) -> None: ...
+
+    @abstractmethod
+    async def remove_connection(self, resource_id: UUID) -> None: ...
+
+    @abstractmethod
     async def connection(
         self, *, project_id: UUID, resource_id: UUID
     ) -> ResourceConnectionSecret | None: ...
+
+    @abstractmethod
+    async def store_connection(self, secret: ResourceConnectionSecret) -> None: ...
 
     @abstractmethod
     async def initialize_project_quota(self, project_id: UUID, capacity: Capacity) -> None: ...
@@ -115,6 +144,17 @@ class ResourceRepository(ABC):
     async def current_time(self) -> datetime: ...
 
     @abstractmethod
+    async def find_expired_resources(self, *, limit: int) -> tuple[tuple[UUID, UUID], ...]: ...
+
+    @abstractmethod
+    async def find_reconciliation_candidates(
+        self,
+        *,
+        observations: tuple[ProviderResourceObservation, ...],
+        limit: int,
+    ) -> tuple[tuple[UUID, UUID], ...]: ...
+
+    @abstractmethod
     async def save_renewal(self, resource: Resource) -> None: ...
 
     @abstractmethod
@@ -123,4 +163,14 @@ class ResourceRepository(ABC):
     ) -> ResourceOperation | None: ...
 
     @abstractmethod
+    async def load_reconciliation_operation(
+        self, *, resource_id: UUID, resource_generation: int
+    ) -> ResourceOperation | None: ...
+
+    @abstractmethod
     async def save_deletion(self, resource: Resource, operation: ResourceOperation) -> None: ...
+
+    @abstractmethod
+    async def save_reconciliation(
+        self, resource: Resource, operation: ResourceOperation
+    ) -> None: ...

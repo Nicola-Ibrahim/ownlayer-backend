@@ -15,6 +15,10 @@ from ownlayer_contracts.infrastructure import (
     SERVER_VERIFY_V2_TOPIC,
     TERRAFORM_RESULT_TOPIC,
 )
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_RESULT_TOPIC,
+    RESOURCE_OPERATION_TOPIC,
+)
 from shared.db.engine import create_async_database_engine
 from shared.outbox.relay import OutboxRelay, serve_relay_loop
 from worker.brokers import infrastructure_broker, server_verification_result_broker
@@ -27,9 +31,12 @@ class ResultPublisher:
             SERVER_VERIFY_RESULT_TOPIC,
             SERVER_CONFIGURE_RESULT_TOPIC,
             TERRAFORM_RESULT_TOPIC,
+            RESOURCE_OPERATION_RESULT_TOPIC,
         }:
             broker = server_verification_result_broker
         elif topic == SERVER_VERIFY_V2_TOPIC:
+            broker = infrastructure_broker
+        elif topic == RESOURCE_OPERATION_TOPIC:
             broker = infrastructure_broker
         else:
             raise ValueError("Unsupported Worker infrastructure outbox topic")

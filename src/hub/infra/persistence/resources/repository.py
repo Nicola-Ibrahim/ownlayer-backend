@@ -1,6 +1,6 @@
 """Aggregate persistence for resource requests and lifecycle transitions."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import and_, case, func, or_, select
@@ -10,6 +10,7 @@ from sqlalchemy.sql.selectable import Subquery
 
 from hub.application.interfaces.resources import (
     ResourceConnectionSecret,
+    ResourceExecutionFacts,
     ResourceRepository,
     ResourceRequestReplay,
 )
@@ -38,6 +39,7 @@ from hub.infra.persistence.resources.models import (
     ResourceRow,
     ResourceSecretRow,
 )
+from ownlayer_contracts.resources import ProviderResourceObservation
 from shared.db.database_time import database_now
 
 
@@ -129,6 +131,73 @@ class SQLAlchemyResourceRepository(ResourceRepository):
             error_code=row.error_code,
         )
 
+    async def find_execution(self, operation_id: UUID) -> ResourceExecutionFacts | None:
+        operation = await self._session.scalar(
+            select(ResourceOperationRow)
+            .where(ResourceOperationRow.id == operation_id)
+            .with_for_update(read=True)
+        )
+        if operation is None:
+            return None
+        resource = await self._session.scalar(
+            select(ResourceRow)
+            .where(ResourceRow.id == operation.resource_id)
+            .with_for_update(read=True)
+        )
+        if resource is None:
+            return None
+        state = resource_from_row(resource)
+        operation_state = resource_operation_from_row(operation)
+        if operation_state.resource_id != state.id:
+            return None
+        return ResourceExecutionFacts(resource=state, operation=operation_state)
+
+    async def get_execution_for_update(self, operation_id: UUID) -> ResourceExecutionFacts | None:
+        operation = await self._session.scalar(
+            select(ResourceOperationRow)
+            .where(ResourceOperationRow.id == operation_id)
+            .with_for_update()
+        )
+        if operation is None:
+            return None
+        resource = await self._session.scalar(
+            select(ResourceRow).where(ResourceRow.id == operation.resource_id).with_for_update()
+        )
+        if resource is None:
+            return None
+        state = resource_from_row(resource)
+        operation_state = resource_operation_from_row(operation)
+        if operation_state.resource_id != state.id:
+            return None
+        self._locked_resources[state.id] = resource
+        self._locked_operations[operation_state.id] = operation
+        return ResourceExecutionFacts(resource=state, operation=operation_state)
+
+    async def save_execution_result(
+        self, resource_state: Resource, operation_state: ResourceOperation
+    ) -> None:
+        resource = self._locked_resources.get(resource_state.id)
+        operation = self._locked_operations.get(operation_state.id)
+        if (
+            resource is None
+            or operation is None
+            or resource.id != operation.resource_id
+            or operation_state.resource_id != resource_state.id
+        ):
+            raise resource_not_found()
+        apply_resource_state(resource, resource_state)
+        apply_resource_operation(operation, operation_state)
+
+    async def release_capacity(self, resource_id: UUID, *, at: datetime) -> None:
+        reservation = await self._session.get(ReservationRow, resource_id, with_for_update=True)
+        if reservation is not None and reservation.released_at is None:
+            reservation.released_at = at
+
+    async def remove_connection(self, resource_id: UUID) -> None:
+        secret = await self._session.get(ResourceSecretRow, resource_id, with_for_update=True)
+        if secret is not None:
+            await self._session.delete(secret)
+
     async def connection(
         self, *, project_id: UUID, resource_id: UUID
     ) -> ResourceConnectionSecret | None:
@@ -147,6 +216,23 @@ class SQLAlchemyResourceRepository(ResourceRepository):
             ciphertext=secret.ciphertext,
             key_id=secret.key_id,
         )
+
+    async def store_connection(self, secret: ResourceConnectionSecret) -> None:
+        resource = self._locked_resources.get(secret.resource_id)
+        if resource is None:
+            resource = await self._session.get(ResourceRow, secret.resource_id)
+        if resource is None:
+            raise resource_not_found()
+        if await self._session.get(ResourceSecretRow, secret.resource_id) is not None:
+            raise ValueError("Resource database credentials are already stored")
+        self._session.add(
+            ResourceSecretRow(
+                resource_id=secret.resource_id,
+                ciphertext=secret.ciphertext,
+                key_id=secret.key_id,
+            )
+        )
+        await self._session.flush()
 
     async def initialize_project_quota(self, project_id: UUID, capacity: Capacity) -> None:
         budget = await self._session.get(QuotaBudgetRow, ("project", str(project_id)))
@@ -223,6 +309,95 @@ class SQLAlchemyResourceRepository(ResourceRepository):
     async def current_time(self) -> datetime:
         return await database_now(self._session, clock="wall")
 
+    async def find_expired_resources(self, *, limit: int) -> tuple[tuple[UUID, UUID], ...]:
+        now = await self.current_time()
+        rows = await self._session.execute(
+            select(ResourceRow.project_id, ResourceRow.id)
+            .where(
+                ResourceRow.expires_at <= now,
+                ResourceRow.status != ResourceStatus.DELETED.value,
+            )
+            .order_by(ResourceRow.expires_at, ResourceRow.id)
+            .limit(max(1, min(limit, 500)))
+        )
+        return tuple((project_id, resource_id) for project_id, resource_id in rows)
+
+    async def find_reconciliation_candidates(
+        self,
+        *,
+        observations: tuple[ProviderResourceObservation, ...],
+        limit: int,
+    ) -> tuple[tuple[UUID, UUID], ...]:
+        if not observations:
+            return ()
+        now = await self.current_time()
+        last_reconciliation = (
+            select(
+                ResourceOperationRow.resource_id,
+                ResourceOperationRow.resource_generation,
+                func.max(ResourceOperationRow.completed_at).label("completed_at"),
+            )
+            .where(ResourceOperationRow.action == "reconcile")
+            .group_by(
+                ResourceOperationRow.resource_id,
+                ResourceOperationRow.resource_generation,
+            )
+            .subquery()
+        )
+        active_reconciliation = (
+            select(ResourceOperationRow.id)
+            .where(
+                ResourceOperationRow.resource_id == ResourceRow.id,
+                ResourceOperationRow.resource_generation == ResourceRow.generation,
+                ResourceOperationRow.action == "reconcile",
+                ResourceOperationRow.status.in_(("pending", "running")),
+            )
+            .exists()
+        )
+        provider_state = or_(
+            *(
+                and_(
+                    ResourceRow.target_id == item.target_id,
+                    ResourceRow.status == ResourceStatus.DELETED.value,
+                    ResourceRow.id.in_(item.resource_ids),
+                )
+                for item in observations
+                if item.resource_ids
+            ),
+            *(
+                and_(
+                    ResourceRow.target_id == item.target_id,
+                    ResourceRow.status == ResourceStatus.READY.value,
+                    ResourceRow.id.not_in(item.resource_ids),
+                )
+                for item in observations
+            ),
+        )
+        rows = await self._session.execute(
+            select(
+                ResourceRow.project_id,
+                ResourceRow.id,
+                last_reconciliation.c.completed_at,
+            )
+            .outerjoin(
+                last_reconciliation,
+                (last_reconciliation.c.resource_id == ResourceRow.id)
+                & (last_reconciliation.c.resource_generation == ResourceRow.generation),
+            )
+            .where(
+                provider_state,
+                ~active_reconciliation,
+                or_(
+                    ResourceRow.status == ResourceStatus.DELETED.value,
+                    last_reconciliation.c.completed_at.is_(None)
+                    | (last_reconciliation.c.completed_at <= now - timedelta(minutes=5)),
+                ),
+            )
+            .order_by(last_reconciliation.c.completed_at.asc().nulls_first(), ResourceRow.id)
+            .limit(max(1, min(limit, 500)))
+        )
+        return tuple((project_id, resource_id) for project_id, resource_id, _ in rows)
+
     async def save_renewal(self, updated: Resource) -> None:
         resource = self._locked_resources.get(updated.id)
         if resource is None or resource.project_id != updated.project_id:
@@ -246,6 +421,23 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         self._locked_operations[row.id] = row
         return resource_operation_from_row(row)
 
+    async def load_reconciliation_operation(
+        self, *, resource_id: UUID, resource_generation: int
+    ) -> ResourceOperation | None:
+        row = await self._session.scalar(
+            select(ResourceOperationRow)
+            .where(
+                ResourceOperationRow.resource_id == resource_id,
+                ResourceOperationRow.resource_generation == resource_generation,
+                ResourceOperationRow.action == "reconcile",
+            )
+            .with_for_update()
+        )
+        if row is None:
+            return None
+        self._locked_operations[row.id] = row
+        return resource_operation_from_row(row)
+
     async def save_deletion(
         self,
         updated: Resource,
@@ -255,6 +447,23 @@ class SQLAlchemyResourceRepository(ResourceRepository):
         if resource is None or resource.project_id != updated.project_id:
             raise resource_not_found()
         apply_resource_state(resource, updated)
+        operation = self._locked_operations.get(operation_state.id)
+        if operation is None:
+            operation = operation_row_from_state(
+                operation_state, created_at=operation_state.next_attempt_at
+            )
+            self._session.add(operation)
+        else:
+            apply_resource_operation(operation, operation_state)
+        await self._session.flush()
+
+    async def save_reconciliation(
+        self, resource_state: Resource, operation_state: ResourceOperation
+    ) -> None:
+        resource = self._locked_resources.get(resource_state.id)
+        if resource is None or resource.project_id != resource_state.project_id:
+            raise resource_not_found()
+        apply_resource_state(resource, resource_state)
         operation = self._locked_operations.get(operation_state.id)
         if operation is None:
             operation = operation_row_from_state(

@@ -28,6 +28,7 @@ from hub.domain.delivery.specification import (
     RuntimeVariable,
     SecretReference,
 )
+from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.environments.instance import (
     EnvironmentDependency,
     EnvironmentInstanceStatus,
@@ -338,7 +339,15 @@ class RequestPreviewApplicationDeploymentHandler:
             environment_id=instance.id,
             environment_project_id=instance.project_id,
             build=build,
-            target=target,
+            target=ApplicationDeploymentTarget(
+                id=target.id,
+                name=target.name,
+                maximum_resources=target.capacity.resources,
+                maximum_cpu_millis=target.capacity.cpu_millis,
+                maximum_memory_bytes=target.capacity.memory_bytes,
+                maximum_storage_bytes=target.capacity.storage_bytes,
+                available=target.available,
+            ),
             specification=specification,
             now=now,
         )

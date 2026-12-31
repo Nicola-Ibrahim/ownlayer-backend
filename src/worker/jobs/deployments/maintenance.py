@@ -2,7 +2,6 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -20,32 +19,13 @@ class EnvironmentCleanupBatch(BaseModel):
 
 
 class ExpireEnvironmentInstancesJob:
-    """Turn an expiry batch into persisted, durable cleanup operations."""
+    """Ask the Backend to durably request cleanup for expired environments."""
 
-    def __init__(
-        self,
-        execution: PreviewCleanupExecution,
-    ) -> None:
-        self._execution = execution
+    def __init__(self, cleanup: EnvironmentCleanupRequester) -> None:
+        self._cleanup = cleanup
 
-    async def execute(
-        self, *, now: datetime | None = None, limit: int = 100
-    ) -> EnvironmentCleanupBatch:
-        expired = await self._execution.expired_instances(now=now, limit=limit)
-        requested = 0
-        skipped = 0
-        for project_id, instance_id in expired:
-            try:
-                await self._execution.request_cleanup(
-                    project_id=project_id, environment_id=instance_id
-                )
-            except WorkerFailure as error:
-                if error.code == "build_already_started":
-                    skipped += 1
-                    continue
-                raise
-            requested += 1
-        return EnvironmentCleanupBatch(requested=requested, skipped=skipped)
+    async def execute(self) -> None:
+        await self._cleanup.expire()
 
 
 class CleanupPullRequestPreviewsJob:
@@ -54,8 +34,10 @@ class CleanupPullRequestPreviewsJob:
     def __init__(
         self,
         execution: PreviewCleanupExecution,
+        cleanup: EnvironmentCleanupRequester,
     ) -> None:
         self._execution = execution
+        self._cleanup = cleanup
 
     async def execute(
         self, *, provider_repository_id: str, pull_request_number: int
@@ -68,7 +50,7 @@ class CleanupPullRequestPreviewsJob:
         skipped = 0
         for instance in instances:
             try:
-                await self._execution.request_cleanup(
+                await self._cleanup.request_cleanup(
                     project_id=instance.project_id,
                     environment_id=instance.environment_id,
                 )
@@ -97,7 +79,7 @@ class EnvironmentCleanupCandidate:
 
 
 class PreviewCleanupExecution(ABC):
-    """Persistence operations used around external pull request inspection."""
+    """Read candidates for external pull request inspection."""
 
     @abstractmethod
     async def list_candidates(
@@ -105,17 +87,19 @@ class PreviewCleanupExecution(ABC):
     ) -> tuple[PreviewCleanupCandidate, ...]: ...
 
     @abstractmethod
-    async def expired_instances(
-        self, *, now: datetime | None, limit: int
-    ) -> tuple[tuple[UUID, UUID], ...]: ...
-
-    @abstractmethod
     async def pull_request_preview_instances(
         self, *, provider_repository_id: str, pull_request_number: int
     ) -> tuple[EnvironmentCleanupCandidate, ...]: ...
 
+
+class EnvironmentCleanupRequester(ABC):
+    """Request business-owned environment cleanup through the Backend boundary."""
+
     @abstractmethod
     async def request_cleanup(self, *, project_id: UUID, environment_id: UUID) -> None: ...
+
+    @abstractmethod
+    async def expire(self) -> None: ...
 
 
 class SweepClosedPullRequestPreviewsJob:
@@ -124,9 +108,11 @@ class SweepClosedPullRequestPreviewsJob:
     def __init__(
         self,
         execution: PreviewCleanupExecution,
+        cleanup: EnvironmentCleanupRequester,
         github: GitHubPullRequestReader,
     ) -> None:
         self._execution = execution
+        self._cleanup = cleanup
         self._github = github
 
     async def execute(self, *, limit: int = 100) -> EnvironmentCleanupBatch:
@@ -158,7 +144,7 @@ class SweepClosedPullRequestPreviewsJob:
                 if pull_request.state != "closed":
                     continue
                 try:
-                    await self._execution.request_cleanup(
+                    await self._cleanup.request_cleanup(
                         project_id=candidate.project_id,
                         environment_id=candidate.environment_id,
                     )

@@ -1,70 +1,46 @@
-"""Reconcile configured provider objects with durable resource state."""
+"""Ask Backend to schedule bounded inspections for configured provider targets."""
 
-from collections.abc import Mapping
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from hub.domain.resources.operation import ResourceOperation
-from hub.domain.resources.resource import DeletionReason
-from worker.jobs.resources.contracts import (
-    ComputeProvider,
-    DatabaseProvider,
-    ResourceExecutionRepository,
+import httpx
+from pydantic import SecretStr
+
+from ownlayer_contracts.resources import (
+    ProviderResourceObservation,
+    ResourceReconciliationRequest,
 )
+from worker.jobs.resources.contracts import ComputeProvider, DatabaseProvider
 
 
-class ReconcileResourceProvidersJob:
+class RequestResourceReconciliationJob:
     def __init__(
         self,
-        repository: ResourceExecutionRepository,
-        providers: Mapping[str, DatabaseProvider | ComputeProvider],
+        base_url: str,
+        token: SecretStr,
         installation_id: UUID,
+        providers: dict[str, DatabaseProvider | ComputeProvider],
     ) -> None:
-        self._repository = repository
-        self._providers = providers
+        self._url = f"{base_url.rstrip('/')}/internal/resource-operations/reconcile"
+        self._token = token
         self._installation_id = installation_id
+        self._providers = providers
 
     async def execute(self) -> None:
-        for target_id, provider in self._providers.items():
-            provider_resource_ids = await provider.discover(self._installation_id)
-            await self._repository.record_provider_orphans(provider_resource_ids)
-            for candidate in await self._repository.reconciliation_candidates(
-                target_id=target_id,
-                resource_ids=provider_resource_ids,
-            ):
-                resource = candidate.resource.reopen_cleanup()
-                deletion_update: ResourceOperation | None = None
-                deletion_enqueue = False
-                reconciliation_update: ResourceOperation | None = None
-                reconciliation_enqueue = False
-                if candidate.provider_present and resource != candidate.resource:
-                    resource, deletion_update, deletion_enqueue = (
-                        resource.request_deletion_operation(
-                            (
-                                candidate.deletion_operation
-                                if candidate.deletion_operation is not None
-                                and candidate.deletion_operation.resource_generation
-                                == resource.generation
-                                else None
-                            ),
-                            operation_id=uuid4(),
-                            now=candidate.observed_at,
-                            reason=DeletionReason.REQUESTED,
-                        )
-                    )
-                elif resource.can_reconcile:
-                    reconciliation_update = resource.request_reconciliation(
-                        candidate.reconciliation_operation,
-                        operation_id=uuid4(),
-                        now=candidate.observed_at,
-                    )
-                    reconciliation_enqueue = reconciliation_update is not None
-                if resource == candidate.resource and reconciliation_update is None:
-                    continue
-                await self._repository.persist_reconciliation(
-                    expected=candidate,
-                    resource=resource,
-                    deletion_operation_update=deletion_update,
-                    deletion_enqueue=deletion_enqueue,
-                    reconciliation_operation_update=reconciliation_update,
-                    reconciliation_enqueue=reconciliation_enqueue,
+        observations = []
+        for target_id, provider in sorted(self._providers.items()):
+            resource_ids = await provider.discover(self._installation_id)
+            observations.append(
+                ProviderResourceObservation(
+                    target_id=target_id,
+                    resource_ids=tuple(sorted(resource_ids)),
                 )
+            )
+        request = ResourceReconciliationRequest(observations=tuple(observations))
+        timeout = httpx.Timeout(5.0, connect=2.0)
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            response = await client.post(
+                self._url,
+                json=request.model_dump(mode="json"),
+                headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
+            )
+            response.raise_for_status()

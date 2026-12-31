@@ -63,11 +63,7 @@ from worker.jobs.deployments.maintenance import (
     SweepClosedPullRequestPreviewsJob,
 )
 from worker.jobs.deployments.preview import RecoverPreviewApplicationDeploymentsJob
-from worker.jobs.resources.contracts import ResourceExecutionRepository
 from worker.jobs.resources.execute_operation import ExecuteResourceOperationJob
-from worker.jobs.resources.expiration import ExpireResourceLeasesJob
-from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
-from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 from worker.scheduler import scheduler
 from worker.settings import TaskiqSettings, WorkerRole
 from worker.tasks import builds as _build_tasks
@@ -87,9 +83,7 @@ from worker.tasks.infrastructure import (
     TERRAFORM_RUN_RECOVERY_TASK,
 )
 from worker.tasks.resources import (
-    EXPIRED_RESOURCE_SWEEP_TASK,
     RESOURCE_OPERATION_RECOVERY_TASK,
-    RESOURCE_PROVIDER_RECONCILIATION_TASK,
     process_resource_operation,
 )
 from worker.tasks.source_control import SOURCE_PREPARATION_RECOVERY_TASK
@@ -209,7 +203,6 @@ assert not forbidden, f'API composition modules loaded in worker: {forbidden}'
                 "worker.tasks.deployments",
                 "worker.tasks.environments",
                 "worker.tasks.hosting",
-                "worker.tasks.resources",
                 "worker.tasks.source_control",
             ),
         ),
@@ -300,10 +293,6 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
         assert isinstance(await container.get(ImageBuildSourceProvider), ImageBuildSourceProvider)
         async with container(scope=Scope.REQUEST) as request_container:
             assert isinstance(await request_container.get(TaskiqSettings), TaskiqSettings)
-            assert isinstance(
-                await request_container.get(RecoverResourceOperationsJob),
-                RecoverResourceOperationsJob,
-            )
             assert isinstance(await request_container.get(BuildImageJob), BuildImageJob)
             assert isinstance(
                 await request_container.get(CustomerWorkflowImageBuildJob),
@@ -331,10 +320,6 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
                 await request_container.get(RecoverPreviewApplicationDeploymentsJob),
                 RecoverPreviewApplicationDeploymentsJob,
             )
-            assert await request_container.get(ExecuteResourceOperationJob | None) is None
-            assert await request_container.get(ReconcileResourceProvidersJob | None) is None
-            assert await request_container.get(ExpireResourceLeasesJob | None) is None
-        assert await container.get(ResourceExecutionRepository | None) is None
         await close_worker(container)
 
     asyncio.run(cycle())
@@ -512,10 +497,10 @@ def test_shared_rabbitmq_broker_and_scheduler_register_subdomain_tasks() -> None
     assert isinstance(broker, AioPikaBroker)
     assert isinstance(scheduler.sources[0], LabelScheduleSource)
     assert broker._task_queues[0].type is QueueType.QUORUM
-    assert broker.find_task(RESOURCE_OPERATION_TOPIC) is not None
-    assert broker.find_task(RESOURCE_OPERATION_RECOVERY_TASK) is not None
-    assert broker.find_task(RESOURCE_PROVIDER_RECONCILIATION_TASK) is not None
-    assert broker.find_task(EXPIRED_RESOURCE_SWEEP_TASK) is not None
+    assert infrastructure_broker.find_task(RESOURCE_OPERATION_TOPIC) is not None
+    assert infrastructure_broker.find_task(RESOURCE_OPERATION_RECOVERY_TASK) is not None
+    assert infrastructure_broker.find_task("resource.provider.reconcile.v1") is not None
+    assert infrastructure_broker.find_task("resource.expire.v1") is None
     assert infrastructure_broker.find_task(SERVER_CONFIGURE_TOPIC) is not None
     assert infrastructure_broker.find_task(SERVER_CONFIGURATION_RECOVERY_TASK) is not None
     assert infrastructure_broker.find_task(SERVER_VERIFICATION_V2_RECOVERY_TASK) is not None

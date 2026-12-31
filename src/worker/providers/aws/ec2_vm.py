@@ -16,7 +16,7 @@ from botocore.exceptions import (  # type: ignore[import-untyped]
     NoRegionError,
 )
 
-from hub.domain.resources.specification import VirtualMachineSpecification
+from ownlayer_contracts.resources import VirtualMachineExecutionSpecification
 from worker.jobs.resources.contracts import (
     ComputeExecutionClaim,
     ComputeProvider,
@@ -220,7 +220,7 @@ class AwsEc2VirtualMachineProvider(ComputeProvider):
         if (
             claim.action not in {"provision", "delete", "reconcile"}
             or claim.target_id != self._target_id
-            or not isinstance(claim.specification, VirtualMachineSpecification)
+            or not isinstance(claim.specification, VirtualMachineExecutionSpecification)
             or claim.specification.template_id != "virtual-machine"
             or claim.specification.target_id != self._target_id
             or claim.credentials is not None

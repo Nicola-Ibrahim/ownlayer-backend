@@ -9,9 +9,16 @@ __all__ = ["DatabaseCredentials", "ResourceCredentialCipher", "ProviderFailure"]
 
 
 class ResourceCredentialCipher(Protocol):
+    @property
+    def key_id(self) -> str: ...
+
     def encrypt(self, resource_id: UUID, credentials: DatabaseCredentials) -> bytes: ...
 
     def decrypt(self, resource_id: UUID, ciphertext: bytes, key_id: str) -> DatabaseCredentials: ...
+
+
+class DatabaseCredentialGenerator(Protocol):
+    def generate(self) -> DatabaseCredentials: ...
 
 
 class ProviderFailure(Exception):

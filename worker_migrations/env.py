@@ -5,11 +5,17 @@ from sqlalchemy import engine_from_config, pool
 from sqlalchemy.engine import make_url
 
 from worker.persistence.base import WorkerBase
+from worker.persistence.resource_execution_models import ResourceExecutionRow
 from worker.persistence.server_configuration import ServerConfigurationExecutionRow
 from worker.persistence.server_verification import ServerVerificationExecutionRow
 from worker.persistence.terraform_execution import TerraformExecutionRow
 
-_ = ServerVerificationExecutionRow, ServerConfigurationExecutionRow, TerraformExecutionRow
+_ = (
+    ServerVerificationExecutionRow,
+    ServerConfigurationExecutionRow,
+    TerraformExecutionRow,
+    ResourceExecutionRow,
+)
 
 config = context.config
 target_metadata = WorkerBase.metadata

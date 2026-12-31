@@ -34,6 +34,10 @@ class WorkerContextSettings(BaseSettings):
     server_verification_execution_enabled: bool = False
     customer_server_execution_enabled: bool = False
     terraform_execution_enabled: bool = False
+    deployment_provider_enabled: bool = False
+    local_provider_enabled: bool = False
+    rds_provider_enabled: bool = False
+    ec2_vm_provider_enabled: bool = False
     worker_execution_token: SecretStr | None = Field(default=None, min_length=32, repr=False)
 
     @model_validator(mode="after")
@@ -42,6 +46,10 @@ class WorkerContextSettings(BaseSettings):
             self.server_verification_execution_enabled
             or self.customer_server_execution_enabled
             or self.terraform_execution_enabled
+            or self.deployment_provider_enabled
+            or self.local_provider_enabled
+            or self.rds_provider_enabled
+            or self.ec2_vm_provider_enabled
         ) and self.worker_execution_token is None:
             raise ValueError("Enabled Worker execution requires its service token")
         return self

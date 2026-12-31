@@ -26,10 +26,9 @@ CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK = "preview.sweep.v1"
 @inject(patch_module=True)
 async def expire_environment_instances(
     handler: FromDishka[ExpireEnvironmentInstancesJob],
-) -> int:
-    """Turn expired environments into durable resource/deployment cleanup requests."""
-    result = await handler.execute()
-    return result.requested
+) -> None:
+    """Ask Backend to accept expired environment cleanup requests."""
+    await handler.execute()
 
 
 @broker.task(

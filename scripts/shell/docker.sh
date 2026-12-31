@@ -156,6 +156,8 @@ configured_docker_start() {
   local with_infrastructure="$1" with_local_docker="$2" build_images="$3"
   local api_image="$4" worker_image="$5" opa_image="$6" socket_gid="$7"
   local build_option=--build server_enabled terraform_enabled local_enabled verification_enabled
+  local deployment_enabled
+  local rds_enabled ec2_enabled resource_enabled
   server_enabled="$(normalize_feature_flag "${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}")" || {
     fail 'BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED is invalid in the Doppler dev config.'
     return 1
@@ -168,15 +170,34 @@ configured_docker_start() {
     fail 'BACKEND_LOCAL_PROVIDER_ENABLED is invalid in the Doppler dev config.'
     return 1
   }
+  rds_enabled="$(normalize_feature_flag "${BACKEND_RDS_PROVIDER_ENABLED:-false}")" || {
+    fail 'BACKEND_RDS_PROVIDER_ENABLED is invalid in the Doppler dev config.'
+    return 1
+  }
+  ec2_enabled="$(normalize_feature_flag "${BACKEND_EC2_VM_PROVIDER_ENABLED:-false}")" || {
+    fail 'BACKEND_EC2_VM_PROVIDER_ENABLED is invalid in the Doppler dev config.'
+    return 1
+  }
   verification_enabled="$(normalize_feature_flag "${WORKER_SERVER_VERIFICATION_ENABLED:-false}")" || {
     fail 'WORKER_SERVER_VERIFICATION_ENABLED is invalid in the Doppler dev config.'
     return 1
   }
+  deployment_enabled="$(normalize_feature_flag "${BACKEND_DEPLOYMENT_PROVIDER_ENABLED:-false}")" || {
+    fail 'BACKEND_DEPLOYMENT_PROVIDER_ENABLED is invalid in the Doppler dev config.'
+    return 1
+  }
+  resource_enabled=false
+  if infrastructure_enabled "$local_enabled" || infrastructure_enabled "$rds_enabled" ||
+    infrastructure_enabled "$ec2_enabled"; then
+    resource_enabled=true
+  fi
   if [[ "$with_infrastructure" != true ]] &&
     {
       infrastructure_enabled "$server_enabled" ||
         infrastructure_enabled "$terraform_enabled" ||
-        infrastructure_enabled "$verification_enabled"
+        infrastructure_enabled "$resource_enabled" ||
+        infrastructure_enabled "$verification_enabled" ||
+        infrastructure_enabled "$deployment_enabled"
     }; then
     fail 'Doppler enables customer infrastructure execution. Start with `scripts/dev.sh up --infrastructure`.'
     return 1
@@ -196,6 +217,40 @@ configured_docker_start() {
       fi
     done
   fi
+  if infrastructure_enabled "$resource_enabled"; then
+    local setting
+    for setting in \
+      WORKER_DATABASE_URL \
+      WORKER_MIGRATION_DATABASE_URL \
+      WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL \
+      BACKEND_WORKER_EXECUTION_TOKEN \
+      BACKEND_INSTALLATION_ID; do
+      if [[ -z "${!setting:-}" ]]; then
+        fail "Resource provider execution requires $setting in the Doppler dev config."
+        return 1
+      fi
+    done
+    if infrastructure_enabled "$local_enabled" || infrastructure_enabled "$rds_enabled"; then
+      for setting in BACKEND_RESOURCE_KEY BACKEND_RESOURCE_KEY_ID; do
+        if [[ -z "${!setting:-}" ]]; then
+          fail "PostgreSQL resource execution requires $setting in the Doppler dev config."
+          return 1
+        fi
+      done
+    fi
+  fi
+  if infrastructure_enabled "$deployment_enabled"; then
+    local setting
+    for setting in \
+      WORKER_DATABASE_URL \
+      WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL \
+      BACKEND_WORKER_EXECUTION_TOKEN; do
+      if [[ -z "${!setting:-}" ]]; then
+        fail "BACKEND_DEPLOYMENT_PROVIDER_ENABLED requires $setting in the Doppler dev config."
+        return 1
+      fi
+    done
+  fi
   if infrastructure_enabled "$local_enabled"; then
     if [[ "$with_local_docker" != true ]]; then
       fail 'Doppler enables local Docker provisioning. Start with `scripts/dev.sh up --local-docker`.'
@@ -209,13 +264,15 @@ configured_docker_start() {
   [[ "$build_images" == true ]] || build_option=--no-build
   if [[ "$with_infrastructure" == true && "$with_local_docker" == true ]]; then
     compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
-      --profile infrastructure --profile local-docker up "$build_option" --scale worker=0
+      --profile infrastructure --profile local-docker up "$build_option" \
+      --scale worker=0 --scale provisioning-worker=0
   elif [[ "$with_infrastructure" == true ]]; then
     compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
       --profile infrastructure up "$build_option"
   elif [[ "$with_local_docker" == true ]]; then
     compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
-      --profile local-docker up "$build_option" --scale worker=0
+      --profile infrastructure --profile local-docker up "$build_option" \
+      --scale worker=0 --scale provisioning-worker=0
   else
     compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" up "$build_option"
   fi

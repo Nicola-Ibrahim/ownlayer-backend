@@ -556,7 +556,7 @@ class DenyForbidden(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0,DenyForbidden())
 from worker.tasks import load_task_modules
 modules=load_task_modules()
-assert len(modules)==7
+assert len(modules)==8
 import worker.composition,worker.dependencies
 """
     result = subprocess.run(

@@ -19,7 +19,6 @@ from hub.infra.persistence.infrastructure import models as _infrastructure
 from hub.infra.persistence.onboarding import models as _onboarding
 from hub.infra.persistence.organizations import models as _organizations
 from hub.infra.persistence.projects import models as _projects
-from hub.infra.persistence.resources import models as _resources
 from hub.infra.persistence.services import models as _services
 from hub.infra.persistence.source_control import models as _source_control
 from hub.infra.persistence.source_control import operation_models as _source_operations
@@ -33,6 +32,7 @@ from shared.runtime import RuntimeContext
 from worker.dependencies import (
     ApplicationWorkerProvider,
     InfrastructureWorkerProvider,
+    ResourceWorkerProvider,
     WorkerExecutionProvider,
 )
 from worker.jobs.servers.configure import (
@@ -72,7 +72,6 @@ def make_worker_container(
         _onboarding,
         _organizations,
         _projects,
-        _resources,
         _services,
         _source_control,
         _source_operations,
@@ -96,10 +95,11 @@ def make_worker_container(
             WorkerExecutionProvider(),
         ]
     else:
+        context[BackendSettings] = backend_settings or WorkerBackendSettings()  # type: ignore[call-arg]
         context[InfrastructureWorkerSettings] = infrastructure_settings or (
             InfrastructureWorkerSettings()
         )
-        providers = [InfrastructureWorkerProvider()]
+        providers = [InfrastructureWorkerProvider(), ResourceWorkerProvider()]
     return make_execution_container(
         providers,
         context,

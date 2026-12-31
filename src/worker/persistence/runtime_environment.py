@@ -1,4 +1,4 @@
-"""Resolve deployment environment values from approved public inputs and resources."""
+"""Resolve deployment variables and fetch database access through Backend context."""
 
 from urllib.parse import quote
 
@@ -8,33 +8,30 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hub.domain.delivery.application_deployment import ApplicationDeployment
 from hub.domain.environments.instance import EnvironmentInstance, EnvironmentInstanceStatus
-from hub.domain.errors import ResourceNotReady
 from hub.infra.persistence.environments.mapping import environment_instance_from_rows
 from hub.infra.persistence.environments.models import (
     EnvironmentInstanceDeploymentRow,
     EnvironmentInstanceResourceRow,
     EnvironmentInstanceRow,
 )
-from hub.infra.persistence.resources.mapping import resource_from_row
-from hub.infra.persistence.resources.models import ResourceRow, ResourceSecretRow
-from shared.db.database_time import database_now
+from ownlayer_contracts.resources import DatabaseRuntimeContextRequest
 from worker.jobs.deployments.contracts import (
+    DeploymentDatabaseContextReader,
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,
     DeploymentRuntimeEnvironment,
     DeploymentRuntimeEnvironmentReader,
 )
-from worker.jobs.resources.contracts import ResourceCredentialCipher
 
 
 class SQLAlchemyDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentReader):
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
-        cipher: ResourceCredentialCipher | None,
+        database_context: DeploymentDatabaseContextReader | None,
     ) -> None:
         self._sessions = sessions
-        self._cipher = cipher
+        self._database_context = database_context
 
     async def resolve(
         self,
@@ -47,6 +44,7 @@ class SQLAlchemyDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentR
             or environment.project_id != deployment.project_id
             or environment.id != deployment.environment_id
             or deployment.id not in environment.deployment_ids
+            or deployment.target_id is None
             or environment.status is not EnvironmentInstanceStatus.PREPARING
             or environment.ready_resource_ids != frozenset(environment.resource_ids)
         ):
@@ -78,9 +76,9 @@ class SQLAlchemyDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentR
 
         variables: dict[str, str] = {}
         database_networks: list[DeploymentDatabaseNetwork] = []
+        requests: list[DatabaseRuntimeContextRequest] = []
         try:
-            async with self._sessions() as session, session.begin():
-                now = await database_now(session, clock="wall")
+            async with self._sessions() as session:
                 environment_row = await session.scalar(
                     select(EnvironmentInstanceRow).where(
                         EnvironmentInstanceRow.project_id == deployment.project_id,
@@ -137,58 +135,20 @@ class SQLAlchemyDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentR
                         raise DeploymentProviderFailure(
                             "deployment_dependency_unavailable", retryable=False
                         )
-                    resource_row = await session.scalar(
-                        select(ResourceRow).where(
-                            ResourceRow.id == reference.id,
-                            ResourceRow.project_id == deployment.project_id,
-                            ResourceRow.environment_id == current_environment.definition_id,
-                        )
-                    )
-                    secret_row = await session.get(ResourceSecretRow, reference.id)
-                    if resource_row is None or secret_row is None or self._cipher is None:
+                    expected_version = current_environment.database_version
+                    if expected_version is None:
                         raise DeploymentProviderFailure(
                             "deployment_dependency_unavailable", retryable=False
                         )
-                    resource = resource_from_row(resource_row)
-                    expected_version = environment.database_version
-                    if (
-                        expected_version is None
-                        or resource.specification.template_id != "postgres"
-                        or resource.specification.version != expected_version
-                        or resource.specification.target_id != deployment.target_id
-                        or resource.provider_id is None
-                    ):
-                        raise DeploymentProviderFailure(
-                            "deployment_dependency_unavailable", retryable=False
+                    requests.append(
+                        DatabaseRuntimeContextRequest(
+                            project_id=deployment.project_id,
+                            environment_id=current_environment.id,
+                            deployment_id=deployment.id,
+                            resource_id=reference.id,
+                            target_id=deployment.target_id,
+                            database_version=expected_version,
                         )
-                    try:
-                        resource.require_connection(now)
-                    except ResourceNotReady as error:
-                        raise DeploymentProviderFailure(
-                            "deployment_dependency_unavailable", retryable=False
-                        ) from error
-                    credentials = self._cipher.decrypt(
-                        reference.id,
-                        secret_row.ciphertext,
-                        secret_row.key_id,
-                    )
-                    endpoint = resource.endpoint
-                    if endpoint is None:
-                        raise DeploymentProviderFailure(
-                            "deployment_dependency_unavailable", retryable=False
-                        )
-                    network = DeploymentDatabaseNetwork(
-                        resource_id=resource.id,
-                        installation_id=resource.installation_id,
-                        generation=resource.generation,
-                        target_id=resource.specification.target_id,
-                        provider_id=resource.provider_id,
-                    )
-                    database_networks.append(network)
-                    variables[variable.name] = (
-                        f"postgresql://{quote(credentials.user, safe='')}:"
-                        f"{quote(credentials.password, safe='')}@{network.network_alias}:5432/"
-                        f"{quote(credentials.database, safe='')}"
                     )
         except DeploymentProviderFailure:
             raise
@@ -196,8 +156,38 @@ class SQLAlchemyDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentR
             raise DeploymentProviderFailure(
                 "deployment_dependency_unavailable", retryable=True
             ) from error
+
+        try:
+            for request in requests:
+                if self._database_context is None:
+                    raise DeploymentProviderFailure(
+                        "deployment_dependency_unavailable", retryable=False
+                    )
+                context = await self._database_context.get(request)
+                if (
+                    context.resource_id != request.resource_id
+                    or context.target_id != request.target_id
+                ):
+                    raise DeploymentProviderFailure(
+                        "deployment_dependency_unavailable", retryable=False
+                    )
+                network = DeploymentDatabaseNetwork(
+                    resource_id=context.resource_id,
+                    installation_id=context.installation_id,
+                    generation=context.generation,
+                    target_id=context.target_id,
+                    provider_id=context.provider_id,
+                )
+                database_networks.append(network)
+                variables["DATABASE_URL"] = (
+                    f"postgresql://{quote(context.database_user, safe='')}:"
+                    f"{quote(context.database_password.get_secret_value(), safe='')}@"
+                    f"{network.network_alias}:5432/{quote(context.database_name, safe='')}"
+                )
+        except DeploymentProviderFailure:
+            raise
         except Exception as error:
             raise DeploymentProviderFailure(
-                "deployment_dependency_unavailable", retryable=False
+                "deployment_dependency_unavailable", retryable=True
             ) from error
         return DeploymentRuntimeEnvironment(tuple(variables.items()), tuple(database_networks))

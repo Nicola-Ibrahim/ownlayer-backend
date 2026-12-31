@@ -19,9 +19,9 @@ from botocore.exceptions import (  # type: ignore[import-untyped]
 )
 from psycopg import sql
 
-from hub.domain.resources.specification import DatabaseSpecification
+from ownlayer_contracts.resources import DatabaseExecutionSpecification
+from shared.database_credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import (
-    DatabaseCredentials,
     DatabaseExecutionClaim,
     DatabaseProvider,
     DeletionObservation,
@@ -267,7 +267,7 @@ class AwsRdsPostgresProvider(DatabaseProvider):
         if (
             claim.action not in {"provision", "delete", "reconcile"}
             or claim.target_id != self._target_id
-            or not isinstance(claim.specification, DatabaseSpecification)
+            or not isinstance(claim.specification, DatabaseExecutionSpecification)
             or claim.specification.template_id != "postgres"
             or (
                 claim.action != "delete"

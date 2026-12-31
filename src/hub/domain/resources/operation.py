@@ -272,6 +272,57 @@ class ResourceOperation:
             error_code=None,
         )
 
+    def complete_from_worker(self, *, now: datetime, attempt: int) -> ResourceOperation:
+        """Record an authoritative Worker result without importing its claim model."""
+        _require_aware(now, "result time")
+        self._require_worker_result(attempt)
+        return replace(
+            self,
+            status="succeeded",
+            attempts=attempt,
+            claim_token=None,
+            claim_expires_at=None,
+            heartbeat_at=None,
+            provider_outcome_uncertain=False,
+            completed_at=now,
+            error_code=None,
+        )
+
+    def fail_from_worker(
+        self,
+        *,
+        now: datetime,
+        attempt: int,
+        error_code: str,
+        uncertain: bool,
+    ) -> ResourceOperation:
+        _require_aware(now, "result time")
+        self._require_worker_result(attempt)
+        if not isinstance(error_code, str) or not _ERROR_CODE.fullmatch(error_code):
+            raise DomainError("Operation error code is invalid.")
+        if not isinstance(uncertain, bool):
+            raise DomainError("Provider uncertainty state is invalid.")
+        return replace(
+            self,
+            status="failed",
+            attempts=attempt,
+            claim_token=None,
+            claim_expires_at=None,
+            heartbeat_at=None,
+            provider_outcome_uncertain=uncertain,
+            completed_at=now,
+            error_code=error_code,
+        )
+
+    def _require_worker_result(self, attempt: int) -> None:
+        if (
+            self.status not in {"pending", "running"}
+            or isinstance(attempt, bool)
+            or not isinstance(attempt, int)
+            or attempt < max(1, self.attempts)
+        ):
+            raise TransitionViolation("Worker result does not match an active operation.")
+
     def reject_before_execution(self, *, now: datetime, error_code: str) -> ResourceOperation:
         _require_aware(now, "rejection time")
         expired_claim = (

@@ -11,11 +11,11 @@ from uuid import UUID
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.image_build import ImageBuild, ImageBuildExecutionStrategy
 from hub.domain.delivery.specification import ApplicationResources, DeploymentSpecification
+from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.errors import DomainError, ResourceQuotaExceeded, TransitionViolation
 from hub.domain.execution.policy import exponential_retry_delay, require_current_generation
 from hub.domain.projects.environment import Environment, EnvironmentLifetime
 from hub.domain.resources.capacity import Capacity
-from hub.domain.resources.target import InfrastructureTarget, TargetCapability
 
 _FAILURE_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
 _DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
@@ -335,7 +335,7 @@ class ApplicationDeployment:
         environment_id: UUID,
         environment_project_id: UUID,
         build: ImageBuild,
-        target: InfrastructureTarget,
+        target: ApplicationDeploymentTarget,
         specification: DeploymentSpecification,
         now: datetime,
     ) -> ApplicationDeployment:
@@ -343,13 +343,12 @@ class ApplicationDeployment:
             raise DomainError("Deployment requires a successful build artifact.")
         if environment_project_id != build.project_id:
             raise DomainError("Deployment environment must belong to the build project.")
-        if not isinstance(target, InfrastructureTarget):
+        if not isinstance(target, ApplicationDeploymentTarget):
             raise DomainError("Deployment infrastructure target is invalid.")
         if not isinstance(specification, DeploymentSpecification):
             raise DomainError("Deployment specification is invalid.")
         if specification.target_id is not None and specification.target_id != target.id:
             raise DomainError("Deployment specification must select the approved target.")
-        target.require(TargetCapability.CONTAINER_DEPLOYMENT)
         _aware(now, "creation time")
         return cls(
             id=deployment_id,

@@ -3,18 +3,12 @@
 from collections.abc import AsyncIterator, Iterator
 
 from dishka import Provider, Scope, alias, provide
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend_settings import BackendSettings
 from hub.domain.delivery.application_deployment import ApplicationDeploymentRetryPolicy
 from hub.domain.delivery.image_build import ImageBuildRetryPolicy
-from hub.domain.resources.capacity import Capacity
-from hub.domain.resources.operation import OperationRetryPolicy
-from hub.domain.resources.target import (
-    InfrastructureProvider,
-    InfrastructureTarget,
-    TargetCapability,
-)
+from hub.domain.delivery.target import ApplicationDeploymentTarget
 from shared.db.engine import create_async_database_engine
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 from worker.jobs.builds.build_image import BuildImageJob
@@ -26,10 +20,12 @@ from worker.jobs.builds.contracts import (
 )
 from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
 from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
+from worker.jobs.deployments.context import BackendDeploymentDatabaseContextReader
 from worker.jobs.deployments.contracts import (
     ApplicationDeploymentExecutionRepository,
     ContainerDeploymentProvider,
     CustomerWorkflowDeploymentProvider,
+    DeploymentDatabaseContextReader,
     DeploymentEffectGuard,
     DeploymentRuntimeEnvironmentReader,
     PreviewApplicationDeploymentExecution,
@@ -38,8 +34,13 @@ from worker.jobs.deployments.customer_workflow import (
     CustomerWorkflowApplicationDeploymentJob,
 )
 from worker.jobs.deployments.deploy import DeployApplicationJob
+from worker.jobs.deployments.environment_cleanup import (
+    BackendEnvironmentCleanupRequester,
+    DisabledEnvironmentCleanupRequester,
+)
 from worker.jobs.deployments.maintenance import (
     CleanupPullRequestPreviewsJob,
+    EnvironmentCleanupRequester,
     ExpireEnvironmentInstancesJob,
     PreviewCleanupExecution,
     SweepClosedPullRequestPreviewsJob,
@@ -61,18 +62,18 @@ from worker.jobs.hosting.publish_configuration import PublishHostingConfiguratio
 from worker.jobs.hosting.recovery import RecoverHostingMutationsJob
 from worker.jobs.outbox_contracts import OutboxRecovery, WorkerOutbox
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
+from worker.jobs.resources.context import BackendResourceExecutionContextReader
 from worker.jobs.resources.contracts import (
     ComputeProvider,
-    DatabaseCredentialGenerator,
     DatabaseProvider,
-    ResourceCredentialCipher,
+    ResourceExecutionContextReader,
     ResourceExecutionRepository,
 )
 from worker.jobs.resources.execute_operation import (
     ExecuteResourceOperationJob,
 )
 from worker.jobs.resources.expiration import ExpireResourceLeasesJob
-from worker.jobs.resources.reconciliation import ReconcileResourceProvidersJob
+from worker.jobs.resources.reconciliation import RequestResourceReconciliationJob
 from worker.jobs.resources.recovery import RecoverResourceOperationsJob
 from worker.jobs.servers.configure import ConfigureServerJob, ServerConfigurationContextReader
 from worker.jobs.servers.contracts import (
@@ -104,7 +105,6 @@ from worker.persistence.application_deployments import (
 )
 from worker.persistence.effect_guards import (
     PostgresDeploymentEffectGuard,
-    PostgresResourceEffectGuard,
 )
 from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
 from worker.persistence.github_access import SQLAlchemyGitHubExecutionReader
@@ -115,9 +115,7 @@ from worker.persistence.infrastructure_execution import (
     SQLAlchemyTerraformExecution,
 )
 from worker.persistence.outbox_recovery import SQLAlchemyOutboxRecovery
-from worker.persistence.resource_operations import (
-    SQLAlchemyResourceExecutionRepository,
-)
+from worker.persistence.resource_execution import SQLAlchemyWorkerResourceExecutionRepository
 from worker.persistence.runtime_environment import (
     SQLAlchemyDeploymentRuntimeEnvironmentReader,
 )
@@ -159,10 +157,6 @@ from worker.providers.github.deployments import GitHubDeployments
 from worker.providers.github.repositories import GitHubRepositories
 from worker.providers.github.source import GitHubSource
 from worker.providers.hosting.configuration_renderer import FastApiVpsHostingConfigurationRenderer
-from worker.providers.security import (
-    FernetResourceCredentialCipher,
-    SecureDatabaseCredentialGenerator,
-)
 from worker.providers.terraform.executor import AwsTerraformExecutor
 from worker.settings import InfrastructureWorkerSettings, ServerVerificationWorkerSettings
 
@@ -191,15 +185,30 @@ class ApplicationWorkerProvider(Provider):
         scope=Scope.APP,
     )
 
-    recover_resource_operations = provide(RecoverResourceOperationsJob, scope=Scope.REQUEST)
     recover_build_executions = provide(RecoverImageBuildExecutionsJob, scope=Scope.REQUEST)
     recover_deployment_executions = provide(
         RecoverApplicationDeploymentExecutionsJob, scope=Scope.REQUEST
     )
     recover_source_preparations = provide(RecoverSourcePreparationsJob, scope=Scope.REQUEST)
 
+    @provide(scope=Scope.REQUEST)
+    def expire_resource_leases_job(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> ExpireResourceLeasesJob | None:
+        if not any(
+            (
+                settings.local_provider_enabled,
+                settings.rds_provider_enabled,
+                settings.ec2_vm_provider_enabled,
+            )
+        ):
+            return None
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            raise RuntimeError("Enabled resource execution has no Backend context credentials")
+        return ExpireResourceLeasesJob(settings.backend_context_url, settings.backend_context_token)
+
     @provide(scope=Scope.APP)
-    def deployment_target(self, settings: BackendSettings) -> InfrastructureTarget:
+    def deployment_target(self, settings: BackendSettings) -> ApplicationDeploymentTarget:
         if (
             not settings.deployment_provider_enabled
             or settings.deployment_target_max_resources is None
@@ -207,65 +216,25 @@ class ApplicationWorkerProvider(Provider):
             or settings.deployment_target_max_memory_bytes is None
         ):
             raise RuntimeError("Preview deployment target is not configured")
-        return InfrastructureTarget(
+        return ApplicationDeploymentTarget(
             id=settings.deployment_target_id,
             name=settings.deployment_target_name,
-            provider=InfrastructureProvider.DOCKER,
-            capabilities=frozenset({TargetCapability.CONTAINER_DEPLOYMENT}),
+            maximum_resources=settings.deployment_target_max_resources,
+            maximum_cpu_millis=settings.deployment_target_max_cpu_millis,
+            maximum_memory_bytes=settings.deployment_target_max_memory_bytes,
+            maximum_storage_bytes=0,
             available=True,
-            configuration_reference="BACKEND_DEPLOYMENT_DOCKER_URL",
-            capacity=Capacity(
-                settings.deployment_target_max_resources,
-                settings.deployment_target_max_cpu_millis,
-                settings.deployment_target_max_memory_bytes,
-                0,
-            ),
         )
 
-    database_credential_generator = provide(
-        SecureDatabaseCredentialGenerator,
-        provides=DatabaseCredentialGenerator,
-        scope=Scope.APP,
-    )
-
-    @provide(scope=Scope.APP, provides=ResourceCredentialCipher | None)
-    def resource_credential_cipher(
-        self, settings: BackendSettings
-    ) -> ResourceCredentialCipher | None:
-        if settings.resource_key is None:
+    @provide(scope=Scope.APP, provides=DeploymentDatabaseContextReader | None)
+    def deployment_database_context_reader(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> DeploymentDatabaseContextReader | None:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
             return None
-        return FernetResourceCredentialCipher(
-            settings.resource_key.get_secret_value(), settings.resource_key_id
+        return BackendDeploymentDatabaseContextReader(
+            settings.backend_context_url, settings.backend_context_token
         )
-
-    @provide(scope=Scope.APP)
-    def resource_execution_repository(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        settings: BackendSettings,
-        cipher: ResourceCredentialCipher | None,
-    ) -> ResourceExecutionRepository | None:
-        provider_enabled = (
-            settings.local_provider_enabled
-            or settings.ec2_vm_provider_enabled
-            or settings.rds_provider_enabled
-        )
-        if not provider_enabled:
-            return None
-        if settings.installation_id is None:
-            raise RuntimeError("Enabled resource provisioning requires a platform installation ID")
-        if (settings.local_provider_enabled or settings.rds_provider_enabled) and cipher is None:
-            raise RuntimeError("PostgreSQL provisioning requires resource encryption")
-        return SQLAlchemyResourceExecutionRepository(
-            sessions,
-            settings.installation_id,
-            cipher,
-            settings.resource_key_id,
-        )
-
-    @provide(scope=Scope.APP)
-    def operation_retry_policy(self) -> OperationRetryPolicy:
-        return OperationRetryPolicy()
 
     @provide(scope=Scope.APP)
     def build_retry_policy(self) -> ImageBuildRetryPolicy:
@@ -533,6 +502,68 @@ class ApplicationWorkerProvider(Provider):
         finally:
             provider.close()
 
+
+class ResourceWorkerProvider(Provider):
+    """Compose resource execution from Worker-owned persistence and Backend context."""
+
+    recover_resource_operations = provide(RecoverResourceOperationsJob, scope=Scope.REQUEST)
+
+    @provide(scope=Scope.REQUEST)
+    def request_resource_reconciliation_job(
+        self,
+        worker_settings: ServerVerificationWorkerSettings,
+        settings: BackendSettings,
+        providers: dict[str, DatabaseProvider | ComputeProvider],
+    ) -> RequestResourceReconciliationJob | None:
+        if not providers:
+            return None
+        if (
+            worker_settings.backend_context_url is None
+            or worker_settings.backend_context_token is None
+            or settings.installation_id is None
+        ):
+            raise RuntimeError("Enabled resource execution has no Backend context credentials")
+        return RequestResourceReconciliationJob(
+            worker_settings.backend_context_url,
+            worker_settings.backend_context_token,
+            settings.installation_id,
+            providers,
+        )
+
+    @provide(scope=Scope.APP)
+    def resource_execution_repository(
+        self,
+        settings: ServerVerificationWorkerSettings,
+        sessions: async_sessionmaker[AsyncSession] | None,
+    ) -> ResourceExecutionRepository | None:
+        enabled = (
+            settings.local_provider_enabled
+            or settings.rds_provider_enabled
+            or settings.ec2_vm_provider_enabled
+        )
+        if not enabled:
+            return None
+        if sessions is None:
+            raise RuntimeError("Enabled resource execution has no Worker database")
+        return SQLAlchemyWorkerResourceExecutionRepository(sessions)
+
+    @provide(scope=Scope.REQUEST)
+    def resource_execution_context_reader(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> ResourceExecutionContextReader | None:
+        enabled = (
+            settings.local_provider_enabled
+            or settings.rds_provider_enabled
+            or settings.ec2_vm_provider_enabled
+        )
+        if not enabled:
+            return None
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            raise RuntimeError("Enabled resource execution has no Backend context credentials")
+        return BackendResourceExecutionContextReader(
+            settings.backend_context_url, settings.backend_context_token
+        )
+
     @provide(scope=Scope.APP)
     def resource_providers(
         self, settings: BackendSettings
@@ -583,7 +614,7 @@ class ApplicationWorkerProvider(Provider):
                 ca_certificate_pem=settings.rds_ca_certificate_pem.get_secret_value(),
             )
         if settings.ec2_vm_provider_enabled:
-            required = (
+            ec2_required = (
                 settings.ec2_vm_region,
                 settings.ec2_vm_image_id,
                 settings.ec2_vm_image_owner_id,
@@ -594,7 +625,7 @@ class ApplicationWorkerProvider(Provider):
                 settings.ec2_vm_root_device_name,
                 settings.ec2_vm_root_volume_gib,
             )
-            if any(value is None for value in required):
+            if any(value is None for value in ec2_required):
                 raise RuntimeError("Enabled EC2 provisioning is missing target configuration")
             assert settings.ec2_vm_region is not None
             assert settings.ec2_vm_image_id is not None
@@ -616,9 +647,7 @@ class ApplicationWorkerProvider(Provider):
                     instance_type=settings.ec2_vm_instance_type,
                     subnet_id=settings.ec2_vm_subnet_id,
                     security_group_ids=settings.ec2_vm_security_group_ids,
-                    allowed_peer_security_group_ids=(
-                        settings.ec2_vm_allowed_peer_security_group_ids
-                    ),
+                    allowed_peer_security_group_ids=settings.ec2_vm_allowed_peer_security_group_ids,
                     instance_profile_arn=settings.ec2_vm_instance_profile_arn,
                     root_device_name=settings.ec2_vm_root_device_name,
                     root_volume_gib=settings.ec2_vm_root_volume_gib,
@@ -634,47 +663,12 @@ class ApplicationWorkerProvider(Provider):
     def resource_operation_job(
         self,
         repository: ResourceExecutionRepository | None,
+        context_reader: ResourceExecutionContextReader | None,
         providers: dict[str, DatabaseProvider | ComputeProvider],
-        engine: AsyncEngine,
-        retry_policy: OperationRetryPolicy,
-        credential_generator: DatabaseCredentialGenerator,
     ) -> ExecuteResourceOperationJob | None:
-        if repository is None or not providers:
+        if repository is None or context_reader is None or not providers:
             return None
-        return ExecuteResourceOperationJob(
-            repository,
-            providers,
-            PostgresResourceEffectGuard(engine),
-            retry_policy,
-            credential_generator,
-        )
-
-    @provide(scope=Scope.REQUEST)
-    def resource_reconciliation_job(
-        self,
-        repository: ResourceExecutionRepository | None,
-        providers: dict[str, DatabaseProvider | ComputeProvider],
-        settings: BackendSettings,
-    ) -> ReconcileResourceProvidersJob | None:
-        if repository is None or not providers:
-            return None
-        if settings.installation_id is None:
-            raise RuntimeError("Enabled resource provisioning requires a platform installation ID")
-        return ReconcileResourceProvidersJob(
-            repository,
-            providers,
-            settings.installation_id,
-        )
-
-    @provide(scope=Scope.REQUEST)
-    def resource_expiration_job(
-        self,
-        repository: ResourceExecutionRepository | None,
-        providers: dict[str, DatabaseProvider | ComputeProvider],
-    ) -> ExpireResourceLeasesJob | None:
-        if repository is None or not providers:
-            return None
-        return ExpireResourceLeasesJob(repository)
+        return ExecuteResourceOperationJob(repository, context_reader, providers)
 
 
 class WorkerExecutionProvider(Provider):
@@ -771,6 +765,17 @@ class WorkerExecutionProvider(Provider):
         provides=PreviewCleanupExecution,
         scope=Scope.APP,
     )
+
+    @provide(scope=Scope.APP, provides=EnvironmentCleanupRequester)
+    def environment_cleanup_requester(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> EnvironmentCleanupRequester:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            return DisabledEnvironmentCleanupRequester()
+        return BackendEnvironmentCleanupRequester(
+            settings.backend_context_url, settings.backend_context_token
+        )
+
     expire_environment_instances_job = provide(ExpireEnvironmentInstancesJob, scope=Scope.REQUEST)
     cleanup_pull_request_previews_job = provide(CleanupPullRequestPreviewsJob, scope=Scope.REQUEST)
     sweep_closed_pull_request_previews_job = provide(
@@ -781,7 +786,7 @@ class WorkerExecutionProvider(Provider):
     def preview_deployment_job(
         self,
         execution: PreviewApplicationDeploymentExecution,
-        target: InfrastructureTarget,
+        target: ApplicationDeploymentTarget,
     ) -> DeployPreviewJob:
         return DeployPreviewJob(execution=execution, target=target)
 
@@ -806,7 +811,14 @@ class InfrastructureWorkerProvider(Provider):
         self, settings: ServerVerificationWorkerSettings
     ) -> AsyncIterator[async_sessionmaker[AsyncSession] | None]:
         if (
-            not (settings.enabled or settings.configuration_enabled or settings.terraform_enabled)
+            not (
+                settings.enabled
+                or settings.configuration_enabled
+                or settings.terraform_enabled
+                or settings.local_provider_enabled
+                or settings.rds_provider_enabled
+                or settings.ec2_vm_provider_enabled
+            )
             or settings.database_url is None
         ):
             yield None

@@ -70,18 +70,57 @@ x-backend-environment: &backend-environment
   BACKEND_ENVIRONMENT:
   BACKEND_RESOURCE_KEY_ID:
   BACKEND_DOCKER_URL:
+  BACKEND_DOCKER_TLS_ENABLED:
+  BACKEND_DOCKER_TLS_CA_PEM:
+  BACKEND_DOCKER_TLS_CERTIFICATE_PEM:
+  BACKEND_DOCKER_TLS_PRIVATE_KEY_PEM:
   BACKEND_POSTGRES_IMAGE:
   BACKEND_POSTGRES_VERSION:
   BACKEND_ADVERTISED_HOST:
   BACKEND_LOCAL_PROVIDER_ENABLED:
+  BACKEND_RDS_PROVIDER_ENABLED:
+  BACKEND_EC2_VM_PROVIDER_ENABLED:
   BACKEND_LOCAL_TARGET_MAX_RESOURCES:
   BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS:
   BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES:
   BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES:
+  BACKEND_RDS_REGION:
+  BACKEND_RDS_TARGET_ID:
+  BACKEND_RDS_POSTGRES_VERSION:
+  BACKEND_RDS_INSTANCE_CLASS:
+  BACKEND_RDS_STORAGE_GIB:
+  BACKEND_RDS_SUBNET_GROUP:
+  BACKEND_RDS_SECURITY_GROUP_IDS:
+  BACKEND_RDS_CA_CERTIFICATE_PEM:
+  BACKEND_RDS_CPU_MILLIS:
+  BACKEND_RDS_MEMORY_BYTES:
+  BACKEND_RDS_TARGET_MAX_RESOURCES:
+  BACKEND_RDS_TARGET_MAX_CPU_MILLIS:
+  BACKEND_RDS_TARGET_MAX_MEMORY_BYTES:
+  BACKEND_RDS_TARGET_MAX_STORAGE_BYTES:
+  BACKEND_EC2_VM_REGION:
+  BACKEND_EC2_VM_TARGET_ID:
+  BACKEND_EC2_VM_IMAGE_ID:
+  BACKEND_EC2_VM_IMAGE_OWNER_ID:
+  BACKEND_EC2_VM_IMAGE_VERSION:
+  BACKEND_EC2_VM_INSTANCE_TYPE:
+  BACKEND_EC2_VM_SUBNET_ID:
+  BACKEND_EC2_VM_SECURITY_GROUP_IDS:
+  BACKEND_EC2_VM_ALLOWED_PEER_SECURITY_GROUP_IDS:
+  BACKEND_EC2_VM_NETWORK_PROFILE_ID:
+  BACKEND_EC2_VM_INSTANCE_PROFILE_ARN:
+  BACKEND_EC2_VM_ROOT_DEVICE_NAME:
+  BACKEND_EC2_VM_ROOT_VOLUME_GIB:
+  BACKEND_EC2_VM_CPU_MILLIS:
+  BACKEND_EC2_VM_MEMORY_BYTES:
+  BACKEND_EC2_VM_TARGET_MAX_RESOURCES:
+  BACKEND_EC2_VM_TARGET_MAX_CPU_MILLIS:
+  BACKEND_EC2_VM_TARGET_MAX_MEMORY_BYTES:
+  BACKEND_EC2_VM_TARGET_MAX_STORAGE_BYTES:
+  BACKEND_DEPLOYMENT_PROVIDER_ENABLED:
   BACKEND_OPA_URL:
   BACKEND_GITHUB_API_URL:
   BACKEND_INSTALLATION_ID:
-  BACKEND_RESOURCE_KEY:
   BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED: ${WORKER_SERVER_VERIFICATION_ENABLED:-false}
 
 x-worker-github-environment: &worker-github-environment
@@ -100,6 +139,7 @@ x-api-environment: &api-environment
   API_COOKIE_SECURE:
   API_METRICS_TOKEN:
   BACKEND_TOKEN_PEPPER:
+  BACKEND_RESOURCE_KEY:
   BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
   BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
   BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
@@ -255,6 +295,7 @@ services:
     <<: [*process, *worker-image]
     environment:
       <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker, *worker-context-environment]
+      WORKER_DATABASE_URL:
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       WORKER_ROLE: application
     networks: [default, private_execution]
@@ -275,9 +316,11 @@ services:
     <<: [*process, *worker-image]
     profiles: [local-docker]
     environment:
-      <<: [*backend-environment, *worker-github-environment, *database-environment, *taskiq-environment, *taskiq-command-worker, *worker-context-environment]
+      <<: [*backend-environment, *database-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
-      WORKER_ROLE: application
+      BACKEND_RESOURCE_KEY: ""
+      WORKER_DATABASE_URL:
+      WORKER_ROLE: provisioning
     networks: [default, private_execution]
     stop_grace_period: 60s
     volumes:
@@ -285,6 +328,8 @@ services:
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      worker-migrate:
         condition: service_completed_successfully
       rabbitmq-permissions:
         condition: service_completed_successfully
@@ -335,7 +380,8 @@ services:
     <<: [*process, *worker-image]
     profiles: [infrastructure]
     environment:
-      <<: [*database-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
+      <<: [*backend-environment, *database-environment, *taskiq-environment, *taskiq-provisioning-worker, *verification-worker-environment]
+      BACKEND_RESOURCE_KEY: ""
       WORKER_DATABASE_URL:
       BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
       BACKEND_TERRAFORM_EXECUTION_ENABLED:
@@ -413,7 +459,10 @@ services:
       <<: [*backend-environment, *database-environment]
       BACKEND_TOKEN_PEPPER:
       BACKEND_WORKER_EXECUTION_TOKEN:
-      BACKEND_RESOURCE_KEY: ""
+      BACKEND_RESOURCE_KEY:
+      BACKEND_LOCAL_PROVIDER_ENABLED:
+      BACKEND_RDS_PROVIDER_ENABLED:
+      BACKEND_EC2_VM_PROVIDER_ENABLED:
       BACKEND_INSTALLATION_ID: ""
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:

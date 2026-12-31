@@ -29,6 +29,7 @@ from hub.application.interfaces.onboarding import ProjectOnboardingRepository
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectMembershipRepository, ProjectRepository
+from hub.application.interfaces.provisioning import DatabaseCredentialGenerator
 from hub.application.interfaces.resources import ResourceRepository
 from hub.application.interfaces.services import ServiceRepository
 from hub.application.interfaces.source_control import (
@@ -56,6 +57,7 @@ from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.image_build import ImageBuildRetryPolicy
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
+from hub.environment_execution_contracts import EnvironmentExecution
 from hub.infra.facade import HubFacade
 from hub.infra.github.authorization import GitHubAuthorization
 from hub.infra.github.client import GitHubClient
@@ -107,11 +109,13 @@ from hub.infra.persistence.source_control.repositories import (
     SQLAlchemyConnectedRepositoryStore,
 )
 from hub.infra.resource_catalog import create_approved_resource_catalog
+from hub.infra.security.credentials import SecureDatabaseCredentialGenerator
 from hub.infra.security.server_credentials import (
     Ed25519DeploymentKeyGenerator,
     FernetServerCredentialCipher,
 )
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
+from hub.resource_execution_contracts import ResourceExecution
 from hub.server_verification_contracts import ServerVerificationExecution
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.authorization.contracts import RequestCredentials
@@ -123,8 +127,16 @@ class HubModule(Provider):
     """Register Hub handlers, provider clients, and scoped repositories."""
 
     facade_contract = alias(HubFacade, provides=HubFacadeContract)
+    environment_execution = alias(HubFacade, provides=EnvironmentExecution)
     webhook_processor = alias(HubFacade, provides=GitHubWebhookProcessor)
     server_verification_execution = alias(HubFacade, provides=ServerVerificationExecution)
+    resource_execution = alias(HubFacade, provides=ResourceExecution)
+
+    database_credential_generator = provide(
+        SecureDatabaseCredentialGenerator,
+        provides=DatabaseCredentialGenerator,
+        scope=Scope.APP,
+    )
 
     @provide(scope=Scope.REQUEST)
     def facade(

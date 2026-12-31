@@ -18,9 +18,9 @@ from hub.domain.delivery.application_deployment import (
     ApplicationDeploymentStatus,
 )
 from hub.domain.delivery.image_build import ImageBuildStatus
-from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.resource import ResourceStatus
+from hub.environment_execution_contracts import EnvironmentCleanupRequested
 from ownlayer_contracts.delivery import (
     application_deploy,
     workflow_application_deploy,
@@ -31,18 +31,20 @@ from ownlayer_contracts.resources import (
 from shared.mediator import AuthorizationMetadata, Command, command_handler
 
 
-class EnvironmentCleanupRequested(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-
-    environment_id: UUID
-    status: EnvironmentInstanceStatus
-    generation: int
-
-
 class DeleteEnvironmentInstanceCommand(BaseModel, Command[EnvironmentCleanupRequested]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="environments.instances.delete", resource="environment_instance"
+    )
+
+    project_id: UUID
+    instance_id: UUID
+
+
+class RequestEnvironmentCleanupCommand(BaseModel, Command[EnvironmentCleanupRequested]):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
+        action="environments.instances.cleanup", mode="internal"
     )
 
     project_id: UUID
@@ -219,4 +221,20 @@ class DeleteEnvironmentInstanceHandler:
             environment_id=updated.id,
             status=updated.status,
             generation=updated.generation,
+        )
+
+
+@command_handler(RequestEnvironmentCleanupCommand)
+class RequestEnvironmentCleanupHandler:
+    def __init__(self, delete_instance: DeleteEnvironmentInstanceHandler) -> None:
+        self._delete_instance = delete_instance
+
+    async def execute(
+        self, command: RequestEnvironmentCleanupCommand
+    ) -> EnvironmentCleanupRequested:
+        return await self._delete_instance.execute(
+            DeleteEnvironmentInstanceCommand(
+                project_id=command.project_id,
+                instance_id=command.instance_id,
+            )
         )

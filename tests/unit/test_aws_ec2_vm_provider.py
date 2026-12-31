@@ -6,8 +6,8 @@ import pytest
 
 from hub.domain.resources.specification import (
     DatabaseSpecification,
-    VirtualMachineSpecification,
 )
+from ownlayer_contracts.resources import VirtualMachineExecutionSpecification
 from shared.database_credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import ComputeExecutionClaim, ProviderFailure
 from worker.providers.aws.ec2_vm import AwsEc2VirtualMachineProvider
@@ -27,14 +27,15 @@ def machine_job(action: str = "provision") -> ComputeExecutionClaim:
         claim_token=uuid4(),
         action=action,
         target_id=TARGET_ID,
-        specification=VirtualMachineSpecification(
-            "virtual-machine",
-            "al2023",
-            TARGET_ID,
-            "t3.small",
-            2000,
-            2 * GIB,
-            32 * GIB,
+        specification=VirtualMachineExecutionSpecification(
+            kind="virtual_machine",
+            template_id="virtual-machine",
+            version="al2023",
+            target_id=TARGET_ID,
+            size_id="t3.small",
+            cpu_millis=2000,
+            memory_bytes=2 * GIB,
+            storage_bytes=32 * GIB,
             image_id="ami-0123456789abcdef0",
             image_owner_id="123456789012",
             network_profile_id="private",
@@ -433,7 +434,7 @@ def test_vm_cleanup_still_works_after_operator_rotates_the_configured_image():
 
 def test_compute_job_rejects_a_database_specification_and_database_secrets():
     job = machine_job()
-    with pytest.raises(ValueError, match="virtual-machine specification"):
+    with pytest.raises(ValueError, match="Compute execution claim is invalid"):
         replace(
             job,
             specification=DatabaseSpecification(
@@ -445,11 +446,11 @@ def test_compute_job_rejects_a_database_specification_and_database_secrets():
 
 def test_vm_provider_rejects_changed_approved_image_or_network_profile():
     job = machine_job()
-    wrong_image = replace(job.specification, image_id="ami-fedcba9876543210")
+    wrong_image = job.specification.model_copy(update={"image_id": "ami-fedcba9876543210"})
     with pytest.raises(ProviderFailure, match="resource_specification_mismatch"):
         asyncio.run(provider(FakeEc2Client(job)).provision(replace(job, specification=wrong_image)))
 
-    wrong_network = replace(job.specification, network_profile_id="public")
+    wrong_network = job.specification.model_copy(update={"network_profile_id": "public"})
     with pytest.raises(ProviderFailure, match="resource_specification_mismatch"):
         asyncio.run(
             provider(FakeEc2Client(job)).provision(replace(job, specification=wrong_network))

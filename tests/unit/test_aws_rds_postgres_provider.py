@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from botocore.exceptions import ClientError
 
-from hub.domain.resources.specification import DatabaseSpecification
+from ownlayer_contracts.resources import DatabaseExecutionSpecification
 from shared.database_credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import DatabaseExecutionClaim, ProviderFailure
 from worker.providers.aws import rds_postgres as aws_rds_postgres
@@ -33,8 +33,15 @@ def database_job(action: str = "provision") -> DatabaseExecutionClaim:
         claim_token=uuid4(),
         action=action,
         target_id=TARGET_ID,
-        specification=DatabaseSpecification(
-            "postgres", "16.4", TARGET_ID, "db.t4g.micro", 1000, GIB, 20 * GIB
+        specification=DatabaseExecutionSpecification(
+            kind="database",
+            template_id="postgres",
+            version="16.4",
+            target_id=TARGET_ID,
+            size_id="db.t4g.micro",
+            cpu_millis=1000,
+            memory_bytes=GIB,
+            storage_bytes=20 * GIB,
         ),
         credentials=None if action == "delete" else CREDENTIALS,
     )

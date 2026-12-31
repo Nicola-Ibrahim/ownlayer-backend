@@ -18,6 +18,7 @@ from hub.domain.delivery.specification import (
     ApplicationResources,
     DeploymentSpecification,
 )
+from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.environments.instance import (
     EnvironmentDependency,
     EnvironmentInstance,
@@ -75,6 +76,15 @@ def requested_deployment() -> ApplicationDeployment:
         configuration_reference="BACKEND_DEPLOYMENT_DOCKER_URL",
         capacity=Capacity(10, 10000, 10_000_000_000, 100_000_000_000),
     )
+    deployment_target = ApplicationDeploymentTarget(
+        id=target.id,
+        name=target.name,
+        maximum_resources=target.capacity.resources,
+        maximum_cpu_millis=target.capacity.cpu_millis,
+        maximum_memory_bytes=target.capacity.memory_bytes,
+        maximum_storage_bytes=target.capacity.storage_bytes,
+        available=target.available,
+    )
 
     build = ImageBuild.accept(
         build_id=uuid4(),
@@ -129,7 +139,7 @@ def requested_deployment() -> ApplicationDeployment:
         environment_id=uuid4(),
         environment_project_id=project_id,
         build=build,
-        target=target,
+        target=deployment_target,
         specification=specification,
         now=NOW + timedelta(seconds=4),
     )

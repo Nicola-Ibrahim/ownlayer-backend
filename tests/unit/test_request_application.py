@@ -207,6 +207,9 @@ class FakePlatformLedgerRepository:
     async def add_resource(self, resource):
         self.calls.append(("add_resource", resource))
 
+    async def store_connection(self, secret):
+        self.calls.append(("store_connection", secret))
+
     async def add_operation(self, operation, *, created_at):
         self.calls.append(("add_operation", operation, created_at))
 
@@ -252,6 +255,23 @@ class FakeResourceOperationScheduler:
         self.calls.append(("schedule", UUID(message.payload["operation_id"]), available_at))
 
 
+class FakeDatabaseCredentialGenerator:
+    def generate(self):
+        from shared.database_credentials import DatabaseCredentials
+
+        return DatabaseCredentials("app", "demo", "password", "admin-password")
+
+
+class FakeResourceCredentialCipher:
+    key_id = "test-key"
+
+    def encrypt(self, resource_id, credentials):
+        return f"{resource_id}:{credentials.user}".encode()
+
+    def decrypt(self, resource_id, ciphertext, key_id):
+        raise AssertionError("This fixture only tests request acceptance")
+
+
 def _request_handler(
     repository,
     catalog,
@@ -284,6 +304,8 @@ def _request_handler(
         FakeResourceOperationScheduler(repository.calls),
         catalog,
         INSTALLATION_ID,
+        FakeDatabaseCredentialGenerator(),
+        FakeResourceCredentialCipher(),
     )
     return RequestResourceProvisioningHandler(operation, PRINCIPAL)
 
@@ -611,9 +633,10 @@ class RequestApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(operation.action, "provision")
         self.assertEqual(operation.resource_id, resource.id)
         self.assertEqual(
-            [call[0] for call in repository.calls[-5:]],
+            [call[0] for call in repository.calls[-6:]],
             [
                 "add_resource",
+                "store_connection",
                 "add_operation",
                 "reserve_capacity",
                 "record_idempotent_request",

@@ -9,11 +9,11 @@ _APPLICATION_TASK_MODULES = (
     "builds",
     "deployments",
     "environments",
-    "resources",
     "source_control",
     "hosting",
+    "resources",
 )
-_INFRASTRUCTURE_TASK_MODULES = ("infrastructure",)
+_INFRASTRUCTURE_TASK_MODULES = ("infrastructure", "resources")
 
 
 def load_task_modules(role: WorkerRole | None = None) -> tuple[ModuleType, ...]:

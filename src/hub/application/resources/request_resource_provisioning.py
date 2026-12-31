@@ -8,7 +8,12 @@ from pydantic import BaseModel, ConfigDict
 
 from hub.application.interfaces.outbox import TransactionalOutbox
 from hub.application.interfaces.projects import ProjectRepository
+from hub.application.interfaces.provisioning import (
+    DatabaseCredentialGenerator,
+    ResourceCredentialCipher,
+)
 from hub.application.interfaces.resources import (
+    ResourceConnectionSecret,
     ResourceRepository,
     ResourceRequestReplay,
 )
@@ -80,12 +85,16 @@ class ResourceRequestOperation:
         outbox: TransactionalOutbox,
         catalog: ApprovedResourceCatalog,
         installation_id: UUID | None,
+        credential_generator: DatabaseCredentialGenerator,
+        credential_cipher: ResourceCredentialCipher | None,
     ) -> None:
         self.repository = repository
         self.projects = projects
         self.outbox = outbox
         self.catalog = catalog
         self.installation_id = installation_id
+        self.credential_generator = credential_generator
+        self.credential_cipher = credential_cipher
 
     async def execute(
         self, command: RequestResourceProvisioningCommand, *, actor_id: UUID
@@ -231,6 +240,16 @@ class ResourceRequestOperation:
                 kind="invalid",
             ) from error
         resource = resource.accepted_at(admission.accepted_at)
+        credentials = None
+        credential_cipher = self.credential_cipher
+        if isinstance(specification, DatabaseSpecification):
+            if credential_cipher is None:
+                raise HubApplicationError(
+                    "credentials_unavailable",
+                    "Resource access is unavailable",
+                    kind="unavailable",
+                )
+            credentials = self.credential_generator.generate()
         operation = ResourceOperation.provisioning_requested(
             operation_id=uuid4(),
             resource_id=resource.id,
@@ -239,6 +258,15 @@ class ResourceRequestOperation:
             timeout=target.provisioning_timeout,
         )
         await self.repository.add_resource(resource)
+        if credentials is not None:
+            assert credential_cipher is not None
+            await self.repository.store_connection(
+                ResourceConnectionSecret(
+                    resource_id=resource.id,
+                    ciphertext=credential_cipher.encrypt(resource.id, credentials),
+                    key_id=credential_cipher.key_id,
+                )
+            )
         await self.repository.add_operation(operation, created_at=admission.accepted_at)
         await self.repository.reserve_capacity(resource)
         await self.repository.record_idempotent_request(

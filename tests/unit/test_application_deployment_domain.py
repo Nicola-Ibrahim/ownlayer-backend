@@ -21,6 +21,7 @@ from hub.domain.delivery.specification import (
     RuntimeVariable,
     SecretReference,
 )
+from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.errors import DomainError, TransitionViolation
 from hub.domain.projects.environment import (
     Environment,
@@ -32,7 +33,6 @@ from hub.domain.resources.capacity import Capacity
 from hub.domain.resources.target import (
     InfrastructureProvider,
     InfrastructureTarget,
-    InfrastructureTargetUnavailable,
     TargetCapability,
 )
 from hub.infra.persistence.delivery.mapping import (
@@ -100,15 +100,15 @@ def build():
     )
 
 
-def target(capabilities=frozenset({TargetCapability.CONTAINER_DEPLOYMENT}), *, available=True):
-    return InfrastructureTarget(
+def target(*, available=True):
+    return ApplicationDeploymentTarget(
         id="remote",
         name="Approved execution target",
-        provider=InfrastructureProvider.DOCKER,
-        capabilities=capabilities,
+        maximum_resources=10,
+        maximum_cpu_millis=10000,
+        maximum_memory_bytes=10737418240,
+        maximum_storage_bytes=107374182400,
         available=available,
-        configuration_reference="BACKEND_BUILD_TARGET",
-        capacity=Capacity(10, 10000, 10737418240, 107374182400),
     )
 
 
@@ -178,13 +178,13 @@ def test_deployment_requires_successful_build_project_environment_and_runtime_ta
             now=NOW + timedelta(seconds=4),
         )
 
-    with pytest.raises(InfrastructureTargetUnavailable):
+    with pytest.raises(DomainError, match="unavailable"):
         ApplicationDeployment.request(
             deployment_id=uuid4(),
             environment_id=uuid4(),
             environment_project_id=completed_build.project_id,
             build=completed_build,
-            target=target(frozenset()),
+            target=target(available=False),
             specification=specification(),
             now=NOW + timedelta(seconds=4),
         )

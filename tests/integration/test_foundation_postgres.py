@@ -2,6 +2,8 @@
 
 import asyncio
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from alembic import command
@@ -90,11 +92,17 @@ def test_migrations_roundtrip_and_metadata_match(postgres_engine):
 def test_worker_migrations_roundtrip_and_metadata_match(postgres_engine):
     from shared.db.base import Base
     from worker.persistence.base import WorkerBase
+    from worker.persistence.resource_execution_models import ResourceExecutionRow
     from worker.persistence.server_configuration import ServerConfigurationExecutionRow
     from worker.persistence.server_verification import ServerVerificationExecutionRow
     from worker.persistence.terraform_execution import TerraformExecutionRow
 
-    _ = ServerConfigurationExecutionRow, ServerVerificationExecutionRow, TerraformExecutionRow
+    _ = (
+        ResourceExecutionRow,
+        ServerConfigurationExecutionRow,
+        ServerVerificationExecutionRow,
+        TerraformExecutionRow,
+    )
 
     backend_metadata_tables = set(registered_metadata().tables)
     worker_metadata_tables = set(WorkerBase.metadata.tables)
@@ -102,6 +110,7 @@ def test_worker_migrations_roundtrip_and_metadata_match(postgres_engine):
     assert backend_metadata_tables == set(Base.metadata.tables)
     assert worker_metadata_tables == {
         "outbox_messages",
+        "worker_resource_executions",
         "server_configuration_executions",
         "server_verification_executions",
         "terraform_executions",
@@ -116,7 +125,32 @@ def test_worker_migrations_roundtrip_and_metadata_match(postgres_engine):
         connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
         config = worker_migration_config(connection)
         try:
+            command.upgrade(config, "20261230_02")
+            created_at = datetime.now(UTC) - timedelta(minutes=5)
+            connection.execute(
+                text(
+                    "INSERT INTO worker_resource_executions "
+                    "(operation_id, resource_id, installation_id, generation, action, target_id, "
+                    "specification, attempt, status, next_attempt_at, deadline_at, created_at) "
+                    "VALUES (:operation_id, :resource_id, :installation_id, 1, 'provision', "
+                    "'local', '{}'::jsonb, 0, 'pending', :next_attempt_at, :deadline_at, "
+                    ":created_at)"
+                ),
+                {
+                    "operation_id": uuid4(),
+                    "resource_id": uuid4(),
+                    "installation_id": uuid4(),
+                    "next_attempt_at": datetime.now(UTC) + timedelta(minutes=1),
+                    "deadline_at": datetime.now(UTC) + timedelta(minutes=10),
+                    "created_at": created_at,
+                },
+            )
             command.upgrade(config, "head")
+            backfilled_at, persisted_created_at = connection.execute(
+                text("SELECT backend_next_attempt_at, created_at FROM worker_resource_executions")
+            ).one()
+            assert backfilled_at == persisted_created_at
+            assert backfilled_at == created_at
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))
                 == ScriptDirectory.from_config(config).get_current_head()

@@ -1,4 +1,4 @@
-"""Backend-owned RabbitMQ consumer for verification result deliveries."""
+"""Consume Worker execution observations and apply them through Backend facades."""
 
 import asyncio
 import json
@@ -19,6 +19,7 @@ from taskiq.serializers import JSONSerializer
 from api.composition import make_api_container
 from backend_settings import BackendSettings
 from hub.application.shared.errors import HubApplicationError
+from hub.resource_execution_contracts import ResourceExecution
 from hub.server_verification_contracts import ServerVerificationExecution
 from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_RESULT_TOPIC,
@@ -27,6 +28,10 @@ from ownlayer_contracts.infrastructure import (
     ServerConfigurationResultMessage,
     ServerVerificationResultMessage,
     TerraformExecutionResultMessage,
+)
+from ownlayer_contracts.resources import (
+    RESOURCE_OPERATION_RESULT_TOPIC,
+    ResourceExecutionResultMessage,
 )
 from shared.db.errors import DatabaseFailure
 from shared.db.settings import DatabaseSettings
@@ -53,6 +58,10 @@ class ResultExecution(Protocol):
 
     async def apply_terraform_execution_result(
         self, message: TerraformExecutionResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_resource_execution_result(
+        self, message: ResourceExecutionResultMessage
     ) -> Result[None]: ...
 
 
@@ -92,11 +101,19 @@ class ScopedServerVerificationExecution:
             )
             return await execution.apply_terraform_execution_result(message)
 
+    async def apply_resource_execution_result(
+        self, message: ResourceExecutionResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(ResourceExecution, await request_scope.get(ResourceExecution))
+            return await execution.apply_resource_execution_result(message)
+
 
 ExecutionResultMessage = (
     ServerVerificationResultMessage
     | ServerConfigurationResultMessage
     | TerraformExecutionResultMessage
+    | ResourceExecutionResultMessage
 )
 
 
@@ -110,16 +127,22 @@ def _result_message(body: bytes) -> tuple[TaskiqMessage, ExecutionResultMessage]
                 SERVER_VERIFY_RESULT_TOPIC,
                 SERVER_CONFIGURE_RESULT_TOPIC,
                 TERRAFORM_RESULT_TOPIC,
+                RESOURCE_OPERATION_RESULT_TOPIC,
             }
             or task.args
         ):
             raise InvalidResultDelivery("Unexpected infrastructure result task envelope")
         values = task.kwargs
         if not isinstance(values, dict):
-            raise InvalidResultDelivery("Invalid server verification result payload")
+            raise InvalidResultDelivery("Invalid execution result payload")
         payload = json.dumps(values, separators=(",", ":"))
         message: ExecutionResultMessage
-        if task.task_name == SERVER_VERIFY_RESULT_TOPIC:
+        if task.task_name == RESOURCE_OPERATION_RESULT_TOPIC:
+            encoded_result = values.get("result")
+            if not isinstance(encoded_result, str) or set(values) != {"result"}:
+                raise InvalidResultDelivery("Invalid resource execution result payload")
+            message = ResourceExecutionResultMessage.model_validate_json(encoded_result)
+        elif task.task_name == SERVER_VERIFY_RESULT_TOPIC:
             message = ServerVerificationResultMessage.model_validate_json(payload)
         elif task.task_name == SERVER_CONFIGURE_RESULT_TOPIC:
             message = ServerConfigurationResultMessage.model_validate_json(payload)
@@ -129,7 +152,7 @@ def _result_message(body: bytes) -> tuple[TaskiqMessage, ExecutionResultMessage]
     except InvalidResultDelivery:
         raise
     except (KeyError, TypeError, ValueError, ValidationError) as error:
-        raise InvalidResultDelivery("Invalid server verification result delivery") from error
+        raise InvalidResultDelivery("Invalid execution result delivery") from error
 
 
 def _is_transient_failure(error: Exception) -> bool:
@@ -156,15 +179,17 @@ async def apply_server_verification_result(
         message, TerraformExecutionResultMessage
     ):
         result = await execution.apply_terraform_execution_result(message)
+    elif task.task_name == RESOURCE_OPERATION_RESULT_TOPIC and isinstance(
+        message, ResourceExecutionResultMessage
+    ):
+        result = await execution.apply_resource_execution_result(message)
     else:
         raise InvalidResultDelivery("Result task name and contract do not match")
     if result.is_fail:
         error = result.failure.error
         if _is_transient_failure(error):
-            raise RuntimeError(
-                "Backend could not durably apply server verification result"
-            ) from error
-        raise InvalidResultDelivery("Backend rejected server verification result") from error
+            raise RuntimeError("Backend could not durably apply Worker execution result") from error
+        raise InvalidResultDelivery("Backend rejected Worker execution result") from error
 
 
 async def _retry_or_dead_letter(
@@ -215,16 +240,16 @@ async def consume_result_delivery(
     try:
         task, message = _result_message(delivery.body)
     except InvalidResultDelivery:
-        _LOGGER.warning("Dead-lettering invalid server verification result delivery")
+        _LOGGER.warning("Dead-lettering invalid Worker execution result delivery")
         await delivery.reject(requeue=False)
         return
     try:
         await apply_server_verification_result(task, message, execution)
     except InvalidResultDelivery:
-        _LOGGER.warning("Dead-lettering rejected server verification result")
+        _LOGGER.warning("Dead-lettering rejected Worker execution result")
         await delivery.reject(requeue=False)
     except Exception:
-        _LOGGER.warning("Retrying server verification result after a temporary Backend failure")
+        _LOGGER.warning("Retrying Worker execution result after a temporary Backend failure")
         await _retry_or_dead_letter(
             delivery,
             publish_channel,

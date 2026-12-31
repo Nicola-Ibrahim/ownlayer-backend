@@ -488,6 +488,10 @@ def test_reconciliation_work_requires_ready_lifecycle_and_requeues_completed_run
     requeued = ready.request_reconciliation(
         completed, operation_id=uuid4(), now=now + timedelta(seconds=1)
     )
+    assert requeued is None
+    requeued = ready.request_reconciliation(
+        completed, operation_id=uuid4(), now=now + timedelta(minutes=5)
+    )
     assert requeued is not None
     assert requeued.id == completed.id
     assert requeued.status == "pending"

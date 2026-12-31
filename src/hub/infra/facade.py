@@ -7,6 +7,12 @@ from uuid import UUID
 
 from dishka import AsyncContainer, Scope
 
+from hub.application.environments.delete_instance import (
+    RequestEnvironmentCleanupCommand,
+)
+from hub.application.environments.expire_instances import (
+    ExpireEnvironmentInstancesCommand,
+)
 from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
 )
@@ -31,7 +37,24 @@ from hub.application.infrastructure.worker_execution_context import (
     GetTerraformExecutionContextCommand,
 )
 from hub.application.interfaces.authorization import AuthorizationRepository
+from hub.application.resources.complete_resource_operation import (
+    CompleteResourceOperationCommand,
+)
+from hub.application.resources.expire_resource_leases import (
+    ExpireResourceLeasesCommand,
+    ExpireResourceLeasesResult,
+)
+from hub.application.resources.get_database_runtime_context import (
+    GetDatabaseRuntimeContextCommand,
+)
+from hub.application.resources.get_resource_execution_context import (
+    GetResourceExecutionContextCommand,
+)
 from hub.application.resources.get_resource_operation import OperationProgressReader
+from hub.application.resources.request_reconciliation import (
+    RequestResourceReconciliationCommand,
+    RequestResourceReconciliationResult,
+)
 from hub.application.shared.errors import HubApplicationError, ledger_unavailable
 from hub.authorization import authorize_operation
 from hub.contracts import (
@@ -39,6 +62,12 @@ from hub.contracts import (
 )
 from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.errors import DomainError
+from hub.environment_execution_contracts import (
+    EnvironmentCleanupRequested,
+    EnvironmentExecution,
+    ExpireEnvironmentInstancesResult,
+)
+from hub.resource_execution_contracts import ResourceExecution
 from hub.server_verification_contracts import (
     ServerVerificationContext,
     ServerVerificationExecution,
@@ -60,6 +89,14 @@ from ownlayer_contracts.infrastructure import (
     TerraformExecutionContext,
     TerraformExecutionContextRequest,
     TerraformExecutionResultMessage,
+)
+from ownlayer_contracts.resources import (
+    DatabaseRuntimeContext,
+    DatabaseRuntimeContextRequest,
+    ResourceExecutionContext,
+    ResourceExecutionContextRequest,
+    ResourceExecutionResultMessage,
+    ResourceReconciliationRequest,
 )
 from shared.authorization.contracts import (
     AuthenticationRequired,
@@ -88,7 +125,13 @@ _EXPECTED_ERRORS = (
 )
 
 
-class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExecution):
+class HubFacade(
+    HubFacadeContract,
+    EnvironmentExecution,
+    GitHubWebhookProcessor,
+    ServerVerificationExecution,
+    ResourceExecution,
+):
     def __init__(
         self,
         container: AsyncContainer,
@@ -113,6 +156,56 @@ class HubFacade(HubFacadeContract, GitHubWebhookProcessor, ServerVerificationExe
             expected_server_version=expected_server_version,
         )
         return await self._execute(command, trusted_internal=True)
+
+    async def get_resource_execution_context(
+        self, request: ResourceExecutionContextRequest
+    ) -> Result[ResourceExecutionContext]:
+        return await self._execute(
+            GetResourceExecutionContextCommand(request=request), trusted_internal=True
+        )
+
+    async def get_database_runtime_context(
+        self, request: DatabaseRuntimeContextRequest
+    ) -> Result[DatabaseRuntimeContext]:
+        return await self._execute(
+            GetDatabaseRuntimeContextCommand(request=request), trusted_internal=True
+        )
+
+    async def expire_resource_leases(self) -> Result[ExpireResourceLeasesResult]:
+        return await self._execute(ExpireResourceLeasesCommand(), trusted_internal=True)
+
+    async def request_resource_reconciliation(
+        self, request: ResourceReconciliationRequest
+    ) -> Result[RequestResourceReconciliationResult]:
+        return await self._execute(
+            RequestResourceReconciliationCommand(request=request), trusted_internal=True
+        )
+
+    async def apply_resource_execution_result(
+        self, message: ResourceExecutionResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteResourceOperationCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def request_environment_cleanup(
+        self, *, project_id: UUID, instance_id: UUID
+    ) -> Result[EnvironmentCleanupRequested]:
+        return await self._execute(
+            RequestEnvironmentCleanupCommand(project_id=project_id, instance_id=instance_id),
+            trusted_internal=True,
+        )
+
+    async def expire_environment_instances(
+        self, *, limit: int = 100
+    ) -> Result[ExpireEnvironmentInstancesResult]:
+        return await self._execute(
+            ExpireEnvironmentInstancesCommand(limit=limit), trusted_internal=True
+        )
 
     async def apply_server_verification_result(
         self, message: ServerVerificationResultMessage

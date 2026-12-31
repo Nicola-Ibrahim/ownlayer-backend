@@ -18,6 +18,7 @@ from hub.domain.delivery.specification import (
     DeploymentSpecification,
     RuntimeVariable,
 )
+from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.environments.instance import (
     EnvironmentDependency,
     EnvironmentInstance,
@@ -175,14 +176,14 @@ def configured():
         artifact=artifact,
         now=NOW + timedelta(seconds=3),
     )
-    target = InfrastructureTarget(
+    target = ApplicationDeploymentTarget(
         id="runtime-target",
         name="Runtime",
-        provider=InfrastructureProvider.DOCKER,
-        capabilities=frozenset({TargetCapability.CONTAINER_DEPLOYMENT}),
+        maximum_resources=5,
+        maximum_cpu_millis=4000,
+        maximum_memory_bytes=4_000_000_000,
+        maximum_storage_bytes=0,
         available=True,
-        configuration_reference="runtime",
-        capacity=Capacity(5, 4000, 4_000_000_000, 0),
     )
     spec = DeploymentSpecification(
         service_name="service",

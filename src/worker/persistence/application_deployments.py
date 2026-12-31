@@ -13,10 +13,10 @@ from hub.domain.delivery.application_deployment import (
     ApplicationDeploymentStatus,
 )
 from hub.domain.delivery.image_build import ImageBuildStatus
+from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.environments.instance import EnvironmentDependency, EnvironmentInstance
 from hub.domain.errors import DomainError, TransitionViolation
 from hub.domain.hosting.onboarding import ProjectOnboarding
-from hub.domain.resources.target import InfrastructureTarget
 from hub.domain.services.active_release import ActiveServiceRelease
 from hub.infra.persistence.delivery.application_deployment_models import (
     ApplicationDeploymentExecutionLogRow,
@@ -72,7 +72,7 @@ class SQLAlchemyApplicationDeploymentExecutionRepository(
         project_id: UUID,
         environment_id: UUID,
         build_id: UUID,
-        target: InfrastructureTarget,
+        target: ApplicationDeploymentTarget,
     ) -> PreviewApplicationDeploymentScheduled | None:
         async with self._sessions() as session, session.begin():
             environment_row = await session.scalar(

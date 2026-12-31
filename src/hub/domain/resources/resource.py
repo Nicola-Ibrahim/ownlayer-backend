@@ -3,7 +3,7 @@
 import ipaddress
 import re
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
@@ -466,6 +466,10 @@ class Resource:
         ):
             raise DomainError("Reconciliation operation does not match the resource generation.")
         if existing.status in {"succeeded", "failed"}:
+            if existing.completed_at is not None and now < existing.completed_at + timedelta(
+                minutes=5
+            ):
+                return None
             return existing.requeue_reconciliation(now)
         return None
 

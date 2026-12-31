@@ -11,7 +11,7 @@ import docker
 import pytest
 
 import worker.providers.docker.postgres as docker_provider
-from hub.domain.resources.specification import DatabaseSpecification
+from ownlayer_contracts.resources import DatabaseExecutionSpecification
 from shared.database_credentials import DatabaseCredentials
 from worker.jobs.resources.contracts import (
     DatabaseExecutionClaim,
@@ -308,8 +308,15 @@ def _job() -> DatabaseExecutionClaim:
         claim_token=uuid4(),
         action="provision",
         target_id="local",
-        specification=DatabaseSpecification(
-            "postgres", "16", "local", "small", 2000, 1024 * 1024 * 1024, 1024**3
+        specification=DatabaseExecutionSpecification(
+            kind="database",
+            template_id="postgres",
+            version="16",
+            target_id="local",
+            size_id="small",
+            cpu_millis=2000,
+            memory_bytes=1024 * 1024 * 1024,
+            storage_bytes=1024**3,
         ),
         credentials=DatabaseCredentials(
             user='db"user',
@@ -459,8 +466,15 @@ def test_provider_rejects_resource_version_different_from_operator_approved_vers
         claim_token=job.claim_token,
         action=job.action,
         target_id=job.target_id,
-        specification=DatabaseSpecification(
-            "postgres", "15", "local", "small", 2000, 1024 * 1024 * 1024, 1024**3
+        specification=DatabaseExecutionSpecification(
+            kind="database",
+            template_id="postgres",
+            version="15",
+            target_id="local",
+            size_id="small",
+            cpu_millis=2000,
+            memory_bytes=1024 * 1024 * 1024,
+            storage_bytes=1024**3,
         ),
         credentials=job.credentials,
     )
@@ -520,7 +534,9 @@ def test_inspect_is_observational_and_checks_authenticated_readiness(monkeypatch
 def test_inspect_rejects_a_database_version_outside_the_approved_target(monkeypatch):
     job = _job()
     provider = _provider(monkeypatch, FakeClient())
-    incompatible = replace(job, specification=replace(job.specification, version="15"))
+    incompatible = replace(
+        job, specification=job.specification.model_copy(update={"version": "15"})
+    )
 
     with pytest.raises(ProviderFailure) as raised:
         asyncio.run(provider.inspect(incompatible))

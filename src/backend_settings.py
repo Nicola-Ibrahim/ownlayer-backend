@@ -1,7 +1,7 @@
 """Runtime configuration for backend services and workers."""
 
 import re
-from typing import Literal
+from typing import ClassVar, Literal
 from uuid import UUID
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class BackendSettings(BaseSettings):
+    worker_runtime: ClassVar[bool] = False
     model_config = SettingsConfigDict(
         env_prefix="BACKEND_",
         env_ignore_empty=True,
@@ -664,7 +665,9 @@ class BackendSettings(BaseSettings):
             ):
                 raise ValueError("EC2 virtual machine target capacity is inconsistent")
         if self.rds_provider_enabled:
-            if self.installation_id is None or self.resource_key is None:
+            if self.installation_id is None or (
+                self.resource_key is None and not self.worker_runtime
+            ):
                 raise ValueError(
                     "Enabled AWS RDS provisioning requires installation identity and "
                     "encrypted credential storage"

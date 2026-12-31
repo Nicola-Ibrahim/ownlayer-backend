@@ -14,6 +14,10 @@ from hub.application.delivery.deployments.delete_application_deployment import (
     DeleteApplicationDeploymentCommand,
 )
 from hub.application.delivery.image_builds.get_image_build import GetImageBuildQuery
+from hub.application.environments.delete_instance import (
+    DeleteEnvironmentInstanceCommand,
+    DeleteEnvironmentInstanceHandler,
+)
 from hub.domain.delivery.application_deployment import ApplicationDeployment, ApplicationEndpoint
 from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.image_build import ImageBuild
@@ -25,6 +29,7 @@ from hub.domain.delivery.specification import (
     RuntimeVariable,
     SecretReference,
 )
+from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.environments.instance import (
     EnvironmentDependency,
     EnvironmentInstance,
@@ -54,6 +59,7 @@ from hub.infra.persistence.projects.models import (
     ProjectMembershipRow,
     ProjectRow,
 )
+from hub.infra.persistence.resources.repository import SQLAlchemyResourceRepository
 from hub.infra.persistence.source_control.models import (
     RepositoryAccessRow,
     RepositoryRow,
@@ -64,12 +70,12 @@ from hub.infra.persistence.source_control.repositories import (
 )
 from identity.infra.authority import SQLAlchemyIdentityUserDirectory
 from identity.infra.persistence.models.user import UserRow
-from worker.persistence.environments import SQLAlchemyPreviewCleanupExecution
+from shared.outbox.writer import SQLAlchemyOutboxWriter
 
 pytestmark = pytest.mark.postgres
 
 
-def test_worker_environment_cleanup_cancels_running_build_atomically(postgres_engine):
+def test_backend_environment_cleanup_cancels_running_build_atomically(postgres_engine):
     user_id, project_id, definition_id, connector_id, repository_id = (uuid4() for _ in range(5))
     with Session(postgres_engine) as session, session.begin():
         session.add(UserRow(id=user_id, username=f"cleanup-owner-{user_id}"))
@@ -164,10 +170,21 @@ def test_worker_environment_cleanup_cancels_running_build_atomically(postgres_en
             await builds.add(build)
             await environments.add(environment)
         sessions = async_sessionmaker(database, expire_on_commit=False)
-        await SQLAlchemyPreviewCleanupExecution(sessions).request_cleanup(
-            project_id=project_id,
-            environment_id=environment.id,
-        )
+        async with sessions() as session, session.begin():
+            environments = SQLAlchemyEnvironmentInstanceRepository(session)
+            handler = DeleteEnvironmentInstanceHandler(
+                environments=environments,
+                builds=SQLAlchemyImageBuildRepository(session),
+                resources=SQLAlchemyResourceRepository(session),
+                deployments=SQLAlchemyApplicationDeploymentRepository(session),
+                outbox=SQLAlchemyOutboxWriter(session),
+            )
+            await handler.execute(
+                DeleteEnvironmentInstanceCommand(
+                    project_id=project_id,
+                    instance_id=environment.id,
+                )
+            )
         async with AsyncSession(database) as session:
             builds = SQLAlchemyImageBuildRepository(session)
             environments = SQLAlchemyEnvironmentInstanceRepository(session)
@@ -318,14 +335,14 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
         build_id=build.id,
         now=now + timedelta(seconds=5),
     )
-    execution_target = InfrastructureTarget(
+    execution_target = ApplicationDeploymentTarget(
         id="runtime",
         name="Runtime target",
-        provider=InfrastructureProvider.DOCKER,
-        capabilities=frozenset({TargetCapability.CONTAINER_DEPLOYMENT}),
+        maximum_resources=5,
+        maximum_cpu_millis=8000,
+        maximum_memory_bytes=8_000_000_000,
+        maximum_storage_bytes=0,
         available=True,
-        configuration_reference="RUNTIME_TARGET",
-        capacity=Capacity(5, 8000, 8_000_000_000, 50_000_000_000),
     )
     specification = DeploymentSpecification(
         service_name="service",

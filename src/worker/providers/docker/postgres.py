@@ -19,7 +19,7 @@ from docker.models.volumes import Volume  # type: ignore[import-untyped]
 from docker.tls import TLSConfig  # type: ignore[import-untyped]
 from psycopg import sql
 
-from hub.domain.resources.specification import DatabaseSpecification
+from ownlayer_contracts.resources import DatabaseExecutionSpecification
 from worker.jobs.resources.contracts import (
     DatabaseExecutionClaim,
     DatabaseProvider,
@@ -412,7 +412,7 @@ class DockerPostgresProvider(DatabaseProvider):
             raise ProviderFailure("ownership_conflict", False)
 
     def _validate_claim(self, claim: DatabaseExecutionClaim) -> None:
-        if not isinstance(claim.specification, DatabaseSpecification):
+        if not isinstance(claim.specification, DatabaseExecutionSpecification):
             raise ProviderFailure("resource_type_unsupported", False)
         if claim.specification.version != self._postgres_version:
             raise ProviderFailure("database_version_unsupported", False)

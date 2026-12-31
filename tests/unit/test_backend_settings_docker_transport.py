@@ -14,7 +14,7 @@ from backend_settings import BackendSettings
 from hub.domain.resources.target import TargetCapability
 from hub.infra.resource_catalog import create_approved_resource_catalog
 from worker.composition import WorkerBackendSettings
-from worker.dependencies import ApplicationWorkerProvider
+from worker.dependencies import ApplicationWorkerProvider, ResourceWorkerProvider
 from worker.settings import InfrastructureWorkerSettings, ServerVerificationWorkerSettings
 
 
@@ -46,9 +46,9 @@ def test_docker_over_plaintext_tcp_is_rejected() -> None:
 
 def test_resource_worker_adapters_remain_inactive_until_a_provider_is_enabled() -> None:
     settings = BackendSettings(**values())
-    providers = ApplicationWorkerProvider()
+    providers = ResourceWorkerProvider()
 
-    assert providers.resource_execution_repository(None, settings, None) is None
+    assert providers.resource_execution_repository(ServerVerificationWorkerSettings(), None) is None
     assert list(providers.resource_providers(settings)) == [{}]
 
 
@@ -66,6 +66,21 @@ def test_worker_does_not_load_interactive_github_oauth_settings(monkeypatch) -> 
     assert settings.github_client_secret is None
     assert settings.github_callback_url is None
     assert settings.github_webhook_secret is None
+
+
+def test_worker_settings_do_not_load_backend_resource_encryption_key(monkeypatch) -> None:
+    settings_values = rds_values(
+        rds_ca_certificate_pem="-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----"
+    )
+    settings_values.pop("resource_key")
+    settings_values.pop("resource_key_id")
+    monkeypatch.setenv("BACKEND_RESOURCE_KEY", "b" * 32)
+    monkeypatch.setenv("BACKEND_RESOURCE_KEY_ID", "backend-resource-key")
+
+    settings = WorkerBackendSettings(**settings_values)
+
+    assert settings.resource_key is None
+    assert settings.resource_key_id == "worker-execution"
 
 
 def test_postgres_version_must_be_an_explicit_major_or_major_minor_version() -> None:
@@ -278,7 +293,7 @@ def test_ec2_worker_passes_allowed_peer_groups_to_provider(monkeypatch) -> None:
         "from_aws_default_chain",
         lambda **kwargs: captured.update(kwargs) or FakeProvider(),
     )
-    providers = ApplicationWorkerProvider().resource_providers(settings)
+    providers = ResourceWorkerProvider().resource_providers(settings)
     configured = next(providers)
 
     assert tuple(configured) == (settings.ec2_vm_target_id,)
@@ -374,7 +389,7 @@ def test_rds_worker_adapter_is_constructed_from_configuration_without_live_aws(m
         "from_aws_default_chain",
         create_provider,
     )
-    providers = ApplicationWorkerProvider().resource_providers(settings)
+    providers = ResourceWorkerProvider().resource_providers(settings)
     configured = next(providers)
     assert tuple(configured) == ("aws-rds",)
     assert captured["region"] == "eu-central-1"
@@ -457,7 +472,7 @@ def test_worker_scope_closes_docker_client_and_removes_tls_material(monkeypatch)
         )
     )
 
-    provider_scope = ApplicationWorkerProvider().resource_providers(settings)
+    provider_scope = ResourceWorkerProvider().resource_providers(settings)
     providers = next(provider_scope)
     provider = providers[settings.docker_target_id]
     directory = provider._tls_directory.name
