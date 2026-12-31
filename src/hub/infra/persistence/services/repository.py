@@ -51,6 +51,31 @@ class SQLAlchemyServiceRepository(ServiceRepository):
             for row in rows
         )
 
+    async def activate_release(self, release: ActiveServiceRelease) -> bool:
+        statement = insert(ActiveServiceReleaseRow).values(
+            project_id=release.project_id,
+            service_id=release.service_id,
+            environment_id=release.environment_id,
+            deployment_id=release.deployment_id,
+            activated_at=release.activated_at,
+            accepted_at=release.accepted_at,
+        )
+        statement = statement.on_conflict_do_update(
+            index_elements=[
+                ActiveServiceReleaseRow.project_id,
+                ActiveServiceReleaseRow.service_id,
+                ActiveServiceReleaseRow.environment_id,
+            ],
+            set_={
+                "deployment_id": statement.excluded.deployment_id,
+                "activated_at": statement.excluded.activated_at,
+                "accepted_at": statement.excluded.accepted_at,
+            },
+            where=ActiveServiceReleaseRow.accepted_at < statement.excluded.accepted_at,
+        )
+        result = await self._session.execute(statement)
+        return bool(result.rowcount == 1)  # type: ignore[attr-defined]
+
     async def get(self, *, project_id: UUID, service_id: UUID) -> Service | None:
         row = await self._session.scalar(
             select(ServiceRow).where(

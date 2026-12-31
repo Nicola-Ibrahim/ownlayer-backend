@@ -6,17 +6,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from threading import Event, Lock
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.domain.delivery.image_build import ImageBuild
-from hub.domain.environments.instance import EnvironmentInstance
+from ownlayer_contracts.delivery import (
+    ImageBuildExecutionContext,
+    ImageBuildExecutionContextRequest,
+)
 from worker.providers.github.contracts import GitHubSourceArchive
-
-if TYPE_CHECKING:
-    pass
 
 
 class ImageBuildFailure(Exception):
@@ -76,10 +75,62 @@ class ImageBuildSourceFailure(Exception):
         super().__init__(code)
 
 
+class ImageBuildProviderInput(BaseModel):
+    """Minimal validated build data required by provider adapters."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    id: UUID
+    project_id: UUID
+    repository_id: UUID
+    generation: int = Field(ge=1)
+    source_commit_sha: str = Field(pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+    configuration_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    architecture: Literal["linux_amd64", "linux_arm64"]
+    dockerfile_path: str = Field(min_length=1, max_length=255)
+    build_context: str = Field(min_length=1, max_length=255)
+    service_name: str | None = Field(
+        default=None, pattern=r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+    )
+    external_workflow_run_id: str | None = Field(default=None, pattern=r"^[0-9]{1,20}$")
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+
+    @classmethod
+    def from_context(
+        cls,
+        context: ImageBuildExecutionContext,
+    ) -> ImageBuildProviderInput:
+        return cls(
+            id=context.build_id,
+            project_id=context.project_id,
+            repository_id=context.repository_id,
+            generation=context.generation,
+            source_commit_sha=context.source_commit_sha,
+            configuration_digest=context.configuration_digest,
+            architecture=context.architecture,
+            dockerfile_path=context.dockerfile_path,
+            build_context=context.build_context,
+            service_name=context.service_name,
+            started_at=context.started_at,
+            completed_at=context.completed_at,
+        )
+
+
+class ImageBuildExecutionContextReader(ABC):
+    @abstractmethod
+    async def load(
+        self, request: ImageBuildExecutionContextRequest
+    ) -> ImageBuildExecutionContext: ...
+
+
 class ImageBuilder(ABC):
     @abstractmethod
     async def build_and_publish(
-        self, build: ImageBuild, source_archive: bytes, cancellation: ImageBuildCancellation
+        self,
+        build: ImageBuildProviderInput,
+        source_archive: bytes,
+        cancellation: ImageBuildCancellation,
     ) -> ImageBuildExecutionOutput: ...
 
 
@@ -97,106 +148,9 @@ class ImageBuildExecutionOutput:
             raise ValueError("Build execution output is invalid.")
 
 
-@dataclass(frozen=True, slots=True)
-class ImageBuildClaim:
-    build: ImageBuild
-    claim_token: UUID
-
-    def __post_init__(self) -> None:
-        if self.build.claim_token != self.claim_token or self.build.claim_expires_at is None:
-            raise ValueError("Build claim must match an active aggregate claim")
-
-
-@dataclass(frozen=True, slots=True)
-class ImageBuildTransitionCandidate:
-    build: ImageBuild
-    observed_at: datetime
-    environment: EnvironmentInstance | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ImageBuildClaimCandidate:
-    build: ImageBuild
-    observed_at: datetime
-    environment: EnvironmentInstance | None = None
-
-
-class ImageBuildExecutionRepository(ABC):
-    """Durable worker claims with database-backed fencing and short transactions."""
-
-    @abstractmethod
-    async def claim_candidate(
-        self, *, build_id: UUID, generation: int
-    ) -> ImageBuildClaimCandidate | None: ...
-
-    @abstractmethod
-    async def persist_claim(
-        self,
-        *,
-        expected: ImageBuildClaimCandidate,
-        build: ImageBuild,
-        environment: EnvironmentInstance | None = None,
-    ) -> ImageBuildClaim | None: ...
-
-    @abstractmethod
-    async def transition_candidate(
-        self, claim: ImageBuildClaim
-    ) -> ImageBuildTransitionCandidate | None: ...
-
-    @abstractmethod
-    async def persist_transition(
-        self,
-        *,
-        claim: ImageBuildClaim,
-        expected: ImageBuildTransitionCandidate,
-        build: ImageBuild,
-        retry_at: datetime | None,
-        environment: EnvironmentInstance | None = None,
-        build_log: str | None = None,
-        preview_deployment_handoff: bool = False,
-    ) -> bool: ...
-
-    @abstractmethod
-    async def recoverable_builds(self, limit: int = 100) -> tuple[tuple[UUID, int], ...]: ...
-
-    @abstractmethod
-    async def external_candidate(
-        self, *, build_id: UUID, generation: int
-    ) -> ImageBuildTransitionCandidate | None: ...
-
-    @abstractmethod
-    async def persist_external_transition(
-        self,
-        *,
-        expected: ImageBuildTransitionCandidate,
-        build: ImageBuild,
-        next_observation_at: datetime | None,
-    ) -> bool: ...
-
-    @abstractmethod
-    async def recoverable_external_builds(
-        self, limit: int = 100
-    ) -> tuple[tuple[UUID, int], ...]: ...
-
-    @abstractmethod
-    async def external_cancellation_candidate(
-        self, *, build_id: UUID, generation: int
-    ) -> ImageBuildTransitionCandidate | None: ...
-
-    @abstractmethod
-    async def persist_external_cancellation(
-        self, *, expected: ImageBuildTransitionCandidate, build: ImageBuild
-    ) -> bool: ...
-
-    @abstractmethod
-    async def recoverable_external_cancellations(
-        self, limit: int = 100
-    ) -> tuple[tuple[UUID, int], ...]: ...
-
-
 class ImageBuildSourceProvider(ABC):
     @abstractmethod
-    async def source_archive(self, build: ImageBuild) -> GitHubSourceArchive: ...
+    async def source_archive(self, context: ImageBuildExecutionContext) -> GitHubSourceArchive: ...
 
 
 class ExternalImageBuildObservation(BaseModel):
@@ -249,13 +203,13 @@ class CustomerWorkflowImageBuildProvider(ABC):
     """Dispatch and observe customer-owned build workflows outside transactions."""
 
     @abstractmethod
-    async def dispatch(self, build: ImageBuild) -> str | None: ...
+    async def dispatch(self, build: ImageBuildProviderInput) -> str | None: ...
 
     @abstractmethod
-    async def observe(self, build: ImageBuild) -> ExternalImageBuildObservation: ...
+    async def observe(self, build: ImageBuildProviderInput) -> ExternalImageBuildObservation: ...
 
     @abstractmethod
-    async def cancel(self, build: ImageBuild) -> bool:
+    async def cancel(self, build: ImageBuildProviderInput) -> bool:
         """Cancel an active provider run; return true only after a terminal observation."""
         ...
 

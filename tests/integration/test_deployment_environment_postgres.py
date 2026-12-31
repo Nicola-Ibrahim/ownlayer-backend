@@ -1,6 +1,7 @@
 """PostgreSQL persistence and aggregate coordination for deployments and environments."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -20,7 +21,7 @@ from hub.application.environments.delete_instance import (
 )
 from hub.domain.delivery.application_deployment import ApplicationDeployment, ApplicationEndpoint
 from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.image_build import ImageBuild
+from hub.domain.delivery.image_build import ImageBuild, ImageBuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
@@ -133,20 +134,20 @@ def test_backend_environment_cleanup_cancels_running_build_atomically(postgres_e
         configuration_reference="CLEANUP_BUILDER",
         capacity=Capacity(2, 4000, 4_000_000_000, 10_000_000_000),
     )
-    build = ImageBuild.accept(
-        build_id=uuid4(),
-        project_id=project_id,
-        repository_id=repository_id,
-        target=target,
-        source_revision=SourceRevision("a" * 40),
-        architecture="linux_amd64",
-        now=now,
-    ).start(
-        generation=1,
-        provider_reference="cleanup-build",
-        claim_token=uuid4(),
-        claim_expires_at=now + timedelta(minutes=1),
-        now=now,
+    build = replace(
+        ImageBuild.accept(
+            build_id=uuid4(),
+            project_id=project_id,
+            repository_id=repository_id,
+            target=target,
+            source_revision=SourceRevision("a" * 40),
+            architecture="linux_amd64",
+            now=now,
+        ),
+        status=ImageBuildStatus.RUNNING,
+        version=1,
+        attempts=1,
+        started_at=now,
     )
     environment = EnvironmentInstance.request(
         instance_id=uuid4(),
@@ -200,7 +201,6 @@ def test_backend_environment_cleanup_cancels_running_build_atomically(postgres_e
 
     cancelled, cleaned = asyncio.run(cancel_and_read())
     assert cancelled.status.value == "cancelled"
-    assert cancelled.claim_token is None
     assert cleaned.status is EnvironmentInstanceStatus.DELETED
 
 
@@ -289,13 +289,6 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
         architecture="linux_amd64",
         now=now,
     )
-    build = build.start(
-        generation=1,
-        provider_reference="build-1",
-        claim_token=uuid4(),
-        claim_expires_at=now + timedelta(minutes=5),
-        now=now + timedelta(seconds=1),
-    )
     artifact = OciImageArtifact(
         id=uuid4(),
         build_id=build.id,
@@ -309,11 +302,14 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
         digest="sha256:" + "c" * 64,
         created_at=now + timedelta(seconds=2),
     )
-    build = build.succeed(
+    build = build.apply_worker_result(
         generation=1,
-        claim_token=build.claim_token,
+        expected_version=build.version,
+        attempt=1,
+        outcome="succeeded",
+        started_at=now + timedelta(seconds=1),
+        completed_at=now + timedelta(seconds=3),
         artifact=artifact,
-        now=now + timedelta(seconds=3),
     )
     environment_id, deployment_id = uuid4(), uuid4()
     environment = EnvironmentInstance.request(
@@ -447,27 +443,26 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
             )
             assert await environments.save(environment_state)
 
-            deployment_claim = uuid4()
-            deployment_state = deployment.start(
+            deployment_state = deployment.apply_execution_observation(
                 generation=deployment.generation,
-                provider_reference="runtime-1",
-                claim_token=deployment_claim,
-                claim_expires_at=now + timedelta(minutes=5),
-                now=now + timedelta(seconds=7),
-            )
-            assert await deployments.save(deployment_state)
-            deployment_state = deployment_state.record_endpoint(
-                generation=deployment_state.generation,
-                claim_token=deployment_claim,
+                expected_version=deployment.version,
+                operation="deploying",
+                outcome="succeeded",
+                attempt=1,
+                started_at=now + timedelta(seconds=7),
+                completed_at=now + timedelta(seconds=8),
                 endpoint=ApplicationEndpoint("https://preview.example.test", "route-1"),
-                now=now + timedelta(seconds=8),
             )
             assert await deployments.save(deployment_state)
-            deployment_state = deployment_state.verify_health(
+            deployment_state = deployment_state.apply_execution_observation(
                 generation=deployment_state.generation,
-                claim_token=deployment_claim,
+                expected_version=deployment_state.version,
+                operation="verifying",
+                outcome="succeeded",
+                attempt=1,
+                started_at=now + timedelta(seconds=7),
+                completed_at=now + timedelta(seconds=9),
                 healthy=True,
-                now=now + timedelta(seconds=9),
             )
             assert await deployments.save(deployment_state)
             environment_state = environment_state.confirm_deployment_ready(

@@ -7,6 +7,27 @@ from uuid import UUID
 
 from dishka import AsyncContainer, Scope
 
+from hub.application.delivery.deployments.complete_customer_workflow import (
+    CompleteCustomerWorkflowDeploymentCommand,
+)
+from hub.application.delivery.deployments.complete_execution import (
+    CompleteDeploymentExecutionCommand,
+)
+from hub.application.delivery.deployments.get_customer_workflow_context import (
+    GetCustomerWorkflowDeploymentContextCommand,
+)
+from hub.application.delivery.deployments.get_runtime_context import (
+    GetDeploymentRuntimeContextCommand,
+)
+from hub.application.delivery.deployments.schedule_ready_preview import (
+    ScheduleReadyPreviewCommand,
+)
+from hub.application.delivery.image_builds.complete_execution import (
+    CompleteImageBuildExecutionCommand,
+)
+from hub.application.delivery.image_builds.get_execution_context import (
+    GetImageBuildExecutionContextCommand,
+)
 from hub.application.environments.delete_instance import (
     RequestEnvironmentCleanupCommand,
 )
@@ -80,6 +101,7 @@ from hub.application.source_control.get_execution_context import (
     GetPrivateRepositoryCreationContextCommand,
     GetSourceImportContextCommand,
     GetSourcePreparationContextCommand,
+    ReviewSourceImportFilesCommand,
 )
 from hub.application.source_control.get_github_execution_context import (
     GetGitHubDeploymentExecutionContextCommand,
@@ -94,6 +116,7 @@ from hub.contracts import (
     GitHubWebhookProcessor,
 )
 from hub.contracts import HubFacade as HubFacadeContract
+from hub.delivery_execution_contracts import DeliveryExecution
 from hub.domain.errors import DomainError
 from hub.environment_execution_contracts import (
     EnvironmentCleanupRequested,
@@ -114,7 +137,20 @@ from identity.contracts import (
     IdentitySessionAuthority,
 )
 from identity.contracts import IdentityFacade as IdentityFacadeContract
-from ownlayer_contracts.delivery import ProductionDeploymentCompletedResultMessage
+from ownlayer_contracts.delivery import (
+    CustomerWorkflowDeploymentContext,
+    CustomerWorkflowDeploymentContextRequest,
+    CustomerWorkflowDeploymentResultMessage,
+    DeploymentExecutionResultMessage,
+    DeploymentRuntimeContext,
+    DeploymentRuntimeContextRequest,
+    ImageBuildExecutionContext,
+    ImageBuildExecutionContextRequest,
+    ImageBuildExecutionResultMessage,
+    PreviewDeploymentScheduleRequest,
+    PreviewDeploymentScheduleResult,
+    ProductionDeploymentCompletedResultMessage,
+)
 from ownlayer_contracts.github_access import (
     GitHubDeploymentExecutionContext,
     GitHubDeploymentExecutionRequest,
@@ -159,6 +195,8 @@ from ownlayer_contracts.source_control import (
     PrivateRepositoryCreationResultMessage,
     SourceImportExecutionContext,
     SourceImportResultMessage,
+    SourceImportReviewRequest,
+    SourceImportReviewResult,
     SourcePreparationExecutionContext,
     SourcePreparationExecutionRequest,
     SourcePreparationResultMessage,
@@ -198,6 +236,7 @@ class HubFacade(
     ResourceExecution,
     SourceControlExecution,
     HostingExecution,
+    DeliveryExecution,
 ):
     def __init__(
         self,
@@ -386,6 +425,13 @@ class HubFacade(
             GetSourceImportContextCommand(import_id=import_id), trusted_internal=True
         )
 
+    async def review_source_import_files(
+        self, request: SourceImportReviewRequest
+    ) -> Result[SourceImportReviewResult]:
+        return await self._execute(
+            ReviewSourceImportFilesCommand(request=request), trusted_internal=True
+        )
+
     async def get_source_preparation_context(
         self, request: SourcePreparationExecutionRequest
     ) -> Result[SourcePreparationExecutionContext]:
@@ -475,6 +521,67 @@ class HubFacade(
     ) -> Result[None]:
         result = await self._execute(
             CompleteProductionDeploymentCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def get_image_build_execution_context(
+        self, request: ImageBuildExecutionContextRequest
+    ) -> Result[ImageBuildExecutionContext]:
+        return await self._execute(
+            GetImageBuildExecutionContextCommand(request=request), trusted_internal=True
+        )
+
+    async def get_deployment_runtime_context(
+        self, request: DeploymentRuntimeContextRequest
+    ) -> Result[DeploymentRuntimeContext]:
+        return await self._execute(
+            GetDeploymentRuntimeContextCommand(request=request), trusted_internal=True
+        )
+
+    async def get_customer_workflow_deployment_context(
+        self, request: CustomerWorkflowDeploymentContextRequest
+    ) -> Result[CustomerWorkflowDeploymentContext]:
+        return await self._execute(
+            GetCustomerWorkflowDeploymentContextCommand(request=request), trusted_internal=True
+        )
+
+    async def schedule_preview_deployment(
+        self, request: PreviewDeploymentScheduleRequest
+    ) -> Result[PreviewDeploymentScheduleResult]:
+        return await self._execute(
+            ScheduleReadyPreviewCommand(request=request), trusted_internal=True
+        )
+
+    async def apply_image_build_execution_result(
+        self, message: ImageBuildExecutionResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteImageBuildExecutionCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def apply_deployment_execution_result(
+        self, message: DeploymentExecutionResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteDeploymentExecutionCommand(message=message), trusted_internal=True
+        )
+        return result.on_match(
+            lambda _: Result.ok(None),
+            lambda failure: Result.fail(failure.error, details=failure.details),
+        )
+
+    async def apply_customer_workflow_deployment_result(
+        self, message: CustomerWorkflowDeploymentResultMessage
+    ) -> Result[None]:
+        result = await self._execute(
+            CompleteCustomerWorkflowDeploymentCommand(message=message), trusted_internal=True
         )
         return result.on_match(
             lambda _: Result.ok(None),

@@ -70,9 +70,34 @@ class SourceImportExecutionContext(BaseModel):
     archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     repository_name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=200)
-    exclude_paths: tuple[str, ...]
-    approved_warning_paths: tuple[str, ...]
     archive: Base64Bytes = Field(repr=False)
+
+
+class SourceImportFileReview(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    path: str = Field(min_length=1, max_length=1024)
+    warnings: tuple[str, ...] = Field(max_length=32)
+
+
+class SourceImportReviewRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    import_id: UUID
+    archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    files: tuple[SourceImportFileReview, ...] = Field(min_length=1, max_length=20_000)
+
+    @model_validator(mode="after")
+    def paths_are_unique(self) -> Self:
+        if len({item.path for item in self.files}) != len(self.files):
+            raise ValueError("Source import review paths must be unique")
+        return self
+
+
+class SourceImportReviewResult(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    paths: tuple[str, ...] = Field(min_length=1, max_length=20_000)
 
 
 class SourcePreparationExecutionContext(BaseModel):

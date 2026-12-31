@@ -7,6 +7,10 @@ from io import BytesIO
 from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from hub.application.delivery.deployments.complete_customer_workflow import (
+    CompleteCustomerWorkflowDeploymentCommand,
+    CompleteCustomerWorkflowDeploymentHandler,
+)
 from hub.application.delivery.deployments.promote_application_deployment import (
     PromoteApplicationDeploymentCommand,
     PromoteApplicationDeploymentHandler,
@@ -14,6 +18,10 @@ from hub.application.delivery.deployments.promote_application_deployment import 
 from hub.application.delivery.deployments.request_persistent_application_deployment import (
     RequestPersistentApplicationDeploymentCommand,
     RequestPersistentApplicationDeploymentHandler,
+)
+from hub.application.delivery.image_builds.complete_execution import (
+    CompleteImageBuildExecutionCommand,
+    CompleteImageBuildExecutionHandler,
 )
 from hub.application.delivery.image_builds.request_image_build import (
     RequestImageBuildCommand,
@@ -72,7 +80,6 @@ from hub.application.source_control.source.request_source_preparation import (
 )
 from hub.domain.delivery.application_deployment import (
     ApplicationDeploymentStatus,
-    ApplicationEndpoint,
 )
 from hub.domain.hosting.blueprint import FASTAPI_VPS_POSTGRESQL_V1_2
 from hub.domain.hosting.onboarding import ProjectOnboarding, ProjectOnboardingStage
@@ -94,7 +101,14 @@ from identity.contracts import AuthenticatedPrincipal
 from ownlayer_contracts import (
     ExecutionMessage,
 )
-from ownlayer_contracts.delivery import ProductionDeploymentCompletedResultMessage
+from ownlayer_contracts.delivery import (
+    CustomerWorkflowDeploymentContext,
+    DeploymentEndpointContext,
+    ImageBuildExecutionContext,
+    ImageBuildExecutionContextRequest,
+    ImageBuildExecutionResultMessage,
+    ProductionDeploymentCompletedResultMessage,
+)
 from ownlayer_contracts.hosting import (
     HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
     HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
@@ -117,22 +131,20 @@ from ownlayer_contracts.hosting import (
 )
 from ownlayer_contracts.infrastructure import HostingServerCredentialContext
 from ownlayer_contracts.source_control import (
+    SourceImportReviewRequest,
+    SourceImportReviewResult,
     SourcePreparationExecutionContext,
     SourcePreparationObservation,
     SourcePreparationResultMessage,
 )
 from worker.jobs.builds.contracts import (
     ExternalImageBuildObservation,
-    ImageBuildTransitionCandidate,
 )
 from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
-from worker.jobs.deployments.contracts import (
-    ApplicationDeploymentTransitionCandidate,
-    ExternalDeploymentObservation,
-)
-from worker.jobs.deployments.customer_workflow import (
-    CustomerWorkflowApplicationDeploymentJob,
-)
+from worker.jobs.builds.execution_contracts import ImageBuildExecutionLease
+from worker.jobs.deployments.contracts import ExternalDeploymentObservation
+from worker.jobs.deployments.customer_workflow_execute import ExecuteCustomerDeploymentWorkflowJob
+from worker.jobs.deployments.execution_contracts import DeploymentExecutionLease
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
 from worker.jobs.hosting.contracts import (
     HostingExecutionContextReader,
@@ -250,7 +262,7 @@ class HostingScenario:
         return GitHubCommit(sha=COMMIT)
 
     async def get_source_archive(self, _credential, _repository, revision):
-        assert revision.commit_sha == COMMIT
+        assert revision == COMMIT
         return GitHubSourceArchive(source_revision=revision, content=_source_archive())
 
     async def create_configuration_pull_request(
@@ -357,6 +369,9 @@ class SourceExecutionContext(ExternalSourceOperationExecution):
         del import_id
         return None
 
+    async def review_import_files(self, request: SourceImportReviewRequest):
+        return SourceImportReviewResult(paths=tuple(item.path for item in request.files))
+
     async def load_preparation(self, *, preparation_id, project_id, generation):
         preparation = self.scenario.source_preparation
         if (
@@ -424,6 +439,18 @@ class ServiceStore:
     async def get_for_update(self, *, project_id, service_id):
         return await self.get(project_id=project_id, service_id=service_id)
 
+    async def list_active_releases(self, *, project_id, service_ids):
+        if project_id != self.scenario.project_id or self.scenario.service.id not in service_ids:
+            return ()
+        return tuple(self.scenario.active_releases.values())
+
+    async def activate_release(self, release):
+        current = self.scenario.active_releases.get(release.environment_id)
+        if not release.supersedes(current):
+            return False
+        self.scenario.active_releases[release.environment_id] = release
+        return True
+
 
 class BuildStore:
     def __init__(self, scenario: HostingScenario) -> None:
@@ -450,6 +477,16 @@ class BuildStore:
         if build is not None and (build.project_id, build.id) == (project_id, build_id):
             return build
         return None
+
+    async def get_in_project_for_update(self, *, project_id, build_id):
+        return await self.get_in_project(project_id=project_id, build_id=build_id)
+
+    async def save_execution_result(self, build, *, build_log):
+        del build_log
+        if self.scenario.build is None or self.scenario.build.id != build.id:
+            return False
+        self.scenario.build = build
+        return True
 
     async def find_idempotent_request(self, *, project_id, requester_id, key):
         return None
@@ -479,19 +516,92 @@ class DeliveryScheduler:
 class BuildQueue:
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario
+        self.attempt = 0
+        self.workflow_run_id = None
+        self.dispatch_started = False
+        self.started_at = scenario.delivery_time
+        self.next_attempt: int | None = None
 
-    async def external_candidate(self, *, build_id, generation):
+    async def accept(self, context):
         build = self.scenario.build
-        if build is None or (build.id, build.generation) != (build_id, generation):
-            return None
-        return ImageBuildTransitionCandidate(build=build, observed_at=self.scenario.delivery_time)
+        return build is not None and (context.build_id, context.generation, context.version) == (
+            build.id,
+            build.generation,
+            build.version,
+        )
 
-    async def persist_external_transition(self, *, expected, build, next_observation_at):
-        if self.scenario.build != expected.build:
-            return False
-        self.scenario.build = build
-        self.scenario.next_build_observation_at = next_observation_at
+    async def claim(self, *, build_id, generation, attempt, execution_strategy):
+        build = self.scenario.build
+        if (
+            build is None
+            or (build_id, generation) != (build.id, build.generation)
+            or execution_strategy != "customer_github_actions"
+            or (attempt is not None and attempt != self.attempt + 1)
+        ):
+            return None
+        self.attempt += 1
+        return ImageBuildExecutionLease(
+            build_id=build_id,
+            project_id=build.project_id,
+            generation=generation,
+            expected_version=build.version,
+            attempt=self.attempt,
+            execution_strategy=execution_strategy,
+            workflow_run_id=self.workflow_run_id,
+            workflow_dispatch_started=self.dispatch_started,
+            claim_token=uuid4(),
+            started_at=self.started_at,
+        )
+
+    async def defer_customer_observation(
+        self,
+        _lease,
+        *,
+        workflow_run_id,
+        dispatch_started,
+        available_at,
+        cancellation_requested=False,
+    ):
+        self.workflow_run_id = self.workflow_run_id or workflow_run_id
+        self.dispatch_started = self.dispatch_started or dispatch_started
+        self.next_attempt = self.attempt + 1
+        self.scenario.next_build_observation_at = available_at
         return True
+
+    async def finish(self, lease, *, outcome, **result):
+        completed_at = self.scenario.delivery_time
+        result.pop("retryable", None)
+        message = ImageBuildExecutionResultMessage(
+            build_id=lease.build_id,
+            project_id=lease.project_id,
+            generation=lease.generation,
+            expected_version=lease.expected_version,
+            attempt=lease.attempt,
+            outcome=outcome,
+            started_at=lease.started_at,
+            completed_at=completed_at,
+            **result,
+        )
+
+        class NoEnvironment:
+            async def get_for_build(self, **_kwargs):
+                return None
+
+        class NoOutbox:
+            async def schedule(self, *_args, **_kwargs):
+                return None
+
+        handler = CompleteImageBuildExecutionHandler(
+            BuildStore(self.scenario), NoEnvironment(), NoOutbox()
+        )
+        await handler.execute(CompleteImageBuildExecutionCommand(message=message))
+        return True
+
+    async def heartbeat(self, _lease):
+        return True
+
+    async def recover_due(self, **_kwargs):
+        return 0
 
 
 class CustomerBuildProviderFake:
@@ -499,8 +609,8 @@ class CustomerBuildProviderFake:
         self.scenario = scenario
 
     async def dispatch(self, build):
-        assert build.source_revision.commit_sha == COMMIT
-        assert build.service_configuration_revision == self.scenario.service.configuration_revision
+        assert build.source_commit_sha == COMMIT
+        assert build.service_name == self.scenario.service.specification.service_name
         self.scenario.dispatched_builds.append(build)
         return "501"
 
@@ -555,33 +665,54 @@ class DeploymentStore:
             return deployment
         return None
 
+    async def get_for_execution_context(self, *, deployment_id):
+        return self.scenario.deployments.get(deployment_id)
 
-class DeploymentQueue:
-    def __init__(self, scenario: HostingScenario) -> None:
-        self.scenario = scenario
-
-    async def external_candidate(self, *, deployment_id, generation):
-        deployment = self.scenario.deployments.get(deployment_id)
-        if deployment is None or deployment.generation != generation:
-            return None
-        environment_id = deployment.project_environment_id
-        return ApplicationDeploymentTransitionCandidate(
-            deployment=deployment,
-            observed_at=self.scenario.delivery_time,
-            service_id=self.scenario.service.id,
-            active_release=self.scenario.active_releases.get(environment_id),
-        )
-
-    async def persist_external_transition(
-        self, *, expected, deployment, next_observation_at, active_release=None
-    ):
-        if self.scenario.deployments.get(deployment.id) != expected.deployment:
+    async def save(self, deployment):
+        current = self.scenario.deployments.get(deployment.id)
+        if current is None or deployment.version <= current.version:
             return False
         self.scenario.deployments[deployment.id] = deployment
-        if active_release is not None:
-            self.scenario.active_releases[active_release.environment_id] = active_release
-        self.scenario.next_deployment_observation_at = next_observation_at
         return True
+
+
+class WorkflowExecutionRepository:
+    def __init__(self) -> None:
+        self.lease = None
+        self.results = []
+
+    async def claim(self, context):
+        if self.lease is not None:
+            return None
+        self.lease = DeploymentExecutionLease(
+            deployment_id=context.deployment_id,
+            project_id=context.project_id,
+            environment_id=None,
+            generation=context.generation,
+            expected_version=context.version,
+            operation="workflow",
+            attempt=max(1, context.attempt + 1),
+            claim_token=uuid4(),
+            started_at=NOW,
+        )
+        return self.lease
+
+    async def heartbeat(self, lease):
+        return lease == self.lease
+
+    async def finish(self, *args, **kwargs):
+        raise AssertionError("Workflow must use its result contract")
+
+    async def finish_customer_workflow(self, lease, result, *, retryable=False):
+        assert lease == self.lease
+        assert retryable is False
+        self.results.append(result)
+        self.lease = None
+        return True
+
+    async def recover_due(self, *, cooldown_seconds, limit=100):
+        del cooldown_seconds, limit
+        return 0
 
 
 class CustomerDeploymentProviderFake:
@@ -602,12 +733,64 @@ class CustomerDeploymentProviderFake:
         return ExternalDeploymentObservation.from_provider(
             run_id=number,
             status="succeeded",
-            endpoint=ApplicationEndpoint(
+            endpoint=DeploymentEndpointContext(
                 url=f"https://{environment.domain.value}",
                 routing_reference=f"vps:{environment.customer_server_id}",
             ),
             observed_at=self.scenario.delivery_time,
         )
+
+
+class CustomerDeploymentContextReaderFake:
+    def __init__(self, scenario: HostingScenario) -> None:
+        self.scenario = scenario
+
+    async def get(self, request):
+        deployment = self.scenario.deployments[request.deployment_id]
+        assert deployment.project_environment_id is not None
+        return CustomerWorkflowDeploymentContext(
+            deployment_id=deployment.id,
+            project_id=deployment.project_id,
+            repository_id=deployment.repository_id,
+            build_id=deployment.build_id,
+            project_environment_id=deployment.project_environment_id,
+            generation=deployment.generation,
+            version=deployment.version,
+            attempt=deployment.attempts,
+            status=deployment.status.value,
+            source_commit_sha=deployment.artifact.source_revision.commit_sha,
+            configuration_digest=deployment.artifact.configuration_digest,
+            image_digest=deployment.artifact.digest,
+            service_name=deployment.specification.service_name,
+            external_workflow_run_id=None,
+        )
+
+
+async def _run_customer_workflow_observation(
+    scenario: HostingScenario,
+    deployment_id,
+    generation: int,
+    *,
+    provider: CustomerDeploymentProviderFake,
+    context_reader: CustomerDeploymentContextReaderFake,
+    deployments: DeploymentStore,
+    builds: BuildStore,
+    services: ServiceStore,
+    outbox: _Outbox,
+) -> bool:
+    scenario.delivery_time = datetime.now(UTC) + timedelta(seconds=1)
+    repository = WorkflowExecutionRepository()
+    job = ExecuteCustomerDeploymentWorkflowJob(repository, provider, context_reader)
+    deployment = scenario.deployments[deployment_id]
+    completed = await job.execute(
+        deployment_id=deployment_id, generation=generation, version=deployment.version
+    )
+    if not completed:
+        return False
+    await CompleteCustomerWorkflowDeploymentHandler(deployments, builds, services).execute(
+        CompleteCustomerWorkflowDeploymentCommand(message=repository.results[-1])
+    )
+    return True
 
 
 class IntegrationStore:
@@ -1198,15 +1381,59 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert build_result.source_commit_sha == COMMIT
         assert scenario.scheduled_delivery[0] == build_result.build_id
 
+        class ScenarioBuildContextReader:
+            def __init__(self, value: HostingScenario) -> None:
+                self._scenario = value
+
+            async def load(
+                self, request: ImageBuildExecutionContextRequest
+            ) -> ImageBuildExecutionContext:
+                current = self._scenario.build
+                assert current is not None
+                assert (request.build_id, request.generation) == (
+                    current.id,
+                    current.generation,
+                )
+                return ImageBuildExecutionContext(
+                    build_id=current.id,
+                    project_id=current.project_id,
+                    repository_id=current.repository_id,
+                    generation=current.generation,
+                    version=current.version,
+                    attempt=current.attempts,
+                    source_commit_sha=current.source_revision.commit_sha,
+                    configuration_digest=current.configuration_digest,
+                    architecture=current.architecture,
+                    dockerfile_path=current.dockerfile_path,
+                    build_context=current.build_context,
+                    target_id=current.target_id,
+                    execution_strategy=current.execution_strategy.value,
+                    service_id=current.service_id,
+                    service_configuration_revision=current.service_configuration_revision,
+                    service_name=(
+                        None
+                        if current.service_configuration is None
+                        else current.service_configuration.service_name
+                    ),
+                    started_at=current.started_at,
+                    completed_at=current.completed_at,
+                )
+
+        build_queue = BuildQueue(scenario)
         build_worker = CustomerWorkflowImageBuildJob(
-            BuildQueue(scenario), CustomerBuildProviderFake(scenario)
+            build_queue,
+            CustomerBuildProviderFake(scenario),
+            ScenarioBuildContextReader(scenario),
         )
         assert await build_worker.execute(
             build_id=build_result.build_id, generation=build_result.generation
         )
         scenario.delivery_time += timedelta(minutes=1)
+        assert build_queue.next_attempt == 2
         assert await build_worker.execute(
-            build_id=build_result.build_id, generation=build_result.generation
+            build_id=build_result.build_id,
+            generation=build_result.generation,
+            attempt=build_queue.next_attempt,
         )
         build = scenario.build
         assert build is not None and build.deployable_artifact is not None
@@ -1221,6 +1448,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             OnboardingStore(scenario),
             AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
+        scenario.delivery_time = datetime.now(UTC) - timedelta(seconds=1)
         development_request = await deployment_request.execute(
             RequestPersistentApplicationDeploymentCommand(
                 project_id=scenario.project_id,
@@ -1229,17 +1457,30 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
                 idempotency_key="hosting-persistent-1",
             )
         )
-        deployment_worker = CustomerWorkflowApplicationDeploymentJob(
-            DeploymentQueue(scenario), CustomerDeploymentProviderFake(scenario)
-        )
-        assert await deployment_worker.execute(
-            deployment_id=development_request.deployment_id,
-            generation=development_request.generation,
+        provider = CustomerDeploymentProviderFake(scenario)
+        context_reader = CustomerDeploymentContextReaderFake(scenario)
+        assert await _run_customer_workflow_observation(
+            scenario,
+            development_request.deployment_id,
+            development_request.generation,
+            provider=provider,
+            context_reader=context_reader,
+            deployments=deployments,
+            builds=builds,
+            services=ServiceStore(scenario),
+            outbox=scheduler,
         )
         scenario.delivery_time += timedelta(minutes=1)
-        assert await deployment_worker.execute(
-            deployment_id=development_request.deployment_id,
-            generation=development_request.generation,
+        assert await _run_customer_workflow_observation(
+            scenario,
+            development_request.deployment_id,
+            development_request.generation,
+            provider=provider,
+            context_reader=context_reader,
+            deployments=deployments,
+            builds=builds,
+            services=ServiceStore(scenario),
+            outbox=scheduler,
         )
         development_deployment = scenario.deployments[development_request.deployment_id]
         assert development_deployment.status is ApplicationDeploymentStatus.READY
@@ -1253,6 +1494,7 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
             OnboardingStore(scenario),
             AuthenticatedPrincipal(scenario.user_id, uuid4()),
         )
+        scenario.delivery_time = datetime.now(UTC) - timedelta(seconds=1)
         production_request = await promote.execute(
             PromoteApplicationDeploymentCommand(
                 project_id=scenario.project_id,
@@ -1264,14 +1506,28 @@ def test_source_revision_flows_through_reviewed_fastapi_hosting_configuration():
         assert production_request.build_id == build.id
         assert production_request.environment_id == scenario.production_id
         scenario.delivery_time += timedelta(minutes=1)
-        assert await deployment_worker.execute(
-            deployment_id=production_request.deployment_id,
-            generation=production_request.generation,
+        assert await _run_customer_workflow_observation(
+            scenario,
+            production_request.deployment_id,
+            production_request.generation,
+            provider=provider,
+            context_reader=context_reader,
+            deployments=deployments,
+            builds=builds,
+            services=ServiceStore(scenario),
+            outbox=scheduler,
         )
         scenario.delivery_time += timedelta(minutes=1)
-        assert await deployment_worker.execute(
-            deployment_id=production_request.deployment_id,
-            generation=production_request.generation,
+        assert await _run_customer_workflow_observation(
+            scenario,
+            production_request.deployment_id,
+            production_request.generation,
+            provider=provider,
+            context_reader=context_reader,
+            deployments=deployments,
+            builds=builds,
+            services=ServiceStore(scenario),
+            outbox=scheduler,
         )
         production_deployment = scenario.deployments[production_request.deployment_id]
         assert production_deployment.status is ApplicationDeploymentStatus.READY

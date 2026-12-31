@@ -112,6 +112,10 @@ class ServerVerificationWorkerSettings(BaseSettings):
         default=False,
         validation_alias=AliasChoices("BACKEND_HOSTING_EXECUTION_ENABLED", "hosting_enabled"),
     )
+    delivery_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("BACKEND_DELIVERY_EXECUTION_ENABLED", "delivery_enabled"),
+    )
     environment: str = "dev"
     database_url: SecretStr | None = Field(
         default=None,
@@ -130,10 +134,9 @@ class ServerVerificationWorkerSettings(BaseSettings):
             or self.local_provider_enabled
             or self.rds_provider_enabled
             or self.ec2_vm_provider_enabled
+            or self.delivery_enabled
         ) and self.database_url is None:
-            raise ValueError(
-                "Enabled server verification and Terraform execution require the Worker database"
-            )
+            raise ValueError("Enabled Worker execution requires the Worker database")
         if (
             self.enabled
             or self.configuration_enabled
@@ -144,10 +147,9 @@ class ServerVerificationWorkerSettings(BaseSettings):
             or self.ec2_vm_provider_enabled
             or self.source_control_enabled
             or self.hosting_enabled
+            or self.delivery_enabled
         ) and (self.backend_context_url is None or self.backend_context_token is None):
-            raise ValueError(
-                "Enabled Worker infrastructure execution requires Backend context credentials"
-            )
+            raise ValueError("Enabled Worker execution requires Backend context credentials")
         if self.backend_context_url is not None and not self.backend_context_url.startswith(
             ("https://", "http://")
         ):

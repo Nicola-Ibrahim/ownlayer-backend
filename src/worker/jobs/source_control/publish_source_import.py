@@ -6,7 +6,9 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from ownlayer_contracts.source_control import (
+    SourceImportFileReview,
     SourceImportResultMessage,
+    SourceImportReviewRequest,
     import_source,
     source_import_result,
 )
@@ -18,7 +20,6 @@ from worker.jobs.source_control.contracts import (
     SourceArchiveContent,
     SourceArchiveInspector,
 )
-from worker.jobs.source_control.inspection import select_source_import_paths
 from worker.providers.github.contracts import GitHubRepositoryPublisher, GitHubWriteAuthorization
 
 
@@ -60,9 +61,23 @@ class PublishSourceImportJob:
                     "Staged source archive digest changed",
                     kind="conflict",
                 )
-            paths = select_source_import_paths(
-                inspection, context.exclude_paths, context.approved_warning_paths
+            reviewed = await self._execution.review_import_files(
+                SourceImportReviewRequest(
+                    import_id=context.import_id,
+                    archive_sha256=context.archive_sha256,
+                    files=tuple(
+                        SourceImportFileReview(path=item.path, warnings=item.warnings)
+                        for item in inspection.files
+                    ),
+                )
             )
+            paths = frozenset(reviewed.paths)
+            if not paths <= {item.path for item in inspection.files}:
+                raise WorkerFailure(
+                    "source_import_review_invalid",
+                    "Backend returned paths outside the inspected archive",
+                    kind="conflict",
+                )
             inspected_files = await asyncio.to_thread(self._inspector.read_files, archive, paths)
             files = tuple(
                 SourceArchiveContent(

@@ -99,6 +99,14 @@ class SQLAlchemyApplicationDeploymentRepository(ApplicationDeploymentRepository)
         )
         return None if row is None else application_deployment_from_row(row)
 
+    async def get_for_execution_context(
+        self, *, deployment_id: UUID
+    ) -> ApplicationDeployment | None:
+        row = await self._session.scalar(
+            select(ApplicationDeploymentRow).where(ApplicationDeploymentRow.id == deployment_id)
+        )
+        return None if row is None else application_deployment_from_row(row)
+
     async def get_result(
         self, *, project_id: UUID, deployment_id: UUID
     ) -> GetApplicationDeploymentResult | None:
@@ -274,7 +282,7 @@ class SQLAlchemyApplicationDeploymentRepository(ApplicationDeploymentRepository)
             )
             .with_for_update()
         )
-        if row is None or row.version + 1 != deployment.version:
+        if row is None or row.version >= deployment.version:
             return False
         updated = application_deployment_row_from_state(deployment)
         for name in (
@@ -288,17 +296,39 @@ class SQLAlchemyApplicationDeploymentRepository(ApplicationDeploymentRepository)
             "completed_at",
             "deletion_requested_at",
             "deleted_at",
-            "provider_reference",
             "project_environment_id",
             "execution_strategy",
-            "external_workflow_run_id",
-            "next_observation_at",
-            "claim_token",
-            "claim_expires_at",
             "endpoint_url",
             "routing_reference",
             "failure_code",
         ):
             setattr(row, name, getattr(updated, name))
         await self._session.flush()
+        return True
+
+    async def save_execution_result(
+        self, deployment: ApplicationDeployment, *, log_content: str | None
+    ) -> bool:
+        if log_content is not None and (
+            not isinstance(log_content, str) or len(log_content.encode("utf-8")) > 65_536
+        ):
+            return False
+        if not await self.save(deployment):
+            return False
+        if log_content is not None:
+            row = await self._session.get(
+                ApplicationDeploymentExecutionLogRow, deployment.id, with_for_update=True
+            )
+            if row is None:
+                self._session.add(
+                    ApplicationDeploymentExecutionLogRow(
+                        deployment_id=deployment.id,
+                        generation=deployment.generation,
+                        content=log_content,
+                    )
+                )
+            else:
+                row.generation = deployment.generation
+                row.content = log_content
+            await self._session.flush()
         return True

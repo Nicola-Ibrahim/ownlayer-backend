@@ -4,7 +4,6 @@ import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from hub.domain.delivery.source_revision import SourceRevision
 from ownlayer_contracts.source_control import (
     SourcePreparationResultMessage,
     prepare_source,
@@ -58,9 +57,9 @@ class PrepareSourceJob:
                 credential, context.repository_slug, context.requested_ref
             )
             archive = await self._github.get_source_archive(
-                credential, context.repository_slug, SourceRevision(commit.sha)
+                credential, context.repository_slug, commit.sha
             )
-            if archive.source_revision.commit_sha != commit.sha:
+            if archive.source_revision != commit.sha:
                 raise WorkerFailure(
                     "source_revision_mismatch",
                     "GitHub archive did not match the resolved immutable commit",

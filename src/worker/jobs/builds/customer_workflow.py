@@ -1,16 +1,19 @@
-"""Dispatch and reconcile customer-owned GitHub Actions build workflows."""
+"""Dispatch and observe customer-owned build workflows using Worker state."""
 
-from datetime import timedelta
-from uuid import NAMESPACE_URL, UUID, uuid5
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
-from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.image_build import ImageBuild, ImageBuildStatus
-from hub.domain.errors import TransitionViolation
+from ownlayer_contracts.delivery import ImageBuildExecutionContextRequest
 from worker.jobs.builds.contracts import (
     CustomerWorkflowImageBuildProvider,
+    ExternalImageBuildObservation,
     ExternalImageBuildProviderFailure,
-    ImageBuildExecutionRepository,
-    ImageBuildTransitionCandidate,
+    ImageBuildExecutionContextReader,
+    ImageBuildProviderInput,
+)
+from worker.jobs.builds.execution_contracts import (
+    ImageBuildExecutionLease,
+    WorkerImageBuildExecutionRepository,
 )
 
 _POLL_INTERVAL = timedelta(seconds=15)
@@ -20,207 +23,176 @@ _RUN_VISIBILITY_TIMEOUT = timedelta(minutes=10)
 class CustomerWorkflowImageBuildJob:
     def __init__(
         self,
-        repository: ImageBuildExecutionRepository,
+        repository: WorkerImageBuildExecutionRepository,
         provider: CustomerWorkflowImageBuildProvider,
+        context_reader: ImageBuildExecutionContextReader | None,
     ) -> None:
         self._repository = repository
         self._provider = provider
+        self._context_reader = context_reader
 
-    async def execute(self, *, build_id: UUID, generation: int, version: int | None = None) -> bool:
-        candidate = await self._repository.external_candidate(
+    async def execute(
+        self,
+        *,
+        build_id: UUID,
+        generation: int,
+        version: int | None = None,
+        attempt: int = 1,
+    ) -> bool:
+        if self._context_reader is None:
+            return False
+        context = await self._context_reader.load(
+            ImageBuildExecutionContextRequest(build_id=build_id, generation=generation)
+        )
+        if (
+            context.execution_strategy != "customer_github_actions"
+            or context.status == "cancelled"
+            or (version is not None and context.version != version)
+            or await self._repository.accept(context) is not True
+        ):
+            return False
+        lease = await self._repository.claim(
             build_id=build_id,
             generation=generation,
+            attempt=attempt,
+            execution_strategy="customer_github_actions",
         )
-        if candidate is None:
+        if lease is None:
             return False
-        if version is not None and candidate.build.version != version:
-            return False
-
-        build = candidate.build
-        now = candidate.observed_at
-        if build.status is ImageBuildStatus.QUEUED:
+        provider_input = ImageBuildProviderInput.from_context(context).model_copy(
+            update={
+                "external_workflow_run_id": lease.workflow_run_id,
+                "started_at": lease.started_at,
+            }
+        )
+        if not lease.workflow_dispatch_started:
             try:
-                started = build.start_external(generation=generation, now=now)
-            except TransitionViolation:
-                return False
-            if not await self._repository.persist_external_transition(
-                expected=candidate,
-                build=started,
-                next_observation_at=now + _POLL_INTERVAL,
-            ):
-                return False
-            try:
-                run_id = await self._provider.dispatch(started)
-                if run_id is not None:
-                    await self._record_dispatched_run(
-                        build_id=started.id,
-                        generation=generation,
-                        run_id=run_id,
-                    )
+                run_id = await self._provider.dispatch(provider_input)
             except ExternalImageBuildProviderFailure as error:
+                if not error.side_effect_may_have_started and not error.retryable:
+                    return await self._finish_failure(lease, error.code)
                 if not error.side_effect_may_have_started:
-                    await self._fail_unobserved(started, error.code)
-            return True
+                    return await self._finish_failure(lease, error.code, retryable=True)
+                return await self._defer(lease, None, dispatch_started=True)
+            return await self._defer(lease, run_id, dispatch_started=True)
 
         try:
-            observation = await self._provider.observe(build)
+            observation = await self._provider.observe(provider_input)
         except ExternalImageBuildProviderFailure as error:
             if not error.retryable:
-                failed = (
-                    build.fail_external(
-                        failure_code=error.code,
-                        now=now,
-                    )
-                    if build.external_workflow_run_id is not None
-                    else build.fail_external_dispatch(
-                        failure_code=error.code,
-                        now=now,
-                    )
+                return await self._finish_failure(
+                    lease, error.code, workflow_run_id=lease.workflow_run_id
                 )
-                await self._repository.persist_external_transition(
-                    expected=candidate,
-                    build=failed,
-                    next_observation_at=None,
+            if datetime.now(UTC) - lease.started_at >= _RUN_VISIBILITY_TIMEOUT:
+                return await self._finish_failure(
+                    lease,
+                    "workflow_run_unavailable",
+                    workflow_run_id=lease.workflow_run_id,
                 )
-                return True
-            if build.started_at is not None and now - build.started_at >= _RUN_VISIBILITY_TIMEOUT:
-                failed = (
-                    build.fail_external_dispatch(
-                        failure_code="workflow_run_not_observed",
-                        now=now,
-                    )
-                    if build.external_workflow_run_id is None
-                    else build.fail_external(
-                        failure_code="workflow_run_unavailable",
-                        now=now,
-                    )
-                )
-                await self._repository.persist_external_transition(
-                    expected=candidate,
-                    build=failed,
-                    next_observation_at=None,
-                )
-                return True
-            await self._repository.persist_external_transition(
-                expected=candidate,
-                build=build.continue_external_observation(),
-                next_observation_at=now + _POLL_INTERVAL,
-            )
-            return True
+            return await self._defer(lease, lease.workflow_run_id, dispatch_started=True)
+        return await self._apply_observation(lease, observation)
 
-        updated = build
-        if observation.run_id is not None and build.external_workflow_run_id is None:
-            updated = build.record_external_workflow_run(run_id=observation.run_id)
-
+    async def _apply_observation(
+        self,
+        lease: ImageBuildExecutionLease,
+        observation: ExternalImageBuildObservation,
+    ) -> bool:
         if observation.status == "succeeded":
-            assert observation.run_id is not None
             assert observation.image_digest is not None
             assert observation.image_repository is not None
-            artifact = OciImageArtifact(
-                id=uuid5(NAMESPACE_URL, f"developers-hub:build-artifact:{build.id}"),
-                build_id=build.id,
-                project_id=build.project_id,
-                repository_id=build.repository_id,
-                source_revision=build.source_revision,
-                configuration_digest=build.configuration_digest,
-                architecture=build.architecture,
-                registry="ghcr.io",
+            return await self._repository.finish(
+                lease,
+                outcome="succeeded",
+                image_registry="ghcr.io",
                 image_repository=observation.image_repository,
-                digest=observation.image_digest,
-                created_at=now,
+                image_digest=observation.image_digest,
+                external_workflow_run_id=observation.run_id,
             )
-            updated = build.succeed_external(
-                artifact=artifact,
-                now=now,
-                workflow_run_id=observation.run_id,
+        if observation.status == "failed":
+            return await self._finish_failure(
+                lease, "workflow_failed", workflow_run_id=observation.run_id
             )
-            next_observation_at = None
-        elif observation.status == "failed":
-            assert observation.run_id is not None
-            updated = build.fail_external(
-                failure_code="workflow_failed",
-                now=now,
-                workflow_run_id=observation.run_id,
-            )
-            next_observation_at = None
-        elif (
+        if (
             observation.status == "not_found"
-            and updated.started_at is not None
-            and now - updated.started_at >= _RUN_VISIBILITY_TIMEOUT
+            and datetime.now(UTC) - lease.started_at >= _RUN_VISIBILITY_TIMEOUT
         ):
-            updated = (
-                updated.fail_external_dispatch(
-                    failure_code="workflow_run_not_observed",
-                    now=now,
-                )
-                if updated.external_workflow_run_id is None
-                else updated.fail_external(
-                    failure_code="workflow_run_unavailable",
-                    now=now,
-                )
-            )
-            next_observation_at = None
-        else:
-            if updated.version == build.version:
-                updated = updated.continue_external_observation()
-            next_observation_at = now + _POLL_INTERVAL
+            return await self._finish_failure(lease, "workflow_run_not_observed")
+        return await self._defer(lease, observation.run_id, dispatch_started=True)
 
-        await self._repository.persist_external_transition(
-            expected=candidate,
-            build=updated,
-            next_observation_at=next_observation_at,
+    async def _defer(
+        self,
+        lease: ImageBuildExecutionLease,
+        run_id: str | None,
+        *,
+        dispatch_started: bool,
+        cancellation_requested: bool = False,
+    ) -> bool:
+        return await self._repository.defer_customer_observation(
+            lease,
+            workflow_run_id=run_id,
+            dispatch_started=dispatch_started,
+            available_at=datetime.now(UTC) + _POLL_INTERVAL,
+            cancellation_requested=cancellation_requested,
         )
-        return True
+
+    async def _finish_failure(
+        self,
+        lease: ImageBuildExecutionLease,
+        failure_code: str,
+        *,
+        workflow_run_id: str | None = None,
+        retryable: bool = False,
+    ) -> bool:
+        return await self._repository.finish(
+            lease,
+            outcome="failed",
+            failure_code=failure_code,
+            retryable=retryable,
+            external_workflow_run_id=workflow_run_id,
+        )
 
     async def cancel(self, *, build_id: UUID, generation: int) -> bool:
-        candidate = await self._repository.external_cancellation_candidate(
+        if self._context_reader is None:
+            return False
+        context = await self._context_reader.load(
+            ImageBuildExecutionContextRequest(build_id=build_id, generation=generation)
+        )
+        if context.execution_strategy != "customer_github_actions":
+            return False
+        lease = await self._repository.claim(
             build_id=build_id,
             generation=generation,
+            attempt=None,
+            execution_strategy="customer_github_actions",
         )
-        if candidate is None:
+        if lease is None:
             return False
-        if not await self._provider.cancel(candidate.build):
-            return True
-        confirmed = candidate.build.confirm_external_cancellation(now=candidate.observed_at)
-        return await self._repository.persist_external_cancellation(
-            expected=candidate,
-            build=confirmed,
+        provider_input = ImageBuildProviderInput.from_context(context).model_copy(
+            update={
+                "external_workflow_run_id": lease.workflow_run_id,
+                "started_at": lease.started_at,
+            }
         )
-
-    async def _fail_unobserved(
-        self,
-        build: ImageBuild,
-        failure_code: str,
-        candidate: ImageBuildTransitionCandidate | None = None,
-    ) -> None:
-        if candidate is None:
-            candidate = await self._repository.external_candidate(
-                build_id=build.id,
-                generation=build.generation,
+        try:
+            cancelled = await self._provider.cancel(provider_input)
+        except ExternalImageBuildProviderFailure as error:
+            if not error.retryable:
+                return await self._finish_failure(
+                    lease, error.code, workflow_run_id=lease.workflow_run_id
+                )
+            return await self._defer(
+                lease,
+                lease.workflow_run_id,
+                dispatch_started=True,
+                cancellation_requested=True,
             )
-        if candidate is None or candidate.build != build:
-            return
-        failed = build.fail_external_dispatch(
-            failure_code=failure_code,
-            now=candidate.observed_at,
-        )
-        await self._repository.persist_external_transition(
-            expected=candidate,
-            build=failed,
-            next_observation_at=None,
-        )
-
-    async def _record_dispatched_run(self, *, build_id: UUID, generation: int, run_id: str) -> None:
-        candidate = await self._repository.external_candidate(
-            build_id=build_id, generation=generation
-        )
-        if candidate is None or candidate.build.external_workflow_run_id is not None:
-            return
-        updated = candidate.build.record_external_workflow_run(run_id=run_id)
-        if updated == candidate.build:
-            return
-        await self._repository.persist_external_transition(
-            expected=candidate,
-            build=updated,
-            next_observation_at=candidate.observed_at + _POLL_INTERVAL,
+        if cancelled:
+            return await self._finish_failure(
+                lease, "workflow_cancelled", workflow_run_id=lease.workflow_run_id
+            )
+        return await self._defer(
+            lease,
+            lease.workflow_run_id,
+            dispatch_started=True,
+            cancellation_requested=True,
         )

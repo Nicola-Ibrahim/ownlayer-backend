@@ -3,10 +3,9 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
-from hub.domain.delivery.application_deployment import (
-    ApplicationDeployment,
-    ApplicationDeploymentExecutionStrategy,
-    ApplicationEndpoint,
+from ownlayer_contracts.delivery import (
+    CustomerWorkflowDeploymentContext,
+    DeploymentEndpointContext,
 )
 from worker.errors import WorkerFailure
 from worker.jobs.deployments.contracts import (
@@ -43,7 +42,7 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
         self._github = github
         self._deployments = deployments
 
-    async def dispatch(self, deployment: ApplicationDeployment) -> str | None:
+    async def dispatch(self, deployment: CustomerWorkflowDeploymentContext) -> str | None:
         self._require_customer_deployment(deployment)
         (
             slug,
@@ -60,14 +59,14 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                 workflow_id,
                 branch,
                 {
-                    "operation_id": str(deployment.id),
-                    "deployment_id": str(deployment.id),
+                    "operation_id": str(deployment.deployment_id),
+                    "deployment_id": str(deployment.deployment_id),
                     "build_id": str(deployment.build_id),
-                    "source_commit_sha": deployment.artifact.source_revision.commit_sha,
+                    "source_commit_sha": deployment.source_commit_sha,
                     "configuration_commit_sha": configuration_commit_sha,
-                    "configuration_digest": deployment.artifact.configuration_digest,
+                    "configuration_digest": deployment.configuration_digest,
                     "environment": environment.name,
-                    "image_digest": deployment.artifact.digest,
+                    "image_digest": deployment.image_digest,
                     "environment_id": str(environment.id),
                 },
             )
@@ -78,7 +77,9 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                 side_effect_may_have_started=True,
             ) from error
 
-    async def observe(self, deployment: ApplicationDeployment) -> ExternalDeploymentObservation:
+    async def observe(
+        self, deployment: CustomerWorkflowDeploymentContext
+    ) -> ExternalDeploymentObservation:
         self._require_customer_deployment(deployment)
         slug, _, credential, environment, configuration_commit_sha = await self._provider_access(
             deployment
@@ -91,8 +92,8 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                 for run in runs
                 if run.workflow_id == workflow_id
                 and run.event == "workflow_dispatch"
-                and run.operation_id == deployment.id
-                and run.deployment_id == deployment.id
+                and run.operation_id == deployment.deployment_id
+                and run.deployment_id == deployment.deployment_id
                 and (
                     deployment.external_workflow_run_id is None
                     or run.id == deployment.external_workflow_run_id
@@ -136,18 +137,17 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                     )
                     if record.environment == "developers-hub-deployment"
                     and record.state in {"success", "failure"}
-                    and record.commit_sha == deployment.artifact.source_revision.commit_sha
+                    and record.commit_sha == deployment.source_commit_sha
                     and record.customer_deployment is not None
-                    and record.customer_deployment.operation_id == deployment.id
-                    and record.customer_deployment.deployment_id == deployment.id
+                    and record.customer_deployment.operation_id == deployment.deployment_id
+                    and record.customer_deployment.deployment_id == deployment.deployment_id
                     and record.customer_deployment.build_id == deployment.build_id
                     and record.customer_deployment.workflow_run_id == run.id
                     and record.customer_deployment.environment_id == environment.id
                     and record.customer_deployment.endpoint_url == f"https://{environment.domain}"
-                    and record.customer_deployment.source_commit_sha
-                    == deployment.artifact.source_revision.commit_sha
+                    and record.customer_deployment.source_commit_sha == deployment.source_commit_sha
                     and record.customer_deployment.configuration_digest
-                    == deployment.artifact.configuration_digest
+                    == deployment.configuration_digest
                     and record.customer_deployment.configuration_commit_sha
                     == configuration_commit_sha
                 ),
@@ -169,16 +169,16 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
                     observed_at=observed_at,
                 )
             reference = outcome.customer_deployment
-            if reference is None or reference.image_digest != deployment.artifact.digest:
+            if reference is None or reference.image_digest != deployment.image_digest:
                 raise ExternalDeploymentProviderFailure(
                     "customer_deployment_artifact_mismatch", retryable=False
                 )
             return ExternalDeploymentObservation.from_provider(
                 run_id=run.id,
                 status="succeeded",
-                endpoint=ApplicationEndpoint(
+                endpoint=DeploymentEndpointContext(
                     url=f"https://{environment.domain}",
-                    routing_reference=f"customer:{deployment.id}",
+                    routing_reference=f"customer:{deployment.deployment_id}",
                 ),
                 observed_at=observed_at,
             )
@@ -189,15 +189,11 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
             ) from error
 
     async def _provider_access(
-        self, deployment: ApplicationDeployment
+        self, deployment: CustomerWorkflowDeploymentContext
     ) -> tuple[str, str, GitHubInstallation, GitHubDeploymentEnvironment, str]:
         if self._access is None:
             raise ExternalDeploymentProviderFailure(
                 "customer_deployment_access_unavailable", retryable=False
-            )
-        if deployment.project_environment_id is None:
-            raise ExternalDeploymentProviderFailure(
-                "deployment_environment_changed", retryable=False
             )
         try:
             access = await self._access.deployment(
@@ -241,12 +237,8 @@ class GitHubActionsDeploymentProvider(CustomerWorkflowDeploymentProvider):
         return workflow.id
 
     @staticmethod
-    def _require_customer_deployment(deployment: ApplicationDeployment) -> None:
-        if (
-            deployment.execution_strategy
-            is not ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-            or deployment.project_environment_id is None
-        ):
+    def _require_customer_deployment(deployment: CustomerWorkflowDeploymentContext) -> None:
+        if not isinstance(deployment, CustomerWorkflowDeploymentContext):
             raise ExternalDeploymentProviderFailure(
                 "deployment_execution_strategy_mismatch", retryable=False
             )

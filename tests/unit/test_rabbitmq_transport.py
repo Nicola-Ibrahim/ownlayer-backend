@@ -21,7 +21,11 @@ from api.result_consumer import (
 )
 from hub.application.shared.errors import HubApplicationError
 from ownlayer_contracts.delivery import (
+    APPLICATION_DEPLOY_RESULT_TOPIC,
+    IMAGE_BUILD_RESULT_TOPIC,
     PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
+    DeploymentExecutionResultMessage,
+    ImageBuildExecutionResultMessage,
     ProductionDeploymentCompletedResultMessage,
 )
 from ownlayer_contracts.hosting import (
@@ -302,6 +306,76 @@ def test_result_consumer_dispatches_source_and_hosting_contracts(
     asyncio.run(apply_server_verification_result(parsed_task, parsed_message, execution))
 
     assert applied == [message]
+
+
+def test_result_consumer_parses_and_dispatches_image_build_result() -> None:
+    result = ImageBuildExecutionResultMessage(
+        build_id=uuid4(),
+        project_id=uuid4(),
+        generation=3,
+        expected_version=8,
+        attempt=2,
+        outcome="failed",
+        started_at=datetime(2026, 12, 30, 12, tzinfo=UTC),
+        completed_at=datetime(2026, 12, 30, 12, 1, tzinfo=UTC),
+        failure_code="builder_unavailable",
+    )
+    task = TaskiqMessage(
+        task_id=str(uuid4()),
+        task_name=IMAGE_BUILD_RESULT_TOPIC,
+        labels={},
+        args=[],
+        kwargs={"result": result.model_dump_json()},
+    )
+    parsed_task, parsed_result = _result_message(
+        JSONSerializer().dumpb(task.model_dump(mode="json"))
+    )
+    applied: list[ImageBuildExecutionResultMessage] = []
+
+    async def apply(message: ImageBuildExecutionResultMessage):
+        applied.append(message)
+        return Result.ok(None)
+
+    execution = SimpleNamespace(apply_image_build_execution_result=apply)
+    asyncio.run(apply_server_verification_result(parsed_task, parsed_result, execution))
+
+    assert applied == [result]
+
+
+def test_result_consumer_parses_and_dispatches_deployment_result() -> None:
+    result = DeploymentExecutionResultMessage(
+        deployment_id=uuid4(),
+        project_id=uuid4(),
+        environment_id=uuid4(),
+        generation=2,
+        expected_version=7,
+        attempt=1,
+        operation="verifying",
+        outcome="succeeded",
+        started_at=datetime(2026, 12, 30, 12, tzinfo=UTC),
+        completed_at=datetime(2026, 12, 30, 12, 1, tzinfo=UTC),
+        healthy=True,
+    )
+    task = TaskiqMessage(
+        task_id=str(uuid4()),
+        task_name=APPLICATION_DEPLOY_RESULT_TOPIC,
+        labels={},
+        args=[],
+        kwargs={"result": result.model_dump_json()},
+    )
+    parsed_task, parsed_result = _result_message(
+        JSONSerializer().dumpb(task.model_dump(mode="json"))
+    )
+    applied: list[DeploymentExecutionResultMessage] = []
+
+    async def apply(message: DeploymentExecutionResultMessage):
+        applied.append(message)
+        return Result.ok(None)
+
+    execution = SimpleNamespace(apply_deployment_execution_result=apply)
+    asyncio.run(apply_server_verification_result(parsed_task, parsed_result, execution))
+
+    assert applied == [result]
 
 
 def test_result_consumer_dead_letters_invalid_task_envelope() -> None:

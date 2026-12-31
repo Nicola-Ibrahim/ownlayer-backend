@@ -16,7 +16,6 @@ from hub.domain.delivery.application_deployment import (
     ApplicationDeploymentCapacity,
     ApplicationDeploymentStatus,
 )
-from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.image_build import ImageBuild
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import DatabaseDependency
@@ -31,6 +30,7 @@ from hub.domain.resources.target import (
     TargetCapability,
 )
 from identity.contracts import AuthenticatedPrincipal
+from tests.unit.image_build_fixtures import worker_succeeded_build
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 
@@ -75,33 +75,7 @@ def configured() -> tuple[Project, EnvironmentInstance, ImageBuild, Infrastructu
         architecture="linux_amd64",
         now=NOW,
     )
-    token = uuid4()
-    build = build.start(
-        generation=build.generation,
-        provider_reference=f"build:{build.id}",
-        claim_token=token,
-        claim_expires_at=NOW + timedelta(minutes=1),
-        now=NOW + timedelta(seconds=1),
-    )
-    artifact = OciImageArtifact(
-        id=uuid4(),
-        build_id=build.id,
-        project_id=project_id,
-        repository_id=repository_id,
-        source_revision=build.source_revision,
-        configuration_digest=build.configuration_digest,
-        architecture=build.architecture,
-        registry="registry.example.test",
-        image_repository=f"projects/{project_id.hex}/api",
-        digest="sha256:" + "b" * 64,
-        created_at=NOW + timedelta(seconds=2),
-    )
-    build = build.succeed(
-        generation=build.generation,
-        claim_token=token,
-        artifact=artifact,
-        now=NOW + timedelta(seconds=3),
-    )
+    build = worker_succeeded_build(build)
     target = InfrastructureTarget(
         id="workload",
         name="Workload",

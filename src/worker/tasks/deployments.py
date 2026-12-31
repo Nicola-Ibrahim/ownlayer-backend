@@ -1,6 +1,5 @@
 """TaskIQ registrations for deployment and environment use cases."""
 
-from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from dishka.integrations.taskiq import FromDishka, inject
@@ -11,19 +10,13 @@ from ownlayer_contracts.delivery import (
     PREVIEW_DEPLOY_TOPIC,
 )
 from worker.brokers import application_broker as broker
-from worker.jobs.deployments.customer_workflow import (
-    CustomerWorkflowApplicationDeploymentJob,
-)
-from worker.jobs.deployments.deploy import DeployApplicationJob
-from worker.jobs.deployments.preview import (
-    DeployPreviewJob,
-    RecoverPreviewApplicationDeploymentsJob,
-)
-from worker.jobs.deployments.recovery import RecoverApplicationDeploymentExecutionsJob
+from worker.jobs.deployments.customer_workflow_execute import ExecuteCustomerDeploymentWorkflowJob
+from worker.jobs.deployments.execute import ExecuteDeploymentOperationJob
+from worker.jobs.deployments.execution_contracts import RecoverDeploymentOperationsJob
+from worker.jobs.deployments.preview import DeployPreviewJob
 from worker.settings import TaskiqSettings
 
-DEPLOYMENT_RECOVERY_TASK = "application.deploy.recover.v1"
-PREVIEW_DEPLOYMENT_RECOVERY_TASK = "preview.deploy.recover.v1"
+DEPLOYMENT_EXECUTION_RECOVERY_TASK = "application.deploy.execution.recover.v1"
 
 
 @broker.task(task_name=APPLICATION_DEPLOY_TOPIC, retry_on_error=True, max_retries=5, delay=5)
@@ -31,7 +24,7 @@ PREVIEW_DEPLOYMENT_RECOVERY_TASK = "preview.deploy.recover.v1"
 async def process_deployment(
     deployment_id: UUID,
     generation: int,
-    worker: FromDishka[DeployApplicationJob],
+    worker: FromDishka[ExecuteDeploymentOperationJob],
 ) -> None:
     await worker.execute(deployment_id=deployment_id, generation=generation)
 
@@ -46,25 +39,25 @@ async def process_deployment(
 async def process_customer_deployment(
     deployment_id: UUID,
     generation: int,
-    worker: FromDishka[CustomerWorkflowApplicationDeploymentJob],
+    worker: FromDishka[ExecuteCustomerDeploymentWorkflowJob],
     version: int | None = None,
 ) -> None:
     await worker.execute(deployment_id=deployment_id, generation=generation, version=version)
 
 
 @broker.task(
-    task_name=DEPLOYMENT_RECOVERY_TASK,
+    task_name=DEPLOYMENT_EXECUTION_RECOVERY_TASK,
     schedule=[{"interval": 30}],
     retry_on_error=True,
     max_retries=5,
     delay=5,
 )
 @inject(patch_module=True)
-async def recover_deployments(
-    handler: FromDishka[RecoverApplicationDeploymentExecutionsJob],
+async def recover_deployment_operations(
+    handler: FromDishka[RecoverDeploymentOperationsJob],
     settings: FromDishka[TaskiqSettings],
 ) -> int:
-    return await handler.execute(cooldown=timedelta(seconds=settings.recovery_rearm_seconds))
+    return await handler.execute(cooldown_seconds=settings.recovery_rearm_seconds)
 
 
 @broker.task(task_name=PREVIEW_DEPLOY_TOPIC, retry_on_error=True, max_retries=5, delay=5)
@@ -79,22 +72,4 @@ async def deploy_preview(
         project_id=project_id,
         environment_id=environment_id,
         build_id=build_id,
-    )
-
-
-@broker.task(
-    task_name=PREVIEW_DEPLOYMENT_RECOVERY_TASK,
-    schedule=[{"interval": 30}],
-    retry_on_error=True,
-    max_retries=5,
-    delay=5,
-)
-@inject(patch_module=True)
-async def recover_preview_deployments(
-    handler: FromDishka[RecoverPreviewApplicationDeploymentsJob],
-    settings: FromDishka[TaskiqSettings],
-) -> int:
-    return await handler.execute(
-        now=datetime.now(UTC),
-        cooldown=timedelta(seconds=settings.recovery_rearm_seconds),
     )

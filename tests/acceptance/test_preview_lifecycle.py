@@ -5,10 +5,17 @@ registry, and cloud behavior is covered separately and requires operator infrast
 """
 
 import asyncio
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+from hub.application.delivery.deployments.complete_execution import (
+    CompleteDeploymentExecutionCommand,
+    CompleteDeploymentExecutionHandler,
+)
+from hub.application.delivery.image_builds.complete_execution import (
+    CompleteImageBuildExecutionCommand,
+    CompleteImageBuildExecutionHandler,
+)
 from hub.application.environments.delete_instance import (
     DeleteEnvironmentInstanceCommand,
     DeleteEnvironmentInstanceHandler,
@@ -33,11 +40,10 @@ from hub.application.resources.request_resource_provisioning import AcceptedReso
 from hub.domain.delivery.application_deployment import (
     ApplicationDeployment,
     ApplicationDeploymentExecutionStrategy,
-    ApplicationDeploymentRetryPolicy,
     ApplicationDeploymentStatus,
-    ApplicationEndpoint,
 )
-from hub.domain.delivery.image_build import ImageBuild, ImageBuildRetryPolicy
+from hub.domain.delivery.image_build import ImageBuild
+from hub.domain.delivery.target import ApplicationDeploymentTarget
 from hub.domain.environments.instance import (
     EnvironmentDependency,
     EnvironmentInstance,
@@ -61,6 +67,13 @@ from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_WORKFLOW_TOPIC,
     IMAGE_BUILD_TOPIC,
     IMAGE_BUILD_WORKFLOW_TOPIC,
+    PREVIEW_DEPLOY_TOPIC,
+    DeploymentEndpointContext,
+    DeploymentExecutionResultMessage,
+    ImageBuildExecutionContext,
+    ImageBuildExecutionContextRequest,
+    ImageBuildExecutionResultMessage,
+    PreviewDeploymentScheduleResult,
     application_deploy,
     workflow_application_deploy,
 )
@@ -69,20 +82,16 @@ from ownlayer_contracts.resources import (
 )
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
-    ImageBuildClaim,
-    ImageBuildClaimCandidate,
+    ImageBuildExecutionContextReader,
     ImageBuildExecutionOutput,
-    ImageBuildTransitionCandidate,
     PublishedImage,
 )
+from worker.jobs.builds.execution_contracts import ImageBuildExecutionLease
 from worker.jobs.deployments.contracts import (
-    ApplicationDeploymentClaim,
-    ApplicationDeploymentClaimCandidate,
-    ApplicationDeploymentTransitionCandidate,
     DeploymentRuntimeEnvironment,
-    PreviewApplicationDeploymentScheduled,
 )
-from worker.jobs.deployments.deploy import DeployApplicationJob
+from worker.jobs.deployments.execute import ExecuteDeploymentOperationJob
+from worker.jobs.deployments.execution_contracts import DeploymentExecutionLease
 from worker.jobs.deployments.preview import (
     DeployPreviewJob,
 )
@@ -147,6 +156,7 @@ class PreviewScenario:
         self.resource: Resource | None = None
         self.resource_operation = None
         self.build_scheduled: list[tuple] = []
+        self.preview_scheduled: list[tuple] = []
         self.deployment_scheduled: list[tuple] = []
         self.resource_scheduled: list[tuple] = []
 
@@ -283,6 +293,10 @@ class PreviewScenario:
             return await self.save_deployment(aggregate)
         return True
 
+    async def save_execution_result(self, build, *, build_log):
+        del build_log
+        return await self.save(build)
+
     async def schedule(self, message, *, available_at=None):
         if message.topic in {IMAGE_BUILD_TOPIC, IMAGE_BUILD_WORKFLOW_TOPIC}:
             self.build_scheduled.append(
@@ -298,6 +312,8 @@ class PreviewScenario:
             )
         elif message.topic == RESOURCE_OPERATION_TOPIC:
             self.resource_scheduled.append((UUID(message.payload["operation_id"]), available_at))
+        elif message.topic == PREVIEW_DEPLOY_TOPIC:
+            self.preview_scheduled.append((message, available_at))
         else:
             raise AssertionError(f"Unexpected outbox message: {message!r}")
 
@@ -349,27 +365,65 @@ class PreviewScenario:
         assert actor_id == self.user_id
         return await self.request_database(command)
 
-    async def claim_candidate(self, *, build_id, generation):
-        if self.build is None or self.build.id != build_id or self.build.generation != generation:
+    async def get_in_project_for_update(self, *, project_id, build_id):
+        if self.build is None or (self.build.project_id, self.build.id) != (project_id, build_id):
             return None
-        return ImageBuildClaimCandidate(self.build, self.observed_at(), self.environment)
+        return self.build
 
-    async def persist_claim(self, *, expected, build, environment):
-        self.build = build
-        if environment is not None:
-            self.environment = environment
-        return ImageBuildClaim(build, build.claim_token)
-
-    async def transition_candidate(self, claim):
-        if self.build is None or self.build.claim_token != claim.claim_token:
+    async def get_for_build(self, *, project_id, build_id):
+        if (
+            self.environment is None
+            or self.environment.project_id != project_id
+            or self.environment.build_id != build_id
+        ):
             return None
-        return ImageBuildTransitionCandidate(self.build, self.observed_at(), self.environment)
+        return self.environment
 
-    async def persist_transition(self, *, build, environment=None, **_kwargs):
-        self.build = build
-        if environment is not None:
-            self.environment = environment
+    async def accept(self, context):
+        return self.build is not None and (self.build.id, self.build.generation) == (
+            context.build_id,
+            context.generation,
+        )
+
+    async def claim(self, *, build_id, generation, attempt, execution_strategy):
+        if self.build is None or (self.build.id, self.build.generation) != (build_id, generation):
+            return None
+        return ImageBuildExecutionLease(
+            build_id=build_id,
+            project_id=self.build.project_id,
+            generation=generation,
+            expected_version=self.build.version,
+            attempt=attempt,
+            execution_strategy=execution_strategy,
+            workflow_run_id=None,
+            workflow_dispatch_started=False,
+            claim_token=uuid4(),
+            started_at=self.observed_at(),
+        )
+
+    async def heartbeat(self, _lease):
         return True
+
+    async def finish(self, lease, *, outcome, **result):
+        completed_at = self.observed_at()
+        result.pop("retryable", None)
+        message = ImageBuildExecutionResultMessage(
+            build_id=lease.build_id,
+            project_id=lease.project_id,
+            generation=lease.generation,
+            expected_version=lease.expected_version,
+            attempt=lease.attempt,
+            outcome=outcome,
+            started_at=lease.started_at,
+            completed_at=completed_at,
+            **result,
+        )
+        handler = CompleteImageBuildExecutionHandler(self, self, self)
+        await handler.execute(CompleteImageBuildExecutionCommand(message=message))
+        return True
+
+    async def recover_due(self, **_kwargs):
+        return 0
 
     async def lock_capacity(self, *, target_id, capacity):
         assert target_id == self.runtime_target.id
@@ -383,36 +437,6 @@ class PreviewScenario:
             return False
         self.deployment = deployment
         return True
-
-    async def claim_deployment_candidate(self, *, deployment_id, generation):
-        deployment = self.deployment
-        if deployment is None or (deployment.id, deployment.generation) != (
-            deployment_id,
-            generation,
-        ):
-            return None
-        return ApplicationDeploymentClaimCandidate(deployment, self.observed_at())
-
-    async def persist_deployment_claim(self, *, deployment, **_kwargs):
-        self.deployment = deployment
-        return ApplicationDeploymentClaim(deployment, deployment.claim_token)
-
-    async def deployment_transition_candidate(self, claim):
-        deployment = self.deployment
-        if deployment is None or deployment.claim_token != claim.claim_token:
-            return None
-        return ApplicationDeploymentTransitionCandidate(
-            deployment, self.observed_at(), self.environment
-        )
-
-    async def persist_deployment_transition(self, *, deployment, environment=None, **_kwargs):
-        self.deployment = deployment
-        if environment is not None:
-            self.environment = environment
-        return True
-
-    async def recoverable_deployments(self, limit=100):
-        return ()
 
     async def get_resource_for_update(self, *, resource_id):
         assert self.resource is not None and resource_id == self.resource.id
@@ -431,11 +455,11 @@ class PreviewScenario:
         self.resource, self.resource_operation = resource, operation
 
 
-class PreviewExecutionFake:
+class BackendPreviewSchedulerFake:
     def __init__(self, scenario: PreviewScenario) -> None:
         self._scenario = scenario
 
-    async def schedule(self, *, project_id, environment_id, build_id, target):
+    async def schedule(self, *, project_id, environment_id, build_id):
         scenario = self._scenario
         environment = scenario.environment
         build = scenario.build
@@ -449,10 +473,11 @@ class PreviewExecutionFake:
             or environment.source_revision != build.source_revision
             or not environment.preview_deployment_is_ready
         ):
-            return None
+            raise AssertionError("Acceptance preview request does not match Backend state")
         now = scenario.observed_at()
         if now >= environment.expires_at:
-            return None
+            raise AssertionError("Acceptance preview environment is not ready")
+        target = scenario.runtime_target
         capacity = await scenario.lock_capacity(target_id=target.id, capacity=target.capacity)
         capacity.require_available(environment.deployment_specification.resources)
         deployment = ApplicationDeployment.request(
@@ -460,7 +485,15 @@ class PreviewExecutionFake:
             environment_id=environment.id,
             environment_project_id=environment.project_id,
             build=build,
-            target=target,
+            target=ApplicationDeploymentTarget(
+                id=target.id,
+                name=target.name,
+                maximum_resources=target.capacity.resources,
+                maximum_cpu_millis=target.capacity.cpu_millis,
+                maximum_memory_bytes=target.capacity.memory_bytes,
+                maximum_storage_bytes=target.capacity.storage_bytes,
+                available=target.available,
+            ),
             specification=environment.deployment_specification,
             now=now,
         )
@@ -479,20 +512,17 @@ class PreviewExecutionFake:
             ),
             available_at=now,
         )
-        return PreviewApplicationDeploymentScheduled(
+        return PreviewDeploymentScheduleResult(
             deployment_id=deployment.id,
             environment_id=environment.id,
-            status=deployment.status,
+            build_id=build.id,
             generation=deployment.generation,
         )
-
-    async def recoverable(self, *, now, limit):
-        return ()
 
 
 class SourceProviderFake:
     async def source_archive(self, build):
-        return GitHubSourceArchive(build.source_revision, b"verified source archive")
+        return GitHubSourceArchive(build.source_commit_sha, b"verified source archive")
 
 
 class ImageBuilderFake:
@@ -513,7 +543,9 @@ class DeploymentProviderFake:
 
     async def deploy(self, _deployment, runtime_environment):
         assert dict(runtime_environment.variables)["DATABASE_URL"].startswith("postgresql://")
-        return ApplicationEndpoint("https://preview.example.test", "opaque-route")
+        return DeploymentEndpointContext(
+            url="https://preview.example.test", routing_reference="opaque-route"
+        )
 
     async def healthy(self, _deployment):
         return True
@@ -530,11 +562,77 @@ class DeploymentProviderFake:
 
 
 class RuntimeEnvironmentFake:
-    async def resolve(self, *, deployment, environment):
-        assert environment is not None
-        assert environment.ready_resource_ids == frozenset(environment.resource_ids)
+    def __init__(self, scenario):
+        self.scenario = scenario
+
+    async def resolve(self, *, deployment_id, generation):
+        assert isinstance(deployment_id, UUID)
+        assert generation >= 1
+        from ownlayer_contracts.delivery import (
+            DeploymentEndpointContext,
+            DeploymentRuntimeContext,
+            DeploymentRuntimeVariableContext,
+        )
+
+        deployment = self.scenario.deployment
+        status = (
+            "deploying"
+            if deployment.status is ApplicationDeploymentStatus.REQUESTED
+            else deployment.status.value
+        )
+        endpoint = deployment.endpoint
+        runtime_context = DeploymentRuntimeContext(
+            deployment_id=deployment.id,
+            project_id=deployment.project_id,
+            environment_id=deployment.environment_id,
+            repository_id=deployment.repository_id,
+            build_id=deployment.build_id,
+            generation=deployment.generation,
+            version=deployment.version,
+            attempt=deployment.attempts,
+            status=status,
+            target_id=deployment.target_id,
+            image_registry=deployment.artifact.registry,
+            image_repository=deployment.artifact.image_repository,
+            image_digest=deployment.artifact.digest,
+            source_commit_sha=deployment.artifact.source_revision.commit_sha,
+            configuration_digest=deployment.artifact.configuration_digest,
+            service_name=deployment.specification.service_name,
+            port=deployment.specification.port,
+            cpu_millis=deployment.specification.resources.cpu_millis,
+            memory_bytes=deployment.specification.resources.memory_bytes,
+            health_path=deployment.specification.health_check.path,
+            health_timeout_seconds=deployment.specification.health_check.timeout_seconds,
+            endpoint=(
+                None
+                if status != "verifying"
+                else DeploymentEndpointContext(
+                    url=endpoint.url, routing_reference=endpoint.routing_reference
+                )
+            ),
+            database_version=None if status == "deleting" else "16",
+            variables=(
+                ()
+                if status == "deleting"
+                else (
+                    DeploymentRuntimeVariableContext(name="LOG_LEVEL", public_value="info"),
+                    DeploymentRuntimeVariableContext(
+                        name="DATABASE_URL", resource_id=self.scenario.resource_id
+                    ),
+                )
+            ),
+        )
+        variables = (
+            ()
+            if status == "deleting"
+            else (
+                ("LOG_LEVEL", "info"),
+                ("DATABASE_URL", "postgresql://user:secret@db.internal/app"),
+            )
+        )
         return DeploymentRuntimeEnvironment(
-            (("LOG_LEVEL", "info"), ("DATABASE_URL", "postgresql://user:secret@db.internal/app"))
+            variables,
+            execution_context=runtime_context,
         )
 
 
@@ -552,30 +650,126 @@ class ResourceDeletionRepositoryFake:
         await self.scenario.save_deletion(resource, operation)
 
 
-class DeploymentQueueFake:
+class DeploymentResultRepositoryFake:
     def __init__(self, scenario):
         self.scenario = scenario
 
-    async def claim_candidate(self, **kwargs):
-        return await self.scenario.claim_deployment_candidate(**kwargs)
+    async def get(self, *, project_id, deployment_id):
+        deployment = self.scenario.deployment
+        if deployment is None or (deployment.project_id, deployment.id) != (
+            project_id,
+            deployment_id,
+        ):
+            return None
+        return deployment
 
-    async def persist_claim(self, **kwargs):
-        return await self.scenario.persist_deployment_claim(**kwargs)
-
-    async def transition_candidate(self, claim):
-        return await self.scenario.deployment_transition_candidate(claim)
-
-    async def persist_transition(self, **kwargs):
-        return await self.scenario.persist_deployment_transition(**kwargs)
-
-    async def recoverable_deployments(self, limit=100):
-        return await self.scenario.recoverable_deployments(limit)
+    async def save_execution_result(self, deployment, *, log_content):
+        self.scenario.deployment = deployment
+        return True
 
 
-class AllowDeploymentEffectFake:
-    @asynccontextmanager
-    async def __call__(self, _deployment_id):
-        yield True
+class DeploymentEnvironmentRepositoryFake:
+    def __init__(self, scenario):
+        self.scenario = scenario
+
+    async def get(self, *, project_id, instance_id):
+        environment = self.scenario.environment
+        if environment is None or (environment.project_id, environment.id) != (
+            project_id,
+            instance_id,
+        ):
+            return None
+        return environment
+
+    async def save(self, environment):
+        self.scenario.environment = environment
+        return True
+
+
+class DeploymentOutboxFake:
+    async def schedule(self, message, *, available_at=None):
+        return
+
+
+class DeploymentExecutionRepositoryFake:
+    def __init__(self, scenario):
+        self.scenario = scenario
+        self.completed: set[tuple[UUID, int, int, str]] = set()
+
+    async def claim(self, context):
+        key = (context.deployment_id, context.generation, context.version, context.status)
+        if key in self.completed:
+            return None
+        return DeploymentExecutionLease(
+            deployment_id=context.deployment_id,
+            project_id=context.project_id,
+            environment_id=context.environment_id,
+            generation=context.generation,
+            expected_version=context.version,
+            operation=context.status,
+            attempt=context.attempt + 1,
+            claim_token=uuid4(),
+            started_at=self.scenario.observed_at(),
+        )
+
+    async def heartbeat(self, lease):
+        return True
+
+    async def finish(self, lease, **observation):
+        message = DeploymentExecutionResultMessage(
+            deployment_id=lease.deployment_id,
+            project_id=lease.project_id,
+            environment_id=lease.environment_id,
+            generation=lease.generation,
+            expected_version=lease.expected_version,
+            attempt=lease.attempt,
+            operation=lease.operation,
+            started_at=lease.started_at,
+            completed_at=self.scenario.observed_at(),
+            **observation,
+        )
+        handler = CompleteDeploymentExecutionHandler(
+            DeploymentResultRepositoryFake(self.scenario),
+            DeploymentEnvironmentRepositoryFake(self.scenario),
+            DeploymentOutboxFake(),
+        )
+        await handler.execute(CompleteDeploymentExecutionCommand(message=message))
+        self.completed.add(
+            (lease.deployment_id, lease.generation, lease.expected_version, lease.operation)
+        )
+        return True
+
+
+class ScenarioBuildContextReader(ImageBuildExecutionContextReader):
+    def __init__(self, scenario: PreviewScenario) -> None:
+        self._scenario = scenario
+
+    async def load(self, request: ImageBuildExecutionContextRequest) -> ImageBuildExecutionContext:
+        build = self._scenario.build
+        assert build is not None
+        assert (request.build_id, request.generation) == (build.id, build.generation)
+        return ImageBuildExecutionContext(
+            build_id=build.id,
+            project_id=build.project_id,
+            repository_id=build.repository_id,
+            generation=build.generation,
+            version=build.version,
+            attempt=build.attempts,
+            source_commit_sha=build.source_revision.commit_sha,
+            configuration_digest=build.configuration_digest,
+            architecture=build.architecture,
+            dockerfile_path=build.dockerfile_path,
+            build_context=build.build_context,
+            target_id=build.target_id,
+            execution_strategy=build.execution_strategy.value,
+            service_id=build.service_id,
+            service_configuration_revision=build.service_configuration_revision,
+            service_name=(
+                None
+                if build.service_configuration is None
+                else build.service_configuration.service_name
+            ),
+        )
 
 
 def test_pull_request_preview_build_database_deploy_health_and_cleanup():
@@ -637,7 +831,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
         scenario,
         SourceProviderFake(),
         ImageBuilderFake(),
-        ImageBuildRetryPolicy(),
+        ScenarioBuildContextReader(scenario),
     )
     assert asyncio.run(
         build_worker.execute(build_id=accepted.build_id, generation=accepted.build_generation)
@@ -646,7 +840,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     assert scenario.environment.build_ready
     assert scenario.environment.preview_deployment_is_ready
 
-    process_preview = DeployPreviewJob(PreviewExecutionFake(scenario), scenario.runtime_target)
+    process_preview = DeployPreviewJob(BackendPreviewSchedulerFake(scenario))
     scheduled = asyncio.run(
         process_preview.execute(
             project_id=scenario.project_id,
@@ -660,13 +854,18 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     assert (scheduled_id, scheduled_generation) == (scheduled.deployment_id, 1)
 
     provider = DeploymentProviderFake()
-    deployment_worker = DeployApplicationJob(
-        DeploymentQueueFake(scenario),
+    deployment_worker = ExecuteDeploymentOperationJob(
+        DeploymentExecutionRepositoryFake(scenario),
         provider,
-        ApplicationDeploymentRetryPolicy(),
-        AllowDeploymentEffectFake(),
-        RuntimeEnvironmentFake(),
+        RuntimeEnvironmentFake(scenario),
     )
+    assert asyncio.run(
+        deployment_worker.execute(
+            deployment_id=scheduled.deployment_id,
+            generation=scheduled.generation,
+        )
+    )
+    assert scenario.deployment.status is ApplicationDeploymentStatus.VERIFYING
     assert asyncio.run(
         deployment_worker.execute(
             deployment_id=scheduled.deployment_id,
@@ -755,7 +954,7 @@ def test_build_only_preview_reaches_ready_after_immutable_source_build():
         scenario,
         SourceProviderFake(),
         ImageBuilderFake(),
-        ImageBuildRetryPolicy(),
+        ScenarioBuildContextReader(scenario),
     )
     assert asyncio.run(
         worker.execute(build_id=accepted.build_id, generation=accepted.build_generation)

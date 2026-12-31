@@ -16,10 +16,12 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
+from ownlayer_contracts.delivery import ImageBuildExecutionContext
 from worker.jobs.builds.contracts import (
     ImageBuildCancellation,
     ImageBuildExecutionCancelled,
     ImageBuildFailure,
+    ImageBuildProviderInput,
 )
 from worker.providers.docker.image_builder import (
     DockerImageBuilder,
@@ -64,8 +66,27 @@ def source_archive() -> bytes:
     return output.getvalue()
 
 
+def provider_input(value: ImageBuild) -> ImageBuildProviderInput:
+    context = ImageBuildExecutionContext(
+        build_id=value.id,
+        project_id=value.project_id,
+        repository_id=value.repository_id,
+        generation=value.generation,
+        version=value.version,
+        attempt=value.attempts,
+        source_commit_sha=value.source_revision.commit_sha,
+        configuration_digest=value.configuration_digest,
+        architecture=value.architecture,
+        dockerfile_path=value.dockerfile_path,
+        build_context=value.build_context,
+        target_id=value.target_id,
+        execution_strategy=value.execution_strategy.value,
+    )
+    return ImageBuildProviderInput.from_context(context)
+
+
 def test_source_archive_is_reduced_to_the_selected_safe_context() -> None:
-    context, dockerfile = _safe_build_context(source_archive(), build())
+    context, dockerfile = _safe_build_context(source_archive(), provider_input(build()))
 
     with tarfile.open(fileobj=io.BytesIO(context), mode="r:") as archive:
         assert sorted(archive.getnames()) == ["Dockerfile", "main.py"]
@@ -111,7 +132,7 @@ def test_source_archive_rejects_traversal_and_conflicting_paths(entries) -> None
             archive.writestr(path, content)
 
     with pytest.raises(ImageBuildFailure) as error:
-        _safe_build_context(output.getvalue(), build())
+        _safe_build_context(output.getvalue(), provider_input(build()))
 
     assert error.value.code == "source_archive_invalid"
 
@@ -171,7 +192,7 @@ def image_builder(client: DockerApiFake, authenticator=None) -> DockerImageBuild
 
 def test_image_build_disables_build_network_and_passes_registry_auth_only_to_push() -> None:
     client = DockerApiFake()
-    accepted = build()
+    accepted = provider_input(build())
     result = image_builder(client)._build_and_publish(accepted, source_archive())
 
     assert result.image.registry == "ghcr.io"
@@ -221,9 +242,9 @@ def test_image_builder_resolves_fresh_registry_credentials_for_each_push() -> No
     authenticator = RefreshingAuthenticator()
     builder = image_builder(client, authenticator)
 
-    builder._build_and_publish(build(), source_archive())
+    builder._build_and_publish(provider_input(build()), source_archive())
     first_header = client.push_arguments["headers"]["X-Registry-Auth"]
-    builder._build_and_publish(build(), source_archive())
+    builder._build_and_publish(provider_input(build()), source_archive())
     second_header = client.push_arguments["headers"]["X-Registry-Auth"]
 
     assert authenticator.calls == 2
@@ -235,7 +256,7 @@ def test_image_build_fails_closed_when_builder_does_not_return_an_immutable_dige
     client.push_events = ({"status": "pushed"},)
 
     with pytest.raises(ImageBuildFailure) as error:
-        image_builder(client)._build_and_publish(build(), source_archive())
+        image_builder(client)._build_and_publish(provider_input(build()), source_archive())
 
     assert error.value.code == "artifact_digest_missing"
     assert error.value.retryable is True
@@ -250,7 +271,7 @@ def test_image_cleanup_failure_does_not_change_success_or_log_provider_details(c
         raise RuntimeError("registry credential must stay private")
 
     client.remove_image = fail_cleanup  # type: ignore[method-assign]
-    result = image_builder(client)._build_and_publish(build(), source_archive())
+    result = image_builder(client)._build_and_publish(provider_input(build()), source_archive())
 
     assert result.image.digest == "sha256:" + "c" * 64
     assert "Unable to remove temporary image" in caplog.text
@@ -310,7 +331,7 @@ def test_task_cancellation_closes_active_build_response_and_drains_builder_threa
         builder._build_and_publish = execute  # type: ignore[method-assign]
         cancellation = ImageBuildCancellation()
         task = asyncio.create_task(
-            builder.build_and_publish(build(), source_archive(), cancellation)
+            builder.build_and_publish(provider_input(build()), source_archive(), cancellation)
         )
         await asyncio.to_thread(started.wait, 1)
         task.cancel()

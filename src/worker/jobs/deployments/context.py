@@ -5,6 +5,17 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, SecretStr
 
+from ownlayer_contracts.delivery import (
+    CUSTOMER_WORKFLOW_DEPLOYMENT_CONTEXT_PATH,
+    DEPLOYMENT_RUNTIME_CONTEXT_PATH,
+    PREVIEW_DEPLOYMENT_SCHEDULE_PATH,
+    CustomerWorkflowDeploymentContext,
+    CustomerWorkflowDeploymentContextRequest,
+    DeploymentRuntimeContext,
+    DeploymentRuntimeContextRequest,
+    PreviewDeploymentScheduleRequest,
+    PreviewDeploymentScheduleResult,
+)
 from ownlayer_contracts.preview_cleanup import (
     PreviewCleanupCandidates,
     PreviewCleanupCandidatesRequest,
@@ -13,7 +24,12 @@ from ownlayer_contracts.preview_cleanup import (
 )
 from ownlayer_contracts.resources import DatabaseRuntimeContext, DatabaseRuntimeContextRequest
 from worker.errors import WorkerFailure
-from worker.jobs.deployments.contracts import DeploymentDatabaseContextReader
+from worker.jobs.deployments.contracts import (
+    CustomerWorkflowDeploymentContextReader,
+    DeploymentDatabaseContextReader,
+    DeploymentRuntimeContextReader,
+    PreviewApplicationDeploymentExecution,
+)
 from worker.jobs.deployments.maintenance import (
     EnvironmentCleanupCandidate,
     PreviewCleanupCandidate,
@@ -37,6 +53,129 @@ class BackendDeploymentDatabaseContextReader(DeploymentDatabaseContextReader):
             )
             response.raise_for_status()
             return DatabaseRuntimeContext.model_validate_json(response.content)
+
+
+class BackendDeploymentRuntimeContextReader(DeploymentRuntimeContextReader):
+    def __init__(self, base_url: str, token: SecretStr) -> None:
+        self._url = f"{base_url.rstrip('/')}{DEPLOYMENT_RUNTIME_CONTEXT_PATH}"
+        self._token = token
+
+    async def get(self, request: DeploymentRuntimeContextRequest) -> DeploymentRuntimeContext:
+        timeout = httpx.Timeout(5.0, connect=2.0)
+        try:
+            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+                response = await client.post(
+                    self._url,
+                    json=request.model_dump(mode="json"),
+                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
+                )
+            response.raise_for_status()
+            return DeploymentRuntimeContext.model_validate_json(response.content)
+        except httpx.HTTPStatusError as error:
+            raise WorkerFailure(
+                "deployment_runtime_context_unavailable",
+                "Backend deployment runtime inputs are unavailable",
+                kind="unavailable" if error.response.status_code >= 500 else "conflict",
+            ) from error
+        except httpx.HTTPError as error:
+            raise WorkerFailure(
+                "deployment_runtime_context_unavailable",
+                "Backend deployment runtime inputs could not be reached",
+                kind="unavailable",
+            ) from error
+        except ValueError as error:
+            raise WorkerFailure(
+                "deployment_runtime_context_invalid",
+                "Backend returned invalid deployment runtime inputs",
+                kind="conflict",
+            ) from error
+
+
+class BackendCustomerWorkflowDeploymentContextReader(CustomerWorkflowDeploymentContextReader):
+    def __init__(self, base_url: str, token: SecretStr) -> None:
+        self._url = f"{base_url.rstrip('/')}{CUSTOMER_WORKFLOW_DEPLOYMENT_CONTEXT_PATH}"
+        self._token = token
+
+    async def get(
+        self, request: CustomerWorkflowDeploymentContextRequest
+    ) -> CustomerWorkflowDeploymentContext:
+        timeout = httpx.Timeout(5.0, connect=2.0)
+        try:
+            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+                response = await client.post(
+                    self._url,
+                    json=request.model_dump(mode="json"),
+                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
+                )
+            response.raise_for_status()
+            return CustomerWorkflowDeploymentContext.model_validate_json(response.content)
+        except httpx.HTTPStatusError as error:
+            raise WorkerFailure(
+                "customer_deployment_context_unavailable",
+                "Backend customer workflow inputs are unavailable",
+                kind="unavailable" if error.response.status_code >= 500 else "conflict",
+            ) from error
+        except httpx.HTTPError as error:
+            raise WorkerFailure(
+                "customer_deployment_context_unavailable",
+                "Backend customer workflow inputs could not be reached",
+                kind="unavailable",
+            ) from error
+        except ValueError as error:
+            raise WorkerFailure(
+                "customer_deployment_context_invalid",
+                "Backend returned invalid customer workflow inputs",
+                kind="conflict",
+            ) from error
+
+
+class BackendPreviewApplicationDeploymentExecution(PreviewApplicationDeploymentExecution):
+    """Ask Backend to atomically create an accepted preview deployment."""
+
+    def __init__(self, base_url: str, token: SecretStr) -> None:
+        self._url = f"{base_url.rstrip('/')}{PREVIEW_DEPLOYMENT_SCHEDULE_PATH}"
+        self._token = token
+
+    async def schedule(
+        self,
+        *,
+        project_id: UUID,
+        environment_id: UUID,
+        build_id: UUID,
+    ) -> PreviewDeploymentScheduleResult:
+        request = PreviewDeploymentScheduleRequest(
+            project_id=project_id,
+            environment_id=environment_id,
+            build_id=build_id,
+        )
+        timeout = httpx.Timeout(10.0, connect=2.0)
+        try:
+            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+                response = await client.post(
+                    self._url,
+                    json=request.model_dump(mode="json"),
+                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
+                )
+            response.raise_for_status()
+            return PreviewDeploymentScheduleResult.model_validate_json(response.content)
+        except httpx.HTTPStatusError as error:
+            raise WorkerFailure(
+                "preview_deployment_schedule_unavailable",
+                "Backend could not schedule the preview deployment",
+                kind="unavailable" if error.response.status_code >= 500 else "conflict",
+            ) from error
+        except httpx.HTTPError as error:
+            raise WorkerFailure(
+                "preview_deployment_schedule_unavailable",
+                "Backend could not be reached to schedule the preview deployment",
+                kind="unavailable",
+            ) from error
+        except ValueError as error:
+            raise WorkerFailure(
+                "preview_deployment_schedule_invalid",
+                "Backend returned an invalid preview scheduling result",
+                kind="conflict",
+            ) from error
 
 
 class BackendPreviewCleanupExecution(PreviewCleanupExecution):

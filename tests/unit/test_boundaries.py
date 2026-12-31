@@ -83,6 +83,9 @@ PROCESS_COMPOSITION_MODULES = {
     "worker.composition",
 }
 
+# No Worker module may import Hub implementation code.
+UNRESOLVED_WORKER_HUB_BOUNDARIES: dict[str, str] = {}
+
 
 def imports(source, module, is_package=False):
     package = module if is_package else module.rpartition(".")[0]
@@ -435,7 +438,7 @@ def test_source_import_contracts():
     assert boundary_failures(sources) == []
 
 
-def test_worker_uses_only_domain_and_persistence_schema_from_hub():
+def test_worker_hub_boundary_violations_are_explicitly_tracked():
     sources = {}
     for root in ROOTS:
         for path in (SRC / root).rglob("*.py"):
@@ -459,6 +462,15 @@ def test_worker_uses_only_domain_and_persistence_schema_from_hub():
     worker_modules = tuple(
         module for module in sources if module == "worker" or module.startswith("worker.")
     )
+    worker_hub_importers = {
+        module
+        for module in worker_modules
+        if any(
+            target.startswith(("hub.domain.", "hub.application.", "hub.infra."))
+            for target in graph[module]
+        )
+    }
+    assert worker_hub_importers == set(UNRESOLVED_WORKER_HUB_BOUNDARIES)
     for module in worker_modules:
         for target in graph[module]:
             if target.startswith("hub.infra.persistence."):
@@ -466,11 +478,7 @@ def test_worker_uses_only_domain_and_persistence_schema_from_hub():
                     f"{module} imports Hub ORM outside Worker persistence/composition: {target}"
                 )
             if target.startswith("identity."):
-                assert module == "worker.composition" and target in {
-                    "identity.infra.persistence.models",
-                    "identity.infra.persistence.models.user",
-                    "identity.infra.persistence.models.session",
-                }, f"{module} imports Identity outside schema registration: {target}"
+                raise AssertionError(f"{module} imports Identity implementation: {target}")
     for origin in worker_modules:
         visited: set[str] = set()
         pending = list(graph[origin])
@@ -483,16 +491,7 @@ def test_worker_uses_only_domain_and_persistence_schema_from_hub():
                 f"{origin} transitively imports Hub application code: {target}"
             )
             if target.startswith("identity."):
-                assert target in {
-                    "identity.infra.persistence.models",
-                    "identity.infra.persistence.models.user",
-                    "identity.infra.persistence.models.session",
-                } or target.startswith(
-                    (
-                        "identity.infra.persistence.models.user.",
-                        "identity.infra.persistence.models.session.",
-                    )
-                ), f"{origin} transitively imports non-schema Identity code: {target}"
+                raise AssertionError(f"{origin} transitively imports Identity: {target}")
             module = source_module(target)
             if module is not None:
                 pending.extend(graph[module])

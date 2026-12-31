@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Literal
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
@@ -189,17 +190,12 @@ class ApplicationDeployment:
     completed_at: datetime | None = None
     deletion_requested_at: datetime | None = None
     deleted_at: datetime | None = None
-    provider_reference: str | None = None
     endpoint: ApplicationEndpoint | None = None
     failure_code: str | None = None
-    claim_token: UUID | None = None
-    claim_expires_at: datetime | None = None
     project_environment_id: UUID | None = None
     execution_strategy: ApplicationDeploymentExecutionStrategy = (
         ApplicationDeploymentExecutionStrategy.HUB_MANAGED
     )
-    external_workflow_run_id: str | None = None
-    next_observation_at: datetime | None = None
 
     def __post_init__(self) -> None:
         if any(
@@ -220,19 +216,10 @@ class ApplicationDeployment:
         if not isinstance(self.execution_strategy, ApplicationDeploymentExecutionStrategy):
             raise DomainError("Deployment execution strategy is invalid.")
         if self.execution_strategy is ApplicationDeploymentExecutionStrategy.HUB_MANAGED:
-            if self.project_environment_id is not None or self.external_workflow_run_id is not None:
+            if self.project_environment_id is not None:
                 raise DomainError("Hub-managed deployments cannot carry customer workflow state.")
         elif self.project_environment_id is None:
             raise DomainError("Customer workflow deployments require a persistent environment.")
-        if self.external_workflow_run_id is not None and (
-            not isinstance(self.external_workflow_run_id, str)
-            or not re.fullmatch(r"[0-9]{1,20}", self.external_workflow_run_id)
-        ):
-            raise DomainError("External deployment workflow identity is invalid.")
-        if self.next_observation_at is not None:
-            _aware(self.next_observation_at, "next provider observation time")
-            if self.started_at is None or self.next_observation_at < self.started_at:
-                raise DomainError("Deployment observation cannot precede provider execution.")
         if not isinstance(self.specification, DeploymentSpecification):
             raise DomainError("Deployment specification is invalid.")
         if (
@@ -286,31 +273,6 @@ class ApplicationDeployment:
                 _aware(timestamp, field)
                 if timestamp < self.created_at:
                     raise DomainError(f"Deployment {field} cannot precede creation.")
-        if self.provider_reference is not None and (
-            not isinstance(self.provider_reference, str)
-            or not self.provider_reference.strip()
-            or self.provider_reference != self.provider_reference.strip()
-            or len(self.provider_reference) > 255
-        ):
-            raise DomainError("Deployment provider reference is invalid.")
-        if (self.claim_token is None) != (self.claim_expires_at is None):
-            raise DomainError("Deployment claim token and expiration must be recorded together.")
-        if self.claim_token is not None and (
-            not isinstance(self.claim_token, UUID)
-            or self.status
-            not in {
-                ApplicationDeploymentStatus.DEPLOYING,
-                ApplicationDeploymentStatus.VERIFYING,
-                ApplicationDeploymentStatus.DELETING,
-            }
-        ):
-            raise DomainError("Deployment worker claim is invalid for its lifecycle state.")
-        if self.claim_expires_at is not None:
-            _aware(self.claim_expires_at, "claim expiration")
-            if self.claim_expires_at <= self.created_at:
-                raise DomainError("Deployment claim must expire after deployment creation.")
-        if (self.started_at is None) != (self.provider_reference is None):
-            raise DomainError("Deployment provider execution reference and start time must match.")
         if self.started_at is not None and self.attempts < 1:
             raise DomainError("A deployment provider execution requires an attempt.")
         if self.failure_code is not None and (
@@ -429,42 +391,22 @@ class ApplicationDeployment:
             version=self.version + 1,
             attempts=self.attempts + 1,
             started_at=now,
-            provider_reference=f"github-actions:{self.id}:{generation}",
-            claim_token=None,
-            claim_expires_at=None,
-            external_workflow_run_id=None,
-            next_observation_at=now,
             failure_code=None,
         )
 
-    def record_external_workflow_run(self, *, run_id: str) -> ApplicationDeployment:
+    def continue_external_observation(self, *, now: datetime) -> ApplicationDeployment:
         self._require_customer_workflow()
-        if not isinstance(run_id, str) or not re.fullmatch(r"[0-9]{1,20}", run_id):
-            raise DomainError("External deployment workflow identity is invalid.")
-        if self.external_workflow_run_id is not None:
-            if self.external_workflow_run_id == run_id:
-                return self
-            raise TransitionViolation(
-                "An external workflow run is already recorded for this deployment."
-            )
-        return replace(self, version=self.version + 1, external_workflow_run_id=run_id)
-
-    def continue_external_observation(
-        self, *, next_observation_at: datetime
-    ) -> ApplicationDeployment:
-        self._require_customer_workflow()
-        _aware(next_observation_at, "next provider observation time")
+        _aware(now, "provider observation time")
         if (
             self.status
             not in {ApplicationDeploymentStatus.DEPLOYING, ApplicationDeploymentStatus.VERIFYING}
             or self.started_at is None
-            or next_observation_at < self.started_at
+            or now < self.started_at
         ):
             raise TransitionViolation("Deployment is not awaiting an external observation.")
         return replace(
             self,
             version=self.version + 1,
-            next_observation_at=next_observation_at,
         )
 
     def record_external_endpoint(
@@ -472,17 +414,13 @@ class ApplicationDeployment:
         *,
         endpoint: ApplicationEndpoint,
         now: datetime,
-        next_observation_at: datetime,
     ) -> ApplicationDeployment:
         self._require_customer_workflow()
         _aware(now, "endpoint observation time")
-        _aware(next_observation_at, "next provider observation time")
         if (
             self.status is not ApplicationDeploymentStatus.DEPLOYING
-            or self.external_workflow_run_id is None
             or self.started_at is None
             or now < self.started_at
-            or next_observation_at < now
             or not isinstance(endpoint, ApplicationEndpoint)
         ):
             raise TransitionViolation("External deployment endpoint observation is invalid.")
@@ -492,7 +430,6 @@ class ApplicationDeployment:
             version=self.version + 1,
             endpoint=endpoint,
             endpoint_observed_at=now,
-            next_observation_at=next_observation_at,
         )
 
     def verify_external_health(self, *, healthy: bool, now: datetime) -> ApplicationDeployment:
@@ -515,7 +452,6 @@ class ApplicationDeployment:
                 endpoint=None,
                 endpoint_observed_at=None,
                 ready_at=None,
-                next_observation_at=None,
                 failure_code="health_check_failed",
             )
         return replace(
@@ -523,7 +459,6 @@ class ApplicationDeployment:
             status=ApplicationDeploymentStatus.READY,
             version=self.version + 1,
             ready_at=now,
-            next_observation_at=None,
             failure_code=None,
         )
 
@@ -547,10 +482,7 @@ class ApplicationDeployment:
             endpoint=None,
             endpoint_observed_at=None,
             ready_at=None,
-            next_observation_at=None,
             failure_code=failure_code,
-            claim_token=None,
-            claim_expires_at=None,
         )
 
     def _require_customer_workflow(self) -> None:
@@ -565,140 +497,149 @@ class ApplicationDeployment:
     def public_endpoint(self) -> ApplicationEndpoint | None:
         return self.endpoint if self.status is ApplicationDeploymentStatus.READY else None
 
-    def start(
+    def apply_execution_observation(
         self,
         *,
         generation: int,
-        provider_reference: str,
-        claim_token: UUID,
-        claim_expires_at: datetime,
-        now: datetime,
+        expected_version: int,
+        operation: Literal["deploying", "verifying", "deleting"],
+        outcome: Literal["succeeded", "failed"],
+        attempt: int,
+        started_at: datetime,
+        completed_at: datetime,
+        endpoint: ApplicationEndpoint | None = None,
+        healthy: bool | None = None,
+        provider_absent: bool | None = None,
+        failure_code: str | None = None,
     ) -> ApplicationDeployment:
+        """Apply one fenced observation from the independent Worker runtime."""
         self._require_generation(generation)
-        _aware(now, "start time")
-        self._validate_claim_input(claim_token, claim_expires_at, now)
         if (
-            self.status is not ApplicationDeploymentStatus.REQUESTED
-            or self.execution_strategy is not ApplicationDeploymentExecutionStrategy.HUB_MANAGED
-            or not isinstance(provider_reference, str)
-            or not provider_reference.strip()
-            or provider_reference != provider_reference.strip()
-            or len(provider_reference) > 255
+            isinstance(expected_version, bool)
+            or not isinstance(expected_version, int)
+            or expected_version != self.version
+            or isinstance(attempt, bool)
+            or not isinstance(attempt, int)
+            or attempt < 1
         ):
-            raise TransitionViolation(
-                "Only a requested deployment can start with a provider reference."
+            raise TransitionViolation("Deployment execution observation is stale or invalid.")
+        _aware(started_at, "execution start time")
+        _aware(completed_at, "execution completion time")
+        if completed_at < started_at:
+            raise DomainError("Deployment execution completion cannot predate its start.")
+        if operation == "deploying":
+            if self.status not in {
+                ApplicationDeploymentStatus.REQUESTED,
+                ApplicationDeploymentStatus.DEPLOYING,
+            }:
+                raise TransitionViolation("Deployment is not awaiting provider creation.")
+            if self.status is ApplicationDeploymentStatus.DEPLOYING and self.started_at is not None:
+                started_at = self.started_at
+            if outcome == "succeeded":
+                if not isinstance(endpoint, ApplicationEndpoint):
+                    raise DomainError("A successful deployment requires a valid endpoint.")
+                return replace(
+                    self,
+                    status=ApplicationDeploymentStatus.VERIFYING,
+                    version=self.version + 1,
+                    attempts=max(self.attempts, attempt),
+                    started_at=started_at,
+                    endpoint=endpoint,
+                    endpoint_observed_at=completed_at,
+                    failure_code=None,
+                )
+            return self._execution_failed(
+                failure_code=failure_code,
+                attempt=attempt,
+                started_at=started_at,
+                completed_at=completed_at,
             )
-        if now < self.created_at:
-            raise DomainError("Deployment cannot start before it was requested.")
+
+        if operation == "verifying":
+            if self.status is not ApplicationDeploymentStatus.VERIFYING:
+                raise TransitionViolation("Deployment is not awaiting a health observation.")
+            if outcome == "failed":
+                return self._execution_failed(
+                    failure_code=failure_code,
+                    attempt=attempt,
+                    started_at=self.started_at or started_at,
+                    completed_at=completed_at,
+                )
+            if not isinstance(healthy, bool):
+                raise DomainError("Deployment health observation must be boolean.")
+            if healthy:
+                return replace(
+                    self,
+                    status=ApplicationDeploymentStatus.READY,
+                    version=self.version + 1,
+                    attempts=max(self.attempts, attempt),
+                    ready_at=completed_at,
+                    failure_code=None,
+                )
+            health_deadline = (self.started_at or started_at) + timedelta(
+                seconds=self.specification.health_check.timeout_seconds
+            )
+            if completed_at >= health_deadline:
+                return self._execution_failed(
+                    failure_code="health_check_failed",
+                    attempt=attempt,
+                    started_at=self.started_at or started_at,
+                    completed_at=completed_at,
+                )
+            return replace(
+                self,
+                version=self.version + 1,
+                attempts=max(self.attempts, attempt),
+            )
+
+        if self.status is not ApplicationDeploymentStatus.DELETING:
+            raise TransitionViolation("Deployment is not awaiting provider cleanup.")
+        if outcome == "failed":
+            if not isinstance(failure_code, str) or not _FAILURE_CODE.fullmatch(failure_code):
+                raise DomainError("Deployment failure code is invalid.")
+            return replace(
+                self,
+                version=self.version + 1,
+                attempts=max(self.attempts, attempt),
+            )
+        if not isinstance(provider_absent, bool):
+            raise DomainError("Deployment cleanup observation must be boolean.")
+        if not provider_absent:
+            return replace(
+                self,
+                version=self.version + 1,
+                attempts=max(self.attempts, attempt),
+            )
         return replace(
             self,
-            status=ApplicationDeploymentStatus.DEPLOYING,
+            status=ApplicationDeploymentStatus.DELETED,
             version=self.version + 1,
-            attempts=self.attempts + 1,
-            started_at=now,
-            endpoint_observed_at=None,
-            provider_reference=provider_reference,
-            endpoint=None,
-            ready_at=None,
-            completed_at=None,
+            attempts=max(self.attempts, attempt),
+            deleted_at=completed_at,
             failure_code=None,
-            claim_token=claim_token,
-            claim_expires_at=claim_expires_at,
         )
 
-    def record_endpoint(
+    def _execution_failed(
         self,
         *,
-        generation: int,
-        claim_token: UUID,
-        endpoint: ApplicationEndpoint,
-        now: datetime,
+        failure_code: str | None,
+        attempt: int,
+        started_at: datetime,
+        completed_at: datetime,
     ) -> ApplicationDeployment:
-        self._require_claim(generation, claim_token, now, ApplicationDeploymentStatus.DEPLOYING)
-        _aware(now, "endpoint observation time")
-        if (
-            self.started_at is None
-            or now < self.started_at
-            or not isinstance(endpoint, ApplicationEndpoint)
-        ):
-            raise DomainError("Deployment endpoint observation is invalid.")
-        return replace(
-            self,
-            status=ApplicationDeploymentStatus.VERIFYING,
-            version=self.version + 1,
-            endpoint=endpoint,
-            endpoint_observed_at=now,
-        )
-
-    def verify_health(
-        self, *, generation: int, claim_token: UUID, healthy: bool, now: datetime
-    ) -> ApplicationDeployment:
-        self._require_claim(generation, claim_token, now, ApplicationDeploymentStatus.VERIFYING)
-        _aware(now, "health observation time")
-        if not isinstance(healthy, bool):
-            raise DomainError("Deployment health observation must be confirmed.")
-        if (
-            self.started_at is None
-            or self.endpoint_observed_at is None
-            or now < self.endpoint_observed_at
-        ):
-            raise DomainError("Deployment health observation predates endpoint discovery.")
-        if not healthy:
-            return self.fail(
-                generation=generation,
-                claim_token=claim_token,
-                failure_code="health_check_failed",
-                now=now,
-            )
-        return replace(
-            self,
-            status=ApplicationDeploymentStatus.READY,
-            version=self.version + 1,
-            ready_at=now,
-            failure_code=None,
-            claim_token=None,
-            claim_expires_at=None,
-        )
-
-    def fail(
-        self,
-        *,
-        generation: int,
-        claim_token: UUID,
-        failure_code: str,
-        now: datetime,
-    ) -> ApplicationDeployment:
-        self._require_generation(generation)
-        self._require_claim(generation, claim_token, now, self.status)
-        _aware(now, "failure time")
-        if self.status not in {
-            ApplicationDeploymentStatus.REQUESTED,
-            ApplicationDeploymentStatus.DEPLOYING,
-            ApplicationDeploymentStatus.VERIFYING,
-        }:
-            raise TransitionViolation("Deployment is not active and cannot fail.")
         if not isinstance(failure_code, str) or not _FAILURE_CODE.fullmatch(failure_code):
             raise DomainError("Deployment failure code is invalid.")
-        latest_event = (
-            max(
-                value for value in (self.started_at, self.endpoint_observed_at) if value is not None
-            )
-            if self.started_at is not None
-            else self.created_at
-        )
-        if now < latest_event:
-            raise DomainError("Deployment cannot fail before its latest provider observation.")
         return replace(
             self,
             status=ApplicationDeploymentStatus.FAILED,
             version=self.version + 1,
-            completed_at=now,
+            attempts=max(self.attempts, attempt),
+            started_at=started_at,
+            completed_at=completed_at,
             endpoint=None,
             endpoint_observed_at=None,
             ready_at=None,
             failure_code=failure_code,
-            claim_token=None,
-            claim_expires_at=None,
         )
 
     def cancel(self, *, generation: int, now: datetime) -> ApplicationDeployment:
@@ -730,10 +671,7 @@ class ApplicationDeployment:
             endpoint=None,
             endpoint_observed_at=None,
             ready_at=None,
-            next_observation_at=None,
             failure_code=None,
-            claim_token=None,
-            claim_expires_at=None,
         )
 
     def retry(self, *, now: datetime, max_attempts: int) -> ApplicationDeployment:
@@ -758,14 +696,9 @@ class ApplicationDeployment:
             endpoint_observed_at=None,
             ready_at=None,
             completed_at=None,
-            provider_reference=None,
-            external_workflow_run_id=None,
-            next_observation_at=None,
             endpoint=None,
             failure_code=None,
             deletion_requested_at=None,
-            claim_token=None,
-            claim_expires_at=None,
         )
 
     def request_deletion(self, *, now: datetime) -> ApplicationDeployment:
@@ -803,99 +736,7 @@ class ApplicationDeployment:
             deleted_at=None,
             completed_at=None,
             failure_code=None,
-            claim_token=None,
-            claim_expires_at=None,
         )
-
-    def confirm_deleted(
-        self, *, generation: int, claim_token: UUID, provider_absent: bool, now: datetime
-    ) -> ApplicationDeployment:
-        self._require_claim(generation, claim_token, now, ApplicationDeploymentStatus.DELETING)
-        _aware(now, "deletion confirmation time")
-        if not isinstance(provider_absent, bool):
-            raise DomainError("Deployment deletion observation must be confirmed.")
-        if not provider_absent:
-            return self
-        if self.deletion_requested_at is None or now < self.deletion_requested_at:
-            raise DomainError("Deployment deletion observation is invalid.")
-        return replace(
-            self,
-            status=ApplicationDeploymentStatus.DELETED,
-            version=self.version + 1,
-            deleted_at=now,
-            failure_code=None,
-            claim_token=None,
-            claim_expires_at=None,
-        )
-
-    def claim_cleanup(
-        self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> ApplicationDeployment:
-        self._require_generation(generation)
-        if self.execution_strategy is not ApplicationDeploymentExecutionStrategy.HUB_MANAGED:
-            raise TransitionViolation(
-                "Customer workflow deployments do not use worker cleanup claims."
-            )
-        _aware(now, "cleanup claim time")
-        self._validate_claim_input(claim_token, claim_expires_at, now)
-        if self.status is not ApplicationDeploymentStatus.DELETING or (
-            self.claim_expires_at is not None and self.claim_expires_at > now
-        ):
-            raise TransitionViolation("Deployment cleanup is not claimable.")
-        return replace(
-            self,
-            version=self.version + 1,
-            claim_token=claim_token,
-            claim_expires_at=claim_expires_at,
-        )
-
-    def reclaim(
-        self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> ApplicationDeployment:
-        self._require_generation(generation)
-        if self.execution_strategy is not ApplicationDeploymentExecutionStrategy.HUB_MANAGED:
-            raise TransitionViolation(
-                "Customer workflow deployments do not use long-lived worker claims."
-            )
-        _aware(now, "claim recovery time")
-        self._validate_claim_input(claim_token, claim_expires_at, now)
-        if (
-            self.status
-            not in {ApplicationDeploymentStatus.DEPLOYING, ApplicationDeploymentStatus.VERIFYING}
-            or (self.claim_expires_at is not None and self.claim_expires_at > now)
-            or (
-                self.status is ApplicationDeploymentStatus.DEPLOYING
-                and self.claim_expires_at is None
-            )
-        ):
-            raise TransitionViolation("Deployment has no expired worker claim to recover.")
-        return replace(
-            self,
-            version=self.version + 1,
-            claim_token=claim_token,
-            claim_expires_at=claim_expires_at,
-        )
-
-    def renew_claim(
-        self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> ApplicationDeployment:
-        self._require_claim(generation, claim_token, now, self.status)
-        self._validate_claim_input(claim_token, claim_expires_at, now)
-        assert self.claim_expires_at is not None
-        if claim_expires_at <= self.claim_expires_at:
-            raise TransitionViolation("Deployment worker claim must be extended.")
-        return replace(self, version=self.version + 1, claim_expires_at=claim_expires_at)
-
-    def release_claim(
-        self, *, generation: int, claim_token: UUID, now: datetime
-    ) -> ApplicationDeployment:
-        self._require_claim(generation, claim_token, now, self.status)
-        if self.status not in {
-            ApplicationDeploymentStatus.VERIFYING,
-            ApplicationDeploymentStatus.DELETING,
-        }:
-            raise TransitionViolation("Only a health check or cleanup claim can be released.")
-        return replace(self, version=self.version + 1, claim_token=None, claim_expires_at=None)
 
     def _require_generation(self, generation: int) -> None:
         require_current_generation(
@@ -906,27 +747,6 @@ class ApplicationDeployment:
         self._require_generation(generation)
         if self.status is not status:
             raise TransitionViolation("Deployment is not in the required lifecycle state.")
-
-    def _require_claim(
-        self, generation: int, claim_token: UUID, now: datetime, status: ApplicationDeploymentStatus
-    ) -> None:
-        self._require_status(generation, status)
-        _aware(now, "claim observation time")
-        if (
-            not isinstance(claim_token, UUID)
-            or claim_token != self.claim_token
-            or self.claim_expires_at is None
-            or self.claim_expires_at <= now
-        ):
-            raise TransitionViolation("Deployment worker claim is missing, stale, or expired.")
-
-    @staticmethod
-    def _validate_claim_input(claim_token: UUID, claim_expires_at: datetime, now: datetime) -> None:
-        if not isinstance(claim_token, UUID):
-            raise DomainError("Deployment claim token is invalid.")
-        _aware(claim_expires_at, "claim expiration")
-        if claim_expires_at <= now:
-            raise DomainError("Deployment worker claim must expire in the future.")
 
     def _validate_lifecycle(self) -> None:
         if self.status is ApplicationDeploymentStatus.REQUESTED:
@@ -939,9 +759,6 @@ class ApplicationDeployment:
                     self.completed_at,
                     self.deletion_requested_at,
                     self.deleted_at,
-                    self.provider_reference,
-                    self.external_workflow_run_id,
-                    self.next_observation_at,
                     self.endpoint,
                     self.failure_code,
                 )
@@ -951,16 +768,6 @@ class ApplicationDeployment:
             if (
                 self.attempts < 1
                 or self.started_at is None
-                or self.provider_reference is None
-                or (
-                    self.execution_strategy is ApplicationDeploymentExecutionStrategy.HUB_MANAGED
-                    and (self.claim_token is None or self.claim_expires_at is None)
-                )
-                or (
-                    self.execution_strategy
-                    is ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-                    and (self.claim_token is not None or self.next_observation_at is None)
-                )
                 or any(
                     value is not None
                     for value in (
@@ -977,42 +784,23 @@ class ApplicationDeployment:
             if (
                 self.attempts < 1
                 or self.started_at is None
-                or self.provider_reference is None
                 or self.endpoint is None
                 or self.endpoint_observed_at is None
                 or any(
                     value is not None
                     for value in (self.ready_at, self.completed_at, self.failure_code)
                 )
-                or (
-                    self.execution_strategy
-                    is ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-                    and (
-                        self.external_workflow_run_id is None
-                        or self.next_observation_at is None
-                        or self.claim_token is not None
-                    )
-                )
             ):
                 raise DomainError("A deployment requires an endpoint before health verification.")
         elif self.status is ApplicationDeploymentStatus.READY:
             if (
                 self.started_at is None
-                or self.provider_reference is None
                 or self.endpoint is None
                 or self.endpoint_observed_at is None
                 or self.ready_at is None
                 or self.ready_at < self.endpoint_observed_at
                 or self.completed_at is not None
                 or self.failure_code is not None
-                or self.claim_token is not None
-                or self.claim_expires_at is not None
-                or self.next_observation_at is not None
-                or (
-                    self.execution_strategy
-                    is ApplicationDeploymentExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-                    and self.external_workflow_run_id is None
-                )
             ):
                 raise DomainError("A deployment cannot be ready before provider health succeeds.")
         elif self.status is ApplicationDeploymentStatus.FAILED:
@@ -1027,11 +815,6 @@ class ApplicationDeployment:
                 or self.endpoint_observed_at is not None
                 or self.ready_at is not None
                 or self.failure_code is None
-                or self.claim_token is not None
-                or self.claim_expires_at is not None
-                or self.next_observation_at is not None
-                or (self.started_at is None and self.provider_reference is not None)
-                or (self.started_at is not None and self.provider_reference is None)
             ):
                 raise DomainError("A failed deployment requires a failure and no public endpoint.")
         elif self.status is ApplicationDeploymentStatus.CANCELLED:
@@ -1046,10 +829,6 @@ class ApplicationDeployment:
                 or self.endpoint_observed_at is not None
                 or self.ready_at is not None
                 or self.failure_code is not None
-                or self.claim_token is not None
-                or self.claim_expires_at is not None
-                or (self.started_at is None and self.provider_reference is not None)
-                or (self.started_at is not None and self.provider_reference is None)
             ):
                 raise DomainError("A cancelled deployment requires a terminal time.")
         elif self.status is ApplicationDeploymentStatus.DELETING:
@@ -1071,7 +850,6 @@ class ApplicationDeployment:
                 or self.ready_at is not None
                 or self.completed_at is not None
                 or self.failure_code is not None
-                or (self.claim_token is None) != (self.claim_expires_at is None)
             ):
                 raise DomainError("A deleting deployment must be withdrawn and awaiting cleanup.")
         elif self.status is ApplicationDeploymentStatus.DELETED:
@@ -1084,7 +862,5 @@ class ApplicationDeployment:
                 or self.ready_at is not None
                 or self.completed_at is not None
                 or self.failure_code is not None
-                or self.claim_token is not None
-                or self.claim_expires_at is not None
             ):
                 raise DomainError("A deleted deployment must have confirmed provider cleanup.")

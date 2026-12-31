@@ -36,6 +36,10 @@ class SQLAlchemyImageBuildRepository(ImageBuildRepository):
     async def current_time(self) -> datetime:
         return await database_now(self._session)
 
+    async def get_for_execution_context(self, *, build_id: UUID) -> ImageBuild | None:
+        row = await self._session.scalar(select(ImageBuildRow).where(ImageBuildRow.id == build_id))
+        return None if row is None else image_build_from_row(row)
+
     async def lock_build_capacity(
         self, *, target_id: str, capacity: Capacity
     ) -> ImageBuildCapacity:
@@ -272,6 +276,22 @@ class SQLAlchemyImageBuildRepository(ImageBuildRepository):
             return False
         apply_image_build_lifecycle(row, build)
         await self._session.flush()
+        return True
+
+    async def save_execution_result(self, build: ImageBuild, *, build_log: str | None) -> bool:
+        if build_log is not None and len(build_log.encode("utf-8")) > 65_536:
+            raise ValueError("Build execution log exceeds the persistence limit.")
+        if not await self.save(build):
+            return False
+        if build_log is not None:
+            await self._session.execute(
+                insert(ImageBuildExecutionLogRow)
+                .values(build_id=build.id, generation=build.generation, content=build_log)
+                .on_conflict_do_update(
+                    index_elements=[ImageBuildExecutionLogRow.build_id],
+                    set_={"generation": build.generation, "content": build_log},
+                )
+            )
         return True
 
     async def get_logs(

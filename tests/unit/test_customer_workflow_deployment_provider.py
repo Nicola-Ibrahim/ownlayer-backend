@@ -12,7 +12,6 @@ from hub.application.interfaces.delivery import (
     GitHubWorkflowRun,
 )
 from hub.domain.delivery.application_deployment import ApplicationDeployment
-from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.image_build import ImageBuild
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
@@ -26,6 +25,8 @@ from hub.domain.projects.environment import (
     EnvironmentLifetime,
     EnvironmentName,
 )
+from ownlayer_contracts.delivery import CustomerWorkflowDeploymentContext
+from tests.unit.image_build_fixtures import worker_succeeded_build
 from worker.jobs.source_control.contracts import (
     GitHubDeploymentEnvironment,
     GitHubDeploymentExecutionContext,
@@ -66,22 +67,7 @@ def customer_deployment() -> tuple[ApplicationDeployment, Environment]:
         service_configuration_revision=1,
         service_configuration=configuration,
     )
-    started = build.start_external(generation=1, now=NOW + timedelta(seconds=1))
-    external = started.record_external_workflow_run(run_id="9001")
-    artifact = OciImageArtifact(
-        id=uuid4(),
-        build_id=build.id,
-        project_id=project_id,
-        repository_id=repository_id,
-        source_revision=build.source_revision,
-        configuration_digest=build.configuration_digest,
-        architecture=build.architecture,
-        registry="ghcr.io",
-        image_repository="customer/api",
-        digest=IMAGE_DIGEST,
-        created_at=NOW + timedelta(seconds=2),
-    )
-    completed = external.succeed_external(artifact=artifact, now=NOW + timedelta(seconds=3))
+    completed = worker_succeeded_build(build, digest=IMAGE_DIGEST)
     environment = Environment(
         id=uuid4(),
         project_id=project_id,
@@ -149,25 +135,46 @@ def project_for(environment: Environment):
     return SimpleNamespace(id=environment.project_id, environments=(environment,))
 
 
+def execution_context(deployment: ApplicationDeployment) -> CustomerWorkflowDeploymentContext:
+    assert deployment.project_environment_id is not None
+    return CustomerWorkflowDeploymentContext(
+        deployment_id=deployment.id,
+        project_id=deployment.project_id,
+        repository_id=deployment.repository_id,
+        build_id=deployment.build_id,
+        project_environment_id=deployment.project_environment_id,
+        generation=deployment.generation,
+        version=deployment.version,
+        attempt=deployment.attempts,
+        status="deploying",
+        source_commit_sha=deployment.artifact.source_revision.commit_sha,
+        configuration_digest=deployment.artifact.configuration_digest,
+        image_digest=deployment.artifact.digest,
+        service_name=deployment.specification.service_name,
+        external_workflow_run_id=None,
+    )
+
+
 def test_dispatch_pins_persistent_deployment_to_immutable_artifact_and_environment(monkeypatch):
     deployment, environment = customer_deployment()
     github = GitHubFake()
     provider = make_provider(monkeypatch, github, project_for(environment))
 
-    asyncio.run(provider.dispatch(deployment))
+    context = execution_context(deployment)
+    asyncio.run(provider.dispatch(context))
 
     credential, slug, workflow_id, branch, inputs = github.dispatched[0]
     assert credential == GitHubInstallation(installation_id=456)
     assert (slug, workflow_id, branch) == ("example/api", "456", "main")
     assert inputs == {
-        "operation_id": str(deployment.id),
-        "deployment_id": str(deployment.id),
+        "operation_id": str(context.deployment_id),
+        "deployment_id": str(context.deployment_id),
         "build_id": str(deployment.build_id),
-        "source_commit_sha": deployment.artifact.source_revision.commit_sha,
+        "source_commit_sha": context.source_commit_sha,
         "configuration_commit_sha": CONFIGURATION_SHA,
-        "configuration_digest": deployment.artifact.configuration_digest,
+        "configuration_digest": context.configuration_digest,
         "environment": "production",
-        "image_digest": IMAGE_DIGEST,
+        "image_digest": context.image_digest,
         "environment_id": str(environment.id),
     }
 
@@ -219,7 +226,7 @@ def test_observation_requires_correlated_run_and_successful_health_deployment(mo
     )
     provider = make_provider(monkeypatch, github, project_for(environment))
 
-    result = asyncio.run(provider.observe(deployment))
+    result = asyncio.run(provider.observe(execution_context(deployment)))
 
     assert result.status == "succeeded"
     assert result.run_id == "98765"

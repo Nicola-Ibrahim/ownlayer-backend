@@ -306,7 +306,6 @@ def test_request_build_pins_service_revision_and_uses_its_build_paths():
     assert result.service_id == service_id
     assert result.service_configuration_revision == 3
     assert result.execution_strategy.value == "customer_github_actions"
-    assert result.external_workflow_run_id is None
     assert build.dockerfile_path == "backend/Dockerfile"
     assert build.build_context == "backend"
     assert build.service_configuration == specification

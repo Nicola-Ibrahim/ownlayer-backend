@@ -55,6 +55,7 @@ from hub.application.resources.get_resource_operation import OperationProgressRe
 from hub.application.resources.request_resource_provisioning import ResourceRequestOperation
 from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
+from hub.delivery_execution_contracts import DeliveryExecution
 from hub.domain.delivery.image_build import ImageBuildRetryPolicy
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
 from hub.environment_execution_contracts import EnvironmentExecution
@@ -135,6 +136,7 @@ class HubModule(Provider):
     resource_execution = alias(HubFacade, provides=ResourceExecution)
     source_control_execution = alias(HubFacade, provides=SourceControlExecution)
     hosting_execution = alias(HubFacade, provides=HostingExecution)
+    delivery_execution = alias(HubFacade, provides=DeliveryExecution)
 
     database_credential_generator = provide(
         SecureDatabaseCredentialGenerator,

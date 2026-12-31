@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from hub.domain.delivery.source_revision import SourceRevision
 from ownlayer_contracts.source_control import (
     SourcePreparationExecutionContext,
     SourcePreparationResultMessage,
@@ -39,9 +38,7 @@ def _scenario(archive_revision: str):
     execution.load_preparation.return_value = context
     github = AsyncMock()
     github.resolve_commit.return_value = GitHubCommit(sha="a" * 40)
-    github.get_source_archive.return_value = GitHubSourceArchive(
-        SourceRevision(archive_revision), _archive()
-    )
+    github.get_source_archive.return_value = GitHubSourceArchive(archive_revision, _archive())
     recovery = AsyncMock()
     worker = PrepareSourceJob(execution, github, ZipSourceArchiveInspector(), recovery)
     return worker, execution, github, recovery, preparation_id, project_id

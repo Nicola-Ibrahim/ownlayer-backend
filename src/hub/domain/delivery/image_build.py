@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from hub.domain.delivery.artifact import OciImageArtifact
@@ -162,9 +163,6 @@ class ImageBuild:
     created_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
-    provider_reference: str | None = None
-    claim_token: UUID | None = None
-    claim_expires_at: datetime | None = None
     artifact: OciImageArtifact | None = None
     failure_code: str | None = None
     dockerfile_path: str = "Dockerfile"
@@ -173,7 +171,6 @@ class ImageBuild:
     service_configuration_revision: int | None = None
     service_configuration: DeploymentSpecification | None = None
     execution_strategy: ImageBuildExecutionStrategy = ImageBuildExecutionStrategy.HUB_MANAGED
-    external_workflow_run_id: str | None = None
     external_cancel_confirmed_at: datetime | None = None
 
     def __post_init__(self) -> None:
@@ -227,15 +224,10 @@ class ImageBuild:
         if not isinstance(self.execution_strategy, ImageBuildExecutionStrategy):
             raise DomainError("Build execution strategy is invalid.")
         if self.execution_strategy is ImageBuildExecutionStrategy.HUB_MANAGED:
-            if self.target_id == "github-actions" or self.external_workflow_run_id is not None:
+            if self.target_id == "github-actions":
                 raise DomainError("Hub-managed builds cannot carry GitHub Actions state.")
         elif self.target_id != "github-actions":
             raise DomainError("Customer workflow builds require the GitHub Actions target.")
-        if self.external_workflow_run_id is not None and (
-            not isinstance(self.external_workflow_run_id, str)
-            or not re.fullmatch(r"[0-9]{1,20}", self.external_workflow_run_id)
-        ):
-            raise DomainError("External workflow run identity is invalid.")
         if self.external_cancel_confirmed_at is not None:
             _aware(self.external_cancel_confirmed_at, "external cancellation confirmation time")
             if (
@@ -269,19 +261,6 @@ class ImageBuild:
                 self.started_at is not None and self.completed_at < self.started_at
             ):
                 raise DomainError("Build cannot complete before it starts.")
-        if self.claim_token is not None and not isinstance(self.claim_token, UUID):
-            raise DomainError("Build worker claim identity is invalid.")
-        if self.claim_expires_at is not None:
-            _aware(self.claim_expires_at, "worker claim expiry")
-            if self.started_at is None or self.claim_expires_at <= self.started_at:
-                raise DomainError("Build worker claim must expire after execution starts.")
-        if self.provider_reference is not None and (
-            not isinstance(self.provider_reference, str)
-            or not self.provider_reference.strip()
-            or self.provider_reference != self.provider_reference.strip()
-            or len(self.provider_reference) > 255
-        ):
-            raise DomainError("Build provider reference is invalid.")
         if self.failure_code is not None and (
             not isinstance(self.failure_code, str) or not _FAILURE_CODE.fullmatch(self.failure_code)
         ):
@@ -386,232 +365,58 @@ class ImageBuild:
     def deployable_artifact(self) -> OciImageArtifact | None:
         return self.artifact if self.status is ImageBuildStatus.SUCCEEDED else None
 
-    def start(
+    def apply_worker_result(
         self,
         *,
         generation: int,
-        provider_reference: str,
-        claim_token: UUID,
-        claim_expires_at: datetime,
-        now: datetime,
+        expected_version: int,
+        attempt: int,
+        outcome: Literal["succeeded", "failed"],
+        started_at: datetime,
+        completed_at: datetime,
+        artifact: OciImageArtifact | None = None,
+        failure_code: str | None = None,
     ) -> ImageBuild:
+        """Apply one fenced technical observation without importing its wire contract."""
         self._require_generation(generation)
-        _aware(now, "start time")
-        _aware(claim_expires_at, "worker claim expiry")
+        _aware(started_at, "worker execution start time")
+        _aware(completed_at, "worker execution completion time")
+        if completed_at < started_at:
+            raise DomainError("Worker execution completion cannot predate its start.")
         if (
-            self.status is not ImageBuildStatus.QUEUED
-            or not isinstance(claim_token, UUID)
-            or claim_expires_at <= now
-            or not isinstance(provider_reference, str)
-            or not provider_reference.strip()
-            or provider_reference != provider_reference.strip()
-            or len(provider_reference) > 255
+            isinstance(expected_version, bool)
+            or not isinstance(expected_version, int)
+            or expected_version != self.version
+            or isinstance(attempt, bool)
+            or not isinstance(attempt, int)
+            or attempt < max(1, self.attempts)
+            or outcome not in {"succeeded", "failed"}
+            or self.status not in {ImageBuildStatus.QUEUED, ImageBuildStatus.RUNNING}
         ):
-            raise TransitionViolation("Only a queued build can start with a provider reference.")
-        return replace(
-            self,
-            status=ImageBuildStatus.RUNNING,
-            version=self.version + 1,
-            attempts=self.attempts + 1,
-            started_at=now,
-            completed_at=None,
-            provider_reference=provider_reference,
-            claim_token=claim_token,
-            claim_expires_at=claim_expires_at,
-            failure_code=None,
-        )
-
-    def start_external(self, *, generation: int, now: datetime) -> ImageBuild:
-        self._require_generation(generation)
-        _aware(now, "external workflow start time")
-        if (
-            self.execution_strategy is not ImageBuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-            or self.status is not ImageBuildStatus.QUEUED
+            raise TransitionViolation("Worker build result is stale or no longer applicable.")
+        if outcome == "succeeded":
+            if artifact is None or failure_code is not None:
+                raise DomainError("Successful worker result requires an immutable artifact.")
+            if not self._artifact_matches(
+                artifact, completed_at=completed_at, started_at=started_at
+            ):
+                raise DomainError("Worker artifact does not match the accepted build inputs.")
+        elif (
+            artifact is not None
+            or not isinstance(failure_code, str)
+            or not _FAILURE_CODE.fullmatch(failure_code)
         ):
-            raise TransitionViolation("Only a queued customer workflow build can start externally.")
+            raise DomainError("Failed worker result requires a safe failure code.")
         return replace(
             self,
-            status=ImageBuildStatus.RUNNING,
+            status=(
+                ImageBuildStatus.SUCCEEDED if outcome == "succeeded" else ImageBuildStatus.FAILED
+            ),
             version=self.version + 1,
-            attempts=self.attempts + 1,
-            started_at=now,
-            completed_at=None,
-            provider_reference=f"github-actions:{self.id}:{generation}",
-            claim_token=None,
-            claim_expires_at=None,
-            external_workflow_run_id=None,
-            failure_code=None,
-        )
-
-    def record_external_workflow_run(self, *, run_id: str) -> ImageBuild:
-        self._require_external_execution()
-        if not isinstance(run_id, str) or not re.fullmatch(r"[0-9]{1,20}", run_id):
-            raise DomainError("External workflow run identity is invalid.")
-        if self.external_workflow_run_id is not None:
-            if self.external_workflow_run_id == run_id:
-                return self
-            raise TransitionViolation(
-                "An external workflow run is already recorded for this build."
-            )
-        return replace(
-            self,
-            version=self.version + 1,
-            external_workflow_run_id=run_id,
-        )
-
-    def continue_external_observation(self) -> ImageBuild:
-        self._require_external_execution()
-        return replace(self, version=self.version + 1)
-
-    def succeed_external(
-        self,
-        *,
-        artifact: OciImageArtifact,
-        now: datetime,
-        workflow_run_id: str | None = None,
-    ) -> ImageBuild:
-        self._require_external_execution()
-        observed_run_id = workflow_run_id or self.external_workflow_run_id
-        if observed_run_id is None:
-            raise TransitionViolation("An unobserved workflow cannot complete a customer build.")
-        if workflow_run_id is not None and not re.fullmatch(r"[0-9]{1,20}", workflow_run_id):
-            raise DomainError("External workflow run identity is invalid.")
-        if (
-            self.external_workflow_run_id is not None
-            and workflow_run_id is not None
-            and workflow_run_id != self.external_workflow_run_id
-        ):
-            raise TransitionViolation("A different workflow run cannot complete this build.")
-        _aware(now, "external build completion time")
-        if not self._artifact_matches(artifact, completed_at=now):
-            raise DomainError("External build artifact does not match the accepted build inputs.")
-        return replace(
-            self,
-            status=ImageBuildStatus.SUCCEEDED,
-            version=self.version + 1,
-            completed_at=now,
+            attempts=attempt,
+            started_at=self.started_at or started_at,
+            completed_at=completed_at,
             artifact=artifact,
-            failure_code=None,
-            external_workflow_run_id=observed_run_id,
-        )
-
-    def fail_external(
-        self,
-        *,
-        failure_code: str,
-        now: datetime,
-        workflow_run_id: str | None = None,
-    ) -> ImageBuild:
-        self._require_external_execution()
-        observed_run_id = workflow_run_id or self.external_workflow_run_id
-        if observed_run_id is None:
-            raise TransitionViolation("An unobserved workflow cannot fail a customer build.")
-        if workflow_run_id is not None and not re.fullmatch(r"[0-9]{1,20}", workflow_run_id):
-            raise DomainError("External workflow run identity is invalid.")
-        if (
-            self.external_workflow_run_id is not None
-            and workflow_run_id is not None
-            and workflow_run_id != self.external_workflow_run_id
-        ):
-            raise TransitionViolation("A different workflow run cannot fail this build.")
-        _aware(now, "external build completion time")
-        if not isinstance(failure_code, str) or not _FAILURE_CODE.fullmatch(failure_code):
-            raise DomainError("Build failure code is invalid.")
-        return replace(
-            self,
-            status=ImageBuildStatus.FAILED,
-            version=self.version + 1,
-            completed_at=now,
-            artifact=None,
-            failure_code=failure_code,
-            external_workflow_run_id=observed_run_id,
-        )
-
-    def fail_external_dispatch(self, *, failure_code: str, now: datetime) -> ImageBuild:
-        self._require_external_execution()
-        if self.external_workflow_run_id is not None:
-            raise TransitionViolation("A confirmed workflow must use its observed outcome.")
-        _aware(now, "external dispatch failure time")
-        if not isinstance(failure_code, str) or not _FAILURE_CODE.fullmatch(failure_code):
-            raise DomainError("Build failure code is invalid.")
-        return replace(
-            self,
-            status=ImageBuildStatus.FAILED,
-            version=self.version + 1,
-            completed_at=now,
-            artifact=None,
-            failure_code=failure_code,
-        )
-
-    def reclaim(
-        self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> ImageBuild:
-        self._require_generation(generation)
-        _aware(now, "claim recovery time")
-        _aware(claim_expires_at, "worker claim expiry")
-        if (
-            self.status is not ImageBuildStatus.RUNNING
-            or self.claim_expires_at is None
-            or now < self.claim_expires_at
-            or not isinstance(claim_token, UUID)
-            or claim_expires_at <= now
-        ):
-            raise TransitionViolation("Build worker claim is not eligible for recovery.")
-        return replace(
-            self,
-            version=self.version + 1,
-            attempts=self.attempts + 1,
-            claim_token=claim_token,
-            claim_expires_at=claim_expires_at,
-        )
-
-    def renew_claim(
-        self, *, generation: int, claim_token: UUID, claim_expires_at: datetime, now: datetime
-    ) -> ImageBuild:
-        self._require_claim(generation, claim_token, now)
-        _aware(claim_expires_at, "worker claim expiry")
-        if self.claim_expires_at is None or claim_expires_at <= self.claim_expires_at:
-            raise DomainError("Build worker claim renewal must extend its expiry.")
-        return replace(self, version=self.version + 1, claim_expires_at=claim_expires_at)
-
-    def succeed(
-        self,
-        *,
-        generation: int,
-        claim_token: UUID,
-        artifact: OciImageArtifact,
-        now: datetime,
-    ) -> ImageBuild:
-        self._require_claim(generation, claim_token, now)
-        _aware(now, "completion time")
-        if not self._artifact_matches(artifact, completed_at=now):
-            raise DomainError("Build artifact does not match the accepted build inputs.")
-        return replace(
-            self,
-            status=ImageBuildStatus.SUCCEEDED,
-            version=self.version + 1,
-            completed_at=now,
-            claim_token=None,
-            claim_expires_at=None,
-            artifact=artifact,
-            failure_code=None,
-        )
-
-    def fail(
-        self, *, generation: int, claim_token: UUID, failure_code: str, now: datetime
-    ) -> ImageBuild:
-        self._require_claim(generation, claim_token, now)
-        _aware(now, "completion time")
-        if not isinstance(failure_code, str) or not _FAILURE_CODE.fullmatch(failure_code):
-            raise DomainError("Build failure code is invalid.")
-        return replace(
-            self,
-            status=ImageBuildStatus.FAILED,
-            version=self.version + 1,
-            completed_at=now,
-            claim_token=None,
-            claim_expires_at=None,
-            artifact=None,
             failure_code=failure_code,
         )
 
@@ -625,28 +430,8 @@ class ImageBuild:
             status=ImageBuildStatus.CANCELLED,
             version=self.version + 1,
             completed_at=now,
-            claim_token=None,
-            claim_expires_at=None,
             artifact=None,
             failure_code=None,
-        )
-
-    def confirm_external_cancellation(self, *, now: datetime) -> ImageBuild:
-        _aware(now, "external cancellation confirmation time")
-        if (
-            self.status is not ImageBuildStatus.CANCELLED
-            or self.execution_strategy is not ImageBuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-            or self.started_at is None
-            or self.completed_at is None
-            or now < self.completed_at
-        ):
-            raise TransitionViolation("Build is not awaiting external cancellation confirmation.")
-        if self.external_cancel_confirmed_at is not None:
-            return self
-        return replace(
-            self,
-            version=self.version + 1,
-            external_cancel_confirmed_at=now,
         )
 
     def retry(self, *, now: datetime, max_attempts: int) -> ImageBuild:
@@ -677,93 +462,39 @@ class ImageBuild:
             version=self.version + 1,
             started_at=None,
             completed_at=None,
-            provider_reference=None,
-            claim_token=None,
-            claim_expires_at=None,
             artifact=None,
             failure_code=None,
-            external_workflow_run_id=None,
             external_cancel_confirmed_at=None,
         )
 
     def _require_generation(self, generation: int) -> None:
         require_current_generation(actual=self.generation, expected=generation, execution="Build")
 
-    def _require_claim(self, generation: int, claim_token: UUID, now: datetime) -> None:
-        self._require_generation(generation)
-        _aware(now, "provider result time")
-        if (
-            self.status is not ImageBuildStatus.RUNNING
-            or not isinstance(claim_token, UUID)
-            or claim_token != self.claim_token
-            or self.claim_expires_at is None
-            or now >= self.claim_expires_at
-        ):
-            raise TransitionViolation("Build result does not own an active worker claim.")
-
-    def _require_external_execution(self) -> None:
-        if (
-            self.execution_strategy is not ImageBuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-            or self.status is not ImageBuildStatus.RUNNING
-            or self.provider_reference != f"github-actions:{self.id}:{self.generation}"
-        ):
-            raise TransitionViolation("Build does not have an active customer workflow execution.")
-
     def _validate_lifecycle(self) -> None:
         if self.status is ImageBuildStatus.QUEUED:
-            if (
-                self.completed_at is not None
-                or self.artifact is not None
-                or self.failure_code
-                or self.claim_token is not None
-                or self.claim_expires_at is not None
-                or self.external_workflow_run_id is not None
-            ):
+            if self.completed_at is not None or self.artifact is not None or self.failure_code:
                 raise DomainError("A queued build cannot have a terminal outcome.")
             if self.attempts == 0:
-                if self.started_at is not None or self.provider_reference is not None:
-                    raise DomainError("An unstarted build cannot have provider execution state.")
-            elif self.started_at is not None or self.provider_reference is not None:
-                raise DomainError("A retried build must clear its previous execution state.")
+                if self.started_at is not None:
+                    raise DomainError("An unstarted build cannot have a start time.")
+            elif self.started_at is not None:
+                raise DomainError("A retried build must clear its previous start time.")
         elif self.status is ImageBuildStatus.RUNNING:
-            customer_execution = (
-                self.execution_strategy is ImageBuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-            )
             if (
                 self.attempts < 1
                 or self.started_at is None
                 or self.completed_at is not None
-                or self.provider_reference is None
-                or (
-                    customer_execution
-                    and (self.claim_token is not None or self.claim_expires_at is not None)
-                )
-                or (
-                    not customer_execution
-                    and (self.claim_token is None or self.claim_expires_at is None)
-                )
                 or self.artifact is not None
                 or self.failure_code is not None
-                or (
-                    customer_execution
-                    and self.provider_reference != f"github-actions:{self.id}:{self.generation}"
-                )
             ):
-                raise DomainError("A running build requires a valid provider execution state.")
+                raise DomainError("A running build requires a valid execution start time.")
         elif self.status is ImageBuildStatus.SUCCEEDED:
             if (
                 self.attempts < 1
                 or self.started_at is None
                 or self.completed_at is None
-                or self.provider_reference is None
                 or self.artifact is None
                 or self.failure_code is not None
-                or self.claim_token is not None
-                or self.claim_expires_at is not None
-                or (
-                    self.execution_strategy is ImageBuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS
-                    and self.external_workflow_run_id is None
-                )
                 or not self._artifact_matches(self.artifact, completed_at=self.completed_at)
             ):
                 raise DomainError("A successful build requires its immutable artifact.")
@@ -772,11 +503,8 @@ class ImageBuild:
                 self.attempts < 1
                 or self.started_at is None
                 or self.completed_at is None
-                or self.provider_reference is None
                 or self.failure_code is None
                 or self.artifact is not None
-                or self.claim_token is not None
-                or self.claim_expires_at is not None
             ):
                 raise DomainError("A failed build requires a failure outcome and no artifact.")
         elif self.status is ImageBuildStatus.CANCELLED:
@@ -784,13 +512,7 @@ class ImageBuild:
                 self.completed_at is None
                 or self.artifact is not None
                 or self.failure_code is not None
-                or self.claim_token is not None
-                or self.claim_expires_at is not None
-                or (self.started_at is None and self.provider_reference is not None)
-                or (
-                    self.started_at is not None
-                    and (self.provider_reference is None or self.attempts < 1)
-                )
+                or (self.started_at is not None and self.attempts < 1)
                 or (
                     self.external_cancel_confirmed_at is not None
                     and (
@@ -803,17 +525,22 @@ class ImageBuild:
                 raise DomainError("A cancelled build requires a terminal time and no artifact.")
 
     def _artifact_matches(
-        self, artifact: OciImageArtifact | None, *, completed_at: datetime | None
+        self,
+        artifact: OciImageArtifact | None,
+        *,
+        completed_at: datetime | None,
+        started_at: datetime | None = None,
     ) -> bool:
+        execution_started_at = self.started_at if started_at is None else started_at
         return (
             isinstance(artifact, OciImageArtifact)
             and completed_at is not None
-            and self.started_at is not None
+            and execution_started_at is not None
             and artifact.build_id == self.id
             and artifact.project_id == self.project_id
             and artifact.repository_id == self.repository_id
             and artifact.source_revision == self.source_revision
             and artifact.configuration_digest == self.configuration_digest
             and artifact.architecture == self.architecture
-            and self.started_at <= artifact.created_at <= completed_at
+            and execution_started_at <= artifact.created_at <= completed_at
         )

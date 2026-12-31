@@ -158,6 +158,9 @@ class ImageBuildRetryAttempt:
 
 class ImageBuildRepository(ABC):
     @abstractmethod
+    async def get_for_execution_context(self, *, build_id: UUID) -> ImageBuild | None: ...
+
+    @abstractmethod
     async def get_logs(
         self, *, project_id: UUID, repository_id: UUID, build_id: UUID
     ) -> str | None: ...
@@ -227,6 +230,11 @@ class ImageBuildRepository(ABC):
     @abstractmethod
     async def save(self, build: ImageBuild) -> bool: ...
 
+    async def save_execution_result(self, build: ImageBuild, *, build_log: str | None) -> bool:
+        """Persist a build result; adapters may store its bounded technical log atomically."""
+        del build_log
+        return await self.save(build)
+
 
 class ApplicationDeploymentRepository(ABC):
     @abstractmethod
@@ -263,6 +271,11 @@ class ApplicationDeploymentRepository(ABC):
     ) -> ApplicationDeployment | None: ...
 
     @abstractmethod
+    async def get_for_execution_context(
+        self, *, deployment_id: UUID
+    ) -> ApplicationDeployment | None: ...
+
+    @abstractmethod
     async def add(self, deployment: ApplicationDeployment) -> None: ...
 
     @abstractmethod
@@ -283,3 +296,8 @@ class ApplicationDeploymentRepository(ABC):
 
     @abstractmethod
     async def save(self, deployment: ApplicationDeployment) -> bool: ...
+
+    async def save_execution_result(
+        self, deployment: ApplicationDeployment, *, log_content: str | None
+    ) -> bool:
+        return await self.save(deployment)

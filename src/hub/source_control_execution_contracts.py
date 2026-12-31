@@ -20,6 +20,8 @@ from ownlayer_contracts.source_control import (
     PrivateRepositoryCreationResultMessage,
     SourceImportExecutionContext,
     SourceImportResultMessage,
+    SourceImportReviewRequest,
+    SourceImportReviewResult,
     SourcePreparationExecutionContext,
     SourcePreparationExecutionRequest,
     SourcePreparationResultMessage,
@@ -57,6 +59,11 @@ class SourceControlExecution(ABC):
     async def get_source_import_context(
         self, import_id: UUID
     ) -> Result[SourceImportExecutionContext]: ...
+
+    @abstractmethod
+    async def review_source_import_files(
+        self, request: SourceImportReviewRequest
+    ) -> Result[SourceImportReviewResult]: ...
 
     @abstractmethod
     async def get_source_preparation_context(

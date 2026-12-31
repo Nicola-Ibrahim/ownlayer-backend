@@ -344,6 +344,7 @@
         "type": "object"
       },
       "BrowserIdentityResponse": {
+        "additionalProperties": false,
         "properties": {
           "principal": {
             "$ref": "#/components/schemas/BrowserPrincipalIdentityResponse"
@@ -353,10 +354,10 @@
           "principal"
         ],
         "title": "BrowserIdentityResponse",
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "BrowserPrincipalIdentityResponse": {
+        "additionalProperties": false,
         "properties": {
           "session_id": {
             "format": "uuid",
@@ -374,10 +375,10 @@
           "session_id"
         ],
         "title": "BrowserPrincipalIdentityResponse",
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "BrowserPrincipalResponse": {
+        "additionalProperties": false,
         "properties": {
           "session_id": {
             "format": "uuid",
@@ -395,10 +396,10 @@
           "session_id"
         ],
         "title": "BrowserPrincipalResponse",
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "BrowserSessionResponse": {
+        "additionalProperties": false,
         "properties": {
           "csrf_token": {
             "title": "Csrf Token",
@@ -413,8 +414,7 @@
           "principal"
         ],
         "title": "BrowserSessionResponse",
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "BuildAcceptedView": {
         "additionalProperties": false,
@@ -725,17 +725,6 @@
             "title": "External Cancellation Pending",
             "type": "boolean"
           },
-          "external_workflow_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "External Workflow Run Id"
-          },
           "failure_code": {
             "anyOf": [
               {
@@ -824,7 +813,6 @@
           "source_commit_sha",
           "status",
           "execution_strategy",
-          "external_workflow_run_id",
           "external_cancellation_pending",
           "generation",
           "attempts",
@@ -2498,6 +2486,7 @@
         "type": "object"
       },
       "LoginResponse": {
+        "additionalProperties": false,
         "properties": {
           "absolute_expires_at": {
             "format": "date-time",
@@ -2518,10 +2507,10 @@
           "absolute_expires_at"
         ],
         "title": "LoginResponse",
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "LogoutAllResponse": {
+        "additionalProperties": false,
         "properties": {
           "revoked": {
             "title": "Revoked",
@@ -2532,8 +2521,7 @@
           "revoked"
         ],
         "title": "LogoutAllResponse",
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "ManagedDeploymentPage": {
         "additionalProperties": false,
@@ -5346,6 +5334,7 @@
         "type": "object"
       },
       "SessionPageResponse": {
+        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -5371,10 +5360,10 @@
           "next_cursor"
         ],
         "title": "SessionPageResponse",
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "SessionResponse": {
+        "additionalProperties": false,
         "properties": {
           "absolute_expires_at": {
             "format": "date-time",
@@ -5415,8 +5404,7 @@
           "current"
         ],
         "title": "SessionResponse",
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "SourceControlConnectionPage": {
         "additionalProperties": false,

@@ -19,13 +19,13 @@ import docker  # type: ignore[import-untyped]
 from docker import auth as docker_auth
 from docker.tls import TLSConfig  # type: ignore[import-untyped]
 
-from hub.domain.delivery.image_build import ImageBuild
 from worker.jobs.builds.contracts import (
     ImageBuildCancellation,
     ImageBuilder,
     ImageBuildExecutionCancelled,
     ImageBuildExecutionOutput,
     ImageBuildFailure,
+    ImageBuildProviderInput,
     PublishedImage,
 )
 from worker.providers.docker.registry_auth import (
@@ -64,7 +64,7 @@ def _log_content(log: bytearray) -> str:
     return bytes(log).decode("utf-8", errors="ignore")
 
 
-def _safe_build_context(source_archive: bytes, build: ImageBuild) -> tuple[bytes, str]:
+def _safe_build_context(source_archive: bytes, build: ImageBuildProviderInput) -> tuple[bytes, str]:
     if not isinstance(source_archive, bytes) or not 1 <= len(source_archive) <= _MAX_ARCHIVE_BYTES:
         raise ImageBuildFailure("source_archive_invalid", retryable=False)
     try:
@@ -334,7 +334,10 @@ class DockerImageBuilder(ImageBuilder):
         return stream()
 
     async def build_and_publish(
-        self, build: ImageBuild, source_archive: bytes, cancellation: ImageBuildCancellation
+        self,
+        build: ImageBuildProviderInput,
+        source_archive: bytes,
+        cancellation: ImageBuildCancellation,
     ) -> ImageBuildExecutionOutput:
         task = asyncio.create_task(
             asyncio.to_thread(self._build_and_publish, build, source_archive, cancellation)
@@ -358,7 +361,7 @@ class DockerImageBuilder(ImageBuilder):
 
     def _build_and_publish(
         self,
-        build: ImageBuild,
+        build: ImageBuildProviderInput,
         source_archive: bytes,
         cancellation: ImageBuildCancellation | None = None,
     ) -> ImageBuildExecutionOutput:
@@ -387,7 +390,7 @@ class DockerImageBuilder(ImageBuilder):
                     "devhub.build": str(build.id),
                     "devhub.project": str(build.project_id),
                     "devhub.repository": str(build.repository_id),
-                    "devhub.source_revision": build.source_revision.commit_sha,
+                    "devhub.source_revision": build.source_commit_sha,
                     "devhub.generation": str(build.generation),
                 },
             )

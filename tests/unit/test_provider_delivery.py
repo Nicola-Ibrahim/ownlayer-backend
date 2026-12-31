@@ -1516,7 +1516,7 @@ def test_github_source_archive_is_pinned_to_sha_and_validates_zip_contents(monke
         )
 
     monkeypatch.setattr(adapter.client, "authenticated_client", client_for)
-    revision = SourceRevision("a" * 40)
+    revision = "a" * 40
     result = asyncio.run(
         adapter.get_source_archive(
             WorkerGitHubInstallation(installation_id=456), "owner/repository", revision
@@ -1527,7 +1527,7 @@ def test_github_source_archive_is_pinned_to_sha_and_validates_zip_contents(monke
     assert result.content == payload
     assert "secret-token" not in repr(result)
     assert len(requests) == 1
-    assert requests[0].url.path == f"/repos/owner/repository/zipball/{revision.commit_sha}"
+    assert requests[0].url.path == f"/repos/owner/repository/zipball/{revision}"
     assert requests[0].headers["Authorization"] == "Bearer installation-token"
 
 
@@ -1662,7 +1662,7 @@ def test_github_source_archive_follows_only_allowed_https_redirect_without_token
         adapter.get_source_archive(
             WorkerGitHubInstallation(installation_id=456),
             "owner/repository",
-            SourceRevision("c" * 40),
+            "c" * 40,
         )
     )
 

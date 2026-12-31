@@ -12,7 +12,12 @@ from hub.domain.delivery.specification import (
     RuntimeVariable,
     SecretReference,
 )
-from tests.unit.test_application_deployment_worker import requested_deployment
+from ownlayer_contracts.delivery import (
+    DeploymentEndpointContext,
+    DeploymentRuntimeContext,
+    DeploymentRuntimeVariableContext,
+)
+from tests.unit.deployment_fixtures import requested_deployment
 from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,
@@ -221,12 +226,64 @@ def runtime(client: DockerFake, authenticator=None) -> DockerContainerRuntime:
     return provider
 
 
+def execution_context(deployment, *, status: str = "deploying") -> DeploymentRuntimeContext:
+    endpoint = deployment.endpoint
+    return DeploymentRuntimeContext(
+        deployment_id=deployment.id,
+        project_id=deployment.project_id,
+        environment_id=deployment.environment_id,
+        repository_id=deployment.repository_id,
+        build_id=deployment.build_id,
+        generation=deployment.generation,
+        version=deployment.version,
+        attempt=deployment.attempts,
+        status=status,
+        target_id=deployment.target_id,
+        image_registry=deployment.artifact.registry,
+        image_repository=deployment.artifact.image_repository,
+        image_digest=deployment.artifact.digest,
+        source_commit_sha=deployment.artifact.source_revision.commit_sha,
+        configuration_digest=deployment.artifact.configuration_digest,
+        service_name=deployment.specification.service_name,
+        port=deployment.specification.port,
+        cpu_millis=deployment.specification.resources.cpu_millis,
+        memory_bytes=deployment.specification.resources.memory_bytes,
+        health_path=deployment.specification.health_check.path,
+        health_timeout_seconds=deployment.specification.health_check.timeout_seconds,
+        endpoint=(
+            None
+            if status != "verifying"
+            else DeploymentEndpointContext(
+                url=endpoint.url if endpoint else "https://preview.example.test",
+                routing_reference=endpoint.routing_reference if endpoint else "route-123",
+            )
+        ),
+        database_version=(
+            deployment.specification.dependencies[0].version
+            if deployment.specification.dependencies
+            else "16"
+            if any(
+                item.secret_reference is not None for item in deployment.specification.environment
+            )
+            else None
+        ),
+        variables=tuple(
+            DeploymentRuntimeVariableContext(
+                name=item.name,
+                public_value=item.public_value,
+                resource_id=(None if item.secret_reference is None else item.secret_reference.id),
+            )
+            for item in deployment.specification.environment
+        ),
+    )
+
+
 def test_runtime_pulls_digest_and_creates_private_limited_container():
     client = DockerFake()
     provider = runtime(client)
     deployment = requested_deployment()
 
-    endpoint = provider._deploy(deployment, {})
+    endpoint = provider._deploy(execution_context(deployment), {})
 
     image = (
         f"{deployment.artifact.registry}/{deployment.artifact.image_repository}"
@@ -271,7 +328,7 @@ def test_runtime_fetches_registry_credentials_immediately_before_image_pull():
     provider = runtime(client, authenticator)
     deployment = requested_deployment()
 
-    provider._deploy(deployment, {})
+    provider._deploy(execution_context(deployment), {})
 
     client.images.pull.assert_called_once()
     assert client.images.pull.call_args.kwargs["auth_config"] == {
@@ -298,9 +355,9 @@ def test_cancellation_waits_for_docker_mutation_thread(operation):
 
         setattr(provider, f"_{operation}", effect)
         task = asyncio.create_task(
-            provider.deploy(deployment, DeploymentRuntimeEnvironment(()))
+            provider.deploy(execution_context(deployment), DeploymentRuntimeEnvironment(()))
             if operation == "deploy"
-            else provider.delete(deployment)
+            else provider.delete(execution_context(deployment, status="deleting"))
         )
         await asyncio.to_thread(started.wait, 1)
         task.cancel()
@@ -318,10 +375,10 @@ def test_runtime_reads_logs_only_from_the_matching_deployment_generation():
     client = DockerFake()
     provider = runtime(client)
     deployment = requested_deployment()
-    provider._deploy(deployment, {})
+    provider._deploy(execution_context(deployment), {})
     assert client.container is not None
 
-    content = asyncio.run(provider.logs(deployment))
+    content = asyncio.run(provider.logs(execution_context(deployment)))
 
     assert content == "starting application\n"
     assert client.container.log_arguments == {
@@ -332,7 +389,7 @@ def test_runtime_reads_logs_only_from_the_matching_deployment_generation():
     }
     client.container.labels["devhub.generation"] = "99"
     with pytest.raises(DeploymentProviderFailure, match="ownership_conflict"):
-        asyncio.run(provider.logs(deployment))
+        asyncio.run(provider.logs(execution_context(deployment)))
 
 
 def test_runtime_redacts_secret_environment_values_and_url_credentials_from_logs():
@@ -359,7 +416,7 @@ def test_runtime_redacts_secret_environment_values_and_url_credentials_from_logs
             f"@{deployment.artifact.digest}"
         ),
         name=f"devhub-deploy-{deployment.id.hex}-{deployment.generation}",
-        labels=provider._deployment_labels(deployment),
+        labels=provider._deployment_labels(execution_context(deployment)),
         environment={"DATABASE_URL": secret_url},
     )
     container.log_output = (
@@ -367,7 +424,7 @@ def test_runtime_redacts_secret_environment_values_and_url_credentials_from_logs
     )
     client.container = container
 
-    content = provider._logs(deployment)
+    content = provider._logs(execution_context(deployment))
 
     assert "[REDACTED]" in content
     assert secret_url not in content
@@ -378,13 +435,13 @@ def test_existing_container_with_published_ports_fails_closed():
     client = DockerFake()
     deployment = requested_deployment()
     provider = runtime(client)
-    provider._deploy(deployment, {})
+    provider._deploy(execution_context(deployment), {})
     container = client.container
     assert container is not None
     container.attrs["HostConfig"]["PortBindings"] = {"8000/tcp": [{"HostPort": "8000"}]}
 
     with pytest.raises(DeploymentProviderFailure, match="security_conflict"):
-        provider._deploy(deployment, {})
+        provider._deploy(execution_context(deployment), {})
 
 
 def test_existing_container_with_changed_runtime_environment_fails_closed():
@@ -398,47 +455,47 @@ def test_existing_container_with_changed_runtime_environment_fails_closed():
         ),
     )
     provider = runtime(client)
-    provider._deploy(deployment, {"LOG_LEVEL": "info"})
+    provider._deploy(execution_context(deployment), {"LOG_LEVEL": "info"})
     container = client.container
     assert container is not None
     container.attrs["Config"]["Env"] = ["LOG_LEVEL=debug"]
 
     with pytest.raises(DeploymentProviderFailure, match="environment_conflict"):
-        provider._deploy(deployment, {"LOG_LEVEL": "info"})
+        provider._deploy(execution_context(deployment), {"LOG_LEVEL": "info"})
 
 
 def test_existing_container_with_extra_runtime_environment_fails_closed():
     client = DockerFake()
     deployment = requested_deployment()
     provider = runtime(client)
-    provider._deploy(deployment, {})
+    provider._deploy(execution_context(deployment), {})
     assert client.container is not None
     client.container.attrs["Config"]["Env"] = ["UNDECLARED_SECRET=value"]
 
     with pytest.raises(DeploymentProviderFailure, match="environment_conflict"):
-        provider._deploy(deployment, {})
+        provider._deploy(execution_context(deployment), {})
 
 
 def test_existing_container_with_additional_router_label_fails_closed():
     client = DockerFake()
     deployment = requested_deployment()
     provider = runtime(client)
-    provider._deploy(deployment, {})
+    provider._deploy(execution_context(deployment), {})
     assert client.container is not None
     client.container.labels["traefik.http.routers.attacker.rule"] = "Host(`attacker.test`)"
 
     with pytest.raises(DeploymentProviderFailure, match="identity_conflict"):
-        provider._deploy(deployment, {})
+        provider._deploy(execution_context(deployment), {})
 
 
 def _prepare_runtime_health_check(
     client: DockerFake, provider: DockerContainerRuntime, deployment
 ) -> None:
-    provider._deploy(deployment, {})
+    provider._deploy(execution_context(deployment), {})
     assert client.container is not None
     client.container.status = "running"
     client.network.attrs["Name"] = client.container.name
-    client.network.attrs["Labels"] = provider._deployment_labels(deployment)
+    client.network.attrs["Labels"] = provider._deployment_labels(execution_context(deployment))
     client.network.attrs["Containers"] = {
         "ingress-id": {"Name": provider._ingress_container},
         "application-id": {"Name": client.container.name},
@@ -451,12 +508,12 @@ def test_health_revalidates_isolated_network_and_container_sandbox():
     deployment = requested_deployment()
     _prepare_runtime_health_check(client, provider, deployment)
 
-    assert provider._verify_running_isolation(deployment) is True
+    assert provider._verify_running_isolation(execution_context(deployment)) is True
 
     assert client.container is not None
     client.container.attrs["HostConfig"]["Runtime"] = "runc"
     with pytest.raises(DeploymentProviderFailure, match="security_conflict"):
-        provider._verify_running_isolation(deployment)
+        provider._verify_running_isolation(execution_context(deployment))
 
 
 def test_health_rejects_network_that_becomes_externally_routable():
@@ -467,7 +524,7 @@ def test_health_rejects_network_that_becomes_externally_routable():
     client.network.attrs["Internal"] = False
 
     with pytest.raises(DeploymentProviderFailure, match="network_not_isolated"):
-        provider._verify_running_isolation(deployment)
+        provider._verify_running_isolation(execution_context(deployment))
 
 
 def test_health_rejects_unexpected_container_attached_to_preview_network():
@@ -478,7 +535,7 @@ def test_health_rejects_unexpected_container_attached_to_preview_network():
     client.network.attrs["Containers"]["other-id"] = {"Name": "unrelated-workload"}
 
     with pytest.raises(DeploymentProviderFailure, match="network_not_isolated"):
-        provider._verify_running_isolation(deployment)
+        provider._verify_running_isolation(execution_context(deployment))
 
 
 @pytest.mark.parametrize(
@@ -496,12 +553,12 @@ def test_existing_container_with_weakened_sandbox_fails_closed(setting: str, val
     client = DockerFake()
     deployment = requested_deployment()
     provider = runtime(client)
-    provider._deploy(deployment, {})
+    provider._deploy(execution_context(deployment), {})
     assert client.container is not None
     client.container.attrs["HostConfig"][setting] = value
 
     with pytest.raises(DeploymentProviderFailure, match="security_conflict"):
-        provider._deploy(deployment, {})
+        provider._deploy(execution_context(deployment), {})
 
 
 def test_old_deployment_generation_is_retained_until_new_generation_is_healthy():
@@ -550,10 +607,10 @@ def test_old_deployment_generation_is_retained_until_new_generation_is_healthy()
     current_network.attrs["Labels"] = managed_labels(2)
     client.networks.list.return_value = [old_network, current_network]
 
-    provider._deploy(deployment, {})
+    provider._deploy(execution_context(deployment), {})
     assert previous_generation.removed is False
     assert old_network.removed is False
-    assert asyncio.run(provider.retire_superseded(deployment)) is True
+    assert asyncio.run(provider.retire_superseded(execution_context(deployment))) is True
     assert previous_generation.removed is True
     assert current_generation.removed is False
     assert future_generation.removed is False
@@ -571,7 +628,7 @@ def test_delete_does_not_confirm_absence_when_deployment_labels_are_unverified()
             f"@{deployment.artifact.digest}"
         ),
         name=f"devhub-deploy-{deployment.id.hex}-{deployment.generation}",
-        labels=provider._deployment_labels(deployment),
+        labels=provider._deployment_labels(execution_context(deployment)),
     )
     unowned = ContainerFake(
         image="registry.example.test/unowned:tag",
@@ -586,7 +643,7 @@ def test_delete_does_not_confirm_absence_when_deployment_labels_are_unverified()
     client.networks.list.return_value = [unowned_network]
 
     with pytest.raises(DeploymentProviderFailure, match="ownership_conflict"):
-        provider._delete(deployment)
+        provider._delete(execution_context(deployment, status="deleting"))
     assert owned.removed is False
     assert unowned.removed is False
     assert unowned_network.removed is False
@@ -597,7 +654,7 @@ def test_retire_does_not_remove_containers_before_all_generation_ownership_is_ch
     provider = runtime(client)
     deployment = replace(requested_deployment(), generation=2)
     old_name = f"devhub-deploy-{deployment.id.hex}-1"
-    old_labels = provider._deployment_labels(deployment)
+    old_labels = provider._deployment_labels(execution_context(deployment))
     old_labels.update(
         {
             "devhub.generation": "1",
@@ -620,7 +677,7 @@ def test_retire_does_not_remove_containers_before_all_generation_ownership_is_ch
     client.networks.list.return_value = [conflicting_network]
 
     with pytest.raises(DeploymentProviderFailure, match="ownership_conflict"):
-        provider._remove_old_generations(deployment)
+        provider._remove_old_generations(execution_context(deployment))
 
     assert old_container.removed is False
     assert conflicting_network.removed is False
@@ -657,7 +714,7 @@ def test_delete_removes_only_verified_managed_deployment_objects():
         [] if owned_network.removed else [owned_network]
     )
 
-    assert provider._delete(deployment) is True
+    assert provider._delete(execution_context(deployment, status="deleting")) is True
     assert owned_container.removed is True
     assert owned_network.removed is True
     assert owned_network.disconnected == [("trusted-ingress", True)]
@@ -710,7 +767,7 @@ def test_resolved_database_connection_is_passed_only_to_the_workload_container()
         ),
         (database_network,),
     )
-    asyncio.run(provider.deploy(deployment, runtime_environment))
+    asyncio.run(provider.deploy(execution_context(deployment), runtime_environment))
 
     assert client.container is not None
     assert client.create_arguments["environment"] == {
@@ -721,7 +778,7 @@ def test_resolved_database_connection_is_passed_only_to_the_workload_container()
         "Aliases": [database_network.network_alias],
     }
     client.container.status = "running"
-    assert provider._verify_running_isolation(deployment) is True
+    assert provider._verify_running_isolation(execution_context(deployment)) is True
 
     client.containers.list.side_effect = lambda **_kwargs: (
         [] if client.container.removed else [client.container]
@@ -729,5 +786,5 @@ def test_resolved_database_connection_is_passed_only_to_the_workload_container()
     client.networks.list.side_effect = lambda **_kwargs: (
         [] if client.network.removed else [client.network]
     )
-    assert provider._delete(deployment) is True
+    assert provider._delete(execution_context(deployment, status="deleting")) is True
     assert (database_network.provider_id, True) in client.network.disconnected

@@ -10,7 +10,6 @@ from zipfile import BadZipFile, ZipFile
 
 import httpx
 
-from hub.domain.delivery.source_revision import SourceRevision
 from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import GitHubInstallation
 from worker.providers.github.client import GitHubClient
@@ -45,13 +44,14 @@ class GitHubSource:
         return GitHubCommit(sha=sha)
 
     async def get_source_archive(
-        self, credential: GitHubInstallation, repository: str, revision: SourceRevision
+        self, credential: GitHubInstallation, repository: str, revision: str
     ) -> GitHubSourceArchive:
         if (
             not isinstance(repository, str)
             or not _REPOSITORY_PATH.fullmatch(repository)
             or ".." in repository
-            or not isinstance(revision, SourceRevision)
+            or not isinstance(revision, str)
+            or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)
         ):
             raise WorkerFailure(
                 "source_revision_invalid", "Source revision is invalid", kind="invalid"
@@ -59,7 +59,7 @@ class GitHubSource:
         encoded_repository = "/".join(quote(part, safe="") for part in repository.split("/"))
         chunks: list[bytes] = []
         size = 0
-        current_url = f"/repos/{encoded_repository}/zipball/{revision.commit_sha}"
+        current_url = f"/repos/{encoded_repository}/zipball/{revision}"
         allowed_hosts = {urlsplit(self.client.api_url).hostname, "codeload.github.com"}
         try:
             async with asyncio.timeout(_SOURCE_ARCHIVE_TIMEOUT_SECONDS):

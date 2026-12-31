@@ -50,19 +50,17 @@ from worker.composition import (
 )
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.contracts import (
-    ImageBuildExecutionRepository,
     ImageBuildSourceProvider,
 )
 from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
-from worker.jobs.deployments.contracts import ApplicationDeploymentExecutionRepository
-from worker.jobs.deployments.deploy import DeployApplicationJob
+from worker.jobs.builds.execution_contracts import WorkerImageBuildExecutionRepository
+from worker.jobs.deployments.execute import ExecuteDeploymentOperationJob
 from worker.jobs.deployments.maintenance import (
     CleanupPullRequestPreviewsJob,
     ExpireEnvironmentInstancesJob,
     PreviewCleanupExecution,
     SweepClosedPullRequestPreviewsJob,
 )
-from worker.jobs.deployments.preview import RecoverPreviewApplicationDeploymentsJob
 from worker.jobs.resources.execute_operation import ExecuteResourceOperationJob
 from worker.scheduler import scheduler
 from worker.settings import TaskiqSettings, WorkerRole
@@ -72,7 +70,6 @@ from worker.tasks import infrastructure as _infrastructure_tasks
 from worker.tasks import resources as _resource_tasks
 from worker.tasks import source_control as _source_control_tasks
 from worker.tasks.builds import BUILD_RECOVERY_TASK
-from worker.tasks.deployments import DEPLOYMENT_RECOVERY_TASK, PREVIEW_DEPLOYMENT_RECOVERY_TASK
 from worker.tasks.environments import (
     CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK,
     ENVIRONMENT_INSTANCE_EXPIRY_TASK,
@@ -283,11 +280,8 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
         await start_worker(container)
         assert isinstance(await container.get(AsyncEngine), AsyncEngine)
         assert isinstance(
-            await container.get(ImageBuildExecutionRepository), ImageBuildExecutionRepository
-        )
-        assert isinstance(
-            await container.get(ApplicationDeploymentExecutionRepository),
-            ApplicationDeploymentExecutionRepository,
+            await container.get(WorkerImageBuildExecutionRepository),
+            WorkerImageBuildExecutionRepository,
         )
         assert isinstance(await container.get(ImageBuildSourceProvider), ImageBuildSourceProvider)
         async with container(scope=Scope.REQUEST) as request_container:
@@ -298,7 +292,8 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
                 CustomerWorkflowImageBuildJob,
             )
             assert isinstance(
-                await request_container.get(DeployApplicationJob), DeployApplicationJob
+                await request_container.get(ExecuteDeploymentOperationJob),
+                ExecuteDeploymentOperationJob,
             )
             assert isinstance(
                 await request_container.get(PreviewCleanupExecution), PreviewCleanupExecution
@@ -314,10 +309,6 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
             assert isinstance(
                 await request_container.get(SweepClosedPullRequestPreviewsJob),
                 SweepClosedPullRequestPreviewsJob,
-            )
-            assert isinstance(
-                await request_container.get(RecoverPreviewApplicationDeploymentsJob),
-                RecoverPreviewApplicationDeploymentsJob,
             )
         await close_worker(container)
 
@@ -510,9 +501,7 @@ def test_shared_rabbitmq_broker_and_scheduler_register_subdomain_tasks() -> None
     assert broker.find_task(IMAGE_BUILD_WORKFLOW_TOPIC) is not None
     assert broker.find_task("image.build.cancel.v1") is not None
     assert broker.find_task(APPLICATION_DEPLOY_TOPIC) is not None
-    assert broker.find_task(DEPLOYMENT_RECOVERY_TASK) is not None
     assert broker.find_task("preview.deploy.v1") is not None
-    assert broker.find_task(PREVIEW_DEPLOYMENT_RECOVERY_TASK) is not None
     assert broker.find_task(ENVIRONMENT_INSTANCE_EXPIRY_TASK) is not None
     assert broker.find_task(CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK) is not None
     assert broker.find_task(PREVIEW_CLEANUP_TOPIC) is not None

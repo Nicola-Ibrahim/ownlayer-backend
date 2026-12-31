@@ -6,41 +6,47 @@ from dishka import Provider, Scope, alias, provide
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend_settings import BackendSettings
-from hub.domain.delivery.application_deployment import ApplicationDeploymentRetryPolicy
-from hub.domain.delivery.image_build import ImageBuildRetryPolicy
-from hub.domain.delivery.target import ApplicationDeploymentTarget
 from shared.db.engine import create_async_database_engine
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 from worker.jobs.builds.build_image import BuildImageJob
+from worker.jobs.builds.context import BackendImageBuildExecutionContextReader
 from worker.jobs.builds.contracts import (
     CustomerWorkflowImageBuildProvider,
     ImageBuilder,
-    ImageBuildExecutionRepository,
+    ImageBuildExecutionContextReader,
     ImageBuildSourceProvider,
 )
 from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
+from worker.jobs.builds.execution_contracts import WorkerImageBuildExecutionRepository
 from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
 from worker.jobs.deployments.context import (
+    BackendCustomerWorkflowDeploymentContextReader,
     BackendDeploymentDatabaseContextReader,
+    BackendDeploymentRuntimeContextReader,
+    BackendPreviewApplicationDeploymentExecution,
     BackendPreviewCleanupExecution,
     DisabledPreviewCleanupExecution,
 )
 from worker.jobs.deployments.contracts import (
-    ApplicationDeploymentExecutionRepository,
     ContainerDeploymentProvider,
+    CustomerWorkflowDeploymentContextReader,
     CustomerWorkflowDeploymentProvider,
     DeploymentDatabaseContextReader,
     DeploymentEffectGuard,
+    DeploymentRetryPolicy,
+    DeploymentRuntimeContextReader,
     DeploymentRuntimeEnvironmentReader,
     PreviewApplicationDeploymentExecution,
 )
-from worker.jobs.deployments.customer_workflow import (
-    CustomerWorkflowApplicationDeploymentJob,
-)
-from worker.jobs.deployments.deploy import DeployApplicationJob
+from worker.jobs.deployments.customer_workflow_execute import ExecuteCustomerDeploymentWorkflowJob
 from worker.jobs.deployments.environment_cleanup import (
     BackendEnvironmentCleanupRequester,
     DisabledEnvironmentCleanupRequester,
+)
+from worker.jobs.deployments.execute import ExecuteDeploymentOperationJob
+from worker.jobs.deployments.execution_contracts import (
+    RecoverDeploymentOperationsJob,
+    WorkerDeploymentExecutionRepository,
 )
 from worker.jobs.deployments.maintenance import (
     CleanupPullRequestPreviewsJob,
@@ -49,11 +55,7 @@ from worker.jobs.deployments.maintenance import (
     PreviewCleanupExecution,
     SweepClosedPullRequestPreviewsJob,
 )
-from worker.jobs.deployments.preview import (
-    DeployPreviewJob,
-    RecoverPreviewApplicationDeploymentsJob,
-)
-from worker.jobs.deployments.recovery import RecoverApplicationDeploymentExecutionsJob
+from worker.jobs.deployments.preview import DeployPreviewJob
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
 from worker.jobs.hosting.context import (
     BackendHostingExecutionContextReader,
@@ -105,22 +107,22 @@ from worker.jobs.source_control.prepare_source import PrepareSourceJob
 from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
 from worker.jobs.terraform.contracts import TerraformExecutor
 from worker.jobs.terraform.execute import ExecuteTerraformJob, TerraformExecutionContextReader
-from worker.persistence.application_deployments import (
-    SQLAlchemyApplicationDeploymentExecutionRepository,
+from worker.persistence.deployment_execution_repository import (
+    SQLAlchemyWorkerDeploymentExecutionRepository,
 )
 from worker.persistence.effect_guards import (
     PostgresDeploymentEffectGuard,
 )
-from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionRepository
+from worker.persistence.image_build_execution_repository import (
+    SQLAlchemyWorkerImageBuildExecutionRepository,
+)
 from worker.persistence.infrastructure_execution import (
     SQLAlchemyServerConfigurationExecution,
     SQLAlchemyTerraformExecution,
 )
 from worker.persistence.outbox_recovery import SQLAlchemyOutboxRecovery
 from worker.persistence.resource_execution import SQLAlchemyWorkerResourceExecutionRepository
-from worker.persistence.runtime_environment import (
-    SQLAlchemyDeploymentRuntimeEnvironmentReader,
-)
+from worker.persistence.runtime_environment import BackendDeploymentRuntimeEnvironmentReader
 from worker.persistence.server_verification_execution import SQLAlchemyServerVerificationExecution
 from worker.providers.ansible.configurator import AnsibleCustomerVpsConfigurator
 from worker.providers.ansible.openssh import OpenSshVpsVerifier
@@ -184,9 +186,6 @@ class ApplicationWorkerProvider(Provider):
     )
 
     recover_build_executions = provide(RecoverImageBuildExecutionsJob, scope=Scope.REQUEST)
-    recover_deployment_executions = provide(
-        RecoverApplicationDeploymentExecutionsJob, scope=Scope.REQUEST
-    )
 
     @provide(scope=Scope.REQUEST)
     def expire_resource_leases_job(
@@ -204,25 +203,6 @@ class ApplicationWorkerProvider(Provider):
             raise RuntimeError("Enabled resource execution has no Backend context credentials")
         return ExpireResourceLeasesJob(settings.backend_context_url, settings.backend_context_token)
 
-    @provide(scope=Scope.APP)
-    def deployment_target(self, settings: BackendSettings) -> ApplicationDeploymentTarget:
-        if (
-            not settings.deployment_provider_enabled
-            or settings.deployment_target_max_resources is None
-            or settings.deployment_target_max_cpu_millis is None
-            or settings.deployment_target_max_memory_bytes is None
-        ):
-            raise RuntimeError("Preview deployment target is not configured")
-        return ApplicationDeploymentTarget(
-            id=settings.deployment_target_id,
-            name=settings.deployment_target_name,
-            maximum_resources=settings.deployment_target_max_resources,
-            maximum_cpu_millis=settings.deployment_target_max_cpu_millis,
-            maximum_memory_bytes=settings.deployment_target_max_memory_bytes,
-            maximum_storage_bytes=0,
-            available=True,
-        )
-
     @provide(scope=Scope.APP, provides=DeploymentDatabaseContextReader | None)
     def deployment_database_context_reader(
         self, settings: ServerVerificationWorkerSettings
@@ -233,29 +213,51 @@ class ApplicationWorkerProvider(Provider):
             settings.backend_context_url, settings.backend_context_token
         )
 
-    @provide(scope=Scope.APP)
-    def build_retry_policy(self) -> ImageBuildRetryPolicy:
-        return ImageBuildRetryPolicy()
+    @provide(scope=Scope.APP, provides=DeploymentRuntimeContextReader | None)
+    def deployment_runtime_context_reader(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> DeploymentRuntimeContextReader | None:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            return None
+        return BackendDeploymentRuntimeContextReader(
+            settings.backend_context_url, settings.backend_context_token
+        )
+
+    @provide(scope=Scope.APP, provides=ImageBuildExecutionContextReader | None)
+    def image_build_context_reader(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> ImageBuildExecutionContextReader | None:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            return None
+        return BackendImageBuildExecutionContextReader(
+            settings.backend_context_url, settings.backend_context_token
+        )
 
     @provide(scope=Scope.APP)
-    def deployment_retry_policy(self) -> ApplicationDeploymentRetryPolicy:
-        return ApplicationDeploymentRetryPolicy()
+    def deployment_retry_policy(self) -> DeploymentRetryPolicy:
+        return DeploymentRetryPolicy()
 
-    image_build_execution_repository = provide(
-        SQLAlchemyImageBuildExecutionRepository,
-        provides=ImageBuildExecutionRepository,
+    worker_image_build_execution_repository = provide(
+        SQLAlchemyWorkerImageBuildExecutionRepository,
+        provides=WorkerImageBuildExecutionRepository,
         scope=Scope.APP,
     )
 
-    application_deployment_execution_repository = provide(
-        SQLAlchemyApplicationDeploymentExecutionRepository,
-        provides=ApplicationDeploymentExecutionRepository,
+    worker_deployment_execution_repository = provide(
+        SQLAlchemyWorkerDeploymentExecutionRepository,
+        provides=WorkerDeploymentExecutionRepository,
         scope=Scope.APP,
     )
-    preview_deployment_execution = alias(
-        ApplicationDeploymentExecutionRepository,
-        provides=PreviewApplicationDeploymentExecution,
-    )
+
+    @provide(scope=Scope.APP, provides=PreviewApplicationDeploymentExecution | None)
+    def preview_deployment_execution(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> PreviewApplicationDeploymentExecution | None:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            return None
+        return BackendPreviewApplicationDeploymentExecution(
+            settings.backend_context_url, settings.backend_context_token
+        )
 
     @provide(scope=Scope.APP, provides=ExternalSourceOperationExecution | None)
     def external_source_operation_execution(
@@ -267,11 +269,13 @@ class ApplicationWorkerProvider(Provider):
             settings.backend_context_url, settings.backend_context_token
         )
 
-    deployment_runtime_environment_reader = provide(
-        SQLAlchemyDeploymentRuntimeEnvironmentReader,
-        provides=DeploymentRuntimeEnvironmentReader,
-        scope=Scope.APP,
-    )
+    @provide(scope=Scope.APP, provides=DeploymentRuntimeEnvironmentReader)
+    def deployment_runtime_environment_reader(
+        self,
+        context: DeploymentRuntimeContextReader | None,
+        database_context: DeploymentDatabaseContextReader | None,
+    ) -> DeploymentRuntimeEnvironmentReader:
+        return BackendDeploymentRuntimeEnvironmentReader(context, database_context)
 
     deployment_effect_guard = provide(
         PostgresDeploymentEffectGuard,
@@ -400,38 +404,62 @@ class ApplicationWorkerProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def image_build_job(
         self,
-        repository: ImageBuildExecutionRepository,
+        repository: WorkerImageBuildExecutionRepository,
         source: ImageBuildSourceProvider,
         builder: ImageBuilder | None,
-        retry_policy: ImageBuildRetryPolicy,
+        context_reader: ImageBuildExecutionContextReader | None,
         settings: BackendSettings,
     ) -> BuildImageJob:
         return BuildImageJob(
             repository,
             source,
             builder,
-            retry_policy,
+            context_reader,
             execution_timeout_seconds=settings.build_execution_timeout_seconds,
         )
 
-    customer_workflow_build_worker = provide(CustomerWorkflowImageBuildJob, scope=Scope.REQUEST)
+    @provide(scope=Scope.REQUEST)
+    def customer_workflow_build_worker(
+        self,
+        repository: WorkerImageBuildExecutionRepository,
+        provider: CustomerWorkflowImageBuildProvider,
+        context_reader: ImageBuildExecutionContextReader | None,
+    ) -> CustomerWorkflowImageBuildJob:
+        return CustomerWorkflowImageBuildJob(repository, provider, context_reader)
 
     @provide(scope=Scope.REQUEST)
     def application_deployment_job(
         self,
-        repository: ApplicationDeploymentExecutionRepository,
+        repository: WorkerDeploymentExecutionRepository,
         provider: ContainerDeploymentProvider | None,
-        effect_guard: DeploymentEffectGuard,
-        retry_policy: ApplicationDeploymentRetryPolicy,
         runtime_environment: DeploymentRuntimeEnvironmentReader,
-    ) -> DeployApplicationJob:
-        return DeployApplicationJob(
-            repository, provider, retry_policy, effect_guard, runtime_environment
+    ) -> ExecuteDeploymentOperationJob:
+        return ExecuteDeploymentOperationJob(repository, provider, runtime_environment)
+
+    @provide(scope=Scope.REQUEST)
+    def deployment_execution_recovery(
+        self, repository: WorkerDeploymentExecutionRepository
+    ) -> RecoverDeploymentOperationsJob:
+        return RecoverDeploymentOperationsJob(repository)
+
+    @provide(scope=Scope.APP, provides=CustomerWorkflowDeploymentContextReader | None)
+    def customer_workflow_deployment_context_reader(
+        self, settings: ServerVerificationWorkerSettings
+    ) -> CustomerWorkflowDeploymentContextReader | None:
+        if settings.backend_context_url is None or settings.backend_context_token is None:
+            return None
+        return BackendCustomerWorkflowDeploymentContextReader(
+            settings.backend_context_url, settings.backend_context_token
         )
 
-    customer_workflow_deployment_worker = provide(
-        CustomerWorkflowApplicationDeploymentJob, scope=Scope.REQUEST
-    )
+    @provide(scope=Scope.REQUEST)
+    def customer_workflow_deployment_worker(
+        self,
+        repository: WorkerDeploymentExecutionRepository,
+        provider: CustomerWorkflowDeploymentProvider,
+        context_reader: CustomerWorkflowDeploymentContextReader | None,
+    ) -> ExecuteCustomerDeploymentWorkflowJob:
+        return ExecuteCustomerDeploymentWorkflowJob(repository, provider, context_reader)
 
     @provide(scope=Scope.REQUEST)
     def source_preparation_worker(
@@ -803,18 +831,11 @@ class WorkerExecutionProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def preview_deployment_job(
         self,
-        execution: PreviewApplicationDeploymentExecution,
-        target: ApplicationDeploymentTarget,
+        execution: PreviewApplicationDeploymentExecution | None,
     ) -> DeployPreviewJob:
-        return DeployPreviewJob(execution=execution, target=target)
-
-    @provide(scope=Scope.REQUEST)
-    def recover_preview_deployments_job(
-        self,
-        execution: PreviewApplicationDeploymentExecution,
-        recovery: OutboxRecovery,
-    ) -> RecoverPreviewApplicationDeploymentsJob:
-        return RecoverPreviewApplicationDeploymentsJob(execution, recovery)
+        if execution is None:
+            raise RuntimeError("Backend preview deployment scheduling is not configured")
+        return DeployPreviewJob(execution=execution)
 
 
 class InfrastructureWorkerProvider(Provider):

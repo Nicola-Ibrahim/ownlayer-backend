@@ -3,12 +3,12 @@
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
-from hub.domain.delivery.image_build import ImageBuild, ImageBuildExecutionStrategy
 from worker.errors import WorkerFailure
 from worker.jobs.builds.contracts import (
     CustomerWorkflowImageBuildProvider,
     ExternalImageBuildObservation,
     ExternalImageBuildProviderFailure,
+    ImageBuildProviderInput,
 )
 from worker.jobs.source_control.contracts import GitHubExecutionContextReader, GitHubInstallation
 from worker.providers.github.contracts import (
@@ -39,7 +39,7 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
         self._github = github
         self._deployments = deployments
 
-    async def dispatch(self, build: ImageBuild) -> str | None:
+    async def dispatch(self, build: ImageBuildProviderInput) -> str | None:
         self._require_customer_build(build)
         slug, default_branch, credential = await self._provider_access(build)
         workflow_id = await self._workflow_id(credential, slug)
@@ -52,7 +52,7 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
                 {
                     "operation_id": str(build.id),
                     "build_id": str(build.id),
-                    "source_commit_sha": build.source_revision.commit_sha,
+                    "source_commit_sha": build.source_commit_sha,
                     "configuration_digest": build.configuration_digest,
                     "architecture": build.architecture,
                 },
@@ -64,7 +64,7 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
                 side_effect_may_have_started=True,
             ) from error
 
-    async def observe(self, build: ImageBuild) -> ExternalImageBuildObservation:
+    async def observe(self, build: ImageBuildProviderInput) -> ExternalImageBuildObservation:
         self._require_customer_build(build)
         slug, _, credential = await self._provider_access(build)
         workflow_id = await self._workflow_id(credential, slug)
@@ -120,13 +120,12 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
                     )
                     if deployment.environment == "developers-hub-build"
                     and deployment.state == "success"
-                    and deployment.commit_sha == build.source_revision.commit_sha
+                    and deployment.commit_sha == build.source_commit_sha
                     and deployment.developers_hub is not None
                     and deployment.developers_hub.operation_id == build.id
                     and deployment.developers_hub.build_id == build.id
                     and deployment.developers_hub.workflow_run_id == run.id
-                    and deployment.developers_hub.source_commit_sha
-                    == build.source_revision.commit_sha
+                    and deployment.developers_hub.source_commit_sha == build.source_commit_sha
                     and deployment.developers_hub.configuration_digest == build.configuration_digest
                 ),
                 None,
@@ -140,7 +139,7 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
                     image_digest=None,
                     observed_at=datetime.now(UTC),
                 )
-            if build.service_configuration is None:
+            if build.service_name is None:
                 raise ExternalImageBuildProviderFailure(
                     "build_service_configuration_missing",
                     retryable=False,
@@ -151,8 +150,7 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
                 image_digest=image_digest,
                 observed_at=datetime.now(UTC),
                 image_repository=(
-                    f"{slug.split('/', maxsplit=1)[0].casefold()}/"
-                    f"{build.service_configuration.service_name}"
+                    f"{slug.split('/', maxsplit=1)[0].casefold()}/{build.service_name}"
                 ),
             )
         except WorkerFailure as error:
@@ -161,7 +159,7 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
                 retryable=error.kind in {"unavailable", "upstream_failure"},
             ) from error
 
-    async def cancel(self, build: ImageBuild) -> bool:
+    async def cancel(self, build: ImageBuildProviderInput) -> bool:
         self._require_customer_build(build)
         slug, _, credential = await self._provider_access(build)
         workflow_id = await self._workflow_id(credential, slug)
@@ -203,7 +201,9 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
                 retryable=error.kind in {"unavailable", "upstream_failure", "not_found"},
             ) from error
 
-    async def _provider_access(self, build: ImageBuild) -> tuple[str, str, GitHubInstallation]:
+    async def _provider_access(
+        self, build: ImageBuildProviderInput
+    ) -> tuple[str, str, GitHubInstallation]:
         if self._access is None:
             raise ExternalImageBuildProviderFailure(
                 "customer_workflow_access_unavailable", retryable=False
@@ -246,8 +246,8 @@ class GitHubActionsImageBuildProvider(CustomerWorkflowImageBuildProvider):
         return workflow.id
 
     @staticmethod
-    def _require_customer_build(build: ImageBuild) -> None:
-        if build.execution_strategy is not ImageBuildExecutionStrategy.CUSTOMER_GITHUB_ACTIONS:
+    def _require_customer_build(build: ImageBuildProviderInput) -> None:
+        if build.service_name is None:
             raise ExternalImageBuildProviderFailure(
-                "build_execution_strategy_mismatch", retryable=False
+                "build_service_configuration_missing", retryable=False
             )

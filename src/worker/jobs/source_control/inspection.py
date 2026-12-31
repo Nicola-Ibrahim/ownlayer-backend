@@ -8,16 +8,11 @@ import tomllib
 from collections.abc import Iterable
 from typing import Literal
 
-from hub.domain.errors import DomainError
-from hub.domain.source_control.source_import_review import (
-    select_source_import_paths as _select_source_import_paths,
-)
 from ownlayer_contracts.source_control import SourcePreparationObservation
 from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import (
     SourceArchiveContent,
     SourceArchiveFile,
-    SourceArchiveInspection,
     SourceArchiveInspector,
 )
 
@@ -25,22 +20,6 @@ _MAX_REPORTED_PATHS = 50
 _MAX_MANIFEST_BYTES = 256_000
 _MAX_PYTHON_MODULES = 100
 _REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)")
-
-
-def select_source_import_paths(
-    inspection: SourceArchiveInspection,
-    exclude_paths: tuple[str, ...],
-    approved_warning_paths: tuple[str, ...],
-) -> frozenset[str]:
-    """Translate the authoritative review rule into Worker failure semantics."""
-    try:
-        return _select_source_import_paths(
-            {item.path: item.warnings for item in inspection.files},
-            exclude_paths,
-            approved_warning_paths,
-        )
-    except DomainError as error:
-        raise WorkerFailure(error.code, error.message, kind="invalid") from error
 
 
 async def inspect_source_archive(

@@ -20,7 +20,6 @@ class ListedImageBuildResult(BaseModel):
     source_commit_sha: str
     status: ImageBuildStatus
     execution_strategy: ImageBuildExecutionStrategy
-    external_workflow_run_id: str | None
     external_cancellation_pending: bool
     generation: int
     attempts: int
@@ -73,7 +72,6 @@ class ListImageBuildsHandler:
                     source_commit_sha=build.source_revision.commit_sha,
                     status=build.status,
                     execution_strategy=build.execution_strategy,
-                    external_workflow_run_id=build.external_workflow_run_id,
                     external_cancellation_pending=(
                         build.status is ImageBuildStatus.CANCELLED
                         and build.execution_strategy

@@ -15,6 +15,9 @@ class ServiceRepository(ABC):
     ) -> tuple[ActiveServiceRelease, ...]: ...
 
     @abstractmethod
+    async def activate_release(self, release: ActiveServiceRelease) -> bool: ...
+
+    @abstractmethod
     async def get(self, *, project_id: UUID, service_id: UUID) -> Service | None: ...
 
     @abstractmethod

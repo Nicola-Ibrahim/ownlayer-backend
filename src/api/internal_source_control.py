@@ -22,6 +22,8 @@ from ownlayer_contracts.source_control import (
     PrivateRepositoryCreationExecutionContext,
     SourceControlExecutionContextRequest,
     SourceImportExecutionContext,
+    SourceImportReviewRequest,
+    SourceImportReviewResult,
     SourcePreparationExecutionContext,
     SourcePreparationExecutionRequest,
 )
@@ -128,6 +130,22 @@ async def source_import_context(
     await _authenticate_worker(authorization)
     result = await execution.get_source_import_context(request.operation_id)
     return _context_result(result)
+
+
+@router.post(
+    "/internal/source-control/imports/review-paths",
+    response_model=SourceImportReviewResult,
+)
+@inject
+async def review_source_import_files(
+    request: SourceImportReviewRequest,
+    execution: FromDishka[SourceControlExecution],
+    response: Response,
+    authorization: str | None = Header(default=None),
+) -> SourceImportReviewResult:
+    _require_source_control_enabled(response)
+    await _authenticate_worker(authorization)
+    return _context_result(await execution.review_source_import_files(request))
 
 
 @router.post(

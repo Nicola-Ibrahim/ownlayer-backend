@@ -21,8 +21,13 @@ BUILD_RECOVERY_TASK = "image.build.recover.v1"
 
 @broker.task(task_name=IMAGE_BUILD_TOPIC, retry_on_error=True, max_retries=5, delay=5)
 @inject(patch_module=True)
-async def process_build(build_id: UUID, generation: int, worker: FromDishka[BuildImageJob]) -> None:
-    await worker.execute(build_id=build_id, generation=generation)
+async def process_build(
+    build_id: UUID,
+    generation: int,
+    worker: FromDishka[BuildImageJob],
+    attempt: int = 1,
+) -> None:
+    await worker.execute(build_id=build_id, generation=generation, attempt=attempt)
 
 
 @broker.task(task_name=IMAGE_BUILD_WORKFLOW_TOPIC, retry_on_error=True, max_retries=5, delay=5)
@@ -32,8 +37,14 @@ async def process_customer_build(
     generation: int,
     worker: FromDishka[CustomerWorkflowImageBuildJob],
     version: int | None = None,
+    attempt: int = 1,
 ) -> None:
-    await worker.execute(build_id=build_id, generation=generation, version=version)
+    await worker.execute(
+        build_id=build_id,
+        generation=generation,
+        version=version,
+        attempt=attempt,
+    )
 
 
 @broker.task(task_name=IMAGE_BUILD_CANCEL_TOPIC, retry_on_error=True, max_retries=5, delay=5)

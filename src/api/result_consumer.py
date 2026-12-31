@@ -19,12 +19,19 @@ from taskiq.serializers import JSONSerializer
 from api.composition import make_api_container
 from backend_settings import BackendSettings
 from hub.application.shared.errors import HubApplicationError
+from hub.delivery_execution_contracts import DeliveryExecution
 from hub.hosting_execution_contracts import HostingExecution
 from hub.resource_execution_contracts import ResourceExecution
 from hub.server_verification_contracts import ServerVerificationExecution
 from hub.source_control_execution_contracts import SourceControlExecution
 from ownlayer_contracts.delivery import (
+    APPLICATION_DEPLOY_RESULT_TOPIC,
+    CUSTOMER_DEPLOYMENT_RESULT_TOPIC,
+    IMAGE_BUILD_RESULT_TOPIC,
     PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
+    CustomerWorkflowDeploymentResultMessage,
+    DeploymentExecutionResultMessage,
+    ImageBuildExecutionResultMessage,
     ProductionDeploymentCompletedResultMessage,
 )
 from ownlayer_contracts.hosting import (
@@ -69,6 +76,18 @@ class InvalidResultDelivery(ValueError):
 
 
 class ResultExecution(Protocol):
+    async def apply_deployment_execution_result(
+        self, message: DeploymentExecutionResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_customer_workflow_deployment_result(
+        self, message: CustomerWorkflowDeploymentResultMessage
+    ) -> Result[None]: ...
+
+    async def apply_image_build_execution_result(
+        self, message: ImageBuildExecutionResultMessage
+    ) -> Result[None]: ...
+
     async def apply_server_verification_result(
         self, message: ServerVerificationResultMessage
     ) -> Result[None]: ...
@@ -119,6 +138,27 @@ class ScopedServerVerificationExecution:
 
     def __init__(self, container: AsyncContainer) -> None:
         self._container = container
+
+    async def apply_deployment_execution_result(
+        self, message: DeploymentExecutionResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(DeliveryExecution, await request_scope.get(DeliveryExecution))
+            return await execution.apply_deployment_execution_result(message)
+
+    async def apply_image_build_execution_result(
+        self, message: ImageBuildExecutionResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(DeliveryExecution, await request_scope.get(DeliveryExecution))
+            return await execution.apply_image_build_execution_result(message)
+
+    async def apply_customer_workflow_deployment_result(
+        self, message: CustomerWorkflowDeploymentResultMessage
+    ) -> Result[None]:
+        async with self._container() as request_scope:
+            execution = cast(DeliveryExecution, await request_scope.get(DeliveryExecution))
+            return await execution.apply_customer_workflow_deployment_result(message)
 
     async def apply_server_verification_result(
         self, message: ServerVerificationResultMessage
@@ -212,7 +252,10 @@ class ScopedServerVerificationExecution:
 
 
 ExecutionResultMessage = (
-    ServerVerificationResultMessage
+    DeploymentExecutionResultMessage
+    | CustomerWorkflowDeploymentResultMessage
+    | ImageBuildExecutionResultMessage
+    | ServerVerificationResultMessage
     | ServerConfigurationResultMessage
     | TerraformExecutionResultMessage
     | ResourceExecutionResultMessage
@@ -226,6 +269,9 @@ ExecutionResultMessage = (
 
 _RESULT_TOPICS = frozenset(
     {
+        APPLICATION_DEPLOY_RESULT_TOPIC,
+        CUSTOMER_DEPLOYMENT_RESULT_TOPIC,
+        IMAGE_BUILD_RESULT_TOPIC,
         SERVER_VERIFY_RESULT_TOPIC,
         SERVER_CONFIGURE_RESULT_TOPIC,
         TERRAFORM_RESULT_TOPIC,
@@ -258,11 +304,25 @@ def _result_message(body: bytes) -> tuple[TaskiqMessage, ExecutionResultMessage]
             raise InvalidResultDelivery("Invalid execution result payload")
         payload = json.dumps(values, separators=(",", ":"))
         message: ExecutionResultMessage
-        if task.task_name == RESOURCE_OPERATION_RESULT_TOPIC:
+        if task.task_name in {
+            RESOURCE_OPERATION_RESULT_TOPIC,
+            IMAGE_BUILD_RESULT_TOPIC,
+            APPLICATION_DEPLOY_RESULT_TOPIC,
+            CUSTOMER_DEPLOYMENT_RESULT_TOPIC,
+        }:
             encoded_result = values.get("result")
             if not isinstance(encoded_result, str) or set(values) != {"result"}:
-                raise InvalidResultDelivery("Invalid resource execution result payload")
-            message = ResourceExecutionResultMessage.model_validate_json(encoded_result)
+                raise InvalidResultDelivery("Invalid execution result payload")
+            if task.task_name == RESOURCE_OPERATION_RESULT_TOPIC:
+                message = ResourceExecutionResultMessage.model_validate_json(encoded_result)
+            elif task.task_name == IMAGE_BUILD_RESULT_TOPIC:
+                message = ImageBuildExecutionResultMessage.model_validate_json(encoded_result)
+            elif task.task_name == CUSTOMER_DEPLOYMENT_RESULT_TOPIC:
+                message = CustomerWorkflowDeploymentResultMessage.model_validate_json(
+                    encoded_result
+                )
+            else:
+                message = DeploymentExecutionResultMessage.model_validate_json(encoded_result)
         elif task.task_name == SERVER_VERIFY_RESULT_TOPIC:
             message = ServerVerificationResultMessage.model_validate_json(payload)
         elif task.task_name == SERVER_CONFIGURE_RESULT_TOPIC:
@@ -305,7 +365,19 @@ async def apply_server_verification_result(
     execution: ResultExecution,
 ) -> None:
     """Apply a validated result through the existing Hub application boundary."""
-    if task.task_name == SERVER_VERIFY_RESULT_TOPIC and isinstance(
+    if task.task_name == IMAGE_BUILD_RESULT_TOPIC and isinstance(
+        message, ImageBuildExecutionResultMessage
+    ):
+        result = await execution.apply_image_build_execution_result(message)
+    elif task.task_name == APPLICATION_DEPLOY_RESULT_TOPIC and isinstance(
+        message, DeploymentExecutionResultMessage
+    ):
+        result = await execution.apply_deployment_execution_result(message)
+    elif task.task_name == CUSTOMER_DEPLOYMENT_RESULT_TOPIC and isinstance(
+        message, CustomerWorkflowDeploymentResultMessage
+    ):
+        result = await execution.apply_customer_workflow_deployment_result(message)
+    elif task.task_name == SERVER_VERIFY_RESULT_TOPIC and isinstance(
         message, ServerVerificationResultMessage
     ):
         result = await execution.apply_server_verification_result(message)

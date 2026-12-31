@@ -17,9 +17,12 @@ from hub.application.shared.errors import HubApplicationError
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository_creation import PrivateRepositoryCreation
 from hub.domain.source_control.source_import import SourceImport
+from hub.domain.source_control.source_import_review import select_source_import_paths
 from ownlayer_contracts.source_control import (
     PrivateRepositoryCreationExecutionContext,
     SourceImportExecutionContext,
+    SourceImportReviewRequest,
+    SourceImportReviewResult,
     SourcePreparationExecutionContext,
     SourcePreparationExecutionRequest,
 )
@@ -44,6 +47,15 @@ class GetSourceImportContextCommand(BaseModel, Command[SourceImportExecutionCont
     )
 
     import_id: UUID
+
+
+class ReviewSourceImportFilesCommand(BaseModel, Command[SourceImportReviewResult]):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
+        action="source_control.source_import.context", mode="internal"
+    )
+
+    request: SourceImportReviewRequest
 
 
 class GetSourcePreparationContextCommand(BaseModel, Command[SourcePreparationExecutionContext]):
@@ -122,10 +134,29 @@ class GetSourceImportContextHandler:
             archive_sha256=source_import.archive_sha256,
             repository_name=source_import.repository_name,
             description=source_import.description,
-            exclude_paths=source_import.exclude_paths,
-            approved_warning_paths=source_import.approved_warning_paths,
             archive=b64encode(archive),
         )
+
+
+@command_handler(ReviewSourceImportFilesCommand)
+class ReviewSourceImportFilesHandler:
+    def __init__(self, imports: SourceImportRepository) -> None:
+        self._imports = imports
+
+    async def execute(self, command: ReviewSourceImportFilesCommand) -> SourceImportReviewResult:
+        source_import = await self._imports.get(command.request.import_id)
+        if (
+            source_import is None
+            or source_import.status.value != "pending"
+            or source_import.archive_sha256 != command.request.archive_sha256
+        ):
+            raise _unavailable()
+        paths = select_source_import_paths(
+            {item.path: item.warnings for item in command.request.files},
+            source_import.exclude_paths,
+            source_import.approved_warning_paths,
+        )
+        return SourceImportReviewResult(paths=tuple(sorted(paths)))
 
 
 @command_handler(GetSourcePreparationContextCommand)

@@ -8,6 +8,8 @@ from uuid import UUID
 from ownlayer_contracts.source_control import (
     PrivateRepositoryCreationExecutionContext,
     SourceImportExecutionContext,
+    SourceImportReviewRequest,
+    SourceImportReviewResult,
     SourcePreparationExecutionContext,
 )
 
@@ -111,6 +113,11 @@ class ExternalSourceOperationExecution(ABC):
 
     @abstractmethod
     async def load_import(self, import_id: UUID) -> SourceImportExecutionContext | None: ...
+
+    @abstractmethod
+    async def review_import_files(
+        self, request: SourceImportReviewRequest
+    ) -> SourceImportReviewResult: ...
 
     @abstractmethod
     async def load_preparation(

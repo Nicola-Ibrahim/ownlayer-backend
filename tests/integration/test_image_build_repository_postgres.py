@@ -1,6 +1,7 @@
 """PostgreSQL persistence and optimistic concurrency for Build aggregates."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -151,22 +152,22 @@ def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgre
                 is None
             )
             assert restored is not None
-            started = restored.start(
-                generation=1,
-                provider_reference="remote-build-1",
-                claim_token=uuid4(),
-                claim_expires_at=now + timedelta(minutes=5),
-                now=now + timedelta(seconds=1),
+            started = replace(
+                restored,
+                status=type(restored.status).RUNNING,
+                version=restored.version + 1,
+                attempts=1,
+                started_at=now + timedelta(seconds=1),
             )
             assert await repository.save(started)
         async with AsyncSession(database) as session, session.begin():
             repository = SQLAlchemyImageBuildRepository(session)
-            late_start = stale.start(
-                generation=1,
-                provider_reference="late-build-start",
-                claim_token=uuid4(),
-                claim_expires_at=now + timedelta(minutes=5),
-                now=now + timedelta(seconds=2),
+            late_start = replace(
+                stale,
+                status=type(stale.status).RUNNING,
+                version=stale.version + 1,
+                attempts=1,
+                started_at=now + timedelta(seconds=2),
             )
             assert not await repository.save(late_start)
             running = await repository.get(
@@ -186,13 +187,16 @@ def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgre
                 digest="sha256:" + "c" * 64,
                 created_at=now + timedelta(seconds=3),
             )
-            succeeded = running.succeed(
+            succeeded = running.apply_worker_result(
                 generation=1,
-                claim_token=running.claim_token,
+                expected_version=running.version,
+                attempt=running.attempts,
+                outcome="succeeded",
+                started_at=running.started_at,
+                completed_at=now + timedelta(seconds=4),
                 artifact=artifact,
-                now=now + timedelta(seconds=4),
             )
-            assert await repository.save(succeeded)
+            assert await repository.save_execution_result(succeeded, build_log=None)
         async with AsyncSession(database) as session:
             repository = SQLAlchemyImageBuildRepository(session)
             persisted = await repository.get(
@@ -315,21 +319,16 @@ def test_build_repository_roundtrips_aggregate_and_rejects_stale_version(postgre
             async with AsyncSession(database) as session, session.begin():
                 repository = SQLAlchemyImageBuildRepository(session)
                 await repository.add(retry_build)
-                running = retry_build.start(
+                failed = retry_build.apply_worker_result(
                     generation=retry_build.generation,
-                    provider_reference="retry-build",
-                    claim_token=uuid4(),
-                    claim_expires_at=now + timedelta(minutes=5),
-                    now=now + timedelta(seconds=1),
-                )
-                assert await repository.save(running)
-                failed = running.fail(
-                    generation=running.generation,
-                    claim_token=running.claim_token,
+                    expected_version=retry_build.version,
+                    attempt=1,
+                    outcome="failed",
+                    started_at=now + timedelta(seconds=1),
+                    completed_at=now + timedelta(seconds=2),
                     failure_code="builder_unavailable",
-                    now=now + timedelta(seconds=2),
                 )
-                assert await repository.save(failed)
+                assert await repository.save_execution_result(failed, build_log=None)
 
         asyncio.run(persist_failed_retry())
 

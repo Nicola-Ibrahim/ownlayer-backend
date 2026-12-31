@@ -298,7 +298,8 @@ class EnvironmentInstance:
     def confirm_build_ready(self, *, build_id: UUID, now: datetime) -> EnvironmentInstance:
         _aware(now, "build completion time")
         if (
-            self.status is not EnvironmentInstanceStatus.BUILDING
+            self.status
+            not in {EnvironmentInstanceStatus.REQUESTED, EnvironmentInstanceStatus.BUILDING}
             or self.build_id != build_id
             or now < self.created_at
             or now >= self.expires_at

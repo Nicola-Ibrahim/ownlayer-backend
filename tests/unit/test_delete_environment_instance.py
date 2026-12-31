@@ -16,7 +16,8 @@ from hub.domain.environments.instance import (
     EnvironmentInstance,
 )
 from hub.domain.projects.environment import Environment, EnvironmentName
-from tests.unit.test_application_deployment_worker import NOW, requested_deployment
+from tests.unit.deployment_fixtures import NOW, requested_deployment
+from tests.unit.image_build_fixtures import running_build
 from tests.unit.test_image_build_worker import build as queued_build
 
 
@@ -339,13 +340,7 @@ def test_delete_environment_cancels_an_unclaimed_build():
 
 def test_delete_environment_cancels_a_running_build_before_cleanup():
     build = queued_build()
-    running = build.start(
-        generation=build.generation,
-        provider_reference=f"docker-build:{build.id}:1",
-        claim_token=uuid4(),
-        claim_expires_at=NOW + timedelta(minutes=1),
-        now=NOW + timedelta(seconds=1),
-    )
+    running = running_build(build)
     definition = Environment(uuid4(), running.project_id, EnvironmentName("preview"))
     instance = EnvironmentInstance.request(
         instance_id=uuid4(),

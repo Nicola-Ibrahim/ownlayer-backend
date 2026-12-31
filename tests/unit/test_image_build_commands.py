@@ -35,6 +35,7 @@ from hub.domain.resources.target import (
     TargetCapability,
 )
 from identity.contracts import AuthenticatedPrincipal
+from tests.unit.image_build_fixtures import running_build, worker_failed_build
 
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
 
@@ -68,6 +69,9 @@ class BuildRepositoryFake(ImageBuildRepository):
         self.build = build
         self.saved = None
         self.retry_requests = {}
+
+    async def get_for_execution_context(self, *, build_id):
+        return self.build if self.build.id == build_id else None
 
     async def get_logs(self, *, project_id, repository_id, build_id):
         return None
@@ -178,14 +182,8 @@ def test_cancel_build_cancels_only_queued_work():
     assert repository.saved.status is ImageBuildStatus.CANCELLED
 
 
-def test_cancel_build_revokes_running_provider_claim():
-    build = accepted_build().start(
-        generation=1,
-        provider_reference="remote-build",
-        claim_token=uuid4(),
-        claim_expires_at=NOW + timedelta(minutes=1),
-        now=NOW + timedelta(seconds=1),
-    )
+def test_cancel_build_cancels_running_backend_projection():
+    build = running_build(accepted_build())
     repository = BuildRepositoryFake(build)
 
     result = asyncio.run(
@@ -196,17 +194,11 @@ def test_cancel_build_revokes_running_provider_claim():
 
     assert result.status is ImageBuildStatus.CANCELLED
     assert repository.saved is not None
-    assert repository.saved.claim_token is None
+    assert repository.saved.status is ImageBuildStatus.CANCELLED
 
 
 def test_cancel_build_fails_its_active_preview_environment():
-    build = accepted_build().start(
-        generation=1,
-        provider_reference="remote-build",
-        claim_token=uuid4(),
-        claim_expires_at=NOW + timedelta(minutes=1),
-        now=NOW + timedelta(seconds=1),
-    )
+    build = running_build(accepted_build())
     environment = EnvironmentInstance.request(
         instance_id=uuid4(),
         project_id=build.project_id,
@@ -234,19 +226,7 @@ def test_cancel_build_fails_its_active_preview_environment():
 
 
 def test_retry_build_persists_and_schedules_the_next_fenced_generation():
-    running = accepted_build().start(
-        generation=1,
-        provider_reference="remote-build",
-        claim_token=uuid4(),
-        claim_expires_at=NOW + timedelta(minutes=1),
-        now=NOW + timedelta(seconds=1),
-    )
-    failed = running.fail(
-        generation=1,
-        claim_token=running.claim_token,
-        failure_code="builder_unavailable",
-        now=NOW + timedelta(seconds=2),
-    )
+    failed = worker_failed_build(accepted_build())
     repository = BuildRepositoryFake(failed)
     scheduler = SchedulerFake()
     result = asyncio.run(
@@ -268,19 +248,7 @@ def test_retry_build_persists_and_schedules_the_next_fenced_generation():
 
 
 def test_retry_build_replays_the_same_accepted_generation_without_scheduling_again():
-    running = accepted_build().start(
-        generation=1,
-        provider_reference="remote-build",
-        claim_token=uuid4(),
-        claim_expires_at=NOW + timedelta(minutes=1),
-        now=NOW + timedelta(seconds=1),
-    )
-    failed = running.fail(
-        generation=1,
-        claim_token=running.claim_token,
-        failure_code="builder_unavailable",
-        now=NOW + timedelta(seconds=2),
-    )
+    failed = worker_failed_build(accepted_build())
     repository = BuildRepositoryFake(failed)
     scheduler = SchedulerFake()
     handler = RetryImageBuildHandler(
@@ -304,19 +272,7 @@ def test_retry_build_replays_the_same_accepted_generation_without_scheduling_aga
 
 def test_retry_build_reopens_matching_failed_preview_environment_atomically():
     build = accepted_build()
-    running = build.start(
-        generation=1,
-        provider_reference="remote-build",
-        claim_token=uuid4(),
-        claim_expires_at=NOW + timedelta(minutes=1),
-        now=NOW + timedelta(seconds=1),
-    )
-    failed = running.fail(
-        generation=1,
-        claim_token=running.claim_token,
-        failure_code="builder_unavailable",
-        now=NOW + timedelta(seconds=2),
-    )
+    failed = worker_failed_build(build)
     definition = Environment(uuid4(), build.project_id, EnvironmentName("preview"), 3600)
     environment = EnvironmentInstance.request(
         instance_id=uuid4(),
@@ -358,19 +314,7 @@ def test_retry_build_reopens_matching_failed_preview_environment_atomically():
 
 def test_retry_build_does_not_reopen_an_environment_failed_for_another_reason():
     build = accepted_build()
-    running = build.start(
-        generation=1,
-        provider_reference="remote-build",
-        claim_token=uuid4(),
-        claim_expires_at=NOW + timedelta(minutes=1),
-        now=NOW + timedelta(seconds=1),
-    )
-    failed = running.fail(
-        generation=1,
-        claim_token=running.claim_token,
-        failure_code="builder_unavailable",
-        now=NOW + timedelta(seconds=2),
-    )
+    failed = worker_failed_build(build)
     definition = Environment(uuid4(), build.project_id, EnvironmentName("preview"), 3600)
     environment = EnvironmentInstance.request(
         instance_id=uuid4(),
@@ -411,19 +355,7 @@ def test_retry_build_does_not_reopen_an_environment_failed_for_another_reason():
 
 
 def test_retry_build_rejects_another_project():
-    failed = accepted_build().start(
-        generation=1,
-        provider_reference="remote-build",
-        claim_token=uuid4(),
-        claim_expires_at=NOW + timedelta(minutes=1),
-        now=NOW + timedelta(seconds=1),
-    )
-    failed = failed.fail(
-        generation=1,
-        claim_token=failed.claim_token,
-        failure_code="builder_unavailable",
-        now=NOW + timedelta(seconds=2),
-    )
+    failed = worker_failed_build(accepted_build())
     repository = BuildRepositoryFake(failed)
     scheduler = SchedulerFake()
     data = command(failed)

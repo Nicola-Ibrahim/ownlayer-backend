@@ -20,6 +20,13 @@ from identity.infra.persistence.models import session as _identity_sessions
 from identity.infra.persistence.models import user as _identity_users
 from shared.db.base import Base
 from shared.outbox import model as _outbox_models
+from worker.persistence import deployment_execution as _worker_deployments
+from worker.persistence import image_build_execution as _worker_image_build
+from worker.persistence import resource_execution_models as _worker_resources
+from worker.persistence import server_configuration as _worker_server_configuration
+from worker.persistence import server_verification as _worker_server_verification
+from worker.persistence import terraform_execution as _worker_terraform
+from worker.persistence.base import WorkerBase
 
 
 def registered_metadata() -> MetaData:
@@ -40,5 +47,14 @@ def registered_metadata() -> MetaData:
         _identity_sessions,
         _identity_users,
         _outbox_models,
+        _worker_resources,
+        _worker_image_build,
+        _worker_deployments,
+        _worker_server_configuration,
+        _worker_server_verification,
+        _worker_terraform,
     )
+    for table in WorkerBase.metadata.sorted_tables:
+        if table.name not in Base.metadata.tables:
+            table.to_metadata(Base.metadata)
     return Base.metadata

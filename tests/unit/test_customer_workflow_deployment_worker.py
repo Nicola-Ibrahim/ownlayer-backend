@@ -1,300 +1,168 @@
-"""Durable state transitions for customer-owned deployment workflows."""
+"""Worker lease and result behavior for customer-owned deployment workflows."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from hub.domain.delivery.application_deployment import (
-    ApplicationDeployment,
-    ApplicationDeploymentStatus,
-    ApplicationEndpoint,
+from ownlayer_contracts.delivery import (
+    CustomerWorkflowDeploymentContext,
+    CustomerWorkflowDeploymentContextRequest,
+    DeploymentEndpointContext,
 )
-from hub.domain.delivery.artifact import OciImageArtifact
-from hub.domain.delivery.image_build import ImageBuild
-from hub.domain.delivery.source_revision import SourceRevision
-from hub.domain.delivery.specification import (
-    ApplicationHealthCheck,
-    ApplicationResources,
-    DeploymentSpecification,
-)
-from hub.domain.projects.environment import (
-    Environment,
-    EnvironmentDomain,
-    EnvironmentLifetime,
-    EnvironmentName,
-)
-from hub.domain.services.active_release import ActiveServiceRelease
-from worker.jobs.deployments.contracts import (
-    ApplicationDeploymentTransitionCandidate,
-    ExternalDeploymentObservation,
-    ExternalDeploymentProviderFailure,
-)
-from worker.jobs.deployments.customer_workflow import (
-    CustomerWorkflowApplicationDeploymentJob,
-)
+from worker.jobs.deployments.contracts import ExternalDeploymentObservation
+from worker.jobs.deployments.customer_workflow_execute import ExecuteCustomerDeploymentWorkflowJob
+from worker.jobs.deployments.execution_contracts import DeploymentExecutionLease
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=UTC)
 
 
-def requested_deployment() -> ApplicationDeployment:
-    project_id, repository_id, service_id = uuid4(), uuid4(), uuid4()
-    configuration = DeploymentSpecification(
-        service_name="api",
-        dockerfile="Dockerfile",
-        build_context=".",
-        port=8000,
-        health_check=ApplicationHealthCheck("/health"),
-        resources=ApplicationResources(cpu_millis=500, memory_bytes=1024**3),
-        dependencies=(),
-        environment=(),
-        preview_enabled=False,
-        preview_lifetime_hours=None,
-        target_id="customer-vps",
-    )
-    build = ImageBuild.accept_customer_workflow(
-        build_id=uuid4(),
-        project_id=project_id,
-        repository_id=repository_id,
-        source_revision=SourceRevision("a" * 40),
-        architecture="linux_amd64",
-        now=NOW,
-        dockerfile_path="Dockerfile",
-        build_context=".",
-        service_id=service_id,
-        service_configuration_revision=1,
-        service_configuration=configuration,
-    )
-    started = build.start_external(generation=1, now=NOW + timedelta(seconds=1))
-    running = started.record_external_workflow_run(run_id="9001")
-    artifact = OciImageArtifact(
-        id=uuid4(),
-        build_id=build.id,
-        project_id=project_id,
-        repository_id=repository_id,
-        source_revision=build.source_revision,
-        configuration_digest=build.configuration_digest,
-        architecture=build.architecture,
-        registry="ghcr.io",
-        image_repository="customer/api",
-        digest="sha256:" + "b" * 64,
-        created_at=NOW + timedelta(seconds=2),
-    )
-    completed = running.succeed_external(artifact=artifact, now=NOW + timedelta(seconds=3))
-    environment = Environment(
-        id=uuid4(),
-        project_id=project_id,
-        name=EnvironmentName("production"),
-        maximum_lifetime_seconds=None,
-        lifetime=EnvironmentLifetime.PERSISTENT,
-    ).assign_customer_server(
-        server_id=uuid4(),
-        domain=EnvironmentDomain("api.example.com"),
-    )
-    return ApplicationDeployment.request_customer_workflow(
+def _context(*, status="requested", version=0, run_id=None):
+    return CustomerWorkflowDeploymentContext(
         deployment_id=uuid4(),
-        environment=environment,
-        build=completed,
-        now=NOW + timedelta(seconds=4),
+        project_id=uuid4(),
+        repository_id=uuid4(),
+        build_id=uuid4(),
+        project_environment_id=uuid4(),
+        generation=1,
+        version=version,
+        attempt=0,
+        status=status,
+        source_commit_sha="a" * 40,
+        configuration_digest="b" * 64,
+        image_digest="sha256:" + "c" * 64,
+        service_name="api",
+        external_workflow_run_id=run_id,
     )
 
 
-class QueueFake:
-    def __init__(
-        self,
-        deployment: ApplicationDeployment,
-        active_release: ActiveServiceRelease | None = None,
-    ):
-        self.deployment = deployment
-        self.active_release = active_release
-        self.service_id = uuid4()
-        self.observed_at = NOW + timedelta(seconds=5)
-        self.scheduled: list[datetime | None] = []
-        self.active_releases = []
+class _Reader:
+    def __init__(self, context):
+        self.context = context
 
-    async def external_candidate(self, *, deployment_id, generation):
-        if (
-            self.deployment.id != deployment_id
-            or self.deployment.generation != generation
-            or self.deployment.status
-            not in {
-                ApplicationDeploymentStatus.REQUESTED,
-                ApplicationDeploymentStatus.DEPLOYING,
-                ApplicationDeploymentStatus.VERIFYING,
-            }
-        ):
-            return None
-        return ApplicationDeploymentTransitionCandidate(
-            self.deployment,
-            self.observed_at,
-            service_id=self.service_id,
-            active_release=self.active_release,
-        )
-
-    async def persist_external_transition(
-        self, *, expected, deployment, next_observation_at, active_release=None
-    ):
-        if self.deployment != expected.deployment:
-            return False
-        self.deployment = deployment
-        self.scheduled.append(next_observation_at)
-        if active_release is not None:
-            self.active_releases.append(active_release)
-        return True
+    async def get(self, request: CustomerWorkflowDeploymentContextRequest):
+        assert request.deployment_id == self.context.deployment_id
+        return self.context
 
 
-class ProviderFake:
-    def __init__(self, observation=None, error=None):
+class _Provider:
+    def __init__(self, *, run_id="901", observation=None):
+        self.run_id = run_id
         self.observation = observation
-        self.error = error
-        self.dispatched: list[ApplicationDeployment] = []
-        self.observed: list[ApplicationDeployment] = []
+        self.dispatched = []
 
-    async def dispatch(self, deployment):
-        self.dispatched.append(deployment)
-        if self.error is not None:
-            raise self.error
-        return "9001"
+    async def dispatch(self, context):
+        self.dispatched.append(context)
+        return self.run_id
 
-    async def observe(self, deployment):
-        self.observed.append(deployment)
-        if self.error is not None:
-            raise self.error
-        assert self.observation is not None
+    async def observe(self, context):
+        if self.observation.run_id is not None:
+            assert context.external_workflow_run_id == self.observation.run_id
         return self.observation
 
 
-def test_deployment_is_persisted_before_external_dispatch_and_poll_is_durable():
-    requested = requested_deployment()
-    queue, provider = QueueFake(requested), ProviderFake()
+class _Repository:
+    def __init__(self):
+        self.lease = None
+        self.finished = []
 
-    processed = asyncio.run(
-        CustomerWorkflowApplicationDeploymentJob(queue, provider).execute(
-            deployment_id=requested.id,
-            generation=requested.generation,
+    async def claim(self, context):
+        self.lease = DeploymentExecutionLease(
+            deployment_id=context.deployment_id,
+            project_id=context.project_id,
+            environment_id=None,
+            generation=context.generation,
+            expected_version=context.version,
+            operation="workflow",
+            attempt=1,
+            claim_token=uuid4(),
+            started_at=NOW,
+            provider_workflow_run_id=context.external_workflow_run_id,
         )
+        return self.lease
+
+    async def heartbeat(self, lease):
+        return lease == self.lease
+
+    async def finish_customer_workflow(self, lease, result, *, retryable=False):
+        assert lease == self.lease
+        self.finished.append((result, retryable))
+        return True
+
+    async def finish(self, *args, **kwargs):
+        raise AssertionError("Customer workflow must publish its own result contract")
+
+    async def recover_due(self, *, cooldown_seconds, limit=100):
+        del cooldown_seconds, limit
+        return 0
+
+
+def test_customer_workflow_dispatch_returns_fenced_result_without_hub_persistence():
+    context = _context()
+    repository = _Repository()
+    provider = _Provider()
+    job = ExecuteCustomerDeploymentWorkflowJob(repository, provider, _Reader(context))
+
+    result = asyncio.run(job.execute(deployment_id=context.deployment_id, generation=1, version=0))
+
+    assert result is True
+    assert provider.dispatched == [context]
+    message, retryable = repository.finished[0]
+    assert message.status == "queued"
+    assert message.run_id == "901"
+    assert message.expected_version == context.version
+    assert retryable is False
+
+
+def test_customer_workflow_observation_returns_success_endpoint():
+    context = _context(status="verifying", version=4, run_id="902")
+    endpoint = DeploymentEndpointContext(url="https://api.example.com", routing_reference="r1")
+    observation = ExternalDeploymentObservation.from_provider(
+        run_id="902", status="succeeded", endpoint=endpoint, observed_at=NOW
+    )
+    repository = _Repository()
+    job = ExecuteCustomerDeploymentWorkflowJob(
+        repository, _Provider(observation=observation), _Reader(context)
     )
 
-    assert processed
-    assert queue.deployment.status is ApplicationDeploymentStatus.DEPLOYING
-    assert queue.deployment.version == 3
-    assert queue.deployment.external_workflow_run_id == "9001"
-    assert queue.deployment.next_observation_at == NOW + timedelta(seconds=20)
-    assert len(provider.dispatched) == 1
-    assert provider.dispatched[0].external_workflow_run_id is None
-    assert queue.scheduled == [queue.deployment.next_observation_at] * 2
+    assert asyncio.run(job.execute(deployment_id=context.deployment_id, generation=1, version=4))
+
+    message, _ = repository.finished[0]
+    assert message.status == "succeeded"
+    assert message.endpoint == endpoint
 
 
-def test_success_requires_external_run_and_verified_public_health_outcome():
-    started = requested_deployment().start_external(generation=1, now=NOW + timedelta(seconds=5))
-    started = started.continue_external_observation(next_observation_at=NOW + timedelta(seconds=20))
-    queue = QueueFake(started)
-    endpoint = ApplicationEndpoint("https://api.example.com", f"customer:{started.id}")
-    provider = ProviderFake(
-        ExternalDeploymentObservation.from_provider(
-            run_id="9876",
-            status="succeeded",
-            endpoint=endpoint,
-            observed_at=NOW + timedelta(seconds=10),
-        )
+def test_customer_workflow_rejects_context_for_other_version():
+    context = _context(version=2)
+    repository = _Repository()
+    job = ExecuteCustomerDeploymentWorkflowJob(repository, _Provider(), _Reader(context))
+
+    assert not asyncio.run(
+        job.execute(deployment_id=context.deployment_id, generation=1, version=1)
+    )
+    assert repository.lease is None
+
+
+def test_missing_workflow_run_fails_after_worker_visibility_window(monkeypatch):
+    import worker.jobs.deployments.customer_workflow_execute as execution_module
+
+    class Clock:
+        @staticmethod
+        def now(_timezone):
+            return NOW + timedelta(minutes=11)
+
+    monkeypatch.setattr(execution_module, "datetime", Clock)
+    context = _context(status="deploying", version=4, run_id="902")
+    observation = ExternalDeploymentObservation.from_provider(
+        run_id=None, status="not_found", endpoint=None, observed_at=NOW
+    )
+    repository = _Repository()
+    job = ExecuteCustomerDeploymentWorkflowJob(
+        repository, _Provider(observation=observation), _Reader(context)
     )
 
-    processed = asyncio.run(
-        CustomerWorkflowApplicationDeploymentJob(queue, provider).execute(
-            deployment_id=started.id,
-            generation=started.generation,
-            version=started.version,
-        )
-    )
+    assert asyncio.run(job.execute(deployment_id=context.deployment_id, generation=1, version=4))
 
-    assert processed
-    assert queue.deployment.status is ApplicationDeploymentStatus.READY
-    assert queue.deployment.external_workflow_run_id == "9876"
-    assert queue.deployment.public_endpoint == endpoint
-    assert queue.deployment.next_observation_at is None
-    assert queue.scheduled == [None]
-    assert len(queue.active_releases) == 1
-    assert queue.active_releases[0].deployment_id == started.id
-
-
-def test_delayed_older_deployment_cannot_replace_newer_active_release():
-    started = requested_deployment().start_external(generation=1, now=NOW + timedelta(seconds=5))
-    started = started.continue_external_observation(next_observation_at=NOW + timedelta(seconds=20))
-    assert started.project_environment_id is not None
-    current_release = ActiveServiceRelease(
-        project_id=started.project_id,
-        service_id=uuid4(),
-        environment_id=started.project_environment_id,
-        deployment_id=uuid4(),
-        activated_at=NOW + timedelta(seconds=40),
-        accepted_at=NOW + timedelta(seconds=30),
-    )
-    queue = QueueFake(started, active_release=current_release)
-    queue.service_id = current_release.service_id
-    provider = ProviderFake(
-        ExternalDeploymentObservation.from_provider(
-            run_id="9878",
-            status="succeeded",
-            endpoint=ApplicationEndpoint("https://api.example.com", f"customer:{started.id}"),
-            observed_at=NOW + timedelta(seconds=50),
-        )
-    )
-
-    processed = asyncio.run(
-        CustomerWorkflowApplicationDeploymentJob(queue, provider).execute(
-            deployment_id=started.id,
-            generation=started.generation,
-            version=started.version,
-        )
-    )
-
-    assert processed
-    assert queue.deployment.status is ApplicationDeploymentStatus.READY
-    assert queue.active_releases == []
-
-
-def test_verified_production_deployment_does_not_mutate_hub_onboarding():
-    requested = requested_deployment()
-    started = requested.start_external(generation=1, now=NOW + timedelta(seconds=5))
-    started = started.continue_external_observation(next_observation_at=NOW + timedelta(seconds=20))
-    queue = QueueFake(started)
-    provider = ProviderFake(
-        ExternalDeploymentObservation.from_provider(
-            run_id="9877",
-            status="succeeded",
-            endpoint=ApplicationEndpoint("https://api.example.com", f"customer:{started.id}"),
-            observed_at=NOW + timedelta(seconds=10),
-        )
-    )
-
-    processed = asyncio.run(
-        CustomerWorkflowApplicationDeploymentJob(queue, provider).execute(
-            deployment_id=started.id,
-            generation=started.generation,
-        )
-    )
-
-    assert processed
-    assert queue.deployment.status is ApplicationDeploymentStatus.READY
-    assert queue.deployment.ready_at is not None
-
-
-def test_terminal_provider_failure_is_persisted_without_a_public_endpoint():
-    started = requested_deployment().start_external(generation=1, now=NOW + timedelta(seconds=5))
-    started = started.continue_external_observation(next_observation_at=NOW + timedelta(seconds=20))
-    queue = QueueFake(started)
-    provider = ProviderFake(
-        error=ExternalDeploymentProviderFailure("workflow_configuration_invalid", retryable=False)
-    )
-
-    processed = asyncio.run(
-        CustomerWorkflowApplicationDeploymentJob(queue, provider).execute(
-            deployment_id=started.id,
-            generation=started.generation,
-        )
-    )
-
-    assert processed
-    assert queue.deployment.status is ApplicationDeploymentStatus.FAILED
-    assert queue.deployment.failure_code == "workflow_configuration_invalid"
-    assert queue.deployment.public_endpoint is None
-    assert queue.scheduled == [None]
+    message, retryable = repository.finished[0]
+    assert message.status == "failed"
+    assert message.failure_code == "workflow_run_not_observed"
+    assert retryable is False

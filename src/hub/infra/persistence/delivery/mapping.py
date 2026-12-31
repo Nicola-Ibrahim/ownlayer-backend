@@ -57,7 +57,6 @@ def image_build_from_row(row: ImageBuildRow) -> ImageBuild:
         repository_id=row.repository_id,
         target_id=row.target_id,
         execution_strategy=ImageBuildExecutionStrategy(row.execution_strategy),
-        external_workflow_run_id=row.external_workflow_run_id,
         external_cancel_confirmed_at=row.external_cancel_confirmed_at,
         source_revision=SourceRevision(row.source_commit_sha),
         configuration_digest=row.configuration_digest,
@@ -71,9 +70,6 @@ def image_build_from_row(row: ImageBuildRow) -> ImageBuild:
         created_at=row.created_at,
         started_at=row.started_at,
         completed_at=row.completed_at,
-        provider_reference=row.provider_reference,
-        claim_token=row.claim_token,
-        claim_expires_at=row.claim_expires_at,
         artifact=artifact,
         failure_code=row.failure_code,
         service_id=row.service_id,
@@ -95,11 +91,7 @@ def apply_image_build_lifecycle(row: ImageBuildRow, build: ImageBuild) -> None:
     row.attempts = build.attempts
     row.started_at = build.started_at
     row.completed_at = build.completed_at
-    row.provider_reference = build.provider_reference
-    row.claim_token = build.claim_token
-    row.claim_expires_at = build.claim_expires_at
     row.execution_strategy = build.execution_strategy.value
-    row.external_workflow_run_id = build.external_workflow_run_id
     row.external_cancel_confirmed_at = build.external_cancel_confirmed_at
     row.failure_code = build.failure_code
     row.artifact_id = artifact.id if artifact is not None else None
@@ -116,7 +108,6 @@ def image_build_row_from_state(build: ImageBuild) -> ImageBuildRow:
         repository_id=build.repository_id,
         target_id=build.target_id,
         execution_strategy=build.execution_strategy.value,
-        external_workflow_run_id=build.external_workflow_run_id,
         external_cancel_confirmed_at=build.external_cancel_confirmed_at,
         source_commit_sha=build.source_revision.commit_sha,
         configuration_digest=build.configuration_digest,
@@ -130,9 +121,6 @@ def image_build_row_from_state(build: ImageBuild) -> ImageBuildRow:
         created_at=build.created_at,
         started_at=build.started_at,
         completed_at=build.completed_at,
-        provider_reference=build.provider_reference,
-        claim_token=build.claim_token,
-        claim_expires_at=build.claim_expires_at,
         failure_code=build.failure_code,
         service_id=build.service_id,
         service_configuration_revision=build.service_configuration_revision,
@@ -304,9 +292,6 @@ def application_deployment_from_row(row: ApplicationDeploymentRow) -> Applicatio
         completed_at=row.completed_at,
         deletion_requested_at=row.deletion_requested_at,
         deleted_at=row.deleted_at,
-        provider_reference=row.provider_reference,
-        claim_token=row.claim_token,
-        claim_expires_at=row.claim_expires_at,
         endpoint=(
             ApplicationEndpoint(row.endpoint_url, row.routing_reference)
             if row.endpoint_url is not None and row.routing_reference is not None
@@ -314,8 +299,6 @@ def application_deployment_from_row(row: ApplicationDeploymentRow) -> Applicatio
         ),
         failure_code=row.failure_code,
         execution_strategy=ApplicationDeploymentExecutionStrategy(row.execution_strategy),
-        external_workflow_run_id=row.external_workflow_run_id,
-        next_observation_at=row.next_observation_at,
     )
 
 
@@ -353,13 +336,8 @@ def application_deployment_row_from_state(
         completed_at=deployment.completed_at,
         deletion_requested_at=deployment.deletion_requested_at,
         deleted_at=deployment.deleted_at,
-        provider_reference=deployment.provider_reference,
-        claim_token=deployment.claim_token,
-        claim_expires_at=deployment.claim_expires_at,
         endpoint_url=deployment.endpoint.url if deployment.endpoint else None,
         routing_reference=deployment.endpoint.routing_reference if deployment.endpoint else None,
         failure_code=deployment.failure_code,
         execution_strategy=deployment.execution_strategy.value,
-        external_workflow_run_id=deployment.external_workflow_run_id,
-        next_observation_at=deployment.next_observation_at,
     )

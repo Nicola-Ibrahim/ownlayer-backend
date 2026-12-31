@@ -4,27 +4,21 @@ import re
 from abc import ABC, abstractmethod
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import TYPE_CHECKING, Literal
+from datetime import datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.domain.delivery.application_deployment import (
-    ApplicationDeployment,
-    ApplicationDeploymentStatus,
-    ApplicationEndpoint,
-)
-from hub.domain.delivery.target import ApplicationDeploymentTarget
-from hub.domain.environments.instance import EnvironmentInstance
-from hub.domain.services.active_release import ActiveServiceRelease
-from ownlayer_contracts import (
-    ExecutionMessage,
+from ownlayer_contracts.delivery import (
+    CustomerWorkflowDeploymentContext,
+    CustomerWorkflowDeploymentContextRequest,
+    DeploymentEndpointContext,
+    DeploymentRuntimeContext,
+    DeploymentRuntimeContextRequest,
+    PreviewDeploymentScheduleResult,
 )
 from ownlayer_contracts.resources import DatabaseRuntimeContext, DatabaseRuntimeContextRequest
-
-if TYPE_CHECKING:
-    pass
 
 
 class ExternalDeploymentObservation(BaseModel):
@@ -32,7 +26,7 @@ class ExternalDeploymentObservation(BaseModel):
 
     run_id: str | None = Field(default=None, pattern=r"^[0-9]{1,20}$")
     status: Literal["not_found", "queued", "in_progress", "awaiting_result", "succeeded", "failed"]
-    endpoint: ApplicationEndpoint | None = None
+    endpoint: DeploymentEndpointContext | None = None
     observed_at: datetime
 
     @classmethod
@@ -43,7 +37,7 @@ class ExternalDeploymentObservation(BaseModel):
         status: Literal[
             "not_found", "queued", "in_progress", "awaiting_result", "succeeded", "failed"
         ],
-        endpoint: ApplicationEndpoint | None,
+        endpoint: DeploymentEndpointContext | None,
         observed_at: datetime,
     ) -> ExternalDeploymentObservation:
         if observed_at.tzinfo is None or observed_at.utcoffset() is None:
@@ -73,101 +67,19 @@ class CustomerWorkflowDeploymentProvider(ABC):
     """Dispatch and observe customer-owned deployment workflows outside transactions."""
 
     @abstractmethod
-    async def dispatch(self, deployment: ApplicationDeployment) -> str | None: ...
+    async def dispatch(self, deployment: CustomerWorkflowDeploymentContext) -> str | None: ...
 
     @abstractmethod
-    async def observe(self, deployment: ApplicationDeployment) -> ExternalDeploymentObservation: ...
+    async def observe(
+        self, deployment: CustomerWorkflowDeploymentContext
+    ) -> ExternalDeploymentObservation: ...
 
 
-@dataclass(frozen=True, slots=True)
-class ApplicationDeploymentClaim:
-    deployment: ApplicationDeployment
-    claim_token: UUID
-
-    def __post_init__(self) -> None:
-        if (
-            self.deployment.claim_token != self.claim_token
-            or self.deployment.claim_expires_at is None
-        ):
-            raise ValueError("Deployment claim must match an active aggregate claim")
-
-
-@dataclass(frozen=True, slots=True)
-class ApplicationDeploymentClaimCandidate:
-    deployment: ApplicationDeployment
-    observed_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class ApplicationDeploymentTransitionCandidate:
-    deployment: ApplicationDeployment
-    observed_at: datetime
-    environment: EnvironmentInstance | None = None
-    service_id: UUID | None = None
-    active_release: ActiveServiceRelease | None = None
-
-
-class ApplicationDeploymentExecutionRepository(ABC):
-    """Durable worker claims with database fencing and short transactions."""
-
+class CustomerWorkflowDeploymentContextReader(ABC):
     @abstractmethod
-    async def claim_candidate(
-        self, *, deployment_id: UUID, generation: int
-    ) -> ApplicationDeploymentClaimCandidate | None: ...
-
-    @abstractmethod
-    async def persist_claim(
-        self, *, expected: ApplicationDeploymentClaimCandidate, deployment: ApplicationDeployment
-    ) -> ApplicationDeploymentClaim | None: ...
-
-    @abstractmethod
-    async def transition_candidate(
-        self, claim: ApplicationDeploymentClaim
-    ) -> ApplicationDeploymentTransitionCandidate | None: ...
-
-    @abstractmethod
-    async def persist_transition(
-        self,
-        *,
-        claim: ApplicationDeploymentClaim,
-        expected: ApplicationDeploymentTransitionCandidate,
-        deployment: ApplicationDeployment,
-        available_at: datetime | None,
-        environment: EnvironmentInstance | None = None,
-        log_content: str | None = None,
-    ) -> bool: ...
-
-    @abstractmethod
-    async def recoverable_deployments(self, limit: int = 100) -> tuple[tuple[UUID, int], ...]: ...
-
-    @abstractmethod
-    async def external_candidate(
-        self, *, deployment_id: UUID, generation: int
-    ) -> ApplicationDeploymentTransitionCandidate | None: ...
-
-    @abstractmethod
-    async def persist_external_transition(
-        self,
-        *,
-        expected: ApplicationDeploymentTransitionCandidate,
-        deployment: ApplicationDeployment,
-        next_observation_at: datetime | None,
-        active_release: ActiveServiceRelease | None = None,
-    ) -> bool: ...
-
-    @abstractmethod
-    async def recoverable_external_deployments(
-        self, limit: int = 100
-    ) -> tuple[tuple[UUID, int], ...]: ...
-
-
-class PreviewApplicationDeploymentScheduled(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-
-    deployment_id: UUID
-    environment_id: UUID
-    status: ApplicationDeploymentStatus
-    generation: int
+    async def get(
+        self, request: CustomerWorkflowDeploymentContextRequest
+    ) -> CustomerWorkflowDeploymentContext: ...
 
 
 class PreviewApplicationDeploymentExecution(ABC):
@@ -178,11 +90,7 @@ class PreviewApplicationDeploymentExecution(ABC):
         project_id: UUID,
         environment_id: UUID,
         build_id: UUID,
-        target: ApplicationDeploymentTarget,
-    ) -> PreviewApplicationDeploymentScheduled | None: ...
-
-    @abstractmethod
-    async def recoverable(self, *, now: datetime, limit: int) -> tuple[ExecutionMessage, ...]: ...
+    ) -> PreviewDeploymentScheduleResult: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +124,7 @@ class DeploymentDatabaseNetwork:
 class DeploymentRuntimeEnvironment:
     variables: tuple[tuple[str, str], ...] = field(repr=False)
     database_networks: tuple[DeploymentDatabaseNetwork, ...] = ()
+    execution_context: DeploymentRuntimeContext | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if (
@@ -244,9 +153,14 @@ class DeploymentRuntimeEnvironmentReader(ABC):
     async def resolve(
         self,
         *,
-        deployment: ApplicationDeployment,
-        environment: EnvironmentInstance | None,
+        deployment_id: UUID,
+        generation: int,
     ) -> DeploymentRuntimeEnvironment: ...
+
+
+class DeploymentRuntimeContextReader(ABC):
+    @abstractmethod
+    async def get(self, request: DeploymentRuntimeContextRequest) -> DeploymentRuntimeContext: ...
 
 
 class DeploymentDatabaseContextReader(ABC):
@@ -266,6 +180,49 @@ class DeploymentProviderFailure(Exception):
         self.code = code
         self.retryable = retryable
         super().__init__(code)
+
+
+@dataclass(frozen=True, slots=True)
+class DeploymentRetryPolicy:
+    """Bounded retry timing for Worker-owned provider attempts."""
+
+    max_attempts: int = 3
+    base_delay_seconds: int = 2
+    maximum_delay_seconds: int = 60
+
+    def __post_init__(self) -> None:
+        if (
+            any(
+                isinstance(value, bool) or not isinstance(value, int) or value < 1
+                for value in (
+                    self.max_attempts,
+                    self.base_delay_seconds,
+                    self.maximum_delay_seconds,
+                )
+            )
+            or self.base_delay_seconds > self.maximum_delay_seconds
+        ):
+            raise ValueError("Deployment retry policy values are invalid")
+
+    def permits(self, *, attempts: int, retryable: bool) -> bool:
+        if (
+            isinstance(attempts, bool)
+            or not isinstance(attempts, int)
+            or attempts < 0
+            or not isinstance(retryable, bool)
+        ):
+            raise ValueError("Deployment retry decision inputs are invalid")
+        return retryable and attempts < self.max_attempts
+
+    def delay_after(self, *, attempts: int) -> timedelta:
+        if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 1:
+            raise ValueError("Deployment retry attempt count is invalid")
+        seconds = self.base_delay_seconds
+        remaining_doublings = attempts - 1
+        while remaining_doublings and seconds < self.maximum_delay_seconds:
+            seconds = min(self.maximum_delay_seconds, seconds * 2)
+            remaining_doublings -= 1
+        return timedelta(seconds=seconds)
 
 
 class ExternalDeploymentProviderFailure(Exception):
@@ -289,17 +246,19 @@ class ExternalDeploymentProviderFailure(Exception):
 class ContainerDeploymentProvider(ABC):
     @abstractmethod
     async def deploy(
-        self, deployment: ApplicationDeployment, runtime_environment: DeploymentRuntimeEnvironment
-    ) -> ApplicationEndpoint: ...
+        self,
+        context: DeploymentRuntimeContext,
+        runtime_environment: DeploymentRuntimeEnvironment,
+    ) -> DeploymentEndpointContext: ...
 
     @abstractmethod
-    async def healthy(self, deployment: ApplicationDeployment) -> bool: ...
+    async def healthy(self, context: DeploymentRuntimeContext) -> bool: ...
 
     @abstractmethod
-    async def retire_superseded(self, deployment: ApplicationDeployment) -> bool: ...
+    async def retire_superseded(self, context: DeploymentRuntimeContext) -> bool: ...
 
     @abstractmethod
-    async def delete(self, deployment: ApplicationDeployment) -> bool: ...
+    async def delete(self, context: DeploymentRuntimeContext) -> bool: ...
 
     @abstractmethod
-    async def logs(self, deployment: ApplicationDeployment) -> str: ...
+    async def logs(self, context: DeploymentRuntimeContext) -> str: ...

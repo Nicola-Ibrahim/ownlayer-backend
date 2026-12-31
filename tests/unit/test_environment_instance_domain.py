@@ -150,7 +150,7 @@ def test_environment_becomes_ready_only_after_every_dependency_is_confirmed_in_s
     assert ready.status is EnvironmentInstanceStatus.READY
 
 
-def test_preview_build_requires_active_building_state_and_cannot_start_after_expiry() -> None:
+def test_preview_build_can_finish_from_requested_state_and_cannot_start_after_expiry() -> None:
     build_id = uuid4()
     project_id = uuid4()
     instance = EnvironmentInstance.request(
@@ -166,8 +166,9 @@ def test_preview_build_requires_active_building_state_and_cannot_start_after_exp
         now=NOW,
         expires_at=NOW + timedelta(hours=1),
     )
-    with pytest.raises(TransitionViolation, match="active environment"):
-        instance.confirm_build_ready(build_id=build_id, now=NOW + timedelta(seconds=1))
+    completed = instance.confirm_build_ready(build_id=build_id, now=NOW + timedelta(seconds=1))
+    assert completed.status is EnvironmentInstanceStatus.READY
+    assert completed.build_ready
 
     building = instance.start_build(generation=1, now=NOW + timedelta(seconds=1))
     assert building.status is EnvironmentInstanceStatus.BUILDING

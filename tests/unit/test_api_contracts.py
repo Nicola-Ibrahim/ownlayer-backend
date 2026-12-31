@@ -138,9 +138,9 @@ def test_liveness_and_openapi_do_not_connect_or_migrate():
         build_response_fields = spec["components"]["schemas"][build_response_ref]["properties"]
         assert {
             "execution_strategy",
-            "external_workflow_run_id",
             "external_cancellation_pending",
         }.issubset(build_response_fields)
+        assert "external_workflow_run_id" not in build_response_fields
         workflow_run_path = (
             "/api/v1/projects/{project_id}/repositories/{repository_id}/workflow-runs/{run_id}"
         )

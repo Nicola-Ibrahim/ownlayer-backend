@@ -55,7 +55,6 @@ class BuildView(Contract):
     source_commit_sha: str
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     execution_strategy: Literal["hub_managed", "customer_github_actions"]
-    external_workflow_run_id: str | None
     external_cancellation_pending: bool
     generation: int
     attempts: int

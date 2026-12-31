@@ -1,6 +1,7 @@
 """Customer GitHub Actions build dispatch and authoritative outcome observation."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -10,13 +11,15 @@ from hub.application.interfaces.delivery import (
     GitHubWorkflow,
     GitHubWorkflowRun,
 )
-from hub.domain.delivery.image_build import ImageBuild
+from hub.domain.delivery.image_build import ImageBuild, ImageBuildStatus
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
     ApplicationHealthCheck,
     ApplicationResources,
     DeploymentSpecification,
 )
+from ownlayer_contracts.delivery import ImageBuildExecutionContext
+from worker.jobs.builds.contracts import ImageBuildProviderInput
 from worker.jobs.source_control.contracts import (
     GitHubInstallation,
     GitHubRepositoryExecutionContext,
@@ -54,6 +57,30 @@ def customer_build() -> ImageBuild:
         service_configuration_revision=1,
         service_configuration=specification,
     )
+
+
+def provider_input(value: ImageBuild) -> ImageBuildProviderInput:
+    context = ImageBuildExecutionContext(
+        build_id=value.id,
+        project_id=value.project_id,
+        repository_id=value.repository_id,
+        generation=value.generation,
+        version=value.version,
+        attempt=value.attempts,
+        source_commit_sha=value.source_revision.commit_sha,
+        configuration_digest=value.configuration_digest,
+        architecture=value.architecture,
+        dockerfile_path=value.dockerfile_path,
+        build_context=value.build_context,
+        target_id=value.target_id,
+        execution_strategy=value.execution_strategy.value,
+        service_id=value.service_id,
+        service_configuration_revision=value.service_configuration_revision,
+        service_name=value.service_configuration.service_name,
+        started_at=value.started_at,
+        completed_at=value.completed_at,
+    )
+    return ImageBuildProviderInput.from_context(context)
 
 
 class GitHubFake:
@@ -104,7 +131,7 @@ def make_provider(monkeypatch, github: GitHubFake):
 
 
 def test_dispatch_targets_generated_workflow_and_pins_accepted_inputs(monkeypatch):
-    build = customer_build()
+    build = provider_input(customer_build())
     github = GitHubFake()
     provider, repository = make_provider(monkeypatch, github)
 
@@ -118,14 +145,14 @@ def test_dispatch_targets_generated_workflow_and_pins_accepted_inputs(monkeypatc
     assert inputs == {
         "operation_id": str(build.id),
         "build_id": str(build.id),
-        "source_commit_sha": build.source_revision.commit_sha,
+        "source_commit_sha": build.source_commit_sha,
         "configuration_digest": build.configuration_digest,
         "architecture": build.architecture,
     }
 
 
 def test_observation_requires_completed_correlated_run_and_successful_digest(monkeypatch):
-    build = customer_build()
+    build = provider_input(customer_build())
     github = GitHubFake()
     github.runs = (
         GitHubWorkflowRun(
@@ -150,8 +177,8 @@ def test_observation_requires_completed_correlated_run_and_successful_digest(mon
             id="123",
             environment="developers-hub-build",
             state="success",
-            ref=build.source_revision.commit_sha,
-            commit_sha=build.source_revision.commit_sha,
+            ref=build.source_commit_sha,
+            commit_sha=build.source_commit_sha,
             web_url="https://github.com/example/api/actions/runs/98765",
             created_at=NOW,
             updated_at=NOW,
@@ -159,7 +186,7 @@ def test_observation_requires_completed_correlated_run_and_successful_digest(mon
                 operation_id=build.id,
                 build_id=build.id,
                 workflow_run_id="98765",
-                source_commit_sha=build.source_revision.commit_sha,
+                source_commit_sha=build.source_commit_sha,
                 configuration_digest=build.configuration_digest,
                 image_digest=IMAGE_DIGEST,
             ),
@@ -175,7 +202,7 @@ def test_observation_requires_completed_correlated_run_and_successful_digest(mon
 
 
 def test_observation_rejects_a_run_with_another_operation_identity(monkeypatch):
-    build = customer_build()
+    build = provider_input(customer_build())
     github = GitHubFake()
     github.runs = (
         GitHubWorkflowRun(
@@ -204,9 +231,16 @@ def test_observation_rejects_a_run_with_another_operation_identity(monkeypatch):
 
 
 def test_cancel_targets_only_the_persisted_external_workflow_run(monkeypatch):
-    started = customer_build().start_external(generation=1, now=NOW)
-    started = started.record_external_workflow_run(run_id="98765")
-    cancelled = started.cancel(generation=1, now=NOW)
+    accepted = customer_build()
+    started = replace(
+        accepted,
+        status=ImageBuildStatus.RUNNING,
+        attempts=1,
+        started_at=NOW,
+    )
+    cancelled = provider_input(started.cancel(generation=1, now=NOW)).model_copy(
+        update={"external_workflow_run_id": "98765"}
+    )
     github = GitHubFake()
     github.runs = (
         GitHubWorkflowRun(

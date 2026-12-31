@@ -1,5 +1,6 @@
 """GitHub provider data owned by the worker process."""
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
@@ -7,7 +8,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hub.domain.delivery.source_revision import SourceRevision
 from worker.jobs.source_control.contracts import GitHubInstallation, SourceArchiveContent
 
 MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000
@@ -15,12 +15,14 @@ MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000
 
 @dataclass(frozen=True, slots=True)
 class GitHubSourceArchive:
-    source_revision: SourceRevision
+    source_revision: str
     content: bytes = field(repr=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.source_revision, SourceRevision) or not isinstance(
-            self.content, bytes
+        if (
+            not isinstance(self.source_revision, str)
+            or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", self.source_revision)
+            or not isinstance(self.content, bytes)
         ):
             raise ValueError("GitHub source archive must contain a revision and immutable bytes.")
 
@@ -228,7 +230,7 @@ class GitHubSourceProvider(Protocol):
     ) -> GitHubCommit: ...
 
     async def get_source_archive(
-        self, credential: GitHubInstallation, repository: str, revision: SourceRevision
+        self, credential: GitHubInstallation, repository: str, revision: str
     ) -> GitHubSourceArchive: ...
 
 

@@ -8,20 +8,6 @@ from dishka.integrations.taskiq import TaskiqProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from backend_settings import BackendSettings
-from hub.infra.persistence.delivery.application_deployment_models import (
-    ApplicationDeploymentRow as _application_deployment_row,
-)
-from hub.infra.persistence.delivery.image_build_models import (
-    ImageBuildRow as _image_build_row,
-)
-from hub.infra.persistence.environments import models as _environments
-from hub.infra.persistence.infrastructure import models as _infrastructure
-from hub.infra.persistence.organizations import models as _organizations
-from hub.infra.persistence.projects import models as _projects
-from hub.infra.persistence.services import models as _services
-from hub.infra.persistence.source_control import models as _source_control
-from identity.infra.persistence.models import session as _identity_sessions
-from identity.infra.persistence.models import user as _identity_users
 from shared.db.providers import DatabaseProvider, ExternalDatabase
 from shared.db.settings import DatabaseSettings
 from shared.outbox import model as _outbox_models
@@ -60,20 +46,8 @@ def make_worker_container(
     overrides: Sequence[Provider] = (),
 ) -> AsyncContainer:
     """Compose dependencies for one independently configured worker role."""
-    # Register only Worker-owned persistence dependencies and schema-only Identity rows.
-    _ = (
-        _image_build_row,
-        _application_deployment_row,
-        _environments,
-        _infrastructure,
-        _organizations,
-        _projects,
-        _services,
-        _source_control,
-        _identity_sessions,
-        _identity_users,
-        _outbox_models,
-    )
+    # Register the Worker outbox table in its technical metadata.
+    _ = _outbox_models
     selected_role = role or WorkerRuntimeSettings().role
     database_config = database_settings or DatabaseSettings()  # type: ignore[call-arg]
     context: dict[type[object], object] = {

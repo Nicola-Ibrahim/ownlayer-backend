@@ -13,6 +13,7 @@ from ownlayer_contracts.source_control import (
     PrivateRepositoryCreationResultMessage,
     SourceImportExecutionContext,
     SourceImportResultMessage,
+    SourceImportReviewResult,
     create_private_repository,
 )
 from worker.errors import WorkerFailure
@@ -34,6 +35,18 @@ def test_source_control_business_records_remain_backend_owned():
         "private_repository_creations",
         "source_imports",
         "source_import_archives",
+    } <= set(metadata.tables)
+
+
+def test_worker_owned_execution_tables_are_in_the_migration_metadata():
+    metadata = registered_metadata()
+
+    assert {
+        "worker_image_build_executions",
+        "worker_resource_executions",
+        "server_configuration_executions",
+        "server_verification_executions",
+        "terraform_executions",
     } <= set(metadata.tables)
 
 
@@ -153,8 +166,6 @@ def test_source_import_publishes_result_without_backend_persistence_access():
         archive_sha256=hashlib.sha256(archive).hexdigest(),
         repository_name="sample",
         description="sample repository",
-        exclude_paths=(),
-        approved_warning_paths=(),
         archive=b64encode(archive),
     )
     inspection = SourceArchiveInspection(
@@ -176,6 +187,11 @@ def test_source_import_publishes_result_without_backend_persistence_access():
     class Execution:
         async def load_import(self, import_id):
             return context if import_id == context.import_id else None
+
+        async def review_import_files(self, request):
+            assert request.import_id == context.import_id
+            assert request.archive_sha256 == context.archive_sha256
+            return SourceImportReviewResult(paths=("main.py",))
 
     provider = AsyncMock(spec=GitHubRepositoryPublisher)
     provider.import_private_repository.return_value = _repository()

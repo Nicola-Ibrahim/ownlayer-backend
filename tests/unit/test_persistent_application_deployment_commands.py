@@ -22,7 +22,6 @@ from hub.domain.delivery.application_deployment import (
     ApplicationDeploymentStatus,
     ApplicationEndpoint,
 )
-from hub.domain.delivery.artifact import OciImageArtifact
 from hub.domain.delivery.image_build import ImageBuild
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.delivery.specification import (
@@ -38,6 +37,7 @@ from hub.domain.projects.environment import (
     EnvironmentName,
 )
 from identity.contracts import AuthenticatedPrincipal
+from tests.unit.image_build_fixtures import worker_succeeded_build
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=UTC)
 CONFIGURATION_SHA = "c" * 40
@@ -77,22 +77,7 @@ def configured_project():
         service_configuration_revision=1,
         service_configuration=configuration,
     )
-    started = build.start_external(generation=1, now=NOW + timedelta(seconds=1))
-    running = started.record_external_workflow_run(run_id="9001")
-    artifact = OciImageArtifact(
-        id=uuid4(),
-        build_id=build.id,
-        project_id=build.project_id,
-        repository_id=build.repository_id,
-        source_revision=build.source_revision,
-        configuration_digest=build.configuration_digest,
-        architecture=build.architecture,
-        registry="ghcr.io",
-        image_repository="customer/api",
-        digest="sha256:" + "b" * 64,
-        created_at=NOW + timedelta(seconds=2),
-    )
-    build = running.succeed_external(artifact=artifact, now=NOW + timedelta(seconds=3))
+    build = worker_succeeded_build(build)
     project = SimpleNamespace(id=project_id, environments=(development, production))
     return project, build, development, production
 
@@ -104,13 +89,11 @@ def ready_deployment(build: ImageBuild, environment: Environment) -> Application
     assert requested.target_id is None
     assert requested.specification.target_id is None
     started = requested.start_external(generation=1, now=NOW + timedelta(seconds=5))
-    observed = started.record_external_workflow_run(run_id="9002")
-    verifying = observed.record_external_endpoint(
+    verifying = started.record_external_endpoint(
         endpoint=ApplicationEndpoint(
             f"https://{environment.domain.value}", f"customer:{requested.id}"
         ),
         now=NOW + timedelta(seconds=6),
-        next_observation_at=NOW + timedelta(seconds=15),
     )
     return verifying.verify_external_health(healthy=True, now=NOW + timedelta(seconds=7))
 

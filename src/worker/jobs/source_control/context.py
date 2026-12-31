@@ -20,6 +20,8 @@ from ownlayer_contracts.source_control import (
     PrivateRepositoryCreationExecutionContext,
     SourceControlExecutionContextRequest,
     SourceImportExecutionContext,
+    SourceImportReviewRequest,
+    SourceImportReviewResult,
     SourcePreparationExecutionContext,
     SourcePreparationExecutionRequest,
 )
@@ -38,6 +40,7 @@ class BackendExternalSourceOperationExecution(ExternalSourceOperationExecution):
         root = base_url.rstrip("/")
         self._creation_url = f"{root}/internal/source-control/repository-creations/context"
         self._import_url = f"{root}/internal/source-control/imports/context"
+        self._import_review_url = f"{root}/internal/source-control/imports/review-paths"
         self._preparation_url = f"{root}/internal/source-control/preparations/context"
         self._token = token
 
@@ -57,6 +60,27 @@ class BackendExternalSourceOperationExecution(ExternalSourceOperationExecution):
             SourceControlExecutionContextRequest(operation_id=import_id),
             SourceImportExecutionContext,
             missing_is_stale=True,
+        )
+
+    async def review_import_files(
+        self, request: SourceImportReviewRequest
+    ) -> SourceImportReviewResult:
+        timeout = httpx.Timeout(10.0, connect=2.0)
+        try:
+            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+                response = await client.post(
+                    self._import_review_url,
+                    json=request.model_dump(mode="json"),
+                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
+                )
+        except httpx.HTTPError as error:
+            raise WorkerFailure(
+                "source_import_review_unavailable",
+                "Backend source-import review could not be reached",
+                kind="unavailable",
+            ) from error
+        return _validated_response(
+            response, SourceImportReviewResult, component="source-import-review"
         )
 
     async def load_preparation(

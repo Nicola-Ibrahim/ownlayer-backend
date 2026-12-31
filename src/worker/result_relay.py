@@ -9,7 +9,11 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from taskiq.kicker import AsyncKicker
 
-from ownlayer_contracts.delivery import PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC
+from ownlayer_contracts.delivery import (
+    APPLICATION_DEPLOY_RESULT_TOPIC,
+    CUSTOMER_DEPLOYMENT_RESULT_TOPIC,
+    PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
+)
 from ownlayer_contracts.hosting import (
     HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
     HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
@@ -50,6 +54,8 @@ class ResultPublisher:
             HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
             HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC,
             PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
+            APPLICATION_DEPLOY_RESULT_TOPIC,
+            CUSTOMER_DEPLOYMENT_RESULT_TOPIC,
         }:
             broker = server_verification_result_broker
         elif topic == SERVER_VERIFY_V2_TOPIC:
