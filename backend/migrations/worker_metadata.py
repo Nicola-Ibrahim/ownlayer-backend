@@ -4,10 +4,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.schema import MetaData
 
-
-def register_worker_tables(metadata: MetaData) -> None:
-    """Register Worker tables without importing Worker runtime mappings."""
-    names = {
+WORKER_TABLE_NAMES = frozenset(
+    {
         "worker_image_build_executions",
         "worker_deployment_executions",
         "worker_resource_executions",
@@ -15,9 +13,15 @@ def register_worker_tables(metadata: MetaData) -> None:
         "server_verification_executions",
         "terraform_executions",
     }
-    existing = names & metadata.tables.keys()
+)
+WORKER_CUTOVER_TABLE_NAMES = ("outbox_messages", *sorted(WORKER_TABLE_NAMES))
+
+
+def register_worker_tables(metadata: MetaData) -> None:
+    """Register Worker tables without importing Worker runtime mappings."""
+    existing = WORKER_TABLE_NAMES & metadata.tables.keys()
     if existing:
-        if existing == names:
+        if existing == WORKER_TABLE_NAMES:
             return
         raise RuntimeError("Worker migration metadata is only partially registered")
 

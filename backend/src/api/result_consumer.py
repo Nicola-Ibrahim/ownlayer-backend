@@ -25,9 +25,12 @@ from hub.application.delivery.deployments.complete_customer_workflow import (
 from hub.application.delivery.deployments.complete_execution import (
     CompleteDeploymentExecutionCommand,
 )
+from hub.application.delivery.deployments.schedule_ready_preview import ScheduleReadyPreviewCommand
 from hub.application.delivery.image_builds.complete_execution import (
     CompleteImageBuildExecutionCommand,
 )
+from hub.application.environments.delete_instance import RequestEnvironmentCleanupCommand
+from hub.application.environments.expire_instances import ExpireEnvironmentInstancesCommand
 from hub.application.hosting.complete_execution import (
     CompleteHostingConfigurationPublicationCommand,
     CompleteHostingDeliveryConfigurationCommand,
@@ -49,6 +52,8 @@ from hub.application.infrastructure.terraform.complete_terraform_plan import (
     CompleteTerraformPlanCommand,
 )
 from hub.application.resources.complete_resource_operation import CompleteResourceOperationCommand
+from hub.application.resources.expire_resource_leases import ExpireResourceLeasesCommand
+from hub.application.resources.request_reconciliation import RequestResourceReconciliationCommand
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.complete_external_operation import (
     CompletePrivateRepositoryCreationCommand,
@@ -95,6 +100,18 @@ from ownlayer_contracts.source_control import (
     SourceImportResultMessage,
     SourcePreparationResultMessage,
 )
+from ownlayer_contracts.worker_requests import (
+    ENVIRONMENT_CLEANUP_REQUEST_TOPIC,
+    ENVIRONMENT_EXPIRATION_REQUEST_TOPIC,
+    PREVIEW_DEPLOYMENT_SCHEDULE_REQUEST_TOPIC,
+    RESOURCE_LEASE_EXPIRATION_REQUEST_TOPIC,
+    RESOURCE_RECONCILIATION_REQUEST_TOPIC,
+    EnvironmentCleanupRequestMessage,
+    EnvironmentExpirationRequestMessage,
+    PreviewDeploymentScheduleRequestMessage,
+    ResourceLeaseExpirationRequestMessage,
+    ResourceReconciliationRequestMessage,
+)
 from shared.db.errors import DatabaseFailure
 from shared.db.settings import DatabaseSettings
 from shared.messaging.rabbitmq import RabbitMQSettings
@@ -123,6 +140,11 @@ ExecutionResultMessage = (
     | HostingConfigurationPublicationResultMessage
     | HostingExecutionResultMessage
     | ProductionDeploymentCompletedResultMessage
+    | ResourceReconciliationRequestMessage
+    | ResourceLeaseExpirationRequestMessage
+    | EnvironmentExpirationRequestMessage
+    | EnvironmentCleanupRequestMessage
+    | PreviewDeploymentScheduleRequestMessage
 )
 
 
@@ -198,6 +220,29 @@ _RESULT_COMMANDS: dict[
         PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
         ProductionDeploymentCompletedResultMessage,
     ): lambda message: _message_command(CompleteProductionDeploymentCommand, message),
+    (
+        RESOURCE_RECONCILIATION_REQUEST_TOPIC,
+        ResourceReconciliationRequestMessage,
+    ): lambda message: RequestResourceReconciliationCommand(request=message.request),
+    (
+        RESOURCE_LEASE_EXPIRATION_REQUEST_TOPIC,
+        ResourceLeaseExpirationRequestMessage,
+    ): lambda _: ExpireResourceLeasesCommand(),
+    (
+        ENVIRONMENT_EXPIRATION_REQUEST_TOPIC,
+        EnvironmentExpirationRequestMessage,
+    ): lambda _: ExpireEnvironmentInstancesCommand(),
+    (
+        ENVIRONMENT_CLEANUP_REQUEST_TOPIC,
+        EnvironmentCleanupRequestMessage,
+    ): lambda message: RequestEnvironmentCleanupCommand(
+        project_id=message.project_id,
+        instance_id=message.environment_id,
+    ),
+    (
+        PREVIEW_DEPLOYMENT_SCHEDULE_REQUEST_TOPIC,
+        PreviewDeploymentScheduleRequestMessage,
+    ): lambda message: ScheduleReadyPreviewCommand(request=message.request),
 }
 
 _RESULT_TOPICS = frozenset(
@@ -243,6 +288,16 @@ def _result_message(body: bytes) -> tuple[TaskiqMessage, ExecutionResultMessage]
                 )
             else:
                 message = DeploymentExecutionResultMessage.model_validate_json(encoded_result)
+        elif task.task_name == RESOURCE_RECONCILIATION_REQUEST_TOPIC:
+            message = ResourceReconciliationRequestMessage.model_validate_json(payload)
+        elif task.task_name == RESOURCE_LEASE_EXPIRATION_REQUEST_TOPIC:
+            message = ResourceLeaseExpirationRequestMessage.model_validate_json(payload)
+        elif task.task_name == ENVIRONMENT_EXPIRATION_REQUEST_TOPIC:
+            message = EnvironmentExpirationRequestMessage.model_validate_json(payload)
+        elif task.task_name == ENVIRONMENT_CLEANUP_REQUEST_TOPIC:
+            message = EnvironmentCleanupRequestMessage.model_validate_json(payload)
+        elif task.task_name == PREVIEW_DEPLOYMENT_SCHEDULE_REQUEST_TOPIC:
+            message = PreviewDeploymentScheduleRequestMessage.model_validate_json(payload)
         elif task.task_name == SERVER_VERIFY_RESULT_TOPIC:
             message = ServerVerificationResultMessage.model_validate_json(payload)
         elif task.task_name == SERVER_CONFIGURE_RESULT_TOPIC:

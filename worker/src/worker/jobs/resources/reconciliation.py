@@ -1,25 +1,27 @@
-"""Ask Backend to schedule bounded inspections for configured provider targets."""
+"""Publish bounded provider observations for Hub-owned reconciliation."""
 
-from uuid import UUID
-
-import httpx
+from uuid import UUID, uuid4
 
 from ownlayer_contracts.resources import (
     ProviderResourceObservation,
     ResourceReconciliationRequest,
 )
-from worker.backend_client import BackendClient
+from ownlayer_contracts.worker_requests import (
+    ResourceReconciliationRequestMessage,
+    resource_reconciliation_request,
+)
 from worker.jobs.resources.contracts import ComputeProvider, DatabaseProvider
+from worker.persistence.business_requests import SQLAlchemyWorkerBusinessRequests
 
 
 class RequestResourceReconciliationJob:
     def __init__(
         self,
-        client: BackendClient,
+        requests: SQLAlchemyWorkerBusinessRequests,
         installation_id: UUID,
         providers: dict[str, DatabaseProvider | ComputeProvider],
     ) -> None:
-        self._client = client
+        self._requests = requests
         self._installation_id = installation_id
         self._providers = providers
 
@@ -33,9 +35,8 @@ class RequestResourceReconciliationJob:
                     resource_ids=tuple(sorted(resource_ids)),
                 )
             )
-        request = ResourceReconciliationRequest(observations=tuple(observations))
-        timeout = httpx.Timeout(5.0, connect=2.0)
-        response = await self._client.post(
-            "/internal/resource-operations/reconcile", request, timeout=timeout
+        request = ResourceReconciliationRequestMessage(
+            request_id=uuid4(),
+            request=ResourceReconciliationRequest(observations=tuple(observations)),
         )
-        response.raise_for_status()
+        await self._requests.publish(resource_reconciliation_request(request))

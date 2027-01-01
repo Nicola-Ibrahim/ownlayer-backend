@@ -185,7 +185,9 @@ def test_relay_republishes_after_crash_before_publication_is_recorded(postgres_e
                 fail_after_publish = False
                 raise RuntimeError("simulated relay crash before completion commit")
 
-        event.listen(database.sync_engine, "after_begin", crash_before_marking_published)
+        event.listen(
+            sessions.class_.sync_session_class, "after_begin", crash_before_marking_published
+        )
         publisher = _CountingPublisher()
         relay = OutboxRelay(
             sessions,
@@ -198,7 +200,9 @@ def test_relay_republishes_after_crash_before_publication_is_recorded(postgres_e
             with pytest.raises(RuntimeError, match="simulated relay crash"):
                 await relay.publish_due()
         finally:
-            event.remove(database.sync_engine, "after_begin", crash_before_marking_published)
+            event.remove(
+                sessions.class_.sync_session_class, "after_begin", crash_before_marking_published
+            )
 
         async with sessions() as session, session.begin():
             row = await session.get(OutboxMessage, message_id)

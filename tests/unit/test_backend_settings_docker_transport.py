@@ -21,6 +21,7 @@ def values(**overrides: object) -> dict[str, object]:
     settings: dict[str, object] = {
         "environment": "test",
         "token_pepper": "t" * 32,
+        "resource_key": Fernet.generate_key().decode(),
         "resource_key_id": "resource-v1",
         "docker_url": "unix:///var/run/docker.sock",
         "postgres_image": "postgres:16",
@@ -72,19 +73,18 @@ def test_worker_does_not_load_interactive_github_oauth_settings(monkeypatch) -> 
     )
 
 
-def test_worker_settings_do_not_load_backend_resource_encryption_key(monkeypatch) -> None:
+def test_worker_uses_worker_resource_encryption_key(monkeypatch) -> None:
     settings_values = rds_values(
         rds_ca_certificate_pem="-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----"
     )
-    settings_values.pop("resource_key")
-    settings_values.pop("resource_key_id")
     monkeypatch.setenv("BACKEND_RESOURCE_KEY", "b" * 32)
     monkeypatch.setenv("BACKEND_RESOURCE_KEY_ID", "backend-resource-key")
 
-    WorkerSettings(**settings_values)
+    settings = WorkerSettings(**settings_values)
+    assert settings.resource_key is not None
+    assert settings.resource_key.get_secret_value() != "b" * 32
 
-    assert "resource_key" not in WorkerSettings.model_fields
-    assert "resource_key_id" not in WorkerSettings.model_fields
+    assert settings.resource_key_id == "resource-v1"
 
 
 def test_postgres_version_must_be_an_explicit_major_or_major_minor_version() -> None:
@@ -165,31 +165,17 @@ def test_customer_server_credential_key_is_optional_but_paired_and_has_safe_key_
         )
 
 
-def test_infrastructure_worker_server_capability_uses_backend_context_credentials():
+def test_infrastructure_worker_server_capability_requires_worker_credentials():
     assert not WorkerSettings().customer_server_execution_enabled
     enabled = WorkerSettings(
         customer_server_execution_enabled=True,
+        customer_server_credential_key=Fernet.generate_key().decode(),
+        customer_server_credential_key_id="customer-ssh-v1",
     )
     assert enabled.customer_server_execution_enabled
 
 
-def test_application_worker_uses_backend_context_without_worker_database_credentials():
-    settings = WorkerSettings(
-        customer_server_execution_enabled=True,
-        backend_internal_url="http://internal-execution-api:8081",
-        backend_internal_token="worker-context-token-that-is-long-enough",
-    )
-
-    assert settings.customer_server_execution_enabled
-    assert settings.backend_internal_url == "http://internal-execution-api:8081"
-
-
-def test_worker_backend_internal_credentials_must_be_configured_together():
-    with pytest.raises(ValidationError, match="configured together"):
-        WorkerSettings(backend_internal_url="http://internal-execution-api:8081")
-
-
-def test_worker_backend_settings_never_load_server_credential_encryption_key():
+def test_worker_owns_server_credential_encryption_key():
     settings = WorkerSettings(
         **values(
             customer_server_execution_enabled=True,
@@ -199,8 +185,8 @@ def test_worker_backend_settings_never_load_server_credential_encryption_key():
     )
 
     assert settings.customer_server_execution_enabled
-    assert "customer_server_credential_key" not in WorkerSettings.model_fields
-    assert "customer_server_credential_key_id" not in WorkerSettings.model_fields
+    assert settings.customer_server_credential_key is not None
+    assert settings.customer_server_credential_key_id == "customer-ssh-v1"
 
 
 def test_aws_connection_credentials_are_optional_but_must_be_complete():

@@ -162,12 +162,7 @@ x-api-environment: &api-environment
   BACKEND_GITHUB_CALLBACK_URL:
   BACKEND_GITHUB_WEBHOOK_SECRET:
 
-x-worker-context-environment: &worker-context-environment
-  WORKER_BACKEND_INTERNAL_URL:
-  WORKER_BACKEND_INTERNAL_TOKEN: ${BACKEND_WORKER_EXECUTION_TOKEN:-}
-
 x-worker-application-environment: &worker-application-environment
-  <<: *worker-context-environment
   WORKER_ENVIRONMENT: ${BACKEND_ENVIRONMENT:-dev}
   WORKER_SOURCE_CONTROL_ENABLED: ${BACKEND_SOURCE_CONTROL_EXECUTION_ENABLED:-false}
   WORKER_HOSTING_ENABLED: ${BACKEND_HOSTING_EXECUTION_ENABLED:-false}
@@ -202,13 +197,18 @@ x-worker-application-environment: &worker-application-environment
   WORKER_GITHUB_API_URL: ${BACKEND_GITHUB_API_URL:-https://api.github.com}
   WORKER_GITHUB_APP_ID: ${BACKEND_GITHUB_APP_ID:-}
   WORKER_GITHUB_APP_PRIVATE_KEY: ${BACKEND_GITHUB_APP_PRIVATE_KEY:-}
+  WORKER_RESOURCE_KEY: ${BACKEND_RESOURCE_KEY:-}
+  WORKER_RESOURCE_KEY_ID: ${BACKEND_RESOURCE_KEY_ID:-}
 
 x-worker-provisioning-common-environment: &worker-provisioning-common-environment
-  <<: *worker-context-environment
   WORKER_ENVIRONMENT: ${BACKEND_ENVIRONMENT:-dev}
   WORKER_INSTALLATION_ID: ${BACKEND_INSTALLATION_ID:-}
   WORKER_SERVER_VERIFICATION_ENABLED: ${WORKER_SERVER_VERIFICATION_ENABLED:-false}
   WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED: ${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}
+  WORKER_CUSTOMER_SERVER_CREDENTIAL_KEY: ${BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:-}
+  WORKER_CUSTOMER_SERVER_CREDENTIAL_KEY_ID: ${BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:-}
+  WORKER_RESOURCE_KEY: ${BACKEND_RESOURCE_KEY:-}
+  WORKER_RESOURCE_KEY_ID: ${BACKEND_RESOURCE_KEY_ID:-}
   WORKER_LOCAL_PROVIDER_ENABLED: ${BACKEND_LOCAL_PROVIDER_ENABLED:-false}
   WORKER_RDS_PROVIDER_ENABLED: ${BACKEND_RDS_PROVIDER_ENABLED:-false}
   WORKER_EC2_VM_PROVIDER_ENABLED: ${BACKEND_EC2_VM_PROVIDER_ENABLED:-false}
@@ -255,8 +255,6 @@ x-worker-infrastructure-environment: &worker-infrastructure-environment
 
 networks:
   backend_private:
-    internal: true
-  private_execution:
     internal: true
 
 services:
@@ -392,7 +390,7 @@ services:
     environment:
       <<: [*worker-application-environment, *worker-database-environment, *taskiq-environment, *taskiq-command-worker]
       WORKER_ROLE: application
-    networks: [default, private_execution]
+    networks: [default]
     stop_grace_period: 60s
     depends_on:
       migrate:
@@ -412,7 +410,7 @@ services:
     environment:
       <<: [*worker-local-docker-environment, *worker-database-environment, *taskiq-environment, *taskiq-provisioning-worker]
       WORKER_ROLE: provisioning
-    networks: [default, private_execution]
+    networks: [default]
     stop_grace_period: 60s
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -453,7 +451,7 @@ services:
     environment:
       <<: [*worker-infrastructure-environment, *worker-database-environment, *taskiq-environment, *taskiq-provisioning-worker]
       WORKER_ROLE: provisioning
-    networks: [default, private_execution]
+    networks: [default]
     stop_grace_period: 60s
     depends_on:
       migrate:
@@ -508,28 +506,6 @@ services:
       timeout: 3s
       retries: 3
       start_period: 10s
-
-  internal-execution-api:
-    <<: [*process, *api-image]
-    environment:
-      <<: [*backend-environment, *database-environment]
-      BACKEND_TOKEN_PEPPER:
-      BACKEND_WORKER_EXECUTION_TOKEN:
-      BACKEND_RESOURCE_KEY:
-      BACKEND_LOCAL_PROVIDER_ENABLED:
-      BACKEND_RDS_PROVIDER_ENABLED:
-      BACKEND_EC2_VM_PROVIDER_ENABLED:
-      BACKEND_INSTALLATION_ID: ""
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY:
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID:
-      BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:
-    command: ["uvicorn", "api.internal.app:app", "--host", "0.0.0.0", "--port", "8081"]
-    networks: [backend_private, private_execution]
-    depends_on:
-      opa:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
 
   provisioning-scheduler:
     <<: [*process, *worker-image]

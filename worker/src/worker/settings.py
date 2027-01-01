@@ -58,12 +58,12 @@ class WorkerSettings(BaseSettings):
     build_provider_enabled: bool = False
     deployment_provider_enabled: bool = False
 
-    backend_internal_url: str | None = None
-    backend_internal_token: SecretStr | None = Field(
-        default=None,
-        repr=False,
-        min_length=32,
+    resource_key: SecretStr | None = Field(default=None, repr=False, min_length=32)
+    resource_key_id: str | None = None
+    customer_server_credential_key: SecretStr | None = Field(
+        default=None, repr=False, min_length=32
     )
+    customer_server_credential_key_id: str | None = None
 
     terraform_binary_path: Path = Path("/usr/local/bin/terraform")
     terraform_blueprint_path: Path = (
@@ -225,20 +225,26 @@ class WorkerSettings(BaseSettings):
 
     @model_validator(mode="after")
     def valid_runtime_configuration(self) -> WorkerSettings:
-        if (self.backend_internal_url is None) != (self.backend_internal_token is None):
-            raise ValueError("Backend internal URL and token must be configured together")
+        if (self.resource_key is None) != (self.resource_key_id is None):
+            raise ValueError(
+                "Worker resource credential key and key ID must be configured together"
+            )
+        if (self.customer_server_credential_key is None) != (
+            self.customer_server_credential_key_id is None
+        ):
+            raise ValueError("Worker server credential key and key ID must be configured together")
+        for key_id in (self.resource_key_id, self.customer_server_credential_key_id):
+            if key_id is not None and re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", key_id) is None:
+                raise ValueError("Worker credential key ID is invalid")
         if self.server_verification_enabled and not self.customer_server_execution_enabled:
             raise ValueError("Enabled server verification requires customer server execution")
-        if self.backend_internal_url is not None and not self.backend_internal_url.startswith(
-            ("https://", "http://")
-        ):
-            raise ValueError("Backend execution context URL must use HTTP or HTTPS")
+        if self.server_verification_enabled or self.customer_server_execution_enabled:
+            if self.customer_server_credential_key is None:
+                raise ValueError("Enabled customer server execution requires the credential key")
         if (
-            self.backend_internal_url is not None
-            and self.environment not in {"dev", "local", "test"}
-            and not self.backend_internal_url.startswith("https://")
-        ):
-            raise ValueError("Non-development execution context must use HTTPS")
+            self.local_provider_enabled or self.rds_provider_enabled or self.ec2_vm_provider_enabled
+        ) and self.resource_key is None:
+            raise ValueError("Enabled resource execution requires the resource credential key")
         if self.terraform_execution_enabled and (
             not self.terraform_binary_path.is_file()
             or not os.access(self.terraform_binary_path, os.X_OK)

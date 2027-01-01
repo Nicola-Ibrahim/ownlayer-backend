@@ -1,20 +1,21 @@
-"""Execute a fenced Terraform stage using a short lived Backend context."""
+"""Execute a fenced Terraform stage using current database state."""
 
-import httpx
 from pydantic import BaseModel, ConfigDict
 
 from ownlayer_contracts.infrastructure import (
     TerraformExecutionCommand,
     TerraformExecutionContext,
-    TerraformExecutionContextRequest,
 )
-from worker.backend_client import BackendClient
 from worker.jobs.terraform.contracts import (
     TerraformContextReader,
     TerraformExecution,
     TerraformExecutor,
     TerraformExecutorError,
     terraform_worker_inputs,
+)
+from worker.persistence.execution_contexts import (
+    SQLAlchemyWorkerExecutionContexts,
+    WorkerExecutionContextUnavailable,
 )
 
 
@@ -26,17 +27,11 @@ class ExecuteTerraformResult(BaseModel):
 
 
 class TerraformExecutionContextReader(TerraformContextReader):
-    def __init__(self, client: BackendClient) -> None:
-        self._client = client
+    def __init__(self, contexts: SQLAlchemyWorkerExecutionContexts) -> None:
+        self._contexts = contexts
 
     async def get(self, command: TerraformExecutionCommand) -> TerraformExecutionContext:
-        request = TerraformExecutionContextRequest.model_validate(command.model_dump(mode="python"))
-        timeout = httpx.Timeout(5.0, connect=2.0)
-        response = await self._client.post(
-            "/internal/terraform-executions/context", request, timeout=timeout
-        )
-        response.raise_for_status()
-        return TerraformExecutionContext.model_validate_json(response.content)
+        return await self._contexts.terraform(command)
 
 
 class ExecuteTerraformJob:
@@ -54,18 +49,14 @@ class ExecuteTerraformJob:
         try:
             context = await self._context.get(command)
             self._validate_context(command, context)
-        except httpx.HTTPStatusError as error:
-            if error.response.status_code >= 500:
-                raise RuntimeError(
-                    "Backend Terraform context is temporarily unavailable"
-                ) from error
+        except WorkerExecutionContextUnavailable:
             return ExecuteTerraformResult(
                 accepted=False,
                 outcome="ignored",
                 attempt=0,
             )
-        except (httpx.HTTPError, TimeoutError) as error:
-            raise RuntimeError("Backend Terraform context is temporarily unavailable") from error
+        except TimeoutError as error:
+            raise RuntimeError("Terraform execution context is temporarily unavailable") from error
 
         accepted = await self._execution.accept(command, context.connection_version)
         if accepted is None:

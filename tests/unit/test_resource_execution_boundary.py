@@ -1,21 +1,14 @@
 """Backend-authorized context reads and Worker deserialization contracts."""
 
 import asyncio
-import json as jsonlib
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-import httpx
 import pytest
-from dishka import Provider, Scope, make_async_container, provide
-from dishka.integrations.fastapi import setup_dishka
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 
-from backend_core.result import Result
 from hub.application.interfaces.provisioning import DatabaseCredentials
 from hub.application.interfaces.resources import ResourceConnectionSecret, ResourceExecutionFacts
 from hub.application.resources.complete_resource_operation import (
@@ -30,21 +23,16 @@ from hub.application.resources.get_resource_execution_context import (
     GetResourceExecutionContextCommand,
     GetResourceExecutionContextHandler,
 )
-from hub.contracts import HubFacade
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import Resource, ResourceEndpoint, ResourceName, ResourceStatus
 from hub.domain.resources.specification import DatabaseSpecification
 from ownlayer_contracts.resources import (
-    DatabaseExecutionSpecification,
     DatabaseRuntimeContextRequest,
-    ResourceExecutionContext,
     ResourceExecutionContextRequest,
     ResourceExecutionResultMessage,
     ResourceProviderEndpointMessage,
 )
-from worker.backend_client import BackendClient
-from worker.jobs.resources.context import BackendResourceExecutionContextReader
 
 NOW = datetime(2026, 12, 30, tzinfo=UTC)
 RESOURCE_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -327,147 +315,3 @@ def test_resource_result_rejects_incompatible_observations_and_timestamps() -> N
                 "occurred_at": "2026-12-30T00:00:00",
             }
         )
-
-
-def test_worker_context_reader_uses_strict_json_response() -> None:
-    operation_id = uuid4()
-    resource_id = uuid4()
-    installation_id = uuid4()
-    response_body = {
-        "operation_id": str(operation_id),
-        "resource_id": str(resource_id),
-        "installation_id": str(installation_id),
-        "generation": 3,
-        "attempt": 0,
-        "next_attempt_at": "2029-12-31T23:59:00Z",
-        "deadline_at": "2030-01-01T00:00:00Z",
-        "action": "provision",
-        "target_id": "local",
-        "specification": {
-            "kind": "database",
-            "template_id": "postgres",
-            "version": "16",
-            "target_id": "local",
-            "size_id": "small",
-            "cpu_millis": 250,
-            "memory_bytes": 1024,
-            "storage_bytes": 2048,
-        },
-        "database_user": "app_user",
-        "database_name": "app_db",
-        "database_password": "app-password",
-        "database_administrator_password": "admin-password",
-    }
-    calls: list[httpx.Request] = []
-
-    def respond(http_request: httpx.Request) -> httpx.Response:
-        calls.append(http_request)
-        return httpx.Response(
-            200,
-            content=jsonlib.dumps(response_body, separators=(",", ":")).encode(),
-        )
-
-    client = BackendClient(
-        "http://internal-execution-api:8081",
-        SecretStr("service-token-that-is-long-enough"),
-        transport=httpx.MockTransport(respond),
-    )
-    reader = BackendResourceExecutionContextReader(client)
-    context = asyncio.run(reader.get(ResourceExecutionContextRequest(operation_id=operation_id)))
-
-    assert calls[0].url == httpx.URL(
-        "http://internal-execution-api:8081/internal/resource-operations/context"
-    )
-    assert jsonlib.loads(calls[0].content) == {"operation_id": str(operation_id)}
-    assert calls[0].headers["Authorization"] == "Bearer service-token-that-is-long-enough"
-    assert context.resource_id == resource_id
-    assert context.installation_id == installation_id
-    assert context.database_password is not None
-    assert context.database_password.get_secret_value() == "app-password"
-    assert context.database_administrator_password is not None
-    assert context.database_administrator_password.get_secret_value() == "admin-password"
-    asyncio.run(client.aclose())
-
-
-def test_internal_resource_context_requires_worker_authentication(monkeypatch) -> None:
-    from api.internal.resources import router
-
-    service_token = "resource-service-token-with-more-than-32-chars"
-
-    class Boundary:
-        calls = 0
-
-        async def execute_internal(self, command):
-            assert isinstance(command, GetResourceExecutionContextCommand)
-            request = command.request
-            self.calls += 1
-            return Result.ok(
-                ResourceExecutionContext(
-                    operation_id=request.operation_id,
-                    resource_id=RESOURCE_ID,
-                    installation_id=INSTALLATION_ID,
-                    generation=1,
-                    attempt=0,
-                    next_attempt_at=datetime.now(UTC),
-                    deadline_at=datetime.now(UTC) + timedelta(minutes=5),
-                    action="provision",
-                    target_id="local",
-                    specification=DatabaseExecutionSpecification(
-                        kind="database",
-                        template_id="postgres",
-                        version="16",
-                        target_id="local",
-                        size_id="small",
-                        cpu_millis=250,
-                        memory_bytes=1024,
-                        storage_bytes=2048,
-                    ),
-                    database_user="app_user",
-                    database_name="app_db",
-                    database_password=SecretStr("app-password"),
-                    database_administrator_password=SecretStr("admin-password"),
-                )
-            )
-
-    class BoundaryProvider(Provider):
-        def __init__(self, boundary: Boundary) -> None:
-            super().__init__()
-            self._boundary = boundary
-
-        @provide(scope=Scope.REQUEST, provides=HubFacade)
-        def facade(self) -> HubFacade:
-            return self._boundary  # type: ignore[return-value]
-
-    monkeypatch.setenv("BACKEND_WORKER_EXECUTION_TOKEN", service_token)
-    monkeypatch.setenv("WORKER_LOCAL_PROVIDER_ENABLED", "true")
-    monkeypatch.setenv("BACKEND_LOCAL_PROVIDER_ENABLED", "true")
-    boundary = Boundary()
-    container = make_async_container(BoundaryProvider(boundary))
-    app = FastAPI()
-    app.include_router(router)
-    setup_dishka(container, app)
-    try:
-        with TestClient(app) as client:
-            operation_id = uuid4()
-            unauthorized = client.post(
-                "/internal/resource-operations/context",
-                json={"operation_id": str(operation_id)},
-            )
-            invalid_token = client.post(
-                "/internal/resource-operations/context",
-                json={"operation_id": str(operation_id)},
-                headers={"Authorization": "Bearer invalid-worker-token"},
-            )
-            authorized = client.post(
-                "/internal/resource-operations/context",
-                json={"operation_id": str(operation_id)},
-                headers={"Authorization": f"Bearer {service_token}"},
-            )
-        assert unauthorized.status_code == 401, unauthorized.text
-        assert invalid_token.status_code == 401, invalid_token.text
-        assert authorized.status_code == 200
-        assert authorized.headers["cache-control"] == "no-store"
-        assert authorized.json()["database_password"] == "app-password"
-        assert boundary.calls == 1
-    finally:
-        asyncio.run(container.close())

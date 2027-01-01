@@ -1,20 +1,21 @@
 """Execute a fenced server verification without importing Hub business state."""
 
-import httpx
 from pydantic import BaseModel, ConfigDict
 
 from ownlayer_contracts.infrastructure import (
     ServerVerificationCommand,
     ServerVerificationContext,
-    ServerVerificationContextRequest,
 )
-from worker.backend_client import BackendClient
 from worker.jobs.servers.contracts import (
     ServerVerificationExecution,
     VerificationServer,
     VpsVerificationError,
     VpsVerificationProvider,
     WorkerPrivateKey,
+)
+from worker.persistence.execution_contexts import (
+    SQLAlchemyWorkerExecutionContexts,
+    WorkerExecutionContextUnavailable,
 )
 
 
@@ -26,16 +27,11 @@ class VerifyServerResult(BaseModel):
 
 
 class ServerVerificationContextReader:
-    def __init__(self, client: BackendClient) -> None:
-        self._client = client
+    def __init__(self, contexts: SQLAlchemyWorkerExecutionContexts) -> None:
+        self._contexts = contexts
 
-    async def get(self, request: ServerVerificationContextRequest) -> ServerVerificationContext:
-        timeout = httpx.Timeout(5.0, connect=2.0)
-        response = await self._client.post(
-            "/internal/server-verifications/context", request, timeout=timeout
-        )
-        response.raise_for_status()
-        return ServerVerificationContext.model_validate_json(response.content)
+    async def get(self, command: ServerVerificationCommand) -> ServerVerificationContext:
+        return await self._contexts.server_verification(command)
 
 
 class VerifyServerJob:
@@ -81,13 +77,7 @@ class VerifyServerJob:
             )
 
         try:
-            context = await self._context.get(
-                ServerVerificationContextRequest(
-                    operation_id=command.operation_id,
-                    generation=command.generation,
-                    expected_server_version=command.expected_server_version,
-                )
-            )
+            context = await self._context.get(command)
             observation = await self._verifier.verify(
                 VerificationServer(
                     hostname=context.hostname,
@@ -97,18 +87,8 @@ class VerifyServerJob:
                 ),
                 WorkerPrivateKey(context.private_key.get_secret_value()),
             )
-        except httpx.HTTPStatusError as error:
-            code = (
-                "execution_context_rejected"
-                if error.response.status_code < 500
-                else "context_unavailable"
-            )
-            retryable = error.response.status_code >= 500
-            outcome = "retry_scheduled" if retryable else "failed"
-            return await finish(outcome, error_code=code)
-        except httpx.HTTPError, TimeoutError:
-            outcome = "retry_scheduled"
-            return await finish(outcome, error_code="context_unavailable")
+        except WorkerExecutionContextUnavailable:
+            return await finish("failed", error_code="execution_context_rejected")
         except VpsVerificationError:
             outcome = "retry_scheduled"
             return await finish(outcome, error_code="connectivity_failed")

@@ -62,7 +62,6 @@ def test_packaged_stack():
         relay_database_password = secrets.token_hex(24)
         migration_password = secrets.token_hex(24)
         rabbitmq_password = secrets.token_hex(24)
-        execution_token = secrets.token_urlsafe(48)
         credential_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
         test_host_key = base64.b64encode(b"packaged-acceptance-ssh-host-key").decode()
         test_host_fingerprint = "SHA256:" + base64.b64encode(
@@ -93,7 +92,6 @@ def test_packaged_stack():
             "platform_installation_id": installation,
             "customer_server_credential_key": credential_key,
             "customer_server_credential_key_id": "acceptance-server-key",
-            "worker_execution_token": execution_token,
             "platform_metrics_token": secrets.token_hex(48),
         }
         login_password = secrets.token_hex(24)
@@ -151,9 +149,6 @@ def test_packaged_stack():
                 "WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED": "true",
                 "WORKER_SERVER_VERIFICATION_ENABLED": "true",
                 "WORKER_SERVER_VERIFICATION_ENVIRONMENT": "local",
-                "WORKER_BACKEND_INTERNAL_URL": ("http://internal-execution-api:8081"),
-                "WORKER_BACKEND_INTERNAL_TOKEN": execution_token,
-                "BACKEND_WORKER_EXECUTION_TOKEN": execution_token,
                 "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY": credential_key,
                 "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID": "acceptance-server-key",
                 "TASKIQ_OUTBOX_RELAY_AMQP_URL": (
@@ -293,6 +288,11 @@ def test_packaged_stack():
             ),
             **taskiq_environment("TASKIQ_PROVISIONING_WORKER_AMQP_URL"),
             "DATABASE_URL": "${WORKER_RUNTIME_DATABASE_URL}",
+            "WORKER_ENVIRONMENT": "local",
+            "WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED": "true",
+            "WORKER_SERVER_VERIFICATION_ENABLED": "true",
+            "WORKER_CUSTOMER_SERVER_CREDENTIAL_KEY": values["customer_server_credential_key"],
+            "WORKER_CUSTOMER_SERVER_CREDENTIAL_KEY_ID": values["customer_server_credential_key_id"],
             "WORKER_ROLE": "provisioning",
         }
         fake_ssh_dir = path / "fake-ssh"
@@ -339,9 +339,6 @@ def test_packaged_stack():
         model["services"]["backend-result-consumer"]["environment"] = result_consumer_environment
         assert result_consumer_environment["BACKEND_RESOURCE_KEY"] == ""
         assert result_consumer_environment["BACKEND_INSTALLATION_ID"] == ""
-        model["services"]["internal-execution-api"]["environment"] = direct_environment(
-            "BACKEND_", "DATABASE_"
-        )
         # The acceptance project is isolated on the Docker network and never
         # connects through the host. Do not claim the developer PostgreSQL port.
         model["services"]["postgres"].pop("ports", None)
@@ -401,6 +398,11 @@ def test_packaged_stack():
                 # Commands carry no credential values; provider/SQL response bodies stay private.
                 detail = result.stderr[-3000:]
                 if "up" in args:
+                    try:
+                        response = httpx.get(f"http://127.0.0.1:{api_port}/health/ready", timeout=3)
+                        detail += "\nreadiness=" + str(response.status_code) + " " + response.text
+                    except httpx.HTTPError:
+                        detail += "\nreadiness probe failed"
                     for service in ("migrate",):
                         migration_logs = subprocess.run(
                             compose + ["logs", "--no-color", service],
@@ -421,7 +423,6 @@ def test_packaged_stack():
                         "provisioning-worker",
                         "provisioning-scheduler",
                         "backend-result-consumer",
-                        "internal-execution-api",
                         "api",
                     ):
                         service_logs = subprocess.run(
@@ -533,7 +534,6 @@ def test_packaged_stack():
                     "provisioning-worker",
                     "provisioning-scheduler",
                     "backend-result-consumer",
-                    "internal-execution-api",
                 ]
             )
             role_check = subprocess.run(
@@ -784,6 +784,10 @@ asyncio.run(seed())
                     "Packaged verification result was not readable"
                 )
                 if verification_result.get("status") != "succeeded":
+                    print(
+                        "Packaged service images:\n"
+                        + run(compose + ["ps", "--format", "json"], check=False)
+                    )
                     for service in (
                         "outbox-relay",
                         "provisioning-worker",

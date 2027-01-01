@@ -309,7 +309,6 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         "rabbitmq",
         "rabbitmq-permissions",
         "backend-result-consumer",
-        "internal-execution-api",
     }
     assert compose["name"] == "ownlayer"
     assert set(compose["volumes"]) == {"control_plane_data", "rabbitmq_data"}
@@ -320,7 +319,6 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     for service_name in (
         "outbox-relay",
         "backend-result-consumer",
-        "internal-execution-api",
     ):
         assert "profiles" not in services[service_name]
     assert "DATABASE_URL" in services["worker"]["environment"]
@@ -382,8 +380,6 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         assert not any(name.startswith("DOPPLER_") for name in service.get("environment", {}))
     assert "DATABASE_URL" in services["migrate"]["environment"]
     assert "BACKEND_TOKEN_PEPPER" in services["api"]["environment"]
-    assert "BACKEND_WORKER_EXECUTION_TOKEN" not in services["api"]["environment"]
-    assert "BACKEND_WORKER_EXECUTION_TOKEN" in services["internal-execution-api"]["environment"]
     assert (
         services["backend-result-consumer"]["environment"][
             "BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED"
@@ -392,7 +388,6 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     )
     assert "DATABASE_URL" in services["provisioning-worker"]["environment"]
     assert "DATABASE_URL" in services["outbox-relay"]["environment"]
-    assert "ports" not in services["internal-execution-api"]
     assert "BACKEND_TOKEN_PEPPER" not in services["worker"]["environment"]
     assert (
         "WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED" in services["provisioning-worker"]["environment"]
@@ -405,14 +400,6 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         assert "WORKER_TERRAFORM_EXECUTION_ENABLED" not in application_environment
         assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY" not in application_environment
         assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID" not in application_environment
-    assert (
-        "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY"
-        in services["internal-execution-api"]["environment"]
-    )
-    assert (
-        "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID"
-        in services["internal-execution-api"]["environment"]
-    )
     assert "BACKEND_GITHUB_APP_PRIVATE_KEY" in services["api"]["environment"]
     assert "WORKER_GITHUB_APP_PRIVATE_KEY" in services["worker"]["environment"]
     assert "BACKEND_GITHUB_WEBHOOK_SECRET" in services["api"]["environment"]

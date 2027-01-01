@@ -6,9 +6,8 @@ from dishka import Provider, Scope, alias, provide
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from shared.outbox.writer import SQLAlchemyOutboxWriter
-from worker.backend_client import BackendClient
 from worker.jobs.builds.build_image import BuildImageJob
-from worker.jobs.builds.context import BackendImageBuildExecutionContextReader
+from worker.jobs.builds.context import WorkerImageBuildExecutionContextReader
 from worker.jobs.builds.contracts import (
     CustomerWorkflowImageBuildProvider,
     ImageBuilder,
@@ -19,12 +18,10 @@ from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
 from worker.jobs.builds.execution_contracts import WorkerImageBuildExecutionRepository
 from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
 from worker.jobs.deployments.context import (
-    BackendCustomerWorkflowDeploymentContextReader,
-    BackendDeploymentDatabaseContextReader,
-    BackendDeploymentRuntimeContextReader,
-    BackendPreviewApplicationDeploymentExecution,
-    BackendPreviewCleanupExecution,
-    DisabledPreviewCleanupExecution,
+    WorkerCustomerWorkflowDeploymentContextReader,
+    WorkerDeploymentDatabaseContextReader,
+    WorkerDeploymentRuntimeContextReader,
+    WorkerPreviewCleanupExecution,
 )
 from worker.jobs.deployments.contracts import (
     ContainerDeploymentProvider,
@@ -38,8 +35,7 @@ from worker.jobs.deployments.contracts import (
 )
 from worker.jobs.deployments.customer_workflow_execute import ExecuteCustomerDeploymentWorkflowJob
 from worker.jobs.deployments.environment_cleanup import (
-    BackendEnvironmentCleanupRequester,
-    DisabledEnvironmentCleanupRequester,
+    WorkerEnvironmentCleanupRequester,
 )
 from worker.jobs.deployments.execute import ExecuteDeploymentOperationJob
 from worker.jobs.deployments.execution_contracts import (
@@ -53,22 +49,24 @@ from worker.jobs.deployments.maintenance import (
     PreviewCleanupExecution,
     SweepClosedPullRequestPreviewsJob,
 )
-from worker.jobs.deployments.preview import DeployPreviewJob
+from worker.jobs.deployments.preview import (
+    DeployPreviewJob,
+    WorkerPreviewApplicationDeploymentExecution,
+)
 from worker.jobs.hosting.configure_delivery import ConfigureHostingDeliveryJob
 from worker.jobs.hosting.context import (
-    BackendHostingExecutionContextReader,
-    BackendHostingServerCredentialContextReader,
+    WorkerHostingExecutionContextReader,
+    WorkerHostingServerCredentialContextReader,
 )
 from worker.jobs.hosting.contracts import (
     HostingConfigurationRenderer,
     HostingExecutionContextReader,
-    HostingServerCredentialContextReader,
 )
 from worker.jobs.hosting.disconnect_delivery import DisconnectHostingDeliveryJob
 from worker.jobs.hosting.publish_configuration import PublishHostingConfigurationJob
 from worker.jobs.outbox_contracts import OutboxRecovery, WorkerOutbox
 from worker.jobs.repositories.create_private_repository import CreatePrivateRepositoryJob
-from worker.jobs.resources.context import BackendResourceExecutionContextReader
+from worker.jobs.resources.context import WorkerResourceExecutionContextReader
 from worker.jobs.resources.contracts import (
     ComputeProvider,
     DatabaseProvider,
@@ -93,8 +91,8 @@ from worker.jobs.servers.verify import (
     VerifyServerJob,
 )
 from worker.jobs.source_control.context import (
-    BackendExternalSourceOperationExecution,
-    BackendGitHubExecutionContextReader,
+    WorkerExternalSourceOperationExecution,
+    WorkerGitHubExecutionContextReader,
 )
 from worker.jobs.source_control.contracts import (
     ExternalSourceOperationExecution,
@@ -105,9 +103,11 @@ from worker.jobs.source_control.prepare_source import PrepareSourceJob
 from worker.jobs.source_control.publish_source_import import PublishSourceImportJob
 from worker.jobs.terraform.contracts import TerraformExecutor
 from worker.jobs.terraform.execute import ExecuteTerraformJob, TerraformExecutionContextReader
+from worker.persistence.business_requests import SQLAlchemyWorkerBusinessRequests
 from worker.persistence.deployment_execution_repository import (
     SQLAlchemyWorkerDeploymentExecutionRepository,
 )
+from worker.persistence.execution_contexts import SQLAlchemyWorkerExecutionContexts
 from worker.persistence.image_build_execution_repository import (
     SQLAlchemyWorkerImageBuildExecutionRepository,
 )
@@ -117,7 +117,7 @@ from worker.persistence.infrastructure_execution import (
 )
 from worker.persistence.outbox_recovery import SQLAlchemyOutboxRecovery
 from worker.persistence.resource_execution import SQLAlchemyWorkerResourceExecutionRepository
-from worker.persistence.runtime_environment import BackendDeploymentRuntimeEnvironmentReader
+from worker.persistence.runtime_environment import WorkerDeploymentRuntimeEnvironmentReader
 from worker.persistence.server_verification_execution import SQLAlchemyServerVerificationExecution
 from worker.providers.ansible.configurator import AnsibleCustomerVpsConfigurator
 from worker.providers.ansible.openssh import OpenSshVpsVerifier
@@ -156,6 +156,23 @@ from worker.providers.terraform.executor import AwsTerraformExecutor
 from worker.settings import WorkerSettings
 
 
+class WorkerDatabaseContextProvider(Provider):
+    @provide(scope=Scope.APP)
+    def business_requests(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+    ) -> SQLAlchemyWorkerBusinessRequests:
+        return SQLAlchemyWorkerBusinessRequests(sessions)
+
+    @provide(scope=Scope.APP)
+    def worker_execution_contexts(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        settings: WorkerSettings,
+    ) -> SQLAlchemyWorkerExecutionContexts:
+        return SQLAlchemyWorkerExecutionContexts(sessions, settings)
+
+
 def _registry_authenticator(
     *, registry: str, username: str | None, password: str | None
 ) -> RegistryAuthenticator:
@@ -184,7 +201,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.REQUEST)
     def expire_resource_leases_job(
-        self, settings: WorkerSettings, client: BackendClient | None
+        self, settings: WorkerSettings, requests: SQLAlchemyWorkerBusinessRequests
     ) -> ExpireResourceLeasesJob | None:
         if not any(
             (
@@ -194,33 +211,25 @@ class ApplicationWorkerProvider(Provider):
             )
         ):
             return None
-        if client is None:
-            raise RuntimeError("Enabled resource execution has no Backend context credentials")
-        return ExpireResourceLeasesJob(client)
+        return ExpireResourceLeasesJob(requests)
 
     @provide(scope=Scope.APP, provides=DeploymentDatabaseContextReader | None)
     def deployment_database_context_reader(
-        self, client: BackendClient | None
+        self, contexts: SQLAlchemyWorkerExecutionContexts
     ) -> DeploymentDatabaseContextReader | None:
-        if client is None:
-            return None
-        return BackendDeploymentDatabaseContextReader(client)
+        return WorkerDeploymentDatabaseContextReader(contexts)
 
     @provide(scope=Scope.APP, provides=DeploymentRuntimeContextReader | None)
     def deployment_runtime_context_reader(
-        self, client: BackendClient | None
+        self, contexts: SQLAlchemyWorkerExecutionContexts
     ) -> DeploymentRuntimeContextReader | None:
-        if client is None:
-            return None
-        return BackendDeploymentRuntimeContextReader(client)
+        return WorkerDeploymentRuntimeContextReader(contexts)
 
     @provide(scope=Scope.APP, provides=ImageBuildExecutionContextReader | None)
     def image_build_context_reader(
-        self, client: BackendClient | None
+        self, contexts: SQLAlchemyWorkerExecutionContexts
     ) -> ImageBuildExecutionContextReader | None:
-        if client is None:
-            return None
-        return BackendImageBuildExecutionContextReader(client)
+        return WorkerImageBuildExecutionContextReader(contexts)
 
     @provide(scope=Scope.APP)
     def deployment_retry_policy(self) -> DeploymentRetryPolicy:
@@ -238,21 +247,17 @@ class ApplicationWorkerProvider(Provider):
         scope=Scope.APP,
     )
 
-    @provide(scope=Scope.APP, provides=PreviewApplicationDeploymentExecution | None)
+    @provide(scope=Scope.APP, provides=PreviewApplicationDeploymentExecution)
     def preview_deployment_execution(
-        self, client: BackendClient | None
-    ) -> PreviewApplicationDeploymentExecution | None:
-        if client is None:
-            return None
-        return BackendPreviewApplicationDeploymentExecution(client)
+        self, requests: SQLAlchemyWorkerBusinessRequests
+    ) -> PreviewApplicationDeploymentExecution:
+        return WorkerPreviewApplicationDeploymentExecution(requests)
 
     @provide(scope=Scope.APP, provides=ExternalSourceOperationExecution | None)
     def external_source_operation_execution(
-        self, client: BackendClient | None
-    ) -> ExternalSourceOperationExecution | None:
-        if client is None:
-            return None
-        return BackendExternalSourceOperationExecution(client)
+        self, contexts: SQLAlchemyWorkerExecutionContexts
+    ) -> ExternalSourceOperationExecution:
+        return WorkerExternalSourceOperationExecution(contexts)
 
     @provide(scope=Scope.APP, provides=DeploymentRuntimeEnvironmentReader)
     def deployment_runtime_environment_reader(
@@ -260,7 +265,7 @@ class ApplicationWorkerProvider(Provider):
         context: DeploymentRuntimeContextReader | None,
         database_context: DeploymentDatabaseContextReader | None,
     ) -> DeploymentRuntimeEnvironmentReader:
-        return BackendDeploymentRuntimeEnvironmentReader(context, database_context)
+        return WorkerDeploymentRuntimeEnvironmentReader(context, database_context)
 
     @provide(scope=Scope.APP)
     def container_deployment_provider(
@@ -423,11 +428,9 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP, provides=CustomerWorkflowDeploymentContextReader | None)
     def customer_workflow_deployment_context_reader(
-        self, client: BackendClient | None
+        self, contexts: SQLAlchemyWorkerExecutionContexts
     ) -> CustomerWorkflowDeploymentContextReader | None:
-        if client is None:
-            return None
-        return BackendCustomerWorkflowDeploymentContextReader(client)
+        return WorkerCustomerWorkflowDeploymentContextReader(contexts)
 
     @provide(scope=Scope.REQUEST)
     def customer_workflow_deployment_worker(
@@ -523,14 +526,14 @@ class ResourceWorkerProvider(Provider):
         self,
         settings: WorkerSettings,
         providers: dict[str, DatabaseProvider | ComputeProvider],
-        client: BackendClient | None,
+        requests: SQLAlchemyWorkerBusinessRequests,
     ) -> RequestResourceReconciliationJob | None:
         if not providers:
             return None
-        if client is None or settings.installation_id is None:
-            raise RuntimeError("Enabled resource execution has no Backend context credentials")
+        if settings.installation_id is None:
+            raise RuntimeError("Enabled resource execution has no Worker installation ID")
         return RequestResourceReconciliationJob(
-            client,
+            requests,
             settings.installation_id,
             providers,
         )
@@ -554,7 +557,7 @@ class ResourceWorkerProvider(Provider):
 
     @provide(scope=Scope.REQUEST)
     def resource_execution_context_reader(
-        self, settings: WorkerSettings, client: BackendClient | None
+        self, settings: WorkerSettings, contexts: SQLAlchemyWorkerExecutionContexts
     ) -> ResourceExecutionContextReader | None:
         enabled = (
             settings.local_provider_enabled
@@ -563,9 +566,7 @@ class ResourceWorkerProvider(Provider):
         )
         if not enabled:
             return None
-        if client is None:
-            raise RuntimeError("Enabled resource execution has no Backend context credentials")
-        return BackendResourceExecutionContextReader(client)
+        return WorkerResourceExecutionContextReader(contexts)
 
     @provide(scope=Scope.APP)
     def resource_providers(
@@ -683,11 +684,9 @@ class WorkerExecutionProvider(Provider):
 
     @provide(scope=Scope.APP, provides=GitHubExecutionContextReader | None)
     def github_execution_context_reader(
-        self, client: BackendClient | None
-    ) -> GitHubExecutionContextReader | None:
-        if client is None:
-            return None
-        return BackendGitHubExecutionContextReader(client)
+        self, contexts: SQLAlchemyWorkerExecutionContexts
+    ) -> GitHubExecutionContextReader:
+        return WorkerGitHubExecutionContextReader(contexts)
 
     hosting_configuration_renderer = provide(
         FastApiVpsHostingConfigurationRenderer,
@@ -697,11 +696,9 @@ class WorkerExecutionProvider(Provider):
 
     @provide(scope=Scope.APP, provides=HostingExecutionContextReader | None)
     def hosting_execution_context_reader(
-        self, client: BackendClient | None
+        self, contexts: SQLAlchemyWorkerExecutionContexts
     ) -> HostingExecutionContextReader | None:
-        if client is None:
-            return None
-        return BackendHostingExecutionContextReader(client)
+        return WorkerHostingExecutionContextReader(contexts)
 
     @provide(scope=Scope.REQUEST)
     def private_repository_creation_worker(
@@ -732,14 +729,12 @@ class WorkerExecutionProvider(Provider):
         self,
         execution: HostingExecutionContextReader | None,
         github: GitHubDeploymentProvider,
-        client: BackendClient | None,
+        contexts: SQLAlchemyWorkerExecutionContexts,
         recovery: OutboxRecovery,
     ) -> ConfigureHostingDeliveryJob | None:
         if execution is None:
             return None
-        server_context: HostingServerCredentialContextReader | None = None
-        if client is not None:
-            server_context = BackendHostingServerCredentialContextReader(client)
+        server_context = WorkerHostingServerCredentialContextReader(contexts)
         return ConfigureHostingDeliveryJob(execution, github, server_context, recovery)
 
     @provide(scope=Scope.REQUEST)
@@ -767,18 +762,16 @@ class WorkerExecutionProvider(Provider):
         return PublishSourceImportJob(execution, github, authorization, inspector, recovery)
 
     @provide(scope=Scope.APP, provides=PreviewCleanupExecution)
-    def preview_cleanup_execution(self, client: BackendClient | None) -> PreviewCleanupExecution:
-        if client is None:
-            return DisabledPreviewCleanupExecution()
-        return BackendPreviewCleanupExecution(client)
+    def preview_cleanup_execution(
+        self, contexts: SQLAlchemyWorkerExecutionContexts
+    ) -> PreviewCleanupExecution:
+        return WorkerPreviewCleanupExecution(contexts)
 
     @provide(scope=Scope.APP, provides=EnvironmentCleanupRequester)
     def environment_cleanup_requester(
-        self, client: BackendClient | None
+        self, requests: SQLAlchemyWorkerBusinessRequests
     ) -> EnvironmentCleanupRequester:
-        if client is None:
-            return DisabledEnvironmentCleanupRequester()
-        return BackendEnvironmentCleanupRequester(client)
+        return WorkerEnvironmentCleanupRequester(requests)
 
     expire_environment_instances_job = provide(ExpireEnvironmentInstancesJob, scope=Scope.REQUEST)
     cleanup_pull_request_previews_job = provide(CleanupPullRequestPreviewsJob, scope=Scope.REQUEST)
@@ -789,10 +782,8 @@ class WorkerExecutionProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def preview_deployment_job(
         self,
-        execution: PreviewApplicationDeploymentExecution | None,
+        execution: PreviewApplicationDeploymentExecution,
     ) -> DeployPreviewJob:
-        if execution is None:
-            raise RuntimeError("Backend preview deployment scheduling is not configured")
         return DeployPreviewJob(execution=execution)
 
 
@@ -838,15 +829,15 @@ class InfrastructureWorkerProvider(Provider):
         execution: ServerVerificationExecution | None,
         settings: WorkerSettings,
         verifier: VpsVerificationProvider,
-        client: BackendClient | None,
+        contexts: SQLAlchemyWorkerExecutionContexts,
     ) -> VerifyServerJob | None:
         if not settings.server_verification_enabled:
             return None
-        if execution is None or client is None:
+        if execution is None:
             raise RuntimeError("Enabled server verification has incomplete execution dependencies")
         return VerifyServerJob(
             execution,
-            ServerVerificationContextReader(client),
+            ServerVerificationContextReader(contexts),
             verifier,
         )
 
@@ -870,7 +861,7 @@ class InfrastructureWorkerProvider(Provider):
         sessions: async_sessionmaker[AsyncSession] | None,
         settings: WorkerSettings,
         configurator: ServerConfigurator,
-        client: BackendClient | None,
+        contexts: SQLAlchemyWorkerExecutionContexts,
     ) -> ConfigureServerJob | None:
         if not settings.customer_server_execution_enabled:
             return None
@@ -878,13 +869,9 @@ class InfrastructureWorkerProvider(Provider):
             raise RuntimeError(
                 "Enabled customer server configuration has no shared database connection"
             )
-        if client is None:
-            raise RuntimeError(
-                "Enabled customer server configuration has no Backend context client"
-            )
         return ConfigureServerJob(
             SQLAlchemyServerConfigurationExecution(sessions),
-            ServerConfigurationContextReader(client),
+            ServerConfigurationContextReader(contexts),
             configurator,
         )
 
@@ -901,7 +888,7 @@ class InfrastructureWorkerProvider(Provider):
         sessions: async_sessionmaker[AsyncSession] | None,
         executor: TerraformExecutor,
         settings: WorkerSettings,
-        client: BackendClient | None,
+        contexts: SQLAlchemyWorkerExecutionContexts,
     ) -> ExecuteTerraformJob | None:
         if not settings.terraform_execution_enabled:
             return None
@@ -909,10 +896,8 @@ class InfrastructureWorkerProvider(Provider):
             raise RuntimeError(
                 "Enabled customer Terraform execution has no shared database connection"
             )
-        if client is None:
-            raise RuntimeError("Enabled customer Terraform execution has no Backend context client")
         return ExecuteTerraformJob(
             SQLAlchemyTerraformExecution(sessions),
-            TerraformExecutionContextReader(client),
+            TerraformExecutionContextReader(contexts),
             executor,
         )

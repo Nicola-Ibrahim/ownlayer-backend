@@ -1,20 +1,20 @@
 """Minimal Taskiq process composition root."""
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
-from dishka import AsyncContainer, Provider, Scope, from_context, make_async_container, provide
+from dishka import AsyncContainer, Provider, Scope, from_context, make_async_container
 from dishka.integrations.taskiq import TaskiqProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from shared.db.external import ExternalDatabase
 from shared.db.settings import DatabaseSettings
 from shared.outbox import model as _outbox_models
-from worker.backend_client import BackendClient
 from worker.dependencies import (
     ApplicationWorkerProvider,
     InfrastructureWorkerProvider,
     ResourceWorkerProvider,
+    WorkerDatabaseContextProvider,
     WorkerExecutionProvider,
 )
 from worker.jobs.servers.configure import (
@@ -40,19 +40,6 @@ class WorkerRuntimeContext(Provider):
     database_settings = from_context(DatabaseSettings, scope=Scope.APP)
     taskiq_settings = from_context(TaskiqSettings, scope=Scope.APP)
     external_database = from_context(ExternalDatabase, scope=Scope.APP)
-
-
-class BackendHttpProvider(Provider):
-    @provide(scope=Scope.APP)
-    async def backend_client(self, settings: WorkerSettings) -> AsyncIterator[BackendClient | None]:
-        if settings.backend_internal_url is None or settings.backend_internal_token is None:
-            yield None
-            return
-        client = BackendClient(settings.backend_internal_url, settings.backend_internal_token)
-        try:
-            yield client
-        finally:
-            await client.aclose()
 
 
 def make_worker_container(
@@ -83,7 +70,7 @@ def make_worker_container(
     else:
         providers = [InfrastructureWorkerProvider(), ResourceWorkerProvider()]
     return make_execution_container(
-        providers,
+        [WorkerDatabaseContextProvider(), *providers],
         context,
         overrides=overrides,
     )
@@ -122,7 +109,6 @@ def make_execution_container(
         context[ExternalDatabase] = ExternalDatabase()
     return make_async_container(
         WorkerRuntimeContext(),
-        BackendHttpProvider(),
         WorkerDatabaseProvider(),
         *providers,
         TaskiqProvider(),

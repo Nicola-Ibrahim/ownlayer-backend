@@ -1,15 +1,14 @@
-"""Ask the Backend to durably enqueue deletion for expired resource leases."""
+"""Request a Hub-owned resource lease sweep through the shared outbox."""
 
-import httpx
+from uuid import uuid4
 
-from worker.backend_client import BackendClient
+from ownlayer_contracts.worker_requests import resource_lease_expiration_request
+from worker.persistence.business_requests import SQLAlchemyWorkerBusinessRequests
 
 
 class ExpireResourceLeasesJob:
-    def __init__(self, client: BackendClient) -> None:
-        self._client = client
+    def __init__(self, requests: SQLAlchemyWorkerBusinessRequests) -> None:
+        self._requests = requests
 
     async def execute(self) -> None:
-        timeout = httpx.Timeout(5.0, connect=2.0)
-        response = await self._client.post("/internal/resource-leases/expire", timeout=timeout)
-        response.raise_for_status()
+        await self._requests.publish(resource_lease_expiration_request(uuid4()))

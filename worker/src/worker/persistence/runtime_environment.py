@@ -15,7 +15,7 @@ from worker.jobs.deployments.contracts import (
 )
 
 
-class BackendDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentReader):
+class WorkerDeploymentRuntimeEnvironmentReader(DeploymentRuntimeEnvironmentReader):
     def __init__(
         self,
         context: DeploymentRuntimeContextReader | None,

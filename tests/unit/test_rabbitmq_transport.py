@@ -26,6 +26,7 @@ from ownlayer_contracts import infrastructure as infrastructure_contracts
 from ownlayer_contracts import resources as resource_contracts
 from ownlayer_contracts import source_control as source_control_contracts
 from ownlayer_contracts import tasks as task_contracts
+from ownlayer_contracts import worker_requests as worker_request_contracts
 from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_RESULT_TOPIC,
     APPLICATION_DEPLOY_TOPIC,
@@ -79,7 +80,9 @@ from shared.messaging.rabbitmq import (
     make_task_broker,
 )
 from shared.messaging.routes import (
+    BACKEND_OUTBOX_TOPICS,
     MESSAGE_ROUTES,
+    WORKER_OUTBOX_TOPICS,
     MessageDestination,
     queue_for,
     route_for,
@@ -673,6 +676,9 @@ def test_every_registered_task_topic_has_one_concrete_destination() -> None:
         TERRAFORM_RUN_RECOVERY_TASK,
     }
     assert expected_recovery <= MESSAGE_ROUTES.keys()
+    assert expected_recovery <= WORKER_OUTBOX_TOPICS
+    assert IMAGE_BUILD_RESULT_TOPIC in WORKER_OUTBOX_TOPICS
+    assert BACKEND_OUTBOX_TOPICS.isdisjoint(WORKER_OUTBOX_TOPICS)
     contract_topics = {
         value
         for module in (
@@ -681,6 +687,7 @@ def test_every_registered_task_topic_has_one_concrete_destination() -> None:
             infrastructure_contracts,
             resource_contracts,
             source_control_contracts,
+            worker_request_contracts,
         )
         for name, value in vars(module).items()
         if name.endswith("_TOPIC") and isinstance(value, str)

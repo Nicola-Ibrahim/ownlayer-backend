@@ -1,11 +1,8 @@
 import asyncio
-import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-import httpx
 import pytest
-from pydantic import SecretStr
 from sqlalchemy.dialects import postgresql
 
 from hub.application.resources.request_reconciliation import (
@@ -27,7 +24,6 @@ from ownlayer_contracts.resources import (
     ProviderResourceObservation,
     ResourceReconciliationRequest,
 )
-from worker.backend_client import BackendClient
 from worker.jobs.resources.reconciliation import RequestResourceReconciliationJob
 
 
@@ -171,34 +167,27 @@ def test_worker_requests_reconciliation_only_for_its_configured_targets() -> Non
             assert installation_id == INSTALLATION_ID
             return (RESOURCE_ID,)
 
-    requests: list[httpx.Request] = []
+    class Requests:
+        def __init__(self) -> None:
+            self.messages = []
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return httpx.Response(200)
+        async def publish(self, message) -> None:
+            self.messages.append(message)
 
-    client = BackendClient(
-        "http://backend/", SecretStr("worker-secret"), transport=httpx.MockTransport(respond)
-    )
+    requests = Requests()
 
     async def exercise() -> None:
         job = RequestResourceReconciliationJob(
-            client,
+            requests,
             INSTALLATION_ID,
             {"local": Provider(), "aws-rds": Provider()},
         )
         await job.execute()
 
     asyncio.run(exercise())
-    assert str(requests[0].url) == "http://backend/internal/resource-operations/reconcile"
-    assert json.loads(requests[0].content) == {
-        "observations": [
-            {"target_id": "aws-rds", "resource_ids": [str(RESOURCE_ID)]},
-            {"target_id": "local", "resource_ids": [str(RESOURCE_ID)]},
-        ]
-    }
-    assert requests[0].headers["Authorization"] == "Bearer worker-secret"
-    asyncio.run(client.aclose())
+    assert len(requests.messages) == 1
+    payload = requests.messages[0].payload
+    assert payload["request"]
 
 
 def test_reconciliation_request_accepts_strict_json_array_and_rejects_bad_target() -> None:

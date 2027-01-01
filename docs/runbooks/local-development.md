@@ -56,10 +56,9 @@ transactional outbox. Add these values to Doppler `dev`:
 - `WORKER_DATABASE_CUTOVER_MODE=copy` when migrating an existing Worker database. Set
   `WORKER_DATABASE_CUTOVER_URL` to its migration DSN and `WORKER_DATABASE_CUTOVER_QUIESCED=true`
   after stopping Worker writers. Use `WORKER_DATABASE_CUTOVER_MODE=empty` only after verifying
-  there is no Worker database state to preserve.
+  there is no Worker database state to preserve. Copy mode leaves identical destination records
+  unchanged and fails on conflicting records so it cannot overwrite execution state.
 - `WORKER_SERVER_VERIFICATION_ENABLED=true`
-- `WORKER_BACKEND_INTERNAL_URL=http://internal-execution-api:8081`
-- `BACKEND_WORKER_EXECUTION_TOKEN` (a dedicated random service token)
 
 On a fresh local install, start only PostgreSQL first, then provision the runtime and migration roles. The URLs
 must target the Compose `postgres` service. Keep `WORKER_DATABASE_CUTOVER_MODE=empty` only after
@@ -80,11 +79,9 @@ scripts/dev.sh up --infrastructure
 
 The migration service uses the migration DSN. Worker runtime uses the Worker DSN; the unified
 outbox relay uses its dedicated role, which can read and update outbox publication state but cannot
-write message contents. The `outbox-relay`, `backend-result-consumer`, and private execution
-API run with the ordinary application stack because they support results and execution contexts
-across application features. The private execution API has no published host port and is reachable
-from Worker processes only on Compose's internal execution network. Production must use HTTPS for
-the context URL.
+write message contents. The `outbox-relay` and `backend-result-consumer` run with the ordinary
+application stack. Worker reads the limited execution context it needs from the same database and
+publishes business transitions through the transactional outbox for Backend application handlers.
 
 ## Migrations and health
 

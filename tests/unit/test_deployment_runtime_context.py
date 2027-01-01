@@ -1,13 +1,10 @@
 """Backend selects deployment runtime inputs from current business state."""
 
 import asyncio
-import json
 from datetime import timedelta
 from uuid import uuid4
 
-import httpx
 import pytest
-from pydantic import SecretStr
 
 from hub.application.delivery.deployments.get_runtime_context import (
     GetDeploymentRuntimeContextCommand,
@@ -18,11 +15,8 @@ from hub.domain.delivery.application_deployment import ApplicationEndpoint
 from hub.domain.environments.instance import EnvironmentDependency, EnvironmentInstance
 from hub.domain.projects.environment import Environment, EnvironmentName
 from ownlayer_contracts.delivery import (
-    DeploymentRuntimeContext,
     DeploymentRuntimeContextRequest,
 )
-from worker.backend_client import BackendClient
-from worker.jobs.deployments.context import BackendDeploymentRuntimeContextReader
 
 
 class DeploymentRepository:
@@ -122,56 +116,3 @@ def test_backend_runtime_context_rejects_stale_generation():
                 )
             )
         )
-
-
-def test_backend_runtime_context_reader_deserializes_authenticated_http_response(monkeypatch):
-    deployment, environment = _deployment_and_environment()
-    context = DeploymentRuntimeContext(
-        deployment_id=deployment.id,
-        project_id=deployment.project_id,
-        environment_id=environment.id,
-        repository_id=deployment.repository_id,
-        build_id=deployment.build_id,
-        generation=deployment.generation,
-        version=deployment.version,
-        attempt=deployment.attempts,
-        status="deploying",
-        target_id=deployment.target_id,
-        image_registry=deployment.artifact.registry,
-        image_repository=deployment.artifact.image_repository,
-        image_digest=deployment.artifact.digest,
-        source_commit_sha=deployment.artifact.source_revision.commit_sha,
-        configuration_digest=deployment.artifact.configuration_digest,
-        service_name=deployment.specification.service_name,
-        port=deployment.specification.port,
-        cpu_millis=deployment.specification.resources.cpu_millis,
-        memory_bytes=deployment.specification.resources.memory_bytes,
-        health_path=deployment.specification.health_check.path,
-        health_timeout_seconds=deployment.specification.health_check.timeout_seconds,
-        variables=(),
-    )
-
-    def respond(request):
-        assert request.url == httpx.URL(
-            "https://backend.example.test/internal/delivery/deployments/runtime-context"
-        )
-        assert json.loads(request.content)["deployment_id"] == str(deployment.id)
-        assert request.headers["Authorization"] == "Bearer " + "t" * 32
-        return httpx.Response(200, content=context.model_dump_json())
-
-    client = BackendClient(
-        "https://backend.example.test", SecretStr("t" * 32), transport=httpx.MockTransport(respond)
-    )
-    reader = BackendDeploymentRuntimeContextReader(client)
-
-    actual = asyncio.run(
-        reader.get(
-            DeploymentRuntimeContextRequest(
-                deployment_id=deployment.id,
-                generation=deployment.generation,
-            )
-        )
-    )
-
-    assert actual == context
-    asyncio.run(client.aclose())

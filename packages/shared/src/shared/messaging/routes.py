@@ -55,6 +55,13 @@ from ownlayer_contracts.tasks import (
     SERVER_VERIFICATION_RECOVERY_TASK,
     TERRAFORM_RUN_RECOVERY_TASK,
 )
+from ownlayer_contracts.worker_requests import (
+    ENVIRONMENT_CLEANUP_REQUEST_TOPIC,
+    ENVIRONMENT_EXPIRATION_REQUEST_TOPIC,
+    PREVIEW_DEPLOYMENT_SCHEDULE_REQUEST_TOPIC,
+    RESOURCE_LEASE_EXPIRATION_REQUEST_TOPIC,
+    RESOURCE_RECONCILIATION_REQUEST_TOPIC,
+)
 from shared.messaging.rabbitmq import (
     RESULT_EXCHANGE_NAME,
     TASK_EXCHANGE_NAME,
@@ -98,6 +105,12 @@ _ROUTES = {
     ENVIRONMENT_INSTANCE_EXPIRY_TASK: MessageRoute(
         MessageDestination.APPLICATION, TASK_EXCHANGE_NAME, "worker"
     ),
+    ENVIRONMENT_CLEANUP_REQUEST_TOPIC: MessageRoute(
+        MessageDestination.BACKEND_RESULTS, RESULT_EXCHANGE_NAME, "worker"
+    ),
+    ENVIRONMENT_EXPIRATION_REQUEST_TOPIC: MessageRoute(
+        MessageDestination.BACKEND_RESULTS, RESULT_EXCHANGE_NAME, "worker"
+    ),
     HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC: MessageRoute(
         MessageDestination.BACKEND_RESULTS, RESULT_EXCHANGE_NAME, "worker"
     ),
@@ -135,6 +148,9 @@ _ROUTES = {
     PREVIEW_CLEANUP_TOPIC: MessageRoute(
         MessageDestination.APPLICATION, TASK_EXCHANGE_NAME, "backend"
     ),
+    PREVIEW_DEPLOYMENT_SCHEDULE_REQUEST_TOPIC: MessageRoute(
+        MessageDestination.BACKEND_RESULTS, RESULT_EXCHANGE_NAME, "worker"
+    ),
     PREVIEW_DEPLOY_TOPIC: MessageRoute(
         MessageDestination.APPLICATION, TASK_EXCHANGE_NAME, "backend"
     ),
@@ -143,6 +159,9 @@ _ROUTES = {
     ),
     RESOURCE_LEASE_EXPIRY_TASK: MessageRoute(
         MessageDestination.APPLICATION, TASK_EXCHANGE_NAME, "worker"
+    ),
+    RESOURCE_LEASE_EXPIRATION_REQUEST_TOPIC: MessageRoute(
+        MessageDestination.BACKEND_RESULTS, RESULT_EXCHANGE_NAME, "worker"
     ),
     RESOURCE_OPERATION_RECOVERY_TASK: MessageRoute(
         MessageDestination.PROVISIONING, TASK_EXCHANGE_NAME, "worker"
@@ -155,6 +174,9 @@ _ROUTES = {
     ),
     RESOURCE_PROVIDER_RECONCILIATION_TASK: MessageRoute(
         MessageDestination.PROVISIONING, TASK_EXCHANGE_NAME, "worker"
+    ),
+    RESOURCE_RECONCILIATION_REQUEST_TOPIC: MessageRoute(
+        MessageDestination.BACKEND_RESULTS, RESULT_EXCHANGE_NAME, "worker"
     ),
     SERVER_CONFIGURE_RESULT_TOPIC: MessageRoute(
         MessageDestination.BACKEND_RESULTS, RESULT_EXCHANGE_NAME, "worker"
@@ -205,9 +227,7 @@ BACKEND_OUTBOX_TOPICS = frozenset(
     topic for topic, route in _ROUTES.items() if route.producer == "backend"
 )
 WORKER_OUTBOX_TOPICS = frozenset(
-    topic
-    for topic, route in _ROUTES.items()
-    if route.producer == "worker" and route.destination is MessageDestination.BACKEND_RESULTS
+    topic for topic, route in _ROUTES.items() if route.producer == "worker"
 )
 
 

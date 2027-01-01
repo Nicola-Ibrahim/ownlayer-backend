@@ -366,15 +366,13 @@ def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> N
     )
 
     monkeypatch.setenv("WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED", "true")
-    monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", Fernet.generate_key().decode())
-    monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", "test-server-v1")
+    monkeypatch.setenv("WORKER_CUSTOMER_SERVER_CREDENTIAL_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv("WORKER_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", "test-server-v1")
     monkeypatch.setenv("WORKER_SERVER_VERIFICATION_ENABLED", "true")
     monkeypatch.setenv(
         "WORKER_SERVER_VERIFICATION_DATABASE_URL",
         "postgresql+asyncpg://worker:worker@localhost:5432/worker",
     )
-    monkeypatch.setenv("WORKER_BACKEND_INTERNAL_URL", "http://backend.test")
-    monkeypatch.setenv("WORKER_BACKEND_INTERNAL_TOKEN", "x" * 32)
 
     async def cycle() -> None:
         container = make_worker_container(role=WorkerRole.PROVISIONING)

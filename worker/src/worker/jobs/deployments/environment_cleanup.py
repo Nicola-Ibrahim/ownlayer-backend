@@ -1,34 +1,26 @@
-"""Request business-owned environment cleanup through the authenticated Backend API."""
+"""Request business-owned environment cleanup through the shared outbox."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
-import httpx
-
-from worker.backend_client import BackendClient
+from ownlayer_contracts.worker_requests import (
+    EnvironmentCleanupRequestMessage,
+    environment_cleanup_request,
+    environment_expiration_request,
+)
 from worker.jobs.deployments.maintenance import EnvironmentCleanupRequester
+from worker.persistence.business_requests import SQLAlchemyWorkerBusinessRequests
 
 
-class BackendEnvironmentCleanupRequester(EnvironmentCleanupRequester):
-    def __init__(self, client: BackendClient) -> None:
-        self._client = client
+class WorkerEnvironmentCleanupRequester(EnvironmentCleanupRequester):
+    def __init__(self, requests: SQLAlchemyWorkerBusinessRequests) -> None:
+        self._requests = requests
 
     async def request_cleanup(self, *, project_id: UUID, environment_id: UUID) -> None:
-        response = await self._client.post(
-            f"/internal/environments/{project_id}/{environment_id}/cleanup",
-            timeout=httpx.Timeout(5.0, connect=2.0),
+        message = EnvironmentCleanupRequestMessage(
+            project_id=project_id,
+            environment_id=environment_id,
         )
-        response.raise_for_status()
+        await self._requests.publish(environment_cleanup_request(message))
 
     async def expire(self) -> None:
-        response = await self._client.post(
-            "/internal/environments/expire", timeout=httpx.Timeout(5.0, connect=2.0)
-        )
-        response.raise_for_status()
-
-
-class DisabledEnvironmentCleanupRequester(EnvironmentCleanupRequester):
-    async def request_cleanup(self, *, project_id: UUID, environment_id: UUID) -> None:
-        raise RuntimeError("Environment cleanup has no authenticated Backend context")
-
-    async def expire(self) -> None:
-        return None
+        await self._requests.publish(environment_expiration_request(uuid4()))

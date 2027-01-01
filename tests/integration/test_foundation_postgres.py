@@ -122,6 +122,8 @@ def test_migrations_roundtrip_and_metadata_match(postgres_engine):
 
 
 def test_worker_database_cutover_preserves_execution_and_outbox_rows(postgres_engine):
+    from migrations.metadata import registered_metadata
+    from migrations.worker_cutover import copy_worker_database
     from worker.persistence.base import WorkerBase
     from worker.persistence.deployment_execution import DeploymentExecutionRow
     from worker.persistence.image_build_execution import ImageBuildExecutionRow
@@ -300,6 +302,29 @@ def test_worker_database_cutover_preserves_execution_and_outbox_rows(postgres_en
 
         with source_engine.connect() as source:
             assert source.scalar(text("SELECT count(*) FROM outbox_messages")) == 1
+
+        resource_table = registered_metadata().tables["worker_resource_executions"]
+        with postgres_engine.begin() as target:
+            target.execute(
+                resource_table.update()
+                .where(resource_table.c.operation_id == resource_operation_id)
+                .values(next_attempt_at=deadline)
+            )
+        with pytest.raises(RuntimeError, match="conflicting existing row"):
+            with postgres_engine.begin() as target:
+                copy_worker_database(
+                    target,
+                    source_url=postgres_engine.url.render_as_string(hide_password=False),
+                    source_schema=source_schema,
+                    metadata=registered_metadata(),
+                )
+        with postgres_engine.connect() as target:
+            stored = target.execute(
+                select(resource_table.c.next_attempt_at).where(
+                    resource_table.c.operation_id == resource_operation_id
+                )
+            ).scalar_one()
+            assert stored == deadline
     finally:
         source_engine.dispose()
         with postgres_engine.begin() as connection:
@@ -308,11 +333,13 @@ def test_worker_database_cutover_preserves_execution_and_outbox_rows(postgres_en
 
 def test_worker_role_can_publish_results_but_cannot_fabricate_backend_commands(postgres_engine):
     from migrations.permissions import apply_runtime_permissions
+    from ownlayer_contracts.tasks import BUILD_RECOVERY_TASK
 
     backend_role = "backend_test_" + uuid4().hex
     worker_role = "worker_test_" + uuid4().hex
     relay_role = "relay_test_" + uuid4().hex
     result_id = uuid4()
+    retry_id = uuid4()
     command_id = uuid4()
     with postgres_engine.connect() as connection:
         transaction = connection.begin()
@@ -326,7 +353,49 @@ def test_worker_role_can_publish_results_but_cannot_fabricate_backend_commands(p
                 worker_role=worker_role,
                 relay_role=relay_role,
             )
+            assert connection.scalar(
+                text("SELECT has_table_privilege(:role, 'alembic_version', 'SELECT')"),
+                {"role": backend_role},
+            )
+            for role in (worker_role, relay_role):
+                assert not any(
+                    connection.execute(
+                        text("SELECT has_table_privilege(:role, 'alembic_version', :privilege)"),
+                        {"role": role, "privilege": privilege},
+                    ).scalar_one()
+                    for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE")
+                )
+                assert not connection.execute(
+                    text("SELECT has_schema_privilege(:role, current_schema(), 'CREATE')"),
+                    {"role": role},
+                ).scalar_one()
             connection.execute(text(f'SET LOCAL ROLE "{worker_role}"'))
+            assert connection.scalar(
+                text("SELECT has_table_privilege(:role, 'environment_instances', 'SELECT')"),
+                {"role": backend_role},
+            )
+            assert connection.scalar(
+                text(
+                    "SELECT has_column_privilege(:role, 'environment_instances', "
+                    "'source_repository_id', 'SELECT')"
+                ),
+                {"role": worker_role},
+            )
+            assert connection.scalar(
+                text(
+                    "SELECT has_column_privilege(:role, 'connected_repositories', "
+                    "'provider_repository_id', 'SELECT')"
+                ),
+                {"role": worker_role},
+            )
+            assert not connection.scalar(
+                text("SELECT has_column_privilege(:role, 'users', 'password_hash', 'SELECT')"),
+                {"role": worker_role},
+            )
+            assert not connection.scalar(
+                text("SELECT has_table_privilege(:role, 'connected_repositories', 'SELECT')"),
+                {"role": worker_role},
+            )
             insert_outbox = text(
                 "INSERT INTO outbox_messages "
                 "(id, topic, payload, status, created_at, available_at, attempt_count) "
@@ -339,6 +408,15 @@ def test_worker_role_can_publish_results_but_cannot_fabricate_backend_commands(p
                 "payload": '{"operation_id":"00000000-0000-0000-0000-000000000001"}',
             }
             connection.execute(insert_outbox, result)
+            connection.execute(
+                insert_outbox,
+                {
+                    "id": str(retry_id),
+                    "topic": BUILD_RECOVERY_TASK,
+                    "payload": '{"build_id":"00000000-0000-0000-0000-000000000001",'
+                    '"generation":3,"attempt":2}',
+                },
+            )
             assert (
                 connection.scalar(
                     text("SELECT count(*) FROM outbox_messages WHERE id = :id"),

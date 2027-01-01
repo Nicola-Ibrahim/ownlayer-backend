@@ -175,7 +175,6 @@ def violation(module, target):
             other in {"sqlalchemy", "psycopg", "asyncpg"}
             or target.startswith(
                 (
-                    "worker.persistence.",
                     "hub.infra.persistence.",
                     "identity.infra.persistence.",
                 )
@@ -277,14 +276,6 @@ def violation(module, target):
             "api.core.providers",
             "api.health.metrics_adapter",
             "api.health.readiness",
-            "api.internal.app",
-            "api.internal.auth",
-            "api.internal.delivery",
-            "api.internal.hosting",
-            "api.internal.resources",
-            "api.internal.responses",
-            "api.internal.server_verification",
-            "api.internal.source_control",
             "api.result_consumer",
         }
         if module in api_adapters:
@@ -296,17 +287,7 @@ def violation(module, target):
                 "shared.db.settings.DatabaseSettings",
             }:
                 return False
-            if module == "api.internal.app" and other in {
-                "alembic",
-                "dishka",
-                "sqlalchemy",
-                "taskiq",
-                "taskiq_aio_pika",
-            }:
-                return False
             if module in {
-                "api.internal.app",
-                "api.internal.server_verification",
                 "api.result_consumer",
             } and target in {
                 "shared.db.settings",
@@ -505,11 +486,12 @@ def test_worker_boundary_detects_dynamic_hub_application_imports():
     assert boundary_failures(sources) == ["worker.jobs.probe -> hub.application.facade"]
 
 
-def test_worker_job_boundary_denies_orm_and_persistence_imports():
+def test_worker_job_boundary_denies_orm_and_backend_persistence_imports():
     sources = {
         "worker.jobs.probe": (
             "from sqlalchemy import select\n"
-            "from worker.persistence.image_builds import SQLAlchemyImageBuildExecutionRepository",
+            "from hub.infra.persistence.image_builds import "
+            "SQLAlchemyImageBuildExecutionRepository",
             False,
         )
     }
@@ -517,10 +499,10 @@ def test_worker_job_boundary_denies_orm_and_persistence_imports():
     assert set(boundary_failures(sources)) == {
         "worker.jobs.probe -> sqlalchemy",
         "worker.jobs.probe -> sqlalchemy.select",
-        "worker.jobs.probe -> worker.persistence.image_builds",
+        "worker.jobs.probe -> hub.infra.persistence.image_builds",
         (
-            "worker.jobs.probe -> "
-            "worker.persistence.image_builds.SQLAlchemyImageBuildExecutionRepository"
+            "worker.jobs.probe -> hub.infra.persistence.image_builds."
+            "SQLAlchemyImageBuildExecutionRepository"
         ),
     }
 

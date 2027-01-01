@@ -5,14 +5,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
-import httpx
-from dishka import Provider, Scope, make_async_container, provide
-from dishka.integrations.fastapi import setup_dishka
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from backend_core.result import Result
 from hub.application.infrastructure.servers.complete_server_verification import (
     CompleteServerVerificationCommand,
     CompleteServerVerificationHandler,
@@ -22,7 +16,6 @@ from hub.application.infrastructure.servers.get_server_verification_context impo
     GetServerVerificationContextHandler,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.contracts import HubFacade
 from hub.domain.infrastructure.server import CustomerVps
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
 from ownlayer_contracts.infrastructure import (
@@ -34,19 +27,17 @@ from ownlayer_contracts.infrastructure import (
     ServerVerificationResultMessage,
     verify_customer_server_v2,
 )
-from worker.backend_client import BackendClient
 from worker.jobs.servers.contracts import (
     VerificationExecution,
     VerificationObservation,
     VerificationServer,
     VpsVerificationError,
 )
-from worker.jobs.servers.verify import ServerVerificationContextReader, VerifyServerJob
+from worker.jobs.servers.verify import VerifyServerJob
 from worker.persistence.server_verification import ServerVerificationExecutionRow
 from worker.persistence.server_verification_execution import (
     SQLAlchemyServerVerificationExecution,
 )
-from worker.settings import WorkerSettings
 
 
 class _Execution:
@@ -197,40 +188,6 @@ class _Verifications:
         self.operation = operation
 
 
-class _Boundary:
-    def __init__(self, failure: Exception | None = None) -> None:
-        self.calls = 0
-        self.failure = failure
-
-    async def execute_internal(self, command):
-        assert isinstance(command, GetServerVerificationContextCommand)
-        self.calls += 1
-        if self.failure is not None:
-            return Result.fail(self.failure)
-        return Result.ok(
-            ServerVerificationContext(
-                server_id=command.operation_id,
-                organization_id=uuid4(),
-                expected_server_version=command.expected_server_version,
-                hostname="server.example.com",
-                port=22,
-                username="deploy",
-                host_key_fingerprint="SHA256:" + "A" * 43,
-                private_key=SecretStr("-----BEGIN OPENSSH PRIVATE KEY-----secret"),
-            )
-        )
-
-
-class _BoundaryProvider(Provider):
-    def __init__(self, boundary: _Boundary) -> None:
-        super().__init__()
-        self._boundary = boundary
-
-    @provide(scope=Scope.REQUEST, provides=HubFacade)
-    def facade(self) -> HubFacade:
-        return self._boundary  # type: ignore[return-value]
-
-
 def _registered_server() -> CustomerVps:
     return CustomerVps.register(
         server_id=uuid4(),
@@ -257,34 +214,6 @@ def _execution() -> VerificationExecution:
         claim_token=uuid4(),
         claim_expires_at=now + timedelta(seconds=60),
     )
-
-
-def test_context_reader_deserializes_serialized_uuids_and_private_key() -> None:
-    server_id = uuid4()
-    organization_id = uuid4()
-    request = ServerVerificationContextRequest(
-        operation_id=uuid4(), generation=2, expected_server_version=7
-    )
-    payload = {
-        "server_id": str(server_id),
-        "organization_id": str(organization_id),
-        "expected_server_version": 7,
-        "hostname": "server.example.com",
-        "port": 22,
-        "username": "deploy",
-        "host_key_fingerprint": "SHA256:" + "A" * 43,
-        "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----secret",
-    }
-    transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=payload))
-    client = BackendClient("http://backend", SecretStr("x" * 32), transport=transport)
-    reader = ServerVerificationContextReader(client)
-
-    context = asyncio.run(reader.get(request))
-
-    assert context.server_id == server_id
-    assert context.organization_id == organization_id
-    assert context.private_key.get_secret_value() == payload["private_key"]
-    asyncio.run(client.aclose())
 
 
 def test_worker_does_not_report_success_when_execution_claim_was_lost() -> None:
@@ -699,21 +628,6 @@ def test_stale_and_cancelled_context_requests_are_rejected() -> None:
             raise AssertionError("stale or cancelled execution context must be rejected")
 
 
-def test_server_runtime_requires_https_for_backend_context() -> None:
-    try:
-        WorkerSettings(
-            server_verification_enabled=True,
-            customer_server_execution_enabled=True,
-            environment="server",
-            backend_internal_url="http://internal-api:8081",
-            backend_internal_token=SecretStr("x" * 32),
-        )
-    except ValueError as error:
-        assert "must use HTTPS" in str(error)
-    else:
-        raise AssertionError("non-development context transport must require HTTPS")
-
-
 def test_worker_reclaims_expired_claim_with_a_new_fenced_attempt() -> None:
     now = datetime.now(UTC)
     row = _worker_execution_row(
@@ -899,78 +813,6 @@ def test_worker_retry_exhaustion_publishes_final_failure() -> None:
     )
     assert result.outcome is ServerVerificationOutcome.FAILED
     assert result.attempt == 3
-
-
-def test_internal_context_endpoint_authenticates_worker_and_hides_credentials(
-    monkeypatch,
-) -> None:
-    from api.internal.server_verification import router
-
-    service_token = "test-service-token-with-more-than-32-chars"
-    monkeypatch.setenv("BACKEND_WORKER_EXECUTION_TOKEN", service_token)
-    monkeypatch.setenv("BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED", "true")
-    boundary = _Boundary()
-    container = make_async_container(_BoundaryProvider(boundary))
-    app = FastAPI()
-    app.include_router(router)
-    setup_dishka(container, app)
-    payload = {
-        "operation_id": str(uuid4()),
-        "generation": 1,
-        "expected_server_version": 3,
-    }
-    try:
-        with TestClient(app) as client:
-            unauthorized = client.post("/internal/server-verifications/context", json=payload)
-            invalid_token = client.post(
-                "/internal/server-verifications/context",
-                json=payload,
-                headers={"Authorization": "Bearer invalid-worker-token"},
-            )
-            authorized = client.post(
-                "/internal/server-verifications/context",
-                json=payload,
-                headers={"Authorization": f"Bearer {service_token}"},
-            )
-        assert unauthorized.status_code == 401, unauthorized.text
-        assert invalid_token.status_code == 401, invalid_token.text
-        assert boundary.calls == 1
-        assert authorized.status_code == 200
-        assert authorized.headers["cache-control"] == "no-store"
-        assert authorized.headers["pragma"] == "no-cache"
-        assert authorized.json()["private_key"] == "-----BEGIN OPENSSH PRIVATE KEY-----secret"
-    finally:
-        asyncio.run(container.close())
-
-
-def test_internal_context_temporary_failures_are_retryable(monkeypatch) -> None:
-    from api.internal.server_verification import router
-
-    service_token = "test-service-token-with-more-than-32-chars"
-    monkeypatch.setenv("BACKEND_WORKER_EXECUTION_TOKEN", service_token)
-    monkeypatch.setenv("BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED", "true")
-    boundary = _Boundary(
-        HubApplicationError("credential_store_unavailable", "Unavailable", kind="unavailable")
-    )
-    container = make_async_container(_BoundaryProvider(boundary))
-    app = FastAPI()
-    app.include_router(router)
-    setup_dishka(container, app)
-    try:
-        with TestClient(app) as client:
-            response = client.post(
-                "/internal/server-verifications/context",
-                json={
-                    "operation_id": str(uuid4()),
-                    "generation": 1,
-                    "expected_server_version": 3,
-                },
-                headers={"Authorization": f"Bearer {service_token}"},
-            )
-        assert response.status_code == 503
-        assert response.headers["cache-control"] == "no-store"
-    finally:
-        asyncio.run(container.close())
 
 
 def test_worker_execution_modules_do_not_import_hub_or_identity_implementations() -> None:

@@ -15,7 +15,6 @@ from ownlayer_contracts.delivery import (
     DeploymentEndpointContext,
     DeploymentRuntimeContext,
     DeploymentRuntimeContextRequest,
-    PreviewDeploymentScheduleResult,
 )
 from ownlayer_contracts.resources import DatabaseRuntimeContext, DatabaseRuntimeContextRequest
 
@@ -89,7 +88,7 @@ class PreviewApplicationDeploymentExecution(ABC):
         project_id: UUID,
         environment_id: UUID,
         build_id: UUID,
-    ) -> PreviewDeploymentScheduleResult: ...
+    ) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)

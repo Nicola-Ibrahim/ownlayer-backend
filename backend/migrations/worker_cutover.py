@@ -9,15 +9,8 @@ from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.pool import NullPool
 from sqlalchemy.schema import MetaData
 
-_WORKER_TABLES = (
-    "outbox_messages",
-    "worker_image_build_executions",
-    "worker_deployment_executions",
-    "worker_resource_executions",
-    "server_configuration_executions",
-    "server_verification_executions",
-    "terraform_executions",
-)
+from migrations.worker_metadata import WORKER_CUTOVER_TABLE_NAMES
+
 _WORKER_MIGRATION_HEAD = "20261231_04"
 _BATCH_SIZE = 500
 
@@ -58,54 +51,56 @@ def copy_worker_database(
                 )
 
             source_metadata = MetaData()
-            for name in _WORKER_TABLES:
+            for name in WORKER_CUTOVER_TABLE_NAMES:
                 target_table = metadata.tables.get(name)
                 if target_table is None:
                     raise RuntimeError(f"Canonical migration metadata is missing {name}")
                 source_table = sa.Table(name, source_metadata, autoload_with=source)
                 source_columns = {column.name for column in source_table.columns}
                 target_columns = {column.name for column in target_table.columns}
+                primary_columns = tuple(target_table.primary_key.columns)
+                primary_keys = tuple(column.name for column in primary_columns)
                 source_primary_key = tuple(
                     column.name for column in source_table.primary_key.columns
                 )
-                primary_keys = tuple(column.name for column in target_table.primary_key.columns)
                 if source_columns != target_columns or source_primary_key != primary_keys:
                     raise RuntimeError(f"Worker cutover source schema differs for {name}")
-                updates = tuple(
-                    column.name
-                    for column in target_table.columns
-                    if column.name not in primary_keys
-                )
                 copied[name] = 0
                 statement = sa.select(source_table)
                 result = source.execution_options(stream_results=True).execute(statement)
                 while batch := result.mappings().fetchmany(_BATCH_SIZE):
                     rows = [dict(row) for row in batch]
-                    if name == "outbox_messages":
-                        source_by_id = {row["id"]: row for row in rows}
-                        existing = target.execute(
-                            sa.select(
-                                target_table.c.id,
-                                target_table.c.topic,
-                                target_table.c.payload,
-                            ).where(target_table.c.id.in_(source_by_id))
+                    keys = [tuple(row[key] for key in primary_keys) for row in rows]
+                    if len(primary_columns) == 1:
+                        predicate = primary_columns[0].in_([key[0] for key in keys])
+                    else:
+                        predicate = sa.tuple_(*primary_columns).in_(keys)
+                    existing = {
+                        tuple(row[key] for key in primary_keys): row
+                        for row in target.execute(
+                            sa.select(target_table).where(predicate)
                         ).mappings()
-                        for current in existing:
-                            incoming = source_by_id[current["id"]]
-                            if (
-                                current["topic"] != incoming["topic"]
-                                or current["payload"] != incoming["payload"]
-                            ):
-                                raise RuntimeError(
-                                    "Worker cutover found an outbox message ID collision"
-                                )
-                    publication = insert(target_table).values(rows)
-                    publication = publication.on_conflict_do_update(
-                        index_elements=[target_table.c[key] for key in primary_keys],
-                        set_={key: getattr(publication.excluded, key) for key in updates},
-                    ).returning(*[target_table.c[key] for key in primary_keys])
-                    applied = target.execute(publication).fetchall()
-                    copied[name] += len(applied)
+                    }
+                    new_rows = []
+                    for incoming, key in zip(rows, keys, strict=True):
+                        current = existing.get(key)
+                        if current is None:
+                            new_rows.append(incoming)
+                        elif any(
+                            current[column.name] != incoming[column.name]
+                            for column in target_table.columns
+                        ):
+                            raise RuntimeError(
+                                f"Worker cutover found a conflicting existing row for {name}"
+                            )
+                    if new_rows:
+                        publication = (
+                            insert(target_table)
+                            .values(new_rows)
+                            .returning(*[target_table.c[key] for key in primary_keys])
+                        )
+                        applied = target.execute(publication).fetchall()
+                        copied[name] += len(applied)
                 result.close()
     finally:
         source_engine.dispose()

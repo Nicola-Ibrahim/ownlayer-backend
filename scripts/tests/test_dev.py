@@ -91,11 +91,7 @@ class DeveloperCommandTests(unittest.TestCase):
             'worker_runtime}" '
             'OUTBOX_RELAY_DATABASE_ROLE="${DOPPLER_TEST_OUTBOX_RELAY_DATABASE_ROLE-'
             'outbox_relay}" '
-            'WORKER_BACKEND_INTERNAL_URL="${DOPPLER_TEST_CONTEXT_URL:-'
-            'http://api:8000}" '
-            'BACKEND_WORKER_EXECUTION_TOKEN="${DOPPLER_TEST_CONTEXT_TOKEN-'
-            'worker-test-token-12345678901234567890}" '
-            'BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY="${DOPPLER_TEST_CREDENTIAL_KEY:-'
+            'BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY="${DOPPLER_TEST_CREDENTIAL_KEY-'
             'credential-test-key}" '
             'BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID="${DOPPLER_TEST_CREDENTIAL_KEY_ID:-'
             'acceptance}" '
@@ -434,8 +430,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("WORKER_ENVIRONMENT", provisioning)
         verification_environment = services["provisioning-worker"]["environment"]
         self.assertIn("WORKER_SERVER_VERIFICATION_ENABLED", verification_environment)
-        self.assertIn("WORKER_BACKEND_INTERNAL_URL", verification_environment)
-        self.assertIn("WORKER_BACKEND_INTERNAL_TOKEN", verification_environment)
+        self.assertIn("WORKER_CUSTOMER_SERVER_CREDENTIAL_KEY", verification_environment)
         self.assertNotIn("BACKEND_", " ".join(relay))
         self.assertNotIn("API_", " ".join(relay))
         self.assertNotIn("BACKEND_", " ".join(scheduler))
@@ -503,10 +498,10 @@ class DeveloperCommandTests(unittest.TestCase):
             "up",
             "--infrastructure",
             DOPPLER_TEST_SERVER_VERIFICATION_ENABLED="true",
-            DOPPLER_TEST_CONTEXT_TOKEN="",
+            DOPPLER_TEST_CREDENTIAL_KEY="",
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("BACKEND_WORKER_EXECUTION_TOKEN", result.stderr)
+        self.assertIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", result.stderr)
         self.assert_compose_not_started()
 
     def test_clean_is_preview_first_and_refuses_symlink(self):

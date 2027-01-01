@@ -1,11 +1,9 @@
 """Resolve deployment runtime variables through authenticated Backend context."""
 
 import asyncio
-import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
-import httpx
 import pytest
 from pydantic import SecretStr
 
@@ -13,15 +11,13 @@ from ownlayer_contracts.delivery import (
     DeploymentRuntimeContext,
     DeploymentRuntimeVariableContext,
 )
-from ownlayer_contracts.resources import DatabaseRuntimeContext, DatabaseRuntimeContextRequest
-from worker.backend_client import BackendClient
-from worker.jobs.deployments.context import BackendDeploymentDatabaseContextReader
+from ownlayer_contracts.resources import DatabaseRuntimeContext
 from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
     DeploymentProviderFailure,
 )
 from worker.persistence.runtime_environment import (
-    BackendDeploymentRuntimeEnvironmentReader,
+    WorkerDeploymentRuntimeEnvironmentReader,
 )
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
@@ -94,7 +90,7 @@ def _context() -> DeploymentRuntimeContext:
 def test_runtime_environment_resolves_backend_approved_secret_and_hides_values():
     context = ContextReader(_context())
     database_context = DatabaseContextReader()
-    reader = BackendDeploymentRuntimeEnvironmentReader(context, database_context)
+    reader = WorkerDeploymentRuntimeEnvironmentReader(context, database_context)
 
     resolved = asyncio.run(reader.resolve(deployment_id=DEPLOYMENT_ID, generation=1))
 
@@ -118,49 +114,10 @@ def test_runtime_environment_resolves_backend_approved_secret_and_hides_values()
     assert database_context.requests[0].environment_id == ENVIRONMENT_ID
 
 
-def test_backend_database_context_reader_deserializes_authenticated_http_response(monkeypatch):
-    context = DatabaseRuntimeContext(
-        resource_id=RESOURCE_ID,
-        installation_id=INSTALLATION_ID,
-        generation=1,
-        target_id="deployment-target",
-        provider_id=f"dh-{INSTALLATION_ID.hex[:8]}-{RESOURCE_ID.hex}",
-        database_user="runtime-user",
-        database_name="runtime-db",
-        database_password=SecretStr("runtime-password"),
-    )
-
-    def respond(http_request):
-        assert http_request.url == httpx.URL(
-            "https://backend.example.test/internal/deployments/database-context"
-        )
-        assert json.loads(http_request.content)["resource_id"] == str(RESOURCE_ID)
-        assert http_request.headers["Authorization"] == "Bearer " + "t" * 32
-        return httpx.Response(200, json=context.model_dump(mode="json"))
-
-    client = BackendClient(
-        "https://backend.example.test", SecretStr("t" * 32), transport=httpx.MockTransport(respond)
-    )
-    reader = BackendDeploymentDatabaseContextReader(client)
-    request = DatabaseRuntimeContextRequest(
-        project_id=uuid4(),
-        environment_id=uuid4(),
-        deployment_id=uuid4(),
-        resource_id=RESOURCE_ID,
-        target_id="deployment-target",
-        database_version="16",
-    )
-
-    result = asyncio.run(reader.get(request))
-
-    assert result.database_password.get_secret_value() == "runtime-password"
-    asyncio.run(client.aclose())
-
-
 def test_runtime_environment_rejects_mismatched_backend_generation():
     context = ContextReader(_context())
 
-    reader = BackendDeploymentRuntimeEnvironmentReader(context, DatabaseContextReader())
+    reader = WorkerDeploymentRuntimeEnvironmentReader(context, DatabaseContextReader())
 
     with pytest.raises(DeploymentProviderFailure) as error:
         asyncio.run(reader.resolve(deployment_id=DEPLOYMENT_ID, generation=2))

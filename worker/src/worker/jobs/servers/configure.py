@@ -2,15 +2,12 @@
 
 from datetime import timedelta
 
-import httpx
 from pydantic import BaseModel, ConfigDict
 
 from ownlayer_contracts.infrastructure import (
     ServerConfigurationCommand,
     ServerConfigurationContext,
-    ServerConfigurationContextRequest,
 )
-from worker.backend_client import BackendClient
 from worker.jobs.servers.contracts import (
     ConfigurableServer,
     ConfigurationContextReader,
@@ -18,6 +15,10 @@ from worker.jobs.servers.contracts import (
     ServerConfigurationExecution,
     ServerConfigurator,
     WorkerPrivateKey,
+)
+from worker.persistence.execution_contexts import (
+    SQLAlchemyWorkerExecutionContexts,
+    WorkerExecutionContextUnavailable,
 )
 
 _CLAIM_DURATION = timedelta(minutes=35)
@@ -31,19 +32,11 @@ class ConfigureServerResult(BaseModel):
 
 
 class ServerConfigurationContextReader(ConfigurationContextReader):
-    def __init__(self, client: BackendClient) -> None:
-        self._client = client
+    def __init__(self, contexts: SQLAlchemyWorkerExecutionContexts) -> None:
+        self._contexts = contexts
 
     async def get(self, command: ServerConfigurationCommand) -> ServerConfigurationContext:
-        request = ServerConfigurationContextRequest.model_validate(
-            command.model_dump(mode="python")
-        )
-        timeout = httpx.Timeout(5.0, connect=2.0)
-        response = await self._client.post(
-            "/internal/server-configurations/context", request, timeout=timeout
-        )
-        response.raise_for_status()
-        return ServerConfigurationContext.model_validate_json(response.content)
+        return await self._contexts.server_configuration(command)
 
 
 class ConfigureServerJob:
@@ -79,15 +72,9 @@ class ConfigureServerJob:
                 WorkerPrivateKey(context.management_private_key.get_secret_value()),
                 deployment_public_key=context.deployment_public_key,
             )
-        except httpx.HTTPStatusError as error:
-            failed = error.response.status_code < 500
-            outcome = "failed" if failed else "retry_scheduled"
-            error_code = (
-                "configuration_context_rejected" if failed else "configuration_context_unavailable"
-            )
-        except httpx.HTTPError, TimeoutError:
-            outcome = "retry_scheduled"
-            error_code = "configuration_context_unavailable"
+        except WorkerExecutionContextUnavailable:
+            outcome = "failed"
+            error_code = "configuration_context_rejected"
         except ServerConfigurationError:
             outcome = "retry_scheduled"
             error_code = "configuration_failed"
