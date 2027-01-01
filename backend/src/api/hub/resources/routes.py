@@ -38,7 +38,10 @@ from hub.application.resources.get_database_connection import (
     GetDatabaseConnectionQuery,
 )
 from hub.application.resources.get_resource import GetResourceQuery, GetResourceResult
-from hub.application.resources.get_resource_operation import GetResourceOperationQuery
+from hub.application.resources.get_resource_operation import (
+    GetResourceOperationQuery,
+    OperationProgressReader,
+)
 from hub.application.resources.get_virtual_machine_endpoint import (
     GetVirtualMachineEndpointQuery,
 )
@@ -401,10 +404,11 @@ async def stream_resource_operation_events(
     request: Request,
     _credentials: Credentials,
     module: FromDishka[HubFacade],
+    progress: FromDishka[OperationProgressReader],
     last_event_id: LastEventId = None,
 ) -> EventSourceResponse:
     query = GetResourceOperationQuery(project_id=project_id, operation_id=operation_id)
-    updates = module.stream_operation_progress(project_id, operation_id)
+    updates = progress.updates(project_id, operation_id)
 
     async def fetch_snapshot() -> ResourceOperationView:
         result = await module.query(query)

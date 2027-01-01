@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from conftest import worker_migration_config
+from conftest import migration_config
 from ownlayer_contracts.infrastructure import (
     SERVER_VERIFY_RESULT_TOPIC,
     SERVER_VERIFY_V2_TOPIC,
@@ -139,7 +139,7 @@ def test_v2_worker_verification_persists_result_in_worker_database(postgres_engi
             worker_schema = f"{original_schema}_verification"
             connection.execute(text(f'CREATE SCHEMA "{worker_schema}"'))
             connection.execute(text(f'SET LOCAL search_path TO "{worker_schema}"'))
-            config = worker_migration_config(connection)
+            config = migration_config(connection)
             command.upgrade(config, "head")
 
         database = create_async_engine(

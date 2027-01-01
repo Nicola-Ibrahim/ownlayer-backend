@@ -6,6 +6,7 @@ from dishka import Provider, Scope, alias, provide
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from shared.outbox.writer import SQLAlchemyOutboxWriter
+from worker.backend_client import BackendClient
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.context import BackendImageBuildExecutionContextReader
 from worker.jobs.builds.contracts import (
@@ -30,7 +31,6 @@ from worker.jobs.deployments.contracts import (
     CustomerWorkflowDeploymentContextReader,
     CustomerWorkflowDeploymentProvider,
     DeploymentDatabaseContextReader,
-    DeploymentEffectGuard,
     DeploymentRetryPolicy,
     DeploymentRuntimeContextReader,
     DeploymentRuntimeEnvironmentReader,
@@ -108,9 +108,6 @@ from worker.jobs.terraform.execute import ExecuteTerraformJob, TerraformExecutio
 from worker.persistence.deployment_execution_repository import (
     SQLAlchemyWorkerDeploymentExecutionRepository,
 )
-from worker.persistence.effect_guards import (
-    PostgresDeploymentEffectGuard,
-)
 from worker.persistence.image_build_execution_repository import (
     SQLAlchemyWorkerImageBuildExecutionRepository,
 )
@@ -187,7 +184,7 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.REQUEST)
     def expire_resource_leases_job(
-        self, settings: WorkerSettings
+        self, settings: WorkerSettings, client: BackendClient | None
     ) -> ExpireResourceLeasesJob | None:
         if not any(
             (
@@ -197,39 +194,33 @@ class ApplicationWorkerProvider(Provider):
             )
         ):
             return None
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             raise RuntimeError("Enabled resource execution has no Backend context credentials")
-        return ExpireResourceLeasesJob(settings.backend_context_url, settings.backend_context_token)
+        return ExpireResourceLeasesJob(client)
 
     @provide(scope=Scope.APP, provides=DeploymentDatabaseContextReader | None)
     def deployment_database_context_reader(
-        self, settings: WorkerSettings
+        self, client: BackendClient | None
     ) -> DeploymentDatabaseContextReader | None:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             return None
-        return BackendDeploymentDatabaseContextReader(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendDeploymentDatabaseContextReader(client)
 
     @provide(scope=Scope.APP, provides=DeploymentRuntimeContextReader | None)
     def deployment_runtime_context_reader(
-        self, settings: WorkerSettings
+        self, client: BackendClient | None
     ) -> DeploymentRuntimeContextReader | None:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             return None
-        return BackendDeploymentRuntimeContextReader(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendDeploymentRuntimeContextReader(client)
 
     @provide(scope=Scope.APP, provides=ImageBuildExecutionContextReader | None)
     def image_build_context_reader(
-        self, settings: WorkerSettings
+        self, client: BackendClient | None
     ) -> ImageBuildExecutionContextReader | None:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             return None
-        return BackendImageBuildExecutionContextReader(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendImageBuildExecutionContextReader(client)
 
     @provide(scope=Scope.APP)
     def deployment_retry_policy(self) -> DeploymentRetryPolicy:
@@ -249,23 +240,19 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP, provides=PreviewApplicationDeploymentExecution | None)
     def preview_deployment_execution(
-        self, settings: WorkerSettings
+        self, client: BackendClient | None
     ) -> PreviewApplicationDeploymentExecution | None:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             return None
-        return BackendPreviewApplicationDeploymentExecution(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendPreviewApplicationDeploymentExecution(client)
 
     @provide(scope=Scope.APP, provides=ExternalSourceOperationExecution | None)
     def external_source_operation_execution(
-        self, settings: WorkerSettings
+        self, client: BackendClient | None
     ) -> ExternalSourceOperationExecution | None:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             return None
-        return BackendExternalSourceOperationExecution(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendExternalSourceOperationExecution(client)
 
     @provide(scope=Scope.APP, provides=DeploymentRuntimeEnvironmentReader)
     def deployment_runtime_environment_reader(
@@ -274,12 +261,6 @@ class ApplicationWorkerProvider(Provider):
         database_context: DeploymentDatabaseContextReader | None,
     ) -> DeploymentRuntimeEnvironmentReader:
         return BackendDeploymentRuntimeEnvironmentReader(context, database_context)
-
-    deployment_effect_guard = provide(
-        PostgresDeploymentEffectGuard,
-        provides=DeploymentEffectGuard,
-        scope=Scope.APP,
-    )
 
     @provide(scope=Scope.APP)
     def container_deployment_provider(
@@ -442,13 +423,11 @@ class ApplicationWorkerProvider(Provider):
 
     @provide(scope=Scope.APP, provides=CustomerWorkflowDeploymentContextReader | None)
     def customer_workflow_deployment_context_reader(
-        self, settings: WorkerSettings
+        self, client: BackendClient | None
     ) -> CustomerWorkflowDeploymentContextReader | None:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             return None
-        return BackendCustomerWorkflowDeploymentContextReader(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendCustomerWorkflowDeploymentContextReader(client)
 
     @provide(scope=Scope.REQUEST)
     def customer_workflow_deployment_worker(
@@ -542,21 +521,16 @@ class ResourceWorkerProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def request_resource_reconciliation_job(
         self,
-        worker_settings: WorkerSettings,
         settings: WorkerSettings,
         providers: dict[str, DatabaseProvider | ComputeProvider],
+        client: BackendClient | None,
     ) -> RequestResourceReconciliationJob | None:
         if not providers:
             return None
-        if (
-            worker_settings.backend_context_url is None
-            or worker_settings.backend_context_token is None
-            or settings.installation_id is None
-        ):
+        if client is None or settings.installation_id is None:
             raise RuntimeError("Enabled resource execution has no Backend context credentials")
         return RequestResourceReconciliationJob(
-            worker_settings.backend_context_url,
-            worker_settings.backend_context_token,
+            client,
             settings.installation_id,
             providers,
         )
@@ -575,12 +549,12 @@ class ResourceWorkerProvider(Provider):
         if not enabled:
             return None
         if sessions is None:
-            raise RuntimeError("Enabled resource execution has no Worker database")
+            raise RuntimeError("Enabled resource execution has no shared database connection")
         return SQLAlchemyWorkerResourceExecutionRepository(sessions)
 
     @provide(scope=Scope.REQUEST)
     def resource_execution_context_reader(
-        self, settings: WorkerSettings
+        self, settings: WorkerSettings, client: BackendClient | None
     ) -> ResourceExecutionContextReader | None:
         enabled = (
             settings.local_provider_enabled
@@ -589,11 +563,9 @@ class ResourceWorkerProvider(Provider):
         )
         if not enabled:
             return None
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             raise RuntimeError("Enabled resource execution has no Backend context credentials")
-        return BackendResourceExecutionContextReader(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendResourceExecutionContextReader(client)
 
     @provide(scope=Scope.APP)
     def resource_providers(
@@ -711,13 +683,11 @@ class WorkerExecutionProvider(Provider):
 
     @provide(scope=Scope.APP, provides=GitHubExecutionContextReader | None)
     def github_execution_context_reader(
-        self, settings: WorkerSettings
+        self, client: BackendClient | None
     ) -> GitHubExecutionContextReader | None:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             return None
-        return BackendGitHubExecutionContextReader(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendGitHubExecutionContextReader(client)
 
     hosting_configuration_renderer = provide(
         FastApiVpsHostingConfigurationRenderer,
@@ -727,13 +697,11 @@ class WorkerExecutionProvider(Provider):
 
     @provide(scope=Scope.APP, provides=HostingExecutionContextReader | None)
     def hosting_execution_context_reader(
-        self, settings: WorkerSettings
+        self, client: BackendClient | None
     ) -> HostingExecutionContextReader | None:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             return None
-        return BackendHostingExecutionContextReader(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendHostingExecutionContextReader(client)
 
     @provide(scope=Scope.REQUEST)
     def private_repository_creation_worker(
@@ -764,16 +732,14 @@ class WorkerExecutionProvider(Provider):
         self,
         execution: HostingExecutionContextReader | None,
         github: GitHubDeploymentProvider,
-        settings: WorkerSettings,
+        client: BackendClient | None,
         recovery: OutboxRecovery,
     ) -> ConfigureHostingDeliveryJob | None:
         if execution is None:
             return None
         server_context: HostingServerCredentialContextReader | None = None
-        if settings.backend_context_url is not None and settings.backend_context_token is not None:
-            server_context = BackendHostingServerCredentialContextReader(
-                settings.backend_context_url, settings.backend_context_token
-            )
+        if client is not None:
+            server_context = BackendHostingServerCredentialContextReader(client)
         return ConfigureHostingDeliveryJob(execution, github, server_context, recovery)
 
     @provide(scope=Scope.REQUEST)
@@ -801,22 +767,18 @@ class WorkerExecutionProvider(Provider):
         return PublishSourceImportJob(execution, github, authorization, inspector, recovery)
 
     @provide(scope=Scope.APP, provides=PreviewCleanupExecution)
-    def preview_cleanup_execution(self, settings: WorkerSettings) -> PreviewCleanupExecution:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+    def preview_cleanup_execution(self, client: BackendClient | None) -> PreviewCleanupExecution:
+        if client is None:
             return DisabledPreviewCleanupExecution()
-        return BackendPreviewCleanupExecution(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendPreviewCleanupExecution(client)
 
     @provide(scope=Scope.APP, provides=EnvironmentCleanupRequester)
     def environment_cleanup_requester(
-        self, settings: WorkerSettings
+        self, client: BackendClient | None
     ) -> EnvironmentCleanupRequester:
-        if settings.backend_context_url is None or settings.backend_context_token is None:
+        if client is None:
             return DisabledEnvironmentCleanupRequester()
-        return BackendEnvironmentCleanupRequester(
-            settings.backend_context_url, settings.backend_context_token
-        )
+        return BackendEnvironmentCleanupRequester(client)
 
     expire_environment_instances_job = provide(ExpireEnvironmentInstancesJob, scope=Scope.REQUEST)
     cleanup_pull_request_previews_job = provide(CleanupPullRequestPreviewsJob, scope=Scope.REQUEST)
@@ -867,7 +829,7 @@ class InfrastructureWorkerProvider(Provider):
         if not settings.server_verification_enabled:
             return None
         if sessions is None:
-            raise RuntimeError("Enabled server verification has no Worker database")
+            raise RuntimeError("Enabled server verification has no shared database connection")
         return SQLAlchemyServerVerificationExecution(sessions)
 
     @provide(scope=Scope.REQUEST)
@@ -876,20 +838,15 @@ class InfrastructureWorkerProvider(Provider):
         execution: ServerVerificationExecution | None,
         settings: WorkerSettings,
         verifier: VpsVerificationProvider,
+        client: BackendClient | None,
     ) -> VerifyServerJob | None:
         if not settings.server_verification_enabled:
             return None
-        if (
-            execution is None
-            or settings.backend_context_url is None
-            or settings.backend_context_token is None
-        ):
+        if execution is None or client is None:
             raise RuntimeError("Enabled server verification has incomplete execution dependencies")
         return VerifyServerJob(
             execution,
-            ServerVerificationContextReader(
-                settings.backend_context_url, settings.backend_context_token
-            ),
+            ServerVerificationContextReader(client),
             verifier,
         )
 
@@ -911,27 +868,23 @@ class InfrastructureWorkerProvider(Provider):
     def server_configuration_job(
         self,
         sessions: async_sessionmaker[AsyncSession] | None,
-        worker_settings: WorkerSettings,
         settings: WorkerSettings,
         configurator: ServerConfigurator,
+        client: BackendClient | None,
     ) -> ConfigureServerJob | None:
         if not settings.customer_server_execution_enabled:
             return None
         if sessions is None:
-            raise RuntimeError("Enabled customer server configuration has no Worker database")
-        if (
-            worker_settings.backend_context_url is None
-            or worker_settings.backend_context_token is None
-        ):
+            raise RuntimeError(
+                "Enabled customer server configuration has no shared database connection"
+            )
+        if client is None:
             raise RuntimeError(
                 "Enabled customer server configuration has no Backend context client"
             )
         return ConfigureServerJob(
             SQLAlchemyServerConfigurationExecution(sessions),
-            ServerConfigurationContextReader(
-                worker_settings.backend_context_url,
-                worker_settings.backend_context_token,
-            ),
+            ServerConfigurationContextReader(client),
             configurator,
         )
 
@@ -946,24 +899,20 @@ class InfrastructureWorkerProvider(Provider):
     def terraform_execution_job(
         self,
         sessions: async_sessionmaker[AsyncSession] | None,
-        worker_settings: WorkerSettings,
         executor: TerraformExecutor,
         settings: WorkerSettings,
+        client: BackendClient | None,
     ) -> ExecuteTerraformJob | None:
         if not settings.terraform_execution_enabled:
             return None
         if sessions is None:
-            raise RuntimeError("Enabled customer Terraform execution has no Worker database")
-        if (
-            worker_settings.backend_context_url is None
-            or worker_settings.backend_context_token is None
-        ):
+            raise RuntimeError(
+                "Enabled customer Terraform execution has no shared database connection"
+            )
+        if client is None:
             raise RuntimeError("Enabled customer Terraform execution has no Backend context client")
         return ExecuteTerraformJob(
             SQLAlchemyTerraformExecution(sessions),
-            TerraformExecutionContextReader(
-                worker_settings.backend_context_url,
-                worker_settings.backend_context_token,
-            ),
+            TerraformExecutionContextReader(client),
             executor,
         )

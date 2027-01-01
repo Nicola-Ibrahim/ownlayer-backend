@@ -19,9 +19,9 @@ from hub.domain.delivery.application_deployment import (
     ApplicationDeploymentStatus,
 )
 from hub.domain.delivery.image_build import ImageBuildStatus
+from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.errors import TransitionViolation
 from hub.domain.resources.resource import ResourceStatus
-from hub.environment_execution_contracts import EnvironmentCleanupRequested
 from ownlayer_contracts.delivery import (
     application_deploy,
     workflow_application_deploy,
@@ -29,6 +29,14 @@ from ownlayer_contracts.delivery import (
 from ownlayer_contracts.resources import (
     resource_operation,
 )
+
+
+class EnvironmentCleanupRequested(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    environment_id: UUID
+    status: EnvironmentInstanceStatus
+    generation: int
 
 
 class DeleteEnvironmentInstanceCommand(BaseModel, Command[EnvironmentCleanupRequested]):

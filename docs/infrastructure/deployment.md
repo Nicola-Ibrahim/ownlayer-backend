@@ -75,11 +75,9 @@ flowchart LR
         subgraph Private["Private service network"]
             API["API: authenticated requests, credential registration/encryption, and enabled connection verification"] --> OPA["OPA: policy evaluation configuration"]
             API --> DB[("Managed PostgreSQL")]
-            CommandRelay["API command relay: Backend DB + command permissions"] --> DB
-            CommandRelay --> RabbitMQ[("Managed RabbitMQ command exchange")]
-            ResultRelay["Worker result relay: Worker DB + result permissions"] --> WorkerDB[("Worker PostgreSQL")]
-            ResultRelay --> ResultExchange[("Managed RabbitMQ result exchange")]
-            ResultExchange --> ResultConsumer["Backend result consumer"] --> DB
+            Relay["Outbox relay: Worker DB role + publish-only broker identity"] --> DB
+            Relay --> RabbitMQ[("Managed RabbitMQ command and result exchanges")]
+            RabbitMQ --> ResultConsumer["Backend result consumer"] --> DB
             General["Application worker pool: enabled application/resource provider configuration"] --> DB
             Infra["Provisioning worker pool: approved customer infrastructure credentials"] --> DB
             RabbitMQ --> General
@@ -116,7 +114,7 @@ future AWS runtime must inject each process's required configuration independent
 | Image | Process roles | Runtime configuration boundary |
 | --- | --- | --- |
 | API | FastAPI | API settings and backend settings required by API capabilities |
-| Worker | Application and provisioning workers, relay, schedulers | Per-process settings; worker credentials stay out of relay and scheduler |
+| Worker | Application and provisioning workers, unified outbox relay, schedulers | Per-process settings; relay and consumer use separate database and broker roles |
 | OPA | Policy service | Versioned policy bundle in the image |
 
 The runtime pulls environment-independent images from the container registry. Local Compose

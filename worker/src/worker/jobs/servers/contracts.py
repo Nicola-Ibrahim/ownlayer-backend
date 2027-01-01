@@ -123,7 +123,6 @@ class InfrastructureClaim:
     claim_expires_at: datetime
 
 
-@dataclass(frozen=True, slots=True)
 class ConfigurationContextReader(ABC):
     @abstractmethod
     async def get(self, command: ServerConfigurationCommand) -> ServerConfigurationContext: ...

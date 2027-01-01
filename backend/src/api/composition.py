@@ -21,9 +21,9 @@ from hub.application.interfaces.projects import ProjectMembershipRepository
 from hub.application.projects.account_deactivation import ProjectAccountDeactivation
 from hub.contracts import HubAccountDeactivation
 from hub.infra.credentials_provider import ResourceCredentialProvider
-from hub.module import HubModule
+from hub.module import HubModule, InternalHubFacadeProvider, PublicHubFacadeProvider
 from identity import application as identity_application
-from identity.module import IdentityModule
+from identity.module import IdentityFacadeProvider, IdentityModule
 from shared.db.external import ExternalDatabase
 from shared.db.settings import DatabaseSettings
 
@@ -73,13 +73,24 @@ def make_api_container(
         ReadinessProvider(),
         AuthorizationProvider(),
         ResourceCredentialProvider(),
-        RequestCredentialsProvider(),
         HubModule(hub_registry),
         IdentityModule(identity_registry),
         IdentityHubIntegrationProvider(),
+        (
+            PublicHubFacadeProvider(hub_registry)
+            if resolved_api_settings is not None
+            else InternalHubFacadeProvider(hub_registry)
+        ),
     ]
     if resolved_api_settings is not None:
-        providers.extend((APISettingsProvider(), APIProvider()))
+        providers.extend(
+            (
+                APISettingsProvider(),
+                APIProvider(),
+                RequestCredentialsProvider(),
+                IdentityFacadeProvider(identity_registry),
+            )
+        )
     if resolved_api_settings is not None or include_fastapi:
         providers.append(FastapiProvider())
     if include_taskiq:

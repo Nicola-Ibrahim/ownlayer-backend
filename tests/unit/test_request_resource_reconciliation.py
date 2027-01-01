@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -26,6 +27,7 @@ from ownlayer_contracts.resources import (
     ProviderResourceObservation,
     ResourceReconciliationRequest,
 )
+from worker.backend_client import BackendClient
 from worker.jobs.resources.reconciliation import RequestResourceReconciliationJob
 
 
@@ -163,49 +165,40 @@ def test_backend_reopens_cleanup_when_a_deleted_provider_resource_reappears() ->
     asyncio.run(exercise())
 
 
-def test_worker_requests_reconciliation_only_for_its_configured_targets(monkeypatch) -> None:
+def test_worker_requests_reconciliation_only_for_its_configured_targets() -> None:
     class Provider:
         async def discover(self, installation_id):
             assert installation_id == INSTALLATION_ID
             return (RESOURCE_ID,)
 
-    class Client:
-        async def __aenter__(self):
-            return self
+    requests: list[httpx.Request] = []
 
-        async def __aexit__(self, *_):
-            return None
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200)
 
-        async def post(self, url, *, json, headers):
-            self.url = url
-            self.json = json
-            self.headers = headers
-            return httpx.Response(200, request=httpx.Request("POST", url))
-
-    client = Client()
-    monkeypatch.setattr(
-        "worker.jobs.resources.reconciliation.httpx.AsyncClient",
-        lambda **_: client,
+    client = BackendClient(
+        "http://backend/", SecretStr("worker-secret"), transport=httpx.MockTransport(respond)
     )
 
     async def exercise() -> None:
         job = RequestResourceReconciliationJob(
-            "http://backend/",
-            SecretStr("worker-secret"),
+            client,
             INSTALLATION_ID,
             {"local": Provider(), "aws-rds": Provider()},
         )
         await job.execute()
 
     asyncio.run(exercise())
-    assert client.url == "http://backend/internal/resource-operations/reconcile"
-    assert client.json == {
+    assert str(requests[0].url) == "http://backend/internal/resource-operations/reconcile"
+    assert json.loads(requests[0].content) == {
         "observations": [
             {"target_id": "aws-rds", "resource_ids": [str(RESOURCE_ID)]},
             {"target_id": "local", "resource_ids": [str(RESOURCE_ID)]},
         ]
     }
-    assert client.headers == {"Authorization": "Bearer worker-secret"}
+    assert requests[0].headers["Authorization"] == "Bearer worker-secret"
+    asyncio.run(client.aclose())
 
 
 def test_reconciliation_request_accepts_strict_json_array_and_rejects_bad_target() -> None:

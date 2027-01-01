@@ -1,6 +1,7 @@
 """Resolve deployment runtime variables through authenticated Backend context."""
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from ownlayer_contracts.delivery import (
     DeploymentRuntimeVariableContext,
 )
 from ownlayer_contracts.resources import DatabaseRuntimeContext, DatabaseRuntimeContextRequest
+from worker.backend_client import BackendClient
 from worker.jobs.deployments.context import BackendDeploymentDatabaseContextReader
 from worker.jobs.deployments.contracts import (
     DeploymentDatabaseNetwork,
@@ -128,27 +130,18 @@ def test_backend_database_context_reader_deserializes_authenticated_http_respons
         database_password=SecretStr("runtime-password"),
     )
 
-    class Client:
-        async def __aenter__(self):
-            return self
+    def respond(http_request):
+        assert http_request.url == httpx.URL(
+            "https://backend.example.test/internal/deployments/database-context"
+        )
+        assert json.loads(http_request.content)["resource_id"] == str(RESOURCE_ID)
+        assert http_request.headers["Authorization"] == "Bearer " + "t" * 32
+        return httpx.Response(200, json=context.model_dump(mode="json"))
 
-        async def __aexit__(self, *_):
-            return None
-
-        async def post(self, url, *, json, headers):
-            assert url == "https://backend.example.test/internal/deployments/database-context"
-            assert json["resource_id"] == str(RESOURCE_ID)
-            assert headers["Authorization"] == "Bearer " + "t" * 32
-            return httpx.Response(
-                200,
-                json=context.model_dump(mode="json"),
-                request=httpx.Request("POST", url),
-            )
-
-    monkeypatch.setattr("worker.jobs.deployments.context.httpx.AsyncClient", lambda **_: Client())
-    reader = BackendDeploymentDatabaseContextReader(
-        "https://backend.example.test", SecretStr("t" * 32)
+    client = BackendClient(
+        "https://backend.example.test", SecretStr("t" * 32), transport=httpx.MockTransport(respond)
     )
+    reader = BackendDeploymentDatabaseContextReader(client)
     request = DatabaseRuntimeContextRequest(
         project_id=uuid4(),
         environment_id=uuid4(),
@@ -161,6 +154,7 @@ def test_backend_database_context_reader_deserializes_authenticated_http_respons
     result = asyncio.run(reader.get(request))
 
     assert result.database_password.get_secret_value() == "runtime-password"
+    asyncio.run(client.aclose())
 
 
 def test_runtime_environment_rejects_mismatched_backend_generation():

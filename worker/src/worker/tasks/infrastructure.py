@@ -14,6 +14,11 @@ from ownlayer_contracts.infrastructure import (
     ServerVerificationCommand,
     TerraformExecutionCommand,
 )
+from ownlayer_contracts.tasks import (
+    SERVER_CONFIGURATION_RECOVERY_TASK,
+    SERVER_VERIFICATION_RECOVERY_TASK,
+    TERRAFORM_RUN_RECOVERY_TASK,
+)
 from worker.brokers import infrastructure_broker as broker
 from worker.jobs.servers.configure import (
     ConfigureServerJob,
@@ -23,10 +28,6 @@ from worker.jobs.servers.verify import (
     VerifyServerJob,
 )
 from worker.jobs.terraform.execute import ExecuteTerraformJob
-
-SERVER_VERIFICATION_V2_RECOVERY_TASK = "server.verify.recover.v2"
-SERVER_CONFIGURATION_RECOVERY_TASK = "server.configure.recover.v1"
-TERRAFORM_RUN_RECOVERY_TASK = "terraform.recover.v1"
 
 
 @broker.task(task_name=SERVER_VERIFY_V2_TOPIC)
@@ -51,7 +52,7 @@ async def verify_customer_server_v2(
 
 
 @broker.task(
-    task_name=SERVER_VERIFICATION_V2_RECOVERY_TASK,
+    task_name=SERVER_VERIFICATION_RECOVERY_TASK,
     schedule=[{"interval": 30}],
 )
 @inject(patch_module=True)

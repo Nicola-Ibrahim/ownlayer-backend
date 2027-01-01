@@ -38,7 +38,7 @@ def test_source_control_business_records_remain_backend_owned():
     } <= set(metadata.tables)
 
 
-def test_worker_owned_execution_tables_are_only_in_worker_migration_metadata():
+def test_worker_execution_tables_are_registered_in_canonical_migration_metadata():
     from worker.persistence.base import WorkerBase
     from worker.persistence.deployment_execution import DeploymentExecutionRow
     from worker.persistence.image_build_execution import ImageBuildExecutionRow
@@ -64,8 +64,46 @@ def test_worker_owned_execution_tables_are_only_in_worker_migration_metadata():
         "terraform_executions",
     }
 
-    assert worker_tables <= set(WorkerBase.metadata.tables)
-    assert worker_tables.isdisjoint(registered_metadata().tables)
+    canonical = registered_metadata()
+    assert worker_tables <= set(canonical.tables)
+    assert set(WorkerBase.metadata.tables) <= set(canonical.tables)
+
+    def signature(table):
+        columns = tuple(
+            (
+                column.name,
+                str(column.type),
+                column.nullable,
+                column.primary_key,
+                None if column.server_default is None else str(column.server_default.arg),
+            )
+            for column in table.columns
+        )
+        constraints = tuple(
+            sorted(
+                (constraint.name, " ".join(str(constraint.sqltext).split()))
+                for constraint in table.constraints
+                if hasattr(constraint, "sqltext")
+            )
+        )
+        primary_key = (table.primary_key.name, tuple(column.name for column in table.primary_key))
+        indexes = tuple(
+            sorted(
+                (
+                    index.name,
+                    tuple(column.name for column in index.columns),
+                    index.unique,
+                    None
+                    if index.dialect_options["postgresql"].get("where") is None
+                    else " ".join(str(index.dialect_options["postgresql"]["where"]).split()),
+                )
+                for index in table.indexes
+            )
+        )
+        return columns, constraints, primary_key, indexes
+
+    for name in WorkerBase.metadata.tables:
+        assert signature(WorkerBase.metadata.tables[name]) == signature(canonical.tables[name])
 
 
 def _repository() -> GitHubRepository:

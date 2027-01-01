@@ -43,34 +43,56 @@ does not receive provisioning credentials or controls; Pydantic keeps those exec
 default.
 Terraform execution remains disabled unless explicitly enabled and has no live-AWS verification.
 
-The Worker uses a separate logical database on the existing local PostgreSQL instance for all
-execution state and its outbox. Provision it without changing the existing volume, then add these
-values to Doppler `dev`:
+Backend and Worker use one logical PostgreSQL database for business state, execution state and the
+transactional outbox. Add these values to Doppler `dev`:
 
-- `WORKER_DATABASE_NAME`, `WORKER_DATABASE_USER`, `WORKER_DATABASE_PASSWORD`
-- `WORKER_MIGRATION_USER`, `WORKER_MIGRATION_PASSWORD`
-- `WORKER_DATABASE_URL` for runtime access and `WORKER_MIGRATION_DATABASE_URL` for Alembic
+- `DATABASE_URL`, `WORKER_RUNTIME_DATABASE_URL`, `OUTBOX_RELAY_DATABASE_URL`, and
+  `DATABASE_MIGRATION_URL` must target the same PostgreSQL database and use separate Backend,
+  Worker, outbox relay, and migration roles.
+- `BACKEND_RUNTIME_DATABASE_ROLE`, `WORKER_RUNTIME_DATABASE_ROLE`, and
+  `OUTBOX_RELAY_DATABASE_ROLE` must match the runtime usernames in those URLs.
+- `BACKEND_RUNTIME_DATABASE_PASSWORD`, `WORKER_RUNTIME_DATABASE_PASSWORD`,
+  `OUTBOX_RELAY_DATABASE_PASSWORD`, and `DATABASE_MIGRATION_PASSWORD` provision those roles.
+- `WORKER_DATABASE_CUTOVER_MODE=copy` when migrating an existing Worker database. Set
+  `WORKER_DATABASE_CUTOVER_URL` to its migration DSN and `WORKER_DATABASE_CUTOVER_QUIESCED=true`
+  after stopping Worker writers. Use `WORKER_DATABASE_CUTOVER_MODE=empty` only after verifying
+  there is no Worker database state to preserve.
 - `WORKER_SERVER_VERIFICATION_ENABLED=true`
-- `WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL=http://internal-execution-api:8081`
+- `WORKER_BACKEND_INTERNAL_URL=http://internal-execution-api:8081`
 - `BACKEND_WORKER_EXECUTION_TOKEN` (a dedicated random service token)
 
-Run the idempotent role/database setup through the host Doppler environment before the profile:
+On a fresh local install, start only PostgreSQL first, then provision the runtime and migration roles. The URLs
+must target the Compose `postgres` service. Keep `WORKER_DATABASE_CUTOVER_MODE=empty` only after
+confirming this local database has no Worker state; choose `copy` for an existing Worker database.
 
 ```sh
-scripts/db/provision-worker-database.sh
+doppler run --project developers-hub --config dev --no-fallback -- \
+  docker compose --env-file /dev/null --project-name ownlayer up -d postgres
+doppler run --project developers-hub --config dev --no-fallback -- \
+  scripts/db/provision-database-access.sh
+```
+
+Then start the application stack through the normal entry point:
+
+```sh
 scripts/dev.sh up --infrastructure
 ```
 
-The Worker migration service uses the migration DSN. Worker runtime and result relay use the
-restricted runtime DSN. The private execution API has no published host port and is reachable from
-the infrastructure Worker only on Compose's internal execution network. Production must use HTTPS
-for the context URL.
+The migration service uses the migration DSN. Worker runtime uses the Worker DSN; the unified
+outbox relay uses its dedicated role, which can read and update outbox publication state but cannot
+write message contents. The `outbox-relay`, `backend-result-consumer`, and private execution
+API run with the ordinary application stack because they support results and execution contexts
+across application features. The private execution API has no published host port and is reachable
+from Worker processes only on Compose's internal execution network. Production must use HTTPS for
+the context URL.
 
 ## Migrations and health
 
-Compose runs `migrate` before dependent processes. With the infrastructure profile it also runs
-Compose runs `worker-migrate` against the separate Worker database before any Worker process.
-Worker runtime and result relay use the restricted runtime DSN. For an explicit Backend upgrade
+Compose runs the single Backend Alembic migration runner before Backend and Worker processes.
+It applies grants so Backend can access business tables, Worker can access execution tables,
+and both can use the transactional outbox. Worker runtime connections use their own role against
+the same logical database.
+Worker runtime and the unified outbox relay use their role-scoped runtime DSNs. For an explicit Backend upgrade
 use `scripts/db.sh upgrade --yes`. Useful local health endpoints:
 
 ```sh

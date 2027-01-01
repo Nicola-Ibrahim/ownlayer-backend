@@ -1,7 +1,7 @@
 """Read hosting SSH credentials from the authenticated Backend context API."""
 
 import httpx
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel
 
 from ownlayer_contracts.hosting import (
     HostingConfigurationPublicationExecutionContext,
@@ -13,6 +13,7 @@ from ownlayer_contracts.infrastructure import (
     HostingServerCredentialContext,
     HostingServerCredentialContextRequest,
 )
+from worker.backend_client import BackendClient
 from worker.errors import WorkerFailure
 from worker.jobs.hosting.contracts import (
     HostingExecutionContextReader,
@@ -21,23 +22,21 @@ from worker.jobs.hosting.contracts import (
 
 
 class BackendHostingServerCredentialContextReader(HostingServerCredentialContextReader):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        self._url = f"{base_url.rstrip('/')}/internal/hosting-deliveries/server-credential-context"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def get(
         self, request: HostingServerCredentialContextRequest
     ) -> HostingServerCredentialContext:
         timeout = httpx.Timeout(5.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    self._url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
-                response.raise_for_status()
-                return HostingServerCredentialContext.model_validate_json(response.content)
+            response = await self._client.post(
+                "/internal/hosting-deliveries/server-credential-context",
+                request,
+                timeout=timeout,
+            )
+            response.raise_for_status()
+            return HostingServerCredentialContext.model_validate_json(response.content)
         except httpx.HTTPStatusError as error:
             if error.response.status_code >= 500:
                 raise WorkerFailure(
@@ -59,32 +58,32 @@ class BackendHostingServerCredentialContextReader(HostingServerCredentialContext
 
 
 class BackendHostingExecutionContextReader(HostingExecutionContextReader):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        root = base_url.rstrip("/")
-        self._configuration_url = f"{root}/internal/hosting/configuration-publication/context"
-        self._delivery_url = f"{root}/internal/hosting/delivery-configuration/context"
-        self._disconnection_url = f"{root}/internal/hosting/disconnection/context"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def load_disconnection(
         self, request: HostingExecutionContextRequest
     ) -> HostingDisconnectionExecutionContext:
         return await self._read(
-            self._disconnection_url, request, HostingDisconnectionExecutionContext
+            "/internal/hosting/disconnection/context", request, HostingDisconnectionExecutionContext
         )
 
     async def load_configuration_publication(
         self, request: HostingExecutionContextRequest
     ) -> HostingConfigurationPublicationExecutionContext:
         return await self._read(
-            self._configuration_url, request, HostingConfigurationPublicationExecutionContext
+            "/internal/hosting/configuration-publication/context",
+            request,
+            HostingConfigurationPublicationExecutionContext,
         )
 
     async def load_delivery_configuration(
         self, request: HostingExecutionContextRequest
     ) -> HostingDeliveryConfigurationExecutionContext:
         return await self._read(
-            self._delivery_url, request, HostingDeliveryConfigurationExecutionContext
+            "/internal/hosting/delivery-configuration/context",
+            request,
+            HostingDeliveryConfigurationExecutionContext,
         )
 
     async def _read[ContextT: BaseModel](
@@ -95,12 +94,7 @@ class BackendHostingExecutionContextReader(HostingExecutionContextReader):
     ) -> ContextT:
         timeout = httpx.Timeout(15.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
+            response = await self._client.post(url, request, timeout=timeout)
         except httpx.HTTPError as error:
             raise WorkerFailure(
                 "hosting_context_unavailable",

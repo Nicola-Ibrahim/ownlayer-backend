@@ -299,7 +299,7 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         "api",
         "worker",
         "scheduler",
-        "command-relay",
+        "outbox-relay",
         "local-docker-worker",
         "provisioning-worker",
         "provisioning-scheduler",
@@ -308,8 +308,6 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         "postgres",
         "rabbitmq",
         "rabbitmq-permissions",
-        "worker-migrate",
-        "server-verification-result-relay",
         "backend-result-consumer",
         "internal-execution-api",
     }
@@ -320,14 +318,12 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert services["provisioning-worker"]["profiles"] == ["infrastructure"]
     assert services["provisioning-scheduler"]["profiles"] == ["infrastructure"]
     for service_name in (
-        "server-verification-result-relay",
+        "outbox-relay",
         "backend-result-consumer",
         "internal-execution-api",
     ):
-        assert services[service_name]["profiles"] == ["infrastructure"]
-    assert "profiles" not in services["worker-migrate"]
-    assert "DATABASE_URL" not in services["worker"]["environment"]
-    assert "WORKER_DATABASE_URL" in services["worker"]["environment"]
+        assert "profiles" not in services[service_name]
+    assert "DATABASE_URL" in services["worker"]["environment"]
     assert services["local-docker-worker"]["profiles"] == ["local-docker"]
     assert services["migrate"]["restart"] == "no"
     assert services["migrate"]["image"].startswith("${API_IMAGE")
@@ -340,27 +336,23 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert services["api"]["image"].startswith("${API_IMAGE")
     assert services["worker"]["image"].startswith("${WORKER_IMAGE")
     assert services["scheduler"]["image"].startswith("${WORKER_IMAGE")
-    assert services["command-relay"]["image"].startswith("${API_IMAGE")
+    assert services["outbox-relay"]["image"].startswith("${WORKER_IMAGE")
     assert services["rabbitmq-permissions"]["command"] == [
         "python",
         "-m",
         "shared.messaging.rabbitmq_permissions",
     ]
-    assert services["command-relay"]["environment"]["TASKIQ_COMMAND_AMQP_URL"] is None
+    assert services["outbox-relay"]["environment"]["TASKIQ_OUTBOX_RELAY_AMQP_URL"] is None
     assert services["worker"]["environment"]["TASKIQ_WORKER_AMQP_URL"] is None
     assert (
         services["provisioning-worker"]["environment"]["TASKIQ_PROVISIONING_WORKER_AMQP_URL"]
         is None
     )
     assert (
-        services["server-verification-result-relay"]["environment"]["TASKIQ_RESULT_AMQP_URL"]
-        is None
-    )
-    assert (
         services["backend-result-consumer"]["environment"]["TASKIQ_RESULT_CONSUMER_AMQP_URL"]
         is None
     )
-    assert services["command-relay"]["depends_on"]["rabbitmq-permissions"]["condition"] == (
+    assert services["outbox-relay"]["depends_on"]["rabbitmq-permissions"]["condition"] == (
         "service_completed_successfully"
     )
     assert services["provisioning-scheduler"]["image"].startswith("${WORKER_IMAGE")
@@ -381,10 +373,6 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
             "provisioning-worker",
             "provisioning-scheduler",
             "local-docker-worker",
-            "worker-migrate",
-            "server-verification-result-relay",
-            "backend-result-consumer",
-            "internal-execution-api",
         }
     )
     assert all("network_mode" not in service for service in services.values())
@@ -396,19 +384,25 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert "BACKEND_TOKEN_PEPPER" in services["api"]["environment"]
     assert "BACKEND_WORKER_EXECUTION_TOKEN" not in services["api"]["environment"]
     assert "BACKEND_WORKER_EXECUTION_TOKEN" in services["internal-execution-api"]["environment"]
-    assert "WORKER_DATABASE_URL" in services["provisioning-worker"]["environment"]
-    assert "WORKER_DATABASE_URL" in services["server-verification-result-relay"]["environment"]
-    assert "DATABASE_URL" not in services["server-verification-result-relay"]["environment"]
+    assert (
+        services["backend-result-consumer"]["environment"][
+            "BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED"
+        ]
+        == "false"
+    )
+    assert "DATABASE_URL" in services["provisioning-worker"]["environment"]
+    assert "DATABASE_URL" in services["outbox-relay"]["environment"]
     assert "ports" not in services["internal-execution-api"]
     assert "BACKEND_TOKEN_PEPPER" not in services["worker"]["environment"]
     assert (
-        "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED"
-        in services["provisioning-worker"]["environment"]
+        "WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED" in services["provisioning-worker"]["environment"]
     )
+    assert "WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED" not in services["worker"]["environment"]
     for service_name in ("worker", "local-docker-worker"):
         application_environment = services[service_name]["environment"]
-        assert "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED" in application_environment
-        assert "BACKEND_TERRAFORM_EXECUTION_ENABLED" not in application_environment
+        if service_name == "local-docker-worker":
+            assert "WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED" in application_environment
+        assert "WORKER_TERRAFORM_EXECUTION_ENABLED" not in application_environment
         assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY" not in application_environment
         assert "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID" not in application_environment
     assert (
@@ -420,12 +414,12 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         in services["internal-execution-api"]["environment"]
     )
     assert "BACKEND_GITHUB_APP_PRIVATE_KEY" in services["api"]["environment"]
-    assert "BACKEND_GITHUB_APP_PRIVATE_KEY" in services["worker"]["environment"]
+    assert "WORKER_GITHUB_APP_PRIVATE_KEY" in services["worker"]["environment"]
     assert "BACKEND_GITHUB_WEBHOOK_SECRET" in services["api"]["environment"]
     assert "BACKEND_GITHUB_WEBHOOK_SECRET" not in services["worker"]["environment"]
     assert "BACKEND_GITHUB_CLIENT_SECRET" in services["api"]["environment"]
     assert "BACKEND_GITHUB_CLIENT_SECRET" not in services["worker"]["environment"]
-    for service_name in ("command-relay", "scheduler", "provisioning-scheduler"):
+    for service_name in ("outbox-relay", "scheduler", "provisioning-scheduler"):
         assert not any(
             name.startswith("BACKEND_") for name in services[service_name]["environment"]
         )

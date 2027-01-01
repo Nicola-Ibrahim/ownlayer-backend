@@ -15,7 +15,13 @@ from hub.domain.errors import DomainError
 from ownlayer_contracts.delivery import DeploymentExecutionResultMessage, application_deploy
 
 
-class CompleteDeploymentExecutionCommand(BaseModel, Command[None]):
+class DeploymentExecutionApplied(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    applied: bool
+
+
+class CompleteDeploymentExecutionCommand(BaseModel, Command[DeploymentExecutionApplied]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="delivery.deployments.execution.complete", mode="internal"
@@ -36,7 +42,9 @@ class CompleteDeploymentExecutionHandler:
         self._environments = environments
         self._outbox = outbox
 
-    async def execute(self, command: CompleteDeploymentExecutionCommand) -> None:
+    async def execute(
+        self, command: CompleteDeploymentExecutionCommand
+    ) -> DeploymentExecutionApplied:
         message = command.message
         deployment = await self._deployments.get(
             project_id=message.project_id,
@@ -53,7 +61,7 @@ class CompleteDeploymentExecutionHandler:
             or deployment.version != message.expected_version
             or deployment.environment_id != message.environment_id
         ):
-            return None
+            return DeploymentExecutionApplied(applied=False)
 
         try:
             updated = deployment.apply_execution_observation(
@@ -137,4 +145,4 @@ class CompleteDeploymentExecutionHandler:
                 application_deploy(updated.id, updated.generation),
                 available_at=message.completed_at,
             )
-        return None
+        return DeploymentExecutionApplied(applied=True)

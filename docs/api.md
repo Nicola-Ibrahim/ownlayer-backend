@@ -162,11 +162,9 @@ sequenceDiagram
     actor Browser
     participant API as FastAPI route
     participant Hub as HubFacade and handler
-    participant DB as PostgreSQL
-    participant WorkerDB as Worker PostgreSQL
-    participant Relay as API command relay
+    participant DB as Shared PostgreSQL (role-scoped tables)
+    participant Relay as Unified outbox relay
     participant RabbitMQ as RabbitMQ
-    participant ResultRelay as Worker result relay
     participant ResultConsumer as Backend result consumer
     participant TaskIQ
     participant Worker as Subscriber and execution handler
@@ -182,9 +180,9 @@ sequenceDiagram
     TaskIQ->>Worker: Invoke subscriber
     Worker->>Provider: Execute provisioning
     Provider-->>Worker: Execution outcome
-    Worker->>WorkerDB: Persist execution outcome and result outbox atomically
-    ResultRelay->>WorkerDB: Claim committed result
-    ResultRelay->>RabbitMQ: Confirm and route trusted result
+    Worker->>DB: Persist execution outcome and result outbox atomically
+    Relay->>DB: Claim committed result
+    Relay->>RabbitMQ: Confirm and route trusted result
     RabbitMQ->>ResultConsumer: Deliver result queue message
     ResultConsumer->>DB: Apply Backend status projection
 ```

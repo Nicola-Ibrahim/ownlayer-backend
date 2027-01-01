@@ -44,7 +44,10 @@ TEST_SETTINGS = {
     "DATABASE_MAX_OVERFLOW": "5",
     "DATABASE_POOL_TIMEOUT": "30",
     "DATABASE_POOL_RECYCLE_SECONDS": "1800",
-    "TASKIQ_AMQP_URL": "amqp://test:test@rabbitmq:5672/",
+    "TASKIQ_OUTBOX_RELAY_AMQP_URL": "amqp://outbox-relay:test@rabbitmq:5672/",
+    "TASKIQ_WORKER_AMQP_URL": "amqp://application-worker:test@rabbitmq:5672/",
+    "TASKIQ_PROVISIONING_WORKER_AMQP_URL": "amqp://provisioning-worker:test@rabbitmq:5672/",
+    "TASKIQ_RESULT_CONSUMER_AMQP_URL": "amqp://result-consumer:test@rabbitmq:5672/",
     "TASKIQ_OUTBOX_BATCH_SIZE": "100",
     "TASKIQ_OUTBOX_LEASE_SECONDS": "60",
     "TASKIQ_OUTBOX_RETRY_DELAY_SECONDS": "5",
@@ -60,12 +63,7 @@ for setting_name, setting_value in TEST_SETTINGS.items():
 def migration_config(connection):
     config = Config(str(Path(__file__).parents[1] / "backend/alembic.ini"))
     config.attributes["connection"] = connection
-    return config
-
-
-def worker_migration_config(connection):
-    config = Config(str(Path(__file__).parents[1] / "worker/alembic.ini"))
-    config.attributes["connection"] = connection
+    config.attributes["worker_database_cutover_mode"] = "empty"
     return config
 
 

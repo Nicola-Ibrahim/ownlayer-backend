@@ -1,4 +1,4 @@
-"""Private API entry point for authenticated Worker verification context only."""
+"""Private API entry point for authenticated Worker execution requests."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -8,11 +8,12 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from api.composition import make_api_container
-from api.internal_delivery import router as delivery_router
-from api.internal_hosting import router as hosting_router
-from api.internal_resources import router as resource_router
-from api.internal_server_verification import WorkerContextSettings, router
-from api.internal_source_control import router as source_control_router
+from api.internal.auth import WorkerContextSettings
+from api.internal.delivery import router as delivery_router
+from api.internal.hosting import router as hosting_router
+from api.internal.resources import router as resources_router
+from api.internal.server_verification import router as verification_router
+from api.internal.source_control import router as source_control_router
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
 
@@ -23,7 +24,7 @@ container = make_api_container(
     include_api_settings=False,
     include_fastapi=True,
 )
-_worker_context_settings = WorkerContextSettings()
+WorkerContextSettings()
 
 
 @asynccontextmanager
@@ -36,8 +37,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-app.include_router(router)
-app.include_router(resource_router)
+app.include_router(verification_router)
+app.include_router(resources_router)
 app.include_router(source_control_router)
 app.include_router(hosting_router)
 app.include_router(delivery_router)

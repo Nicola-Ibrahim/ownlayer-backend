@@ -23,7 +23,15 @@ from ownlayer_contracts.delivery import (
 )
 
 
-class CompleteCustomerWorkflowDeploymentCommand(BaseModel, Command[None]):
+class CustomerWorkflowDeploymentApplied(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    applied: bool
+
+
+class CompleteCustomerWorkflowDeploymentCommand(
+    BaseModel, Command[CustomerWorkflowDeploymentApplied]
+):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="delivery.deployments.execution.complete", mode="internal"
@@ -44,7 +52,9 @@ class CompleteCustomerWorkflowDeploymentHandler:
         self._builds = builds
         self._services = services
 
-    async def execute(self, command: CompleteCustomerWorkflowDeploymentCommand) -> None:
+    async def execute(
+        self, command: CompleteCustomerWorkflowDeploymentCommand
+    ) -> CustomerWorkflowDeploymentApplied:
         message = command.message
         deployment = await self._deployments.get_for_execution_context(
             deployment_id=message.deployment_id
@@ -58,7 +68,7 @@ class CompleteCustomerWorkflowDeploymentHandler:
             or deployment.generation != message.generation
             or deployment.version != message.expected_version
         ):
-            return None
+            return CustomerWorkflowDeploymentApplied(applied=False)
         now = message.observed_at
         try:
             updated = deployment
@@ -122,7 +132,7 @@ class CompleteCustomerWorkflowDeploymentHandler:
             ) from error
 
         if not await self._deployments.save(updated):
-            return None
+            return CustomerWorkflowDeploymentApplied(applied=False)
         if active_release is not None:
             await self._services.activate_release(active_release)
-        return None
+        return CustomerWorkflowDeploymentApplied(applied=True)

@@ -16,7 +16,13 @@ from hub.domain.resources.resource import DeletionReason, Resource, ResourceEndp
 from ownlayer_contracts.resources import ResourceExecutionResultMessage, resource_operation
 
 
-class CompleteResourceOperationCommand(BaseModel, Command[None]):
+class ResourceOperationApplied(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    applied: bool
+
+
+class CompleteResourceOperationCommand(BaseModel, Command[ResourceOperationApplied]):
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="resources.operation.complete", mode="internal"
     )
@@ -31,7 +37,7 @@ class CompleteResourceOperationHandler:
         self._resources = resources
         self._outbox = outbox
 
-    async def execute(self, command: CompleteResourceOperationCommand) -> None:
+    async def execute(self, command: CompleteResourceOperationCommand) -> ResourceOperationApplied:
         message = command.message
         facts = await self._resources.get_execution_for_update(message.operation_id)
         if facts is None:
@@ -48,25 +54,25 @@ class CompleteResourceOperationHandler:
                 kind="invalid",
             )
         if operation.status not in {"pending", "running"}:
-            return None
+            return ResourceOperationApplied(applied=False)
         expected_generation = (
             resource.generation if operation.action != "delete" else resource.deletion_generation
         )
         if operation.resource_generation != expected_generation:
-            return None
+            return ResourceOperationApplied(applied=False)
 
         now = await self._resources.current_time()
         if message.outcome == "succeeded":
             if operation.action == "delete":
                 await self._complete_deletion(resource, operation, message, now)
-                return None
+                return ResourceOperationApplied(applied=True)
             reason = resource.operation_cancellation_reason(
                 operation_generation=operation.resource_generation,
                 now=now,
             )
             if reason is not None:
                 await self._cancel_and_delete(resource, operation, reason, now)
-                return None
+                return ResourceOperationApplied(applied=True)
             endpoint = message.endpoint
             assert endpoint is not None
             observed_endpoint = ResourceEndpoint(endpoint.host, endpoint.port)
@@ -81,7 +87,7 @@ class CompleteResourceOperationHandler:
                 )
             completed = operation.complete_from_worker(now=now, attempt=message.attempt)
             await self._resources.save_execution_result(updated_resource, completed)
-            return None
+            return ResourceOperationApplied(applied=True)
 
         error_code = message.error_code
         assert error_code is not None
@@ -94,11 +100,11 @@ class CompleteResourceOperationHandler:
         if operation.action == "delete":
             updated_resource = resource.record_cleanup_failure(error_code)
             await self._resources.save_execution_result(updated_resource, failed)
-            return None
+            return ResourceOperationApplied(applied=True)
         resolution = resource.operation_failed(failed, error_code=error_code)
         if not resolution.request_deletion:
             await self._resources.save_execution_result(resolution.resource, failed)
-            return None
+            return ResourceOperationApplied(applied=True)
         deleting, deletion, enqueue = resolution.resource.request_deletion_operation(
             await self._resources.load_deletion_operation(
                 resource_id=resource.id,
@@ -114,7 +120,7 @@ class CompleteResourceOperationHandler:
             await self._outbox.schedule(
                 resource_operation(deletion.id), available_at=deletion.next_attempt_at
             )
-        return None
+        return ResourceOperationApplied(applied=True)
 
     async def _complete_deletion(
         self,

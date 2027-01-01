@@ -11,7 +11,7 @@ _APPLICATION_TASK_MODULES = (
     "environments",
     "source_control",
     "hosting",
-    "resources",
+    "resource_expiration",
 )
 _INFRASTRUCTURE_TASK_MODULES = ("infrastructure", "resources")
 

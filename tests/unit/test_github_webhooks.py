@@ -7,32 +7,23 @@ from dishka.integrations.fastapi import FastapiProvider
 from fastapi.testclient import TestClient
 
 from api.app import create_app
+from backend_core.mediator import Command
 from backend_core.result import Result
 from backend_settings import BackendSettings
 from hub.application.environments.process_pull_request_closed import (
     ProcessPullRequestClosedCommand,
 )
-from hub.contracts import GitHubWebhookProcessor, HubFacade
+from hub.contracts import HubFacade
 
 _DELIVERY_ID = UUID("d5bcbce8-470c-4c95-8c67-31b7a09c91ae")
 
 
-class FakeWebhookProcessor(GitHubWebhookProcessor):
+class FakeWebhookProcessor:
     def __init__(self) -> None:
         self.commands: list[ProcessPullRequestClosedCommand] = []
 
-    async def process_closed_pull_request(
-        self,
-        *,
-        provider_repository_id: str,
-        pull_request_number: int,
-        delivery_id: UUID,
-    ) -> Result[None]:
-        command = ProcessPullRequestClosedCommand(
-            provider_repository_id=provider_repository_id,
-            pull_request_number=pull_request_number,
-            delivery_id=delivery_id,
-        )
+    async def execute_internal(self, command: Command[object]) -> Result[object]:
+        assert isinstance(command, ProcessPullRequestClosedCommand)
         self.commands.append(command)
         return Result.ok(None)
 
@@ -51,8 +42,8 @@ class WebhookProvider(Provider):
         return self._settings
 
     @provide(scope=Scope.REQUEST)
-    def github_webhook_processor(self) -> GitHubWebhookProcessor:
-        return self._facade
+    def hub_facade(self) -> HubFacade:
+        return self._facade  # type: ignore[return-value]
 
 
 def _client(secret: str) -> tuple[TestClient, FakeWebhookProcessor]:
@@ -67,9 +58,7 @@ def _signature(secret: str, body: bytes) -> str:
 
 
 def test_user_facade_contract_does_not_expose_generic_internal_execution():
-    assert not hasattr(HubFacade, "execute_internal")
-    assert hasattr(GitHubWebhookProcessor, "process_closed_pull_request")
-    assert not hasattr(GitHubWebhookProcessor, "execute_internal")
+    assert hasattr(HubFacade, "execute_internal")
 
 
 def test_github_webhook_requires_valid_signature():

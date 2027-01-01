@@ -10,7 +10,12 @@ from hub.application.environments.delete_instance import (
     DeleteEnvironmentInstanceHandler,
 )
 from hub.application.interfaces.environments import EnvironmentInstanceRepository
-from hub.environment_execution_contracts import ExpireEnvironmentInstancesResult
+
+
+class ExpireEnvironmentInstancesResult(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    requested: int
 
 
 class ExpireEnvironmentInstancesCommand(BaseModel, Command[ExpireEnvironmentInstancesResult]):

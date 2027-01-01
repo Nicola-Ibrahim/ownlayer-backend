@@ -55,13 +55,9 @@ from hub.application.interfaces.source_preparation import SourcePreparationRepos
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.resources.get_resource_operation import OperationProgressReader
 from hub.application.resources.request_resource_provisioning import ResourceRequestOperation
-from hub.contracts import GitHubWebhookProcessor
 from hub.contracts import HubFacade as HubFacadeContract
-from hub.delivery_execution_contracts import DeliveryExecution
 from hub.domain.delivery.image_build import ImageBuildRetryPolicy
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
-from hub.environment_execution_contracts import EnvironmentExecution
-from hub.hosting_execution_contracts import HostingExecution
 from hub.infra.facade import HubFacade
 from hub.infra.github.authorization import GitHubAuthorization
 from hub.infra.github.client import GitHubClient
@@ -119,9 +115,6 @@ from hub.infra.security.server_credentials import (
     FernetServerCredentialCipher,
 )
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
-from hub.resource_execution_contracts import ResourceExecution
-from hub.server_verification_contracts import ServerVerificationExecution
-from hub.source_control_execution_contracts import SourceControlExecution
 from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 
@@ -129,29 +122,11 @@ from shared.outbox.writer import SQLAlchemyOutboxWriter
 class HubModule(Provider):
     """Register Hub handlers, provider clients, and scoped repositories."""
 
-    facade_contract = alias(HubFacade, provides=HubFacadeContract)
-    environment_execution = alias(HubFacade, provides=EnvironmentExecution)
-    webhook_processor = alias(HubFacade, provides=GitHubWebhookProcessor)
-    server_verification_execution = alias(HubFacade, provides=ServerVerificationExecution)
-    resource_execution = alias(HubFacade, provides=ResourceExecution)
-    source_control_execution = alias(HubFacade, provides=SourceControlExecution)
-    hosting_execution = alias(HubFacade, provides=HostingExecution)
-    delivery_execution = alias(HubFacade, provides=DeliveryExecution)
-
     database_credential_generator = provide(
         SecureDatabaseCredentialGenerator,
         provides=DatabaseCredentialGenerator,
         scope=Scope.APP,
     )
-
-    @provide(scope=Scope.REQUEST)
-    def facade(
-        self,
-        container: AsyncContainer,
-        identity: IdentityFacadeContract,
-        credentials: RequestCredentials,
-    ) -> HubFacade:
-        return HubFacade(container, identity, credentials, self._registry)
 
     authorization_repository = provide(
         SQLAlchemyAuthorizationRepository,
@@ -415,3 +390,28 @@ class HubModule(Provider):
     )
     resource_request_operation = provide(ResourceRequestOperation, scope=Scope.ACTION)
     preview_environment_acceptance = provide(PreviewEnvironmentAcceptance, scope=Scope.ACTION)
+
+
+class PublicHubFacadeProvider(Provider):
+    def __init__(self, registry: HandlerRegistry) -> None:
+        super().__init__()
+        self._registry = registry
+
+    @provide(scope=Scope.REQUEST, provides=HubFacadeContract)
+    def facade(
+        self,
+        container: AsyncContainer,
+        identity: IdentityFacadeContract,
+        credentials: RequestCredentials,
+    ) -> HubFacade:
+        return HubFacade(container, identity, credentials, self._registry)
+
+
+class InternalHubFacadeProvider(Provider):
+    def __init__(self, registry: HandlerRegistry) -> None:
+        super().__init__()
+        self._registry = registry
+
+    @provide(scope=Scope.REQUEST, provides=HubFacadeContract)
+    def facade(self, container: AsyncContainer) -> HubFacade:
+        return HubFacade(container, None, None, self._registry)

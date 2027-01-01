@@ -176,12 +176,17 @@ def test_infrastructure_worker_server_capability_uses_backend_context_credential
 def test_application_worker_uses_backend_context_without_worker_database_credentials():
     settings = WorkerSettings(
         customer_server_execution_enabled=True,
-        backend_context_url="http://internal-execution-api:8081",
-        backend_context_token="worker-context-token-that-is-long-enough",
+        backend_internal_url="http://internal-execution-api:8081",
+        backend_internal_token="worker-context-token-that-is-long-enough",
     )
 
     assert settings.customer_server_execution_enabled
-    assert settings.backend_context_url == "http://internal-execution-api:8081"
+    assert settings.backend_internal_url == "http://internal-execution-api:8081"
+
+
+def test_worker_backend_internal_credentials_must_be_configured_together():
+    with pytest.raises(ValidationError, match="configured together"):
+        WorkerSettings(backend_internal_url="http://internal-execution-api:8081")
 
 
 def test_worker_backend_settings_never_load_server_credential_encryption_key():

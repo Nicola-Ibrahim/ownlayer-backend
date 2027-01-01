@@ -1,8 +1,6 @@
 """Stable public contracts exposed by the Hub bounded context."""
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator
-from typing import Any
 from uuid import UUID
 
 from backend_core.mediator import Command, Query
@@ -14,25 +12,10 @@ class HubFacade(ABC):
     async def execute[ResultT](self, command: Command[ResultT]) -> Result[ResultT]: ...
 
     @abstractmethod
+    async def execute_internal[ResultT](self, command: Command[ResultT]) -> Result[ResultT]: ...
+
+    @abstractmethod
     async def query[ResultT](self, query: Query[ResultT]) -> Result[ResultT]: ...
-
-    @abstractmethod
-    def stream_operation_progress(
-        self, project_id: UUID, operation_id: UUID
-    ) -> AsyncGenerator[Result[Any]]: ...
-
-
-class GitHubWebhookProcessor(ABC):
-    """Narrow entry point for GitHub's verified pull request callback."""
-
-    @abstractmethod
-    async def process_closed_pull_request(
-        self,
-        *,
-        provider_repository_id: str,
-        pull_request_number: int,
-        delivery_id: UUID,
-    ) -> Result[None]: ...
 
 
 class HubAccountDeactivation(ABC):

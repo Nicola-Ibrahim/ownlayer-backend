@@ -10,7 +10,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from conftest import worker_migration_config
+from conftest import migration_config
 from ownlayer_contracts.infrastructure import (
     SERVER_CONFIGURE_RESULT_TOPIC,
     SERVER_CONFIGURE_TOPIC,
@@ -125,7 +125,7 @@ def test_worker_owned_configuration_and_terraform_claims_survive_restart(postgre
             schema = f"{original_schema}_infra_execution"
             connection.execute(text(f'CREATE SCHEMA "{schema}"'))
             connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
-            config = worker_migration_config(connection)
+            config = migration_config(connection)
             command.upgrade(config, "head")
         async_engine = create_async_engine(
             postgres_engine.url,

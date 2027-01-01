@@ -48,6 +48,7 @@ from hub.application.resources.get_resource import (
 from hub.application.resources.get_resource_operation import (
     GetResourceOperationQuery,
     GetResourceOperationResult,
+    OperationProgressReader,
 )
 from hub.application.resources.get_virtual_machine_endpoint import (
     GetVirtualMachineEndpointQuery,
@@ -294,7 +295,7 @@ class FakePlatformQueries:
             )
         raise AssertionError(type(query))
 
-    async def stream_operation_progress(self, project_id, operation_id):
+    async def updates(self, project_id, operation_id):
         self.subscription_calls += 1
         while True:
             await asyncio.sleep(1.0)
@@ -321,6 +322,10 @@ class ApiOnlyPlatformProvider(Provider):
         self,
     ) -> HubFacade:
         return self.queries
+
+    @provide(scope=Scope.REQUEST)
+    def operation_progress_reader(self) -> OperationProgressReader:
+        return self.queries  # type: ignore[return-value]
 
     @provide(scope=Scope.APP)
     def cookie_policy(self) -> BrowserCookiePolicy:

@@ -70,13 +70,22 @@ def install_permissions() -> None:
     app_queue = os.environ.get("TASKIQ_QUEUE_NAME", "devops-hub:tasks")
     infra_queue = f"{app_queue}-infrastructure"
     result_queue = os.environ.get("TASKIQ_RESULT_QUEUE_NAME", "server-verification-results")
-    command_resources = (
+    relay_resources = (
         "ownlayer.tasks",
+        "ownlayer.results",
         "ownlayer.tasks.dead-letter",
         app_queue,
         f"{app_queue}.delay",
         infra_queue,
         f"{infra_queue}.delay",
+        result_queue,
+        f"{result_queue}.delay",
+    )
+    relay_queues = (
+        app_queue,
+        infra_queue,
+        result_queue,
+        f"{result_queue}.delay",
     )
     app_resources = (
         "ownlayer.tasks",
@@ -90,17 +99,10 @@ def install_permissions() -> None:
         infra_queue,
         f"{infra_queue}.delay",
     )
-    result_resources = (
-        "ownlayer.results",
-        "ownlayer.tasks.dead-letter",
-        result_queue,
-        f"{result_queue}.delay",
-    )
     identity_variables = (
-        "TASKIQ_COMMAND_AMQP_URL",
+        "TASKIQ_OUTBOX_RELAY_AMQP_URL",
         "TASKIQ_WORKER_AMQP_URL",
         "TASKIQ_PROVISIONING_WORKER_AMQP_URL",
-        "TASKIQ_RESULT_AMQP_URL",
         "TASKIQ_RESULT_CONSUMER_AMQP_URL",
     )
     identities = [_identity(variable) for variable in identity_variables]
@@ -109,9 +111,11 @@ def install_permissions() -> None:
         raise ValueError("RabbitMQ runtime identities must use distinct non-administrator users")
     _install_user(
         *identities[0],
-        configure=_alternation(*command_resources),
-        write=_alternation("ownlayer.tasks", "amq.default", app_queue, infra_queue),
-        read=_alternation("ownlayer.tasks", app_queue, f"{app_queue}.delay", infra_queue),
+        configure=_alternation(*relay_resources),
+        write=_alternation("ownlayer.tasks", "ownlayer.results", "amq.default", *relay_queues),
+        read=_alternation(
+            "ownlayer.tasks", "ownlayer.results", result_queue, f"{result_queue}.delay"
+        ),
     )
     _install_user(
         *identities[1],
@@ -127,15 +131,9 @@ def install_permissions() -> None:
     )
     _install_user(
         *identities[3],
-        configure=_alternation(*result_resources),
-        write=_alternation("ownlayer.results", "amq.default", result_queue),
-        read=_alternation("ownlayer.results", result_queue, f"{result_queue}.delay"),
-    )
-    _install_user(
-        *identities[4],
-        configure=_alternation(*result_resources),
         write=_alternation("amq.default", f"{result_queue}.delay"),
-        read=_alternation(result_queue, f"{result_queue}.delay"),
+        configure="^$",
+        read=_alternation(result_queue),
     )
 
 

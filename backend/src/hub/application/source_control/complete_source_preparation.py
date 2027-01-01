@@ -20,7 +20,13 @@ from hub.domain.source_control.source_preparation import (
 from ownlayer_contracts.source_control import SourcePreparationResultMessage, prepare_source
 
 
-class CompleteSourcePreparationCommand(BaseModel, Command[None]):
+class SourcePreparationResultApplied(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    applied: bool
+
+
+class CompleteSourcePreparationCommand(BaseModel, Command[SourcePreparationResultApplied]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="source_control.source_preparation.result", mode="internal"
@@ -39,7 +45,9 @@ class CompleteSourcePreparationHandler:
         self._preparations = preparations
         self._outbox = outbox
 
-    async def execute(self, command: CompleteSourcePreparationCommand) -> None:
+    async def execute(
+        self, command: CompleteSourcePreparationCommand
+    ) -> SourcePreparationResultApplied:
         message = command.message
         preparation = await self._preparations.get_for_update(
             project_id=message.project_id,
@@ -50,14 +58,14 @@ class CompleteSourcePreparationHandler:
                 "source_preparation_not_found", "Source preparation was not found", kind="not_found"
             )
         if message.generation != preparation.generation:
-            return
+            return SourcePreparationResultApplied(applied=False)
         if preparation.status in {
             SourcePreparationStatus.SUCCEEDED,
             SourcePreparationStatus.FAILED,
             SourcePreparationStatus.CANCELLED,
         }:
             if _matches_terminal(preparation, message):
-                return
+                return SourcePreparationResultApplied(applied=False)
             raise _stale_result()
         if preparation.status is not SourcePreparationStatus.PENDING:
             raise _stale_result()
@@ -103,6 +111,7 @@ class CompleteSourcePreparationHandler:
             await self._outbox.schedule(
                 prepare_source(updated.id, updated.generation, updated.project_id)
             )
+        return SourcePreparationResultApplied(applied=True)
 
 
 def _matches_terminal(

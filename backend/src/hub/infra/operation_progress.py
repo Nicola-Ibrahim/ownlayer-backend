@@ -1,7 +1,7 @@
 """PostgreSQL-backed operation progress adapter for HTTP consumers."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import UUID
 
@@ -38,7 +38,7 @@ class CurrentOperationProgressReader(OperationProgressReader):
 
     async def updates(
         self, project_id: UUID, operation_id: UUID
-    ) -> AsyncIterator[Result[GetResourceOperationResult]]:
+    ) -> AsyncGenerator[Result[GetResourceOperationResult]]:
         async with self.subscribe(project_id, operation_id) as subscription:
             while True:
                 await subscription.wait(2.0)

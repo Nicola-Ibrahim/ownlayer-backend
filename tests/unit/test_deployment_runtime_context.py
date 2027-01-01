@@ -1,6 +1,7 @@
 """Backend selects deployment runtime inputs from current business state."""
 
 import asyncio
+import json
 from datetime import timedelta
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ from ownlayer_contracts.delivery import (
     DeploymentRuntimeContext,
     DeploymentRuntimeContextRequest,
 )
+from worker.backend_client import BackendClient
 from worker.jobs.deployments.context import BackendDeploymentRuntimeContextReader
 
 
@@ -149,29 +151,18 @@ def test_backend_runtime_context_reader_deserializes_authenticated_http_response
         variables=(),
     )
 
-    class Client:
-        async def __aenter__(self):
-            return self
+    def respond(request):
+        assert request.url == httpx.URL(
+            "https://backend.example.test/internal/delivery/deployments/runtime-context"
+        )
+        assert json.loads(request.content)["deployment_id"] == str(deployment.id)
+        assert request.headers["Authorization"] == "Bearer " + "t" * 32
+        return httpx.Response(200, content=context.model_dump_json())
 
-        async def __aexit__(self, *_):
-            return None
-
-        async def post(self, url, *, json, headers):
-            assert url == (
-                "https://backend.example.test/internal/delivery/deployments/runtime-context"
-            )
-            assert json["deployment_id"] == str(deployment.id)
-            assert headers["Authorization"] == "Bearer " + "t" * 32
-            return httpx.Response(
-                200,
-                content=context.model_dump_json(),
-                request=httpx.Request("POST", url),
-            )
-
-    monkeypatch.setattr("worker.jobs.deployments.context.httpx.AsyncClient", lambda **_: Client())
-    reader = BackendDeploymentRuntimeContextReader(
-        "https://backend.example.test", SecretStr("t" * 32)
+    client = BackendClient(
+        "https://backend.example.test", SecretStr("t" * 32), transport=httpx.MockTransport(respond)
     )
+    reader = BackendDeploymentRuntimeContextReader(client)
 
     actual = asyncio.run(
         reader.get(
@@ -183,3 +174,4 @@ def test_backend_runtime_context_reader_deserializes_authenticated_http_response
     )
 
     assert actual == context
+    asyncio.run(client.aclose())

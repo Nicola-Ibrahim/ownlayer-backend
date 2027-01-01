@@ -3,7 +3,7 @@
 from typing import Any
 
 from aio_pika import ExchangeType, connect_robust
-from pydantic import AliasChoices, Field, SecretStr, model_validator
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from taskiq import AsyncBroker
 from taskiq.middlewares import SmartRetryMiddleware
@@ -62,30 +62,20 @@ def delayed_queue_arguments(queue_name: str, exchange_name: str) -> dict[str, An
 
 
 def make_task_broker(
-    settings: RabbitMQSettings,
+    amqp_url: SecretStr,
     queue_name: str,
     *,
     retry_count: int,
     retry_delay_seconds: int,
     retry_max_delay_seconds: int,
+    prefetch_count: int = 10,
     exchange_name: str = TASK_EXCHANGE_NAME,
     dead_letter_queue_name: str = DEAD_LETTER_QUEUE_NAME,
-    result_identity: bool = False,
-    worker_identity: bool = False,
-    provisioning_worker_identity: bool = False,
     include_delay_queue: bool = True,
 ) -> ConfirmedAioPikaBroker:
     broker = ConfirmedAioPikaBroker(
-        url=(
-            settings.trusted_result_amqp_url
-            if result_identity
-            else settings.provisioning_worker_url
-            if provisioning_worker_identity
-            else settings.command_worker_amqp_url
-            if worker_identity
-            else settings.command_amqp_url
-        ).get_secret_value(),
-        qos=settings.prefetch_count,
+        url=amqp_url.get_secret_value(),
+        qos=prefetch_count,
         exchange=Exchange(name=exchange_name, type=ExchangeType.DIRECT),
         task_queues=[
             Queue(
@@ -133,18 +123,9 @@ class RabbitMQSettings(BaseSettings):
         populate_by_name=True,
     )
 
-    amqp_url: SecretStr | None = Field(
-        default=None,
-        repr=False,
-        validation_alias=AliasChoices(
-            "TASKIQ_COMMAND_AMQP_URL",
-            "TASKIQ_AMQP_URL",
-            "amqp_url",
-        ),
-    )
+    outbox_relay_amqp_url: SecretStr | None = Field(default=None, repr=False)
     worker_amqp_url: SecretStr | None = Field(default=None, repr=False)
     provisioning_worker_amqp_url: SecretStr | None = Field(default=None, repr=False)
-    result_amqp_url: SecretStr | None = Field(default=None, repr=False)
     result_consumer_amqp_url: SecretStr | None = Field(default=None, repr=False)
     queue_name: str = Field(default="devops-hub:tasks", min_length=1, max_length=128)
     result_queue_name: str = Field(default=RESULT_QUEUE_NAME, min_length=1, max_length=128)
@@ -152,51 +133,6 @@ class RabbitMQSettings(BaseSettings):
     result_retry_limit: int = Field(default=5, ge=1, le=20)
     result_retry_delay_seconds: int = Field(default=5, ge=1, le=3600)
 
-    @model_validator(mode="after")
-    def require_a_broker_identity(self) -> RabbitMQSettings:
-        if not any(
-            (
-                self.amqp_url,
-                self.worker_amqp_url,
-                self.provisioning_worker_amqp_url,
-                self.result_amqp_url,
-                self.result_consumer_amqp_url,
-            )
-        ):
-            raise ValueError("At least one TASKIQ_*_AMQP_URL setting is required")
-        return self
-
     @property
     def infrastructure_queue_name(self) -> str:
         return f"{self.queue_name}{INFRASTRUCTURE_QUEUE_SUFFIX}"
-
-    @property
-    def command_amqp_url(self) -> SecretStr:
-        """Command broker identity, preferring the split setting during migration."""
-        for identity in (
-            self.amqp_url,
-            self.worker_amqp_url,
-            self.provisioning_worker_amqp_url,
-            self.result_amqp_url,
-            self.result_consumer_amqp_url,
-        ):
-            if identity is not None:
-                return identity
-        raise RuntimeError("No RabbitMQ identity is configured")
-
-    @property
-    def trusted_result_amqp_url(self) -> SecretStr:
-        """Trusted result identity, falling back only for legacy local deployments."""
-        return self.result_amqp_url or self.command_amqp_url
-
-    @property
-    def command_worker_amqp_url(self) -> SecretStr:
-        return self.worker_amqp_url or self.command_amqp_url
-
-    @property
-    def provisioning_worker_url(self) -> SecretStr:
-        return self.provisioning_worker_amqp_url or self.command_worker_amqp_url
-
-    @property
-    def result_consumer_url(self) -> SecretStr:
-        return self.result_consumer_amqp_url or self.trusted_result_amqp_url

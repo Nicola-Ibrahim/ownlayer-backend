@@ -25,8 +25,9 @@ from shared.messaging.rabbitmq import (
     delayed_queue_arguments,
     task_queue_arguments,
 )
-from worker.brokers import ConfirmedAioPikaBroker, server_verification_result_broker
-from worker.result_relay import ResultPublisher
+from shared.messaging.routes import MessageDestination
+from worker.brokers import ConfirmedAioPikaBroker
+from worker.outbox_relay import TaskiqOutboxPublisher
 
 RABBITMQ_URL = os.environ.get("PLATFORM_RABBITMQ_URL")
 pytestmark = pytest.mark.skipif(not RABBITMQ_URL, reason="Live RabbitMQ URL is not configured")
@@ -118,25 +119,19 @@ def test_outbox_publications_are_confirmed_and_routed_to_separate_queues() -> No
     asyncio.run(run())
 
 
-def test_worker_result_publisher_routes_stable_id_to_backend_result_queue() -> None:
+def test_unified_outbox_publisher_routes_stable_id_to_backend_result_queue() -> None:
     async def run() -> None:
         settings = RabbitMQSettings()
+        result_broker = _broker(RABBITMQ_URL, RESULT_EXCHANGE_NAME, settings.result_queue_name)
         connection = await aio_pika.connect_robust(RABBITMQ_URL)
         try:
-            await server_verification_result_broker.startup()
+            await result_broker.startup()
             task_id = uuid4()
-            await ResultPublisher().publish(
+            await TaskiqOutboxPublisher(
+                {MessageDestination.BACKEND_RESULTS: result_broker}
+            ).publish(
                 SERVER_VERIFY_RESULT_TOPIC,
-                {
-                    "operation_id": str(uuid4()),
-                    "generation": 1,
-                    "expected_server_version": 1,
-                    "outcome": "failed",
-                    "attempt": 1,
-                    "occurred_at": "2026-12-30T12:00:00+00:00",
-                    "error_code": "probe_failed",
-                    "observations": None,
-                },
+                {"operation_id": str(uuid4()), "generation": 1},
                 task_id,
             )
             queue = await (await connection.channel()).get_queue(settings.result_queue_name)
@@ -147,7 +142,7 @@ def test_worker_result_publisher_routes_stable_id_to_backend_result_queue() -> N
             await delivery.ack()
         finally:
             await connection.close()
-            await server_verification_result_broker.shutdown()
+            await result_broker.shutdown()
 
     asyncio.run(run())
 
@@ -239,7 +234,6 @@ def test_taskiq_delay_queue_releases_persistent_task_after_ttl() -> None:
 def test_result_failure_retries_after_delay_and_invalid_message_goes_to_dlq() -> None:
     async def run() -> None:
         settings = RabbitMQSettings(
-            amqp_url=RABBITMQ_URL,
             result_queue_name=f"test.results.{uuid4().hex}",
             result_retry_limit=2,
             result_retry_delay_seconds=1,
@@ -276,7 +270,7 @@ def test_result_failure_retries_after_delay_and_invalid_message_goes_to_dlq() ->
         class TemporarilyUnavailable:
             calls = 0
 
-            async def apply_server_verification_result(self, _message):
+            async def execute_internal(self, _command):
                 self.calls += 1
                 if self.calls == 1:
                     raise RuntimeError("temporary transaction failure")

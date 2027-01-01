@@ -37,8 +37,8 @@ flowchart TB
     APIImage -.->|runs as| Migration
     OPAImage -.->|runs as| OPA
 
-    Relay["API command relay process"] -->|Claim Backend outbox rows| DB
-    Relay -->|Publish durable tasks| RabbitMQ[("RabbitMQ command exchange")]
+    Relay["Unified outbox relay process"] -->|Claim committed outbox rows| DB
+    Relay -->|Publish durable tasks and results| RabbitMQ[("RabbitMQ command and result exchanges")]
     RabbitMQ --> Choice{"Choose one application worker"}
     Choice -->|Default local stack| General["Application worker process"]
     Choice -->|local-docker profile; worker scaled to zero| LocalDocker["Alternative local Docker worker process"]
@@ -47,15 +47,12 @@ flowchart TB
     LocalDocker -->|Explicit host Docker socket mount| HostDocker["Host Docker Engine"]
 
     RabbitMQ -->|Infrastructure command queue| Provisioning["Provisioning worker process"]
-    WorkerResultRelay["Worker result relay process"] -->|Claim Worker outbox rows| WorkerDB[("PostgreSQL Worker state")]
-    WorkerResultRelay -->|Publish trusted results| ResultExchange[("RabbitMQ result exchange")]
-    ResultExchange --> ResultConsumer["Backend result consumer"] --> DB
+    RabbitMQ --> ResultConsumer["Backend result consumer"] --> DB
     AppScheduler["Application scheduler process"] -->|Schedule tasks| RabbitMQ
     InfraScheduler["Optional provisioning scheduler process"] -->|Schedule tasks| RabbitMQ
     WorkerImage -.->|runs as| Provisioning
-    APIImage -.->|runs as| Relay
     APIImage -.->|runs as| ResultConsumer
-    WorkerImage -.->|runs as| WorkerResultRelay
+    WorkerImage -.->|runs as| Relay
     WorkerImage -.->|runs as| AppScheduler
     WorkerImage -.->|runs as| InfraScheduler
     General --> DB
@@ -66,8 +63,8 @@ flowchart TB
     Provisioning --> CustomerTargets["Customer VPS / AWS"]
     classDef runtime fill:#172b42,stroke:#60a5fa,color:#f1f5f9
     classDef data fill:#17342e,stroke:#4ade80,color:#f1f5f9
-    class API,Migration,OPA,Relay,ResultConsumer,General,LocalDocker,Provisioning,WorkerResultRelay,AppScheduler,InfraScheduler runtime
-    class DB,WorkerDB,RabbitMQ,ResultExchange data
+    class API,Migration,OPA,Relay,ResultConsumer,General,LocalDocker,Provisioning,AppScheduler,InfraScheduler runtime
+    class DB,RabbitMQ,ResultExchange data
 ```
 
 Identity and Hub are logical components inside the API process. The default application worker
@@ -80,7 +77,7 @@ and scheduler shown is a separate process/container using its owning runtime ima
 | Image | Processes / responsibility |
 | --- | --- |
 | API | FastAPI; the one-shot migration container uses this image with a different command |
-| Worker | TaskIQ worker roles, Worker result relay, and scheduler processes |
+| Worker | TaskIQ worker roles, unified outbox relay, and scheduler processes |
 | OPA | Authorization policy service |
 
 Sources: [API composition](../../backend/src/api/composition.py) · [Worker composition](../../worker/src/worker/composition.py) · [Compose](../../compose.yaml)

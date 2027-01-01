@@ -25,6 +25,7 @@ from hub.application.projects.get_project_summary import (
     GetProjectSummaryHandler,
     GetProjectSummaryQuery,
 )
+from hub.application.resources.delete_resource import DeleteResourceCommand, DeleteResourceHandler
 from hub.application.source_control.repositories.connect_repository import ConnectRepositoryCommand
 from hub.application.source_control.repositories.list_repositories import ListRepositoriesQuery
 from hub.application.source_control.source.review_source_import import (
@@ -122,13 +123,14 @@ class _Reader:
         assert self.container.in_transaction
         self.operations.append(operation)
         assert subject_id == self.actor_id
+        requested_project_id = getattr(operation, "project_id", self.project_id)
         return AuthorizationRequest(
             subject_id=subject_id,
             action="",
             resource_kind="projects",
-            project_id=self.project_id,
-            requested_project_id=self.project_id,
-            role="admin",
+            project_id=requested_project_id,
+            requested_project_id=requested_project_id,
+            role="admin" if requested_project_id == self.project_id else None,
         )
 
 
@@ -253,6 +255,45 @@ def test_opa_denial_prevents_handler_and_transaction_commit():
     assert result.is_fail
     assert calls == []
     assert container.commits == 0
+
+
+def test_opa_denial_prevents_resource_deletion_handler() -> None:
+    facade, _, _, authorizer, calls, container, _, project_id = _facade(
+        Result.ok(AuthenticatedPrincipal(uuid4(), uuid4())),
+        allowed=False,
+        handler_type=DeleteResourceHandler,
+    )
+
+    result = asyncio.run(
+        facade.execute(DeleteResourceCommand(project_id=project_id, resource_id=uuid4()))
+    )
+
+    assert result.is_fail
+    assert calls == []
+    assert container.commits == 0
+    assert authorizer.requests[0].action == "resources.delete"
+
+
+def test_cross_project_query_is_denied_before_opa_and_handler() -> None:
+    facade, _, reader, authorizer, calls, container, _, _ = _facade(
+        Result.ok(AuthenticatedPrincipal(uuid4(), uuid4()))
+    )
+
+    requested_project_id = uuid4()
+
+    async def deny_missing_membership(request):
+        authorizer.requests.append(request)
+        return AuthorizationDecision(request.role is not None, "unit-test")
+
+    authorizer.evaluate = deny_missing_membership
+    result = asyncio.run(facade.query(GetProjectQuery(project_id=requested_project_id)))
+
+    assert result.is_fail
+    assert calls == []
+    assert authorizer.requests[0].requested_project_id == requested_project_id
+    assert authorizer.requests[0].role is None
+    assert container.commits == 0
+    assert reader.operations
 
 
 def test_opa_unavailable_prevents_handler_and_transaction_commit():

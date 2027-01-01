@@ -10,13 +10,12 @@ from ownlayer_contracts.delivery import (
     IMAGE_BUILD_TOPIC,
     IMAGE_BUILD_WORKFLOW_TOPIC,
 )
+from ownlayer_contracts.tasks import BUILD_RECOVERY_TASK
 from worker.brokers import application_broker as broker
 from worker.jobs.builds.build_image import BuildImageJob
 from worker.jobs.builds.customer_workflow import CustomerWorkflowImageBuildJob
 from worker.jobs.builds.recovery import RecoverImageBuildExecutionsJob
 from worker.settings import TaskiqSettings
-
-BUILD_RECOVERY_TASK = "image.build.recover.v1"
 
 
 @broker.task(task_name=IMAGE_BUILD_TOPIC, retry_on_error=True, max_retries=5, delay=5)

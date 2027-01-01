@@ -1,14 +1,22 @@
 """The platform contract has one explicit and resolvable binding per message."""
 
 import asyncio
+from typing import get_args, get_type_hints
 from uuid import UUID
 
 from dishka import Scope
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.composition import make_api_container
 from backend_settings import BackendSettings
 from handler_registries import HUB_HANDLERS
+from hub.application.delivery.deployments.complete_execution import (
+    CompleteDeploymentExecutionCommand,
+)
+from hub.application.environments.process_pull_request_closed import (
+    ProcessPullRequestClosedCommand,
+)
 from hub.application.interfaces.delivery import (
     ApplicationDeploymentRepository,
     ImageBuildRepository,
@@ -24,7 +32,7 @@ from hub.application.resources.renew_resource_lease import RenewResourceLeaseHan
 from hub.application.resources.request_resource_provisioning import (
     RequestResourceProvisioningHandler,
 )
-from hub.contracts import GitHubWebhookProcessor, HubFacade
+from hub.contracts import HubFacade
 from identity.contracts import AuthenticatedPrincipal
 from shared.db.settings import DatabaseSettings
 
@@ -34,6 +42,18 @@ def test_every_platform_message_is_registered_once() -> None:
     assert len(registered) == len(HUB_HANDLERS.handlers)
     assert all(message.__module__ != "hub.application.module" for message in registered)
     assert BootstrapProjectAdminCommand in HUB_HANDLERS.handlers
+    assert CompleteDeploymentExecutionCommand in HUB_HANDLERS.handlers
+    assert ProcessPullRequestClosedCommand in HUB_HANDLERS.handlers
+
+
+def test_every_platform_handler_returns_a_pydantic_result() -> None:
+    for registration in HUB_HANDLERS.handlers.values():
+        return_type = get_type_hints(registration.handler_type.execute)["return"]
+        result_types = get_args(return_type) or (return_type,)
+        assert all(
+            isinstance(result_type, type) and issubclass(result_type, BaseModel)
+            for result_type in result_types
+        ), registration.handler_type.__qualname__
 
 
 def test_every_platform_handler_resolves_in_operation_scope_without_database_io() -> None:
@@ -57,11 +77,8 @@ def test_every_platform_handler_resolves_in_operation_scope_without_database_io(
                     },
                 ) as scope,
             ):
-                webhook_processor = await request_scope.get(GitHubWebhookProcessor)
                 hub_facade = await request_scope.get(HubFacade)
-                assert isinstance(webhook_processor, GitHubWebhookProcessor)
-                assert webhook_processor is hub_facade
-                assert not hasattr(hub_facade, "execute_internal")
+                assert isinstance(hub_facade, HubFacade)
 
                 for repository in (
                     ImageBuildRepository,

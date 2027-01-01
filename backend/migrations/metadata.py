@@ -18,6 +18,7 @@ from hub.infra.persistence.source_control import operation_models as _source_ope
 from hub.infra.persistence.source_control import preparation_models as _source_preparation
 from identity.infra.persistence.models import session as _identity_sessions
 from identity.infra.persistence.models import user as _identity_users
+from migrations.worker_metadata import register_worker_tables
 from shared.db.base import Base
 from shared.outbox import model as _outbox_models
 
@@ -41,4 +42,5 @@ def registered_metadata() -> MetaData:
         _identity_users,
         _outbox_models,
     )
+    register_worker_tables(Base.metadata)
     return Base.metadata

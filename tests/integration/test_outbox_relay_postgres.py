@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_foundation_postgres import async_engine_for
 
@@ -144,6 +144,82 @@ def test_relay_does_not_publish_unavailable_messages(postgres_engine) -> None:
             assert row is not None
             assert row.status == OutboxStatus.PENDING
             assert row.attempt_count == 0
+
+    try:
+        asyncio.run(execute())
+    finally:
+        asyncio.run(database.dispose())
+
+
+def test_relay_republishes_after_crash_before_publication_is_recorded(postgres_engine) -> None:
+    database = async_engine_for(postgres_engine)
+    sessions = async_sessionmaker(database, expire_on_commit=False)
+    message_id = uuid4()
+    publish_count = 0
+    fail_after_publish = True
+
+    async def execute() -> None:
+        nonlocal publish_count, fail_after_publish
+        async with sessions() as session, session.begin():
+            session.add(
+                OutboxMessage(
+                    id=message_id,
+                    topic=IMAGE_BUILD_TOPIC,
+                    payload={"build_id": str(uuid4()), "generation": 3},
+                    status=OutboxStatus.PENDING,
+                    available_at=datetime.now(UTC) - timedelta(seconds=1),
+                )
+            )
+
+        class _CountingPublisher(_Publisher):
+            async def publish(
+                self, topic: str, payload: Mapping[str, Any], published_id: UUID
+            ) -> None:
+                nonlocal publish_count
+                await super().publish(topic, payload, published_id)
+                publish_count += 1
+
+        def crash_before_marking_published(_session, _transaction, _connection) -> None:
+            nonlocal fail_after_publish
+            if publish_count and fail_after_publish:
+                fail_after_publish = False
+                raise RuntimeError("simulated relay crash before completion commit")
+
+        event.listen(database.sync_engine, "after_begin", crash_before_marking_published)
+        publisher = _CountingPublisher()
+        relay = OutboxRelay(
+            sessions,
+            publisher,
+            batch_size=10,
+            lease=timedelta(seconds=30),
+            retry_delay=timedelta(seconds=1),
+        )
+        try:
+            with pytest.raises(RuntimeError, match="simulated relay crash"):
+                await relay.publish_due()
+        finally:
+            event.remove(database.sync_engine, "after_begin", crash_before_marking_published)
+
+        async with sessions() as session, session.begin():
+            row = await session.get(OutboxMessage, message_id)
+            assert row is not None
+            assert row.status == OutboxStatus.PUBLISHING
+            assert row.published_at is None
+            row.claim_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+
+        recovered = await relay.publish_due()
+        assert recovered.claimed == recovered.published == 1
+        assert publish_count == 2
+        assert [published_id for _topic, _payload, published_id in publisher.messages] == [
+            message_id,
+            message_id,
+        ]
+
+        async with sessions() as session:
+            row = await session.get(OutboxMessage, message_id)
+            assert row is not None
+            assert row.status == OutboxStatus.PUBLISHED
+            assert row.published_at is not None
 
     try:
         asyncio.run(execute())

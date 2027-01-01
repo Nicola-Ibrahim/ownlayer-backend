@@ -79,11 +79,19 @@ class DeveloperCommandTests(unittest.TestCase):
             'BACKEND_TERRAFORM_EXECUTION_ENABLED="$terraform_enabled" '
             'WORKER_SERVER_VERIFICATION_ENABLED="$verification_enabled" '
             'BACKEND_LOCAL_PROVIDER_ENABLED="$local_enabled" '
-            'WORKER_DATABASE_URL="${DOPPLER_TEST_WORKER_DATABASE_URL-'
-            'postgresql+psycopg://worker:test@db/worker}" '
-            'WORKER_MIGRATION_DATABASE_URL="${DOPPLER_TEST_WORKER_MIGRATION_DATABASE_URL-'
-            'postgresql+psycopg://worker_migrator:test@db/worker}" '
-            'WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL="${DOPPLER_TEST_CONTEXT_URL:-'
+            'WORKER_RUNTIME_DATABASE_URL="${DOPPLER_TEST_WORKER_RUNTIME_DATABASE_URL-'
+            'postgresql+psycopg://worker:test@db/platform}" '
+            'OUTBOX_RELAY_DATABASE_URL="${DOPPLER_TEST_OUTBOX_RELAY_DATABASE_URL-'
+            'postgresql+psycopg://relay:test@db/platform}" '
+            'DATABASE_MIGRATION_URL="${DOPPLER_TEST_DATABASE_MIGRATION_URL-'
+            'postgresql+psycopg://migrator:test@db/platform}" '
+            'BACKEND_RUNTIME_DATABASE_ROLE="${DOPPLER_TEST_BACKEND_RUNTIME_DATABASE_ROLE-'
+            'backend_runtime}" '
+            'WORKER_RUNTIME_DATABASE_ROLE="${DOPPLER_TEST_WORKER_RUNTIME_DATABASE_ROLE-'
+            'worker_runtime}" '
+            'OUTBOX_RELAY_DATABASE_ROLE="${DOPPLER_TEST_OUTBOX_RELAY_DATABASE_ROLE-'
+            'outbox_relay}" '
+            'WORKER_BACKEND_INTERNAL_URL="${DOPPLER_TEST_CONTEXT_URL:-'
             'http://api:8000}" '
             'BACKEND_WORKER_EXECUTION_TOKEN="${DOPPLER_TEST_CONTEXT_TOKEN-'
             'worker-test-token-12345678901234567890}" '
@@ -260,10 +268,10 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("rm test-container", self.log.read_text())
         self.assertIn("network rm test-network", self.log.read_text())
 
-    def test_worker_databases_are_required_before_start(self):
-        result = self.run_command("up", DOPPLER_TEST_WORKER_DATABASE_URL="")
+    def test_worker_runtime_database_is_required_before_start(self):
+        result = self.run_command("up", DOPPLER_TEST_WORKER_RUNTIME_DATABASE_URL="")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Worker startup requires WORKER_DATABASE_URL", result.stderr)
+        self.assertIn("Worker startup requires WORKER_RUNTIME_DATABASE_URL", result.stderr)
         self.assert_compose_not_started()
         self.assertNotIn("--volumes", self.log.read_text())
 
@@ -345,10 +353,12 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertNotIn("DOPPLER_TOKEN", compose)
         self.assertIn("  DATABASE_URL:\n", compose)
         self.assertIn("  BACKEND_TOKEN_PEPPER:\n", compose)
-        self.assertIn("  TASKIQ_COMMAND_AMQP_URL:\n", compose)
+        self.assertIn("  TASKIQ_OUTBOX_RELAY_AMQP_URL:\n", compose)
         self.assertNotIn("${DATABASE_URL", compose)
         self.assertNotIn("${BACKEND_TOKEN_PEPPER", compose)
-        self.assertNotIn("${TASKIQ_COMMAND_AMQP_URL", compose)
+        self.assertNotIn("${TASKIQ_OUTBOX_RELAY_AMQP_URL", compose)
+        self.assertNotIn("command-relay:", compose)
+        self.assertNotIn("worker-result-relay:", compose)
         self.assertIn("  rabbitmq:", compose)
         self.assertNotIn("  redis:", compose)
         self.assertNotIn('user: "0:0"', compose)
@@ -371,7 +381,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertNotIn("unzip", worker_dockerfile)
         self.assertNotIn("util-linux", worker_dockerfile)
         self.assertNotIn("COPY alembic.ini", worker_dockerfile)
-        self.assertIn("COPY worker/alembic.ini", worker_dockerfile)
+        self.assertNotIn("worker/alembic.ini", worker_dockerfile)
         self.assertNotIn("COPY migrations", worker_dockerfile)
         self.assertIn("--no-editable", api_dockerfile)
         self.assertIn("--no-editable", worker_dockerfile)
@@ -382,7 +392,6 @@ class DeveloperCommandTests(unittest.TestCase):
         for anchor in (
             "x-database-environment",
             "x-taskiq-environment",
-            "x-worker-github-environment",
             "x-api-environment",
         ):
             self.assertTrue(all(value is None for value in compose[anchor].values()), anchor)
@@ -404,7 +413,7 @@ class DeveloperCommandTests(unittest.TestCase):
         worker = services["worker"]["environment"]
         local_docker_worker = services["local-docker-worker"]["environment"]
         provisioning = services["provisioning-worker"]["environment"]
-        relay = services["command-relay"]["environment"]
+        relay = services["outbox-relay"]["environment"]
         scheduler = services["scheduler"]["environment"]
         migrate = services["migrate"]["environment"]
 
@@ -412,25 +421,21 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("BACKEND_GITHUB_WEBHOOK_SECRET", api)
         self.assertIn("BACKEND_GITHUB_CLIENT_SECRET", api)
         self.assertIn("BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY", api)
-        self.assertIn("BACKEND_GITHUB_APP_PRIVATE_KEY", worker)
-        for application_worker in (worker, local_docker_worker):
-            self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", application_worker)
-            self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", application_worker)
-            self.assertIn("BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED", application_worker)
-        for api_only in (
-            "BACKEND_TOKEN_PEPPER",
-            "BACKEND_GITHUB_WEBHOOK_SECRET",
-            "BACKEND_GITHUB_CLIENT_SECRET",
-            "BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY",
-        ):
-            self.assertNotIn(api_only, worker)
-        self.assertNotIn("BACKEND_GITHUB_APP_PRIVATE_KEY", provisioning)
-        self.assertIn("BACKEND_ENVIRONMENT", provisioning)
-        self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", provisioning)
+        self.assertIn("WORKER_GITHUB_APP_PRIVATE_KEY", worker)
+        for worker_environment in (worker, local_docker_worker, provisioning):
+            self.assertFalse(any(name.startswith("BACKEND_") for name in worker_environment))
+            self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", worker_environment)
+            self.assertNotIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", worker_environment)
+        self.assertNotIn("WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED", worker)
+        self.assertIn("WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED", local_docker_worker)
+        self.assertNotIn("WORKER_TERRAFORM_EXECUTION_ENABLED", local_docker_worker)
+        self.assertIn("WORKER_TERRAFORM_EXECUTION_ENABLED", provisioning)
+        self.assertNotIn("WORKER_GITHUB_APP_PRIVATE_KEY", provisioning)
+        self.assertIn("WORKER_ENVIRONMENT", provisioning)
         verification_environment = services["provisioning-worker"]["environment"]
         self.assertIn("WORKER_SERVER_VERIFICATION_ENABLED", verification_environment)
-        self.assertIn("WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL", verification_environment)
-        self.assertIn("WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_TOKEN", verification_environment)
+        self.assertIn("WORKER_BACKEND_INTERNAL_URL", verification_environment)
+        self.assertIn("WORKER_BACKEND_INTERNAL_TOKEN", verification_environment)
         self.assertNotIn("BACKEND_", " ".join(relay))
         self.assertNotIn("API_", " ".join(relay))
         self.assertNotIn("BACKEND_", " ".join(scheduler))

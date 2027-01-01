@@ -1,13 +1,14 @@
 """Execute a fenced Terraform stage using a short lived Backend context."""
 
 import httpx
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict
 
 from ownlayer_contracts.infrastructure import (
     TerraformExecutionCommand,
     TerraformExecutionContext,
     TerraformExecutionContextRequest,
 )
+from worker.backend_client import BackendClient
 from worker.jobs.terraform.contracts import (
     TerraformContextReader,
     TerraformExecution,
@@ -25,21 +26,17 @@ class ExecuteTerraformResult(BaseModel):
 
 
 class TerraformExecutionContextReader(TerraformContextReader):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        self._url = f"{base_url.rstrip('/')}/internal/terraform-executions/context"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def get(self, command: TerraformExecutionCommand) -> TerraformExecutionContext:
         request = TerraformExecutionContextRequest.model_validate(command.model_dump(mode="python"))
         timeout = httpx.Timeout(5.0, connect=2.0)
-        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-            response = await client.post(
-                self._url,
-                json=request.model_dump(mode="json"),
-                headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-            )
-            response.raise_for_status()
-            return TerraformExecutionContext.model_validate_json(response.content)
+        response = await self._client.post(
+            "/internal/terraform-executions/context", request, timeout=timeout
+        )
+        response.raise_for_status()
+        return TerraformExecutionContext.model_validate_json(response.content)
 
 
 class ExecuteTerraformJob:

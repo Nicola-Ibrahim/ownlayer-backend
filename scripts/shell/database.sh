@@ -40,6 +40,11 @@ db_compose_alembic() {
   local_compose run --rm --no-deps --pull never migrate alembic "$@"
 }
 
+db_compose_migrate() {
+  require_local_docker || return $?
+  local_compose run --rm --no-deps --pull never migrate
+}
+
 db_psql() {
   require_local_docker || return $?
   local exec_args=(exec --user postgres)
@@ -72,7 +77,7 @@ db_run_action() {
     branches) db_compose_alembic branches --verbose ;;
     check) db_compose_alembic check ;;
     sql) db_compose_alembic upgrade head --sql ;;
-    upgrade) db_compose_alembic upgrade head ;;
+    upgrade) db_compose_migrate ;;
   esac
 }
 

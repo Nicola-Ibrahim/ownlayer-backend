@@ -1445,7 +1445,6 @@ version = "0.1.0"
 source = { editable = "worker" }
 dependencies = [
     { name = "aio-pika" },
-    { name = "alembic" },
     { name = "ansible-core" },
     { name = "boto3" },
     { name = "cryptography" },
@@ -1466,7 +1465,6 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "aio-pika", specifier = ">=10.2.8,<11" },
-    { name = "alembic", specifier = ">=1.16,<2" },
     { name = "ansible-core", specifier = ">=2.18,<2.19" },
     { name = "boto3", specifier = ">=1.35,<2" },
     { name = "cryptography", specifier = ">=44,<52" },

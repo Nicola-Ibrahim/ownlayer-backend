@@ -14,11 +14,10 @@ flowchart TB
     Frontend --> API["Ownlayer API: Identity and Hub"]
     API --> DB[("PostgreSQL")]
     API --> OPA["OPA"]
-    DB --> Relay["Command outbox relay"] --> RabbitMQ[("RabbitMQ command exchange")]
+    DB --> Relay["Unified outbox relay"] --> RabbitMQ[("RabbitMQ command and result exchanges")]
     RabbitMQ --> General["Application queue / worker"]
     RabbitMQ --> Infra["Infrastructure queue / worker"]
-    Infra --> ResultOutbox["Worker result outbox relay"] --> Results[("RabbitMQ result queue")]
-    Results --> ResultConsumer["Backend result consumer"] --> DB
+    RabbitMQ --> Results["Backend result queue"] --> ResultConsumer["Backend result consumer"] --> DB
     API --> GitHub
     General --> GitHub["GitHub"]
     Infra --> Customer["Customer VPS / AWS"]

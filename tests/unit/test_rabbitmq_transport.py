@@ -11,17 +11,24 @@ import pytest
 from taskiq import TaskiqMessage
 from taskiq.serializers import JSONSerializer
 
-from api.command_relay import TaskiqCommandPublisher
 from api.result_consumer import (
+    _RESULT_TOPICS,
     InvalidResultDelivery,
     _result_message,
-    apply_server_verification_result,
+    apply_execution_result,
     consume_result_delivery,
 )
 from backend_core.result import Result
 from hub.application.shared.errors import HubApplicationError
+from ownlayer_contracts import delivery as delivery_contracts
+from ownlayer_contracts import hosting as hosting_contracts
+from ownlayer_contracts import infrastructure as infrastructure_contracts
+from ownlayer_contracts import resources as resource_contracts
+from ownlayer_contracts import source_control as source_control_contracts
+from ownlayer_contracts import tasks as task_contracts
 from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_RESULT_TOPIC,
+    APPLICATION_DEPLOY_TOPIC,
     IMAGE_BUILD_RESULT_TOPIC,
     PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
     DeploymentExecutionResultMessage,
@@ -52,6 +59,18 @@ from ownlayer_contracts.source_control import (
     SourceImportResultMessage,
     SourcePreparationResultMessage,
 )
+from ownlayer_contracts.tasks import (
+    APPLICATION_DEPLOYMENT_RECOVERY_TASK,
+    BUILD_RECOVERY_TASK,
+    CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK,
+    ENVIRONMENT_INSTANCE_EXPIRY_TASK,
+    RESOURCE_LEASE_EXPIRY_TASK,
+    RESOURCE_OPERATION_RECOVERY_TASK,
+    RESOURCE_PROVIDER_RECONCILIATION_TASK,
+    SERVER_CONFIGURATION_RECOVERY_TASK,
+    SERVER_VERIFICATION_RECOVERY_TASK,
+    TERRAFORM_RUN_RECOVERY_TASK,
+)
 from shared.messaging import rabbitmq_permissions
 from shared.messaging.rabbitmq import (
     AT_LEAST_ONCE_DEAD_LETTER_ARGUMENTS,
@@ -59,16 +78,20 @@ from shared.messaging.rabbitmq import (
     RabbitMQSettings,
     make_task_broker,
 )
-from worker.brokers import (
-    ConfirmedAioPikaBroker,
-    application_broker,
-    infrastructure_broker,
-    server_verification_result_broker,
+from shared.messaging.routes import (
+    MESSAGE_ROUTES,
+    MessageDestination,
+    queue_for,
+    route_for,
 )
+from worker.brokers import ConfirmedAioPikaBroker, application_broker, infrastructure_broker
+from worker.outbox_relay import TaskiqOutboxPublisher
 
 
 def _settings(**overrides: object) -> RabbitMQSettings:
-    return RabbitMQSettings(amqp_url="amqp://unit:unit@localhost:5672/", **overrides)
+    return RabbitMQSettings(
+        result_consumer_amqp_url="amqp://unit:unit@localhost:5672/", **overrides
+    )
 
 
 def _delivery(*, headers: dict[str, object] | None = None, task_name: str | None = None):
@@ -100,7 +123,11 @@ def _delivery(*, headers: dict[str, object] | None = None, task_name: str | None
 
 
 class SuccessfulExecution:
-    async def apply_server_verification_result(self, _message):
+    def __init__(self) -> None:
+        self.commands = []
+
+    async def execute_internal(self, command):
+        self.commands.append(command)
         return Result.ok(None)
 
 
@@ -118,7 +145,7 @@ def test_result_consumer_acknowledges_after_successful_durable_application() -> 
 
 
 @pytest.mark.parametrize(
-    ("message", "task_name", "method"),
+    ("message", "task_name"),
     [
         (
             ServerConfigurationResultMessage(
@@ -130,7 +157,6 @@ def test_result_consumer_acknowledges_after_successful_durable_application() -> 
                 occurred_at=datetime.now(UTC),
             ),
             SERVER_CONFIGURE_RESULT_TOPIC,
-            "apply_server_configuration_result",
         ),
         (
             TerraformExecutionResultMessage(
@@ -146,12 +172,11 @@ def test_result_consumer_acknowledges_after_successful_durable_application() -> 
                 occurred_at=datetime.now(UTC),
             ),
             TERRAFORM_RESULT_TOPIC,
-            "apply_terraform_execution_result",
         ),
     ],
 )
 def test_result_consumer_dispatches_configuration_and_terraform_contracts(
-    message, task_name, method
+    message, task_name
 ) -> None:
     task = TaskiqMessage(
         task_id=str(uuid4()),
@@ -170,33 +195,18 @@ def test_result_consumer_dispatches_configuration_and_terraform_contracts(
         reject=AsyncMock(),
     )
 
-    class Execution:
-        applied = None
-
-        async def apply_server_verification_result(self, value):
-            self.applied = value
-            return Result.ok(None)
-
-        async def apply_server_configuration_result(self, value):
-            self.applied = value
-            return Result.ok(None)
-
-        async def apply_terraform_execution_result(self, value):
-            self.applied = value
-            return Result.ok(None)
-
-    execution = Execution()
+    execution = SuccessfulExecution()
     publish_channel = SimpleNamespace(default_exchange=SimpleNamespace(publish=AsyncMock()))
 
     asyncio.run(consume_result_delivery(delivery, execution, publish_channel, _settings()))
 
-    assert execution.applied == message
+    assert execution.commands[0].message == message
     delivery.ack.assert_awaited_once_with()
     delivery.reject.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
-    ("message", "task_name", "method"),
+    ("message", "task_name"),
     [
         (
             PrivateRepositoryCreationResultMessage(
@@ -209,7 +219,6 @@ def test_result_consumer_dispatches_configuration_and_terraform_contracts(
                 default_branch="main",
             ),
             PRIVATE_REPOSITORY_CREATION_RESULT_TOPIC,
-            "apply_private_repository_creation_result",
         ),
         (
             SourceImportResultMessage(
@@ -219,7 +228,6 @@ def test_result_consumer_dispatches_configuration_and_terraform_contracts(
                 error_code="provider_failure",
             ),
             SOURCE_IMPORT_RESULT_TOPIC,
-            "apply_source_import_result",
         ),
         (
             SourcePreparationResultMessage(
@@ -232,7 +240,6 @@ def test_result_consumer_dispatches_configuration_and_terraform_contracts(
                 retryable=True,
             ),
             SOURCE_PREPARATION_RESULT_TOPIC,
-            "apply_source_preparation_result",
         ),
         (
             HostingConfigurationPublicationResultMessage(
@@ -243,7 +250,6 @@ def test_result_consumer_dispatches_configuration_and_terraform_contracts(
                 error_code="provider_failure",
             ),
             HOSTING_CONFIGURATION_PUBLISH_RESULT_TOPIC,
-            "apply_hosting_configuration_publication_result",
         ),
         (
             HostingExecutionResultMessage(
@@ -253,7 +259,6 @@ def test_result_consumer_dispatches_configuration_and_terraform_contracts(
                 occurred_at=datetime.now(UTC),
             ),
             HOSTING_DELIVERY_CONFIGURE_RESULT_TOPIC,
-            "apply_hosting_delivery_configuration_result",
         ),
         (
             HostingExecutionResultMessage(
@@ -264,7 +269,6 @@ def test_result_consumer_dispatches_configuration_and_terraform_contracts(
                 error_code="provider_failure",
             ),
             HOSTING_DELIVERY_DISCONNECT_RESULT_TOPIC,
-            "apply_hosting_delivery_disconnection_result",
         ),
         (
             ProductionDeploymentCompletedResultMessage(
@@ -275,13 +279,10 @@ def test_result_consumer_dispatches_configuration_and_terraform_contracts(
                 completed_at=datetime.now(UTC),
             ),
             PRODUCTION_DEPLOYMENT_COMPLETED_RESULT_TOPIC,
-            "apply_production_deployment_completed_result",
         ),
     ],
 )
-def test_result_consumer_dispatches_source_and_hosting_contracts(
-    message, task_name, method
-) -> None:
+def test_result_consumer_dispatches_source_and_hosting_contracts(message, task_name) -> None:
     task = TaskiqMessage(
         task_id=str(uuid4()),
         task_name=task_name,
@@ -292,16 +293,10 @@ def test_result_consumer_dispatches_source_and_hosting_contracts(
     parsed_task, parsed_message = _result_message(
         JSONSerializer().dumpb(task.model_dump(mode="json"))
     )
-    applied: list[object] = []
+    execution = SuccessfulExecution()
+    asyncio.run(apply_execution_result(parsed_task, parsed_message, execution))
 
-    async def apply(value):
-        applied.append(value)
-        return Result.ok(None)
-
-    execution = SimpleNamespace(**{method: apply})
-    asyncio.run(apply_server_verification_result(parsed_task, parsed_message, execution))
-
-    assert applied == [message]
+    assert execution.commands[0].message == message
 
 
 def test_result_consumer_parses_and_dispatches_image_build_result() -> None:
@@ -326,16 +321,10 @@ def test_result_consumer_parses_and_dispatches_image_build_result() -> None:
     parsed_task, parsed_result = _result_message(
         JSONSerializer().dumpb(task.model_dump(mode="json"))
     )
-    applied: list[ImageBuildExecutionResultMessage] = []
+    execution = SuccessfulExecution()
+    asyncio.run(apply_execution_result(parsed_task, parsed_result, execution))
 
-    async def apply(message: ImageBuildExecutionResultMessage):
-        applied.append(message)
-        return Result.ok(None)
-
-    execution = SimpleNamespace(apply_image_build_execution_result=apply)
-    asyncio.run(apply_server_verification_result(parsed_task, parsed_result, execution))
-
-    assert applied == [result]
+    assert execution.commands[0].message == result
 
 
 def test_result_consumer_parses_and_dispatches_deployment_result() -> None:
@@ -362,16 +351,10 @@ def test_result_consumer_parses_and_dispatches_deployment_result() -> None:
     parsed_task, parsed_result = _result_message(
         JSONSerializer().dumpb(task.model_dump(mode="json"))
     )
-    applied: list[DeploymentExecutionResultMessage] = []
+    execution = SuccessfulExecution()
+    asyncio.run(apply_execution_result(parsed_task, parsed_result, execution))
 
-    async def apply(message: DeploymentExecutionResultMessage):
-        applied.append(message)
-        return Result.ok(None)
-
-    execution = SimpleNamespace(apply_deployment_execution_result=apply)
-    asyncio.run(apply_server_verification_result(parsed_task, parsed_result, execution))
-
-    assert applied == [result]
+    assert execution.commands[0].message == result
 
 
 def test_result_consumer_dead_letters_invalid_task_envelope() -> None:
@@ -439,7 +422,7 @@ def test_temporary_backend_failure_is_republished_to_confirmed_delay_queue_befor
     failure = HubApplicationError("platform_unavailable", "Unavailable", kind="unavailable")
 
     class UnavailableExecution:
-        async def apply_server_verification_result(self, _message):
+        async def execute_internal(self, _command):
             return Result.fail(failure)
 
     delivery = _delivery(
@@ -465,7 +448,7 @@ def test_temporary_backend_failure_is_republished_to_confirmed_delay_queue_befor
 
 def test_result_consumer_dead_letters_after_temporary_retry_limit() -> None:
     class UnavailableExecution:
-        async def apply_server_verification_result(self, _message):
+        async def execute_internal(self, _command):
             raise RuntimeError("database temporarily unavailable")
 
     delivery = _delivery(
@@ -508,7 +491,17 @@ def test_confirmed_taskiq_broker_uses_mandatory_confirmed_publisher_channel(monk
 
 
 def test_taskiq_queues_configure_at_least_once_dead_lettering() -> None:
-    for broker in (application_broker, infrastructure_broker, server_verification_result_broker):
+    settings = _settings()
+    result_broker = make_task_broker(
+        settings.result_consumer_amqp_url,
+        settings.result_queue_name,
+        retry_count=1,
+        retry_delay_seconds=1,
+        retry_max_delay_seconds=10,
+        exchange_name="ownlayer.results",
+        dead_letter_queue_name=DEAD_LETTER_QUEUE_NAME,
+    )
+    for broker in (application_broker, infrastructure_broker, result_broker):
         task_queue = broker._task_queues[0]
         assert task_queue.arguments == {
             "x-queue-type": "quorum",
@@ -525,12 +518,10 @@ def test_taskiq_queues_configure_at_least_once_dead_lettering() -> None:
         }
 
 
-def test_command_worker_and_trusted_result_brokers_use_distinct_identities() -> None:
+def test_worker_brokers_use_only_the_configured_role_identity() -> None:
     settings = RabbitMQSettings(
-        amqp_url="amqp://command-publisher:secret@localhost/",
         worker_amqp_url="amqp://command-worker:secret@localhost/",
         provisioning_worker_amqp_url="amqp://provisioning-worker:secret@localhost/",
-        result_amqp_url="amqp://result-publisher:secret@localhost/",
         result_consumer_amqp_url="amqp://result-consumer:secret@localhost/",
     )
     values = {
@@ -539,28 +530,14 @@ def test_command_worker_and_trusted_result_brokers_use_distinct_identities() -> 
         "retry_max_delay_seconds": 10,
     }
 
-    assert make_task_broker(settings, settings.queue_name, **values).url.endswith(
-        "command-publisher:secret@localhost/"
+    assert make_task_broker(settings.worker_amqp_url, settings.queue_name, **values).url.endswith(
+        "command-worker:secret@localhost/"
     )
     assert make_task_broker(
-        settings, settings.queue_name, worker_identity=True, **values
-    ).url.endswith("command-worker:secret@localhost/")
-    assert make_task_broker(
-        settings, settings.infrastructure_queue_name, provisioning_worker_identity=True, **values
+        settings.provisioning_worker_amqp_url, settings.infrastructure_queue_name, **values
     ).url.endswith("provisioning-worker:secret@localhost/")
-    assert make_task_broker(
-        settings, settings.result_queue_name, result_identity=True, **values
-    ).url.endswith("result-publisher:secret@localhost/")
-    assert settings.result_consumer_url.get_secret_value().endswith(
+    assert settings.result_consumer_amqp_url.get_secret_value().endswith(
         "result-consumer:secret@localhost/"
-    )
-
-
-def test_command_broker_accepts_the_role_specific_environment_name(monkeypatch) -> None:
-    monkeypatch.setenv("TASKIQ_COMMAND_AMQP_URL", "amqp://command-publisher:secret@localhost/")
-    assert (
-        RabbitMQSettings().command_amqp_url.get_secret_value()
-        == "amqp://command-publisher:secret@localhost/"
     )
 
 
@@ -569,10 +546,9 @@ def test_rabbitmq_permissions_are_scoped_to_distinct_runtime_identities(monkeypa
     monkeypatch.setenv("TASKIQ_QUEUE_NAME", "ownlayer:unit")
     monkeypatch.setenv("TASKIQ_RESULT_QUEUE_NAME", "unit-results")
     for env_name, user in (
-        ("TASKIQ_COMMAND_AMQP_URL", "command-publisher"),
+        ("TASKIQ_OUTBOX_RELAY_AMQP_URL", "outbox-relay"),
         ("TASKIQ_WORKER_AMQP_URL", "command-worker"),
         ("TASKIQ_PROVISIONING_WORKER_AMQP_URL", "provisioning-worker"),
-        ("TASKIQ_RESULT_AMQP_URL", "result-publisher"),
         ("TASKIQ_RESULT_CONSUMER_AMQP_URL", "result-consumer"),
     ):
         monkeypatch.setenv(env_name, f"amqp://{user}:secret@localhost:5672/%2f")
@@ -590,16 +566,21 @@ def test_rabbitmq_permissions_are_scoped_to_distinct_runtime_identities(monkeypa
     rabbitmq_permissions.install_permissions()
 
     assert set(installed) == {
-        "command-publisher",
+        "outbox-relay",
         "command-worker",
         "provisioning-worker",
-        "result-publisher",
         "result-consumer",
     }
-    assert re.fullmatch(installed["command-publisher"]["write"], "ownlayer.tasks")
-    assert re.fullmatch(installed["command-publisher"]["write"], "ownlayer:unit")
-    assert re.fullmatch(installed["command-publisher"]["read"], "ownlayer.tasks")
-    assert not re.fullmatch(installed["command-publisher"]["read"], "ownlayer.results")
+    assert re.fullmatch(installed["outbox-relay"]["write"], "ownlayer.tasks")
+    assert re.fullmatch(installed["outbox-relay"]["write"], "ownlayer.results")
+    assert re.fullmatch(installed["outbox-relay"]["write"], "ownlayer:unit")
+    assert re.fullmatch(installed["outbox-relay"]["write"], "ownlayer:unit-infrastructure")
+    assert re.fullmatch(installed["outbox-relay"]["write"], "unit-results")
+    assert re.fullmatch(installed["outbox-relay"]["read"], "ownlayer.tasks")
+    assert re.fullmatch(installed["outbox-relay"]["read"], "ownlayer.results")
+    assert re.fullmatch(installed["outbox-relay"]["read"], "unit-results")
+    assert re.fullmatch(installed["outbox-relay"]["read"], "unit-results.delay")
+    assert not re.fullmatch(installed["outbox-relay"]["read"], "ownlayer:unit")
     assert re.fullmatch(installed["command-worker"]["read"], "ownlayer:unit")
     assert re.fullmatch(installed["command-worker"]["read"], "ownlayer:unit.delay")
     assert re.fullmatch(installed["command-worker"]["read"], "ownlayer.tasks")
@@ -610,21 +591,14 @@ def test_rabbitmq_permissions_are_scoped_to_distinct_runtime_identities(monkeypa
         installed["provisioning-worker"]["read"], "ownlayer:unit-infrastructure.delay"
     )
     assert re.fullmatch(installed["provisioning-worker"]["read"], "ownlayer.tasks")
-    assert re.fullmatch(installed["result-publisher"]["write"], "ownlayer.results")
-    assert re.fullmatch(installed["result-publisher"]["write"], "unit-results")
-    assert re.fullmatch(installed["result-publisher"]["read"], "ownlayer.results")
-    assert re.fullmatch(installed["result-publisher"]["read"], "unit-results.delay")
     assert re.fullmatch(installed["result-consumer"]["read"], "unit-results")
-    assert re.fullmatch(installed["result-consumer"]["read"], "unit-results.delay")
     assert not re.fullmatch(installed["result-consumer"]["read"], "ownlayer:unit")
     assert not re.fullmatch(installed["result-consumer"]["write"], "ownlayer.results")
     assert not re.fullmatch(installed["result-consumer"]["write"], "ownlayer.tasks")
     assert not re.fullmatch(installed["result-consumer"]["configure"], "ownlayer.tasks")
 
 
-def test_backend_command_publisher_routes_taskiq_messages_without_worker_registry(
-    monkeypatch,
-) -> None:
+def test_outbox_publisher_uses_the_authoritative_route_map(monkeypatch) -> None:
     calls: list[tuple[str, object, str, dict[str, object]]] = []
 
     class Kicker:
@@ -641,30 +615,94 @@ def test_backend_command_publisher_routes_taskiq_messages_without_worker_registr
         async def kiq(self, **payload):
             calls.append((self.topic, self.broker, self.task_id, payload))
 
-    monkeypatch.setattr("api.command_relay.AsyncKicker", Kicker)
+    monkeypatch.setattr("worker.outbox_relay.AsyncKicker", Kicker)
     application_broker = object()
     infrastructure_broker = object()
-    publisher = TaskiqCommandPublisher(application_broker, infrastructure_broker)
+    result_broker = object()
+    publisher = TaskiqOutboxPublisher(
+        {
+            MessageDestination.APPLICATION: application_broker,
+            MessageDestination.PROVISIONING: infrastructure_broker,
+            MessageDestination.BACKEND_RESULTS: result_broker,
+        }
+    )
     message_id = uuid4()
 
     async def publish() -> None:
+        await publisher.publish(APPLICATION_DEPLOY_TOPIC, {"deployment_id": "d1"}, message_id)
         await publisher.publish(
             RESOURCE_OPERATION_TOPIC, {"operation_id": "resource-1"}, message_id
         )
         await publisher.publish(SERVER_CONFIGURE_TOPIC, {"server_id": "server-1"}, message_id)
+        await publisher.publish(IMAGE_BUILD_RESULT_TOPIC, {"build_id": "b1"}, message_id)
 
     asyncio.run(publish())
 
     assert calls == [
+        (APPLICATION_DEPLOY_TOPIC, application_broker, str(message_id), {"deployment_id": "d1"}),
         (
             RESOURCE_OPERATION_TOPIC,
-            application_broker,
+            infrastructure_broker,
             str(message_id),
             {"operation_id": "resource-1"},
         ),
         (SERVER_CONFIGURE_TOPIC, infrastructure_broker, str(message_id), {"server_id": "server-1"}),
+        (IMAGE_BUILD_RESULT_TOPIC, result_broker, str(message_id), {"build_id": "b1"}),
     ]
-    with pytest.raises(ValueError, match="trusted result"):
-        asyncio.run(publisher.publish(SERVER_VERIFY_RESULT_TOPIC, {}, message_id))
-    with pytest.raises(ValueError, match="Unsupported Backend command topic"):
+    with pytest.raises(ValueError, match="Unsupported messaging topic"):
         asyncio.run(publisher.publish("unregistered.v1", {}, message_id))
+
+
+def test_every_registered_task_topic_has_one_concrete_destination() -> None:
+    settings = RabbitMQSettings(queue_name="app-q", result_queue_name="result-q")
+    assert queue_for(APPLICATION_DEPLOYMENT_RECOVERY_TASK, settings) == "app-q"
+    assert queue_for(SERVER_VERIFICATION_RECOVERY_TASK, settings) == "app-q-infrastructure"
+    assert queue_for(IMAGE_BUILD_RESULT_TOPIC, settings) == "result-q"
+    assert route_for(TERRAFORM_RUN_RECOVERY_TASK).destination is MessageDestination.PROVISIONING
+    assert route_for(ENVIRONMENT_INSTANCE_EXPIRY_TASK).destination is MessageDestination.APPLICATION
+    expected_recovery = {
+        APPLICATION_DEPLOYMENT_RECOVERY_TASK,
+        BUILD_RECOVERY_TASK,
+        CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK,
+        ENVIRONMENT_INSTANCE_EXPIRY_TASK,
+        RESOURCE_LEASE_EXPIRY_TASK,
+        RESOURCE_OPERATION_RECOVERY_TASK,
+        RESOURCE_PROVIDER_RECONCILIATION_TASK,
+        SERVER_CONFIGURATION_RECOVERY_TASK,
+        SERVER_VERIFICATION_RECOVERY_TASK,
+        TERRAFORM_RUN_RECOVERY_TASK,
+    }
+    assert expected_recovery <= MESSAGE_ROUTES.keys()
+    contract_topics = {
+        value
+        for module in (
+            delivery_contracts,
+            hosting_contracts,
+            infrastructure_contracts,
+            resource_contracts,
+            source_control_contracts,
+        )
+        for name, value in vars(module).items()
+        if name.endswith("_TOPIC") and isinstance(value, str)
+    }
+    worker_tasks = {
+        value
+        for name, value in vars(task_contracts).items()
+        if name.endswith("_TASK") and isinstance(value, str)
+    }
+    assert MESSAGE_ROUTES.keys() == contract_topics | worker_tasks
+    assert _RESULT_TOPICS == frozenset(
+        topic
+        for topic, route in MESSAGE_ROUTES.items()
+        if route.destination is MessageDestination.BACKEND_RESULTS
+    )
+    from worker.tasks import load_task_modules
+
+    load_task_modules()
+    for topic, route in MESSAGE_ROUTES.items():
+        if route.destination is MessageDestination.APPLICATION:
+            assert application_broker.find_task(topic) is not None, topic
+        elif route.destination is MessageDestination.PROVISIONING:
+            assert infrastructure_broker.find_task(topic) is not None, topic
+        else:
+            assert topic in _RESULT_TOPICS, topic

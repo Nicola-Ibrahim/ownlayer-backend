@@ -3,7 +3,7 @@
 from uuid import UUID
 
 import httpx
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel
 
 from ownlayer_contracts.delivery import (
     CUSTOMER_WORKFLOW_DEPLOYMENT_CONTEXT_PATH,
@@ -23,6 +23,7 @@ from ownlayer_contracts.preview_cleanup import (
     PullRequestPreviewCleanupRequest,
 )
 from ownlayer_contracts.resources import DatabaseRuntimeContext, DatabaseRuntimeContextRequest
+from worker.backend_client import BackendClient
 from worker.errors import WorkerFailure
 from worker.jobs.deployments.contracts import (
     CustomerWorkflowDeploymentContextReader,
@@ -39,36 +40,28 @@ from worker.jobs.source_control.contracts import GitHubInstallation
 
 
 class BackendDeploymentDatabaseContextReader(DeploymentDatabaseContextReader):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        self._url = f"{base_url.rstrip('/')}/internal/deployments/database-context"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def get(self, request: DatabaseRuntimeContextRequest) -> DatabaseRuntimeContext:
         timeout = httpx.Timeout(5.0, connect=2.0)
-        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-            response = await client.post(
-                self._url,
-                json=request.model_dump(mode="json"),
-                headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-            )
-            response.raise_for_status()
-            return DatabaseRuntimeContext.model_validate_json(response.content)
+        response = await self._client.post(
+            "/internal/deployments/database-context", request, timeout=timeout
+        )
+        response.raise_for_status()
+        return DatabaseRuntimeContext.model_validate_json(response.content)
 
 
 class BackendDeploymentRuntimeContextReader(DeploymentRuntimeContextReader):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        self._url = f"{base_url.rstrip('/')}{DEPLOYMENT_RUNTIME_CONTEXT_PATH}"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def get(self, request: DeploymentRuntimeContextRequest) -> DeploymentRuntimeContext:
         timeout = httpx.Timeout(5.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    self._url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
+            response = await self._client.post(
+                DEPLOYMENT_RUNTIME_CONTEXT_PATH, request, timeout=timeout
+            )
             response.raise_for_status()
             return DeploymentRuntimeContext.model_validate_json(response.content)
         except httpx.HTTPStatusError as error:
@@ -92,21 +85,17 @@ class BackendDeploymentRuntimeContextReader(DeploymentRuntimeContextReader):
 
 
 class BackendCustomerWorkflowDeploymentContextReader(CustomerWorkflowDeploymentContextReader):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        self._url = f"{base_url.rstrip('/')}{CUSTOMER_WORKFLOW_DEPLOYMENT_CONTEXT_PATH}"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def get(
         self, request: CustomerWorkflowDeploymentContextRequest
     ) -> CustomerWorkflowDeploymentContext:
         timeout = httpx.Timeout(5.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    self._url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
+            response = await self._client.post(
+                CUSTOMER_WORKFLOW_DEPLOYMENT_CONTEXT_PATH, request, timeout=timeout
+            )
             response.raise_for_status()
             return CustomerWorkflowDeploymentContext.model_validate_json(response.content)
         except httpx.HTTPStatusError as error:
@@ -132,9 +121,8 @@ class BackendCustomerWorkflowDeploymentContextReader(CustomerWorkflowDeploymentC
 class BackendPreviewApplicationDeploymentExecution(PreviewApplicationDeploymentExecution):
     """Ask Backend to atomically create an accepted preview deployment."""
 
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        self._url = f"{base_url.rstrip('/')}{PREVIEW_DEPLOYMENT_SCHEDULE_PATH}"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def schedule(
         self,
@@ -150,12 +138,9 @@ class BackendPreviewApplicationDeploymentExecution(PreviewApplicationDeploymentE
         )
         timeout = httpx.Timeout(10.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    self._url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
+            response = await self._client.post(
+                PREVIEW_DEPLOYMENT_SCHEDULE_PATH, request, timeout=timeout
+            )
             response.raise_for_status()
             return PreviewDeploymentScheduleResult.model_validate_json(response.content)
         except httpx.HTTPStatusError as error:
@@ -179,19 +164,14 @@ class BackendPreviewApplicationDeploymentExecution(PreviewApplicationDeploymentE
 
 
 class BackendPreviewCleanupExecution(PreviewCleanupExecution):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        root = base_url.rstrip("/")
-        self._candidates_url = f"{root}/internal/source-control/preview-cleanup/candidates"
-        self._pull_request_url = (
-            f"{root}/internal/source-control/preview-cleanup/pull-request-candidates"
-        )
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def list_candidates(
         self, *, after: UUID | None, limit: int
     ) -> tuple[PreviewCleanupCandidate, ...]:
         response = await self._read(
-            self._candidates_url,
+            "/internal/source-control/preview-cleanup/candidates",
             PreviewCleanupCandidatesRequest(after=after, limit=limit),
             PreviewCleanupCandidates,
         )
@@ -214,7 +194,7 @@ class BackendPreviewCleanupExecution(PreviewCleanupExecution):
         self, *, provider_repository_id: str, pull_request_number: int
     ) -> tuple[EnvironmentCleanupCandidate, ...]:
         response = await self._read(
-            self._pull_request_url,
+            "/internal/source-control/preview-cleanup/pull-request-candidates",
             PullRequestPreviewCleanupRequest(
                 provider_repository_id=provider_repository_id,
                 pull_request_number=pull_request_number,
@@ -237,14 +217,9 @@ class BackendPreviewCleanupExecution(PreviewCleanupExecution):
     ) -> ResponseT:
         timeout = httpx.Timeout(10.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
-                response.raise_for_status()
-                return model.model_validate_json(response.content)
+            response = await self._client.post(url, request, timeout=timeout)
+            response.raise_for_status()
+            return model.model_validate_json(response.content)
         except httpx.HTTPStatusError as error:
             raise WorkerFailure(
                 "preview_cleanup_context_unavailable",

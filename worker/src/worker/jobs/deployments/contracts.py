@@ -2,7 +2,6 @@
 
 import re
 from abc import ABC, abstractmethod
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal
@@ -166,11 +165,6 @@ class DeploymentRuntimeContextReader(ABC):
 class DeploymentDatabaseContextReader(ABC):
     @abstractmethod
     async def get(self, request: DatabaseRuntimeContextRequest) -> DatabaseRuntimeContext: ...
-
-
-class DeploymentEffectGuard(ABC):
-    @abstractmethod
-    def __call__(self, deployment_id: UUID) -> AbstractAsyncContextManager[bool]: ...
 
 
 class DeploymentProviderFailure(Exception):

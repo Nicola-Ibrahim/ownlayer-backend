@@ -6,12 +6,13 @@ import httpx
 from pydantic import SecretStr
 
 from ownlayer_contracts.delivery import ImageBuildExecutionContextRequest
+from worker.backend_client import BackendClient
 from worker.jobs.builds.context import BackendImageBuildExecutionContextReader
 from worker.jobs.deployments.context import BackendPreviewCleanupExecution
 from worker.jobs.source_control.context import BackendGitHubExecutionContextReader
 
 
-def test_github_execution_context_reader_uses_private_backend_contract(monkeypatch):
+def test_github_execution_context_reader_uses_private_backend_contract():
     project_id, repository_id, environment_id = uuid4(), uuid4(), uuid4()
     requests = []
 
@@ -33,13 +34,8 @@ def test_github_execution_context_reader_uses_private_backend_contract(monkeypat
         )
 
     transport = httpx.MockTransport(respond)
-    client_type = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx,
-        "AsyncClient",
-        lambda **kwargs: client_type(transport=transport, **kwargs),
-    )
-    reader = BackendGitHubExecutionContextReader("https://backend", SecretStr("x" * 32))
+    client = BackendClient("https://backend", SecretStr("x" * 32), transport=transport)
+    reader = BackendGitHubExecutionContextReader(client)
 
     context = asyncio.run(
         reader.deployment(
@@ -60,9 +56,10 @@ def test_github_execution_context_reader_uses_private_backend_contract(monkeypat
         "repository_id": str(repository_id),
         "environment_id": str(environment_id),
     }
+    asyncio.run(client.aclose())
 
 
-def test_preview_cleanup_context_reader_returns_validated_backend_candidates(monkeypatch):
+def test_preview_cleanup_context_reader_returns_validated_backend_candidates():
     project_id, environment_id = uuid4(), uuid4()
     transport = httpx.MockTransport(
         lambda _request: httpx.Response(
@@ -80,13 +77,8 @@ def test_preview_cleanup_context_reader_returns_validated_backend_candidates(mon
             },
         )
     )
-    client_type = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx,
-        "AsyncClient",
-        lambda **kwargs: client_type(transport=transport, **kwargs),
-    )
-    reader = BackendPreviewCleanupExecution("https://backend", SecretStr("y" * 32))
+    client = BackendClient("https://backend", SecretStr("y" * 32), transport=transport)
+    reader = BackendPreviewCleanupExecution(client)
 
     candidates = asyncio.run(reader.list_candidates(after=None, limit=20))
 
@@ -95,9 +87,10 @@ def test_preview_cleanup_context_reader_returns_validated_backend_candidates(mon
     assert candidates[0].project_id == project_id
     assert candidates[0].installation.installation_id == 456
     assert candidates[0].repository_slug == "customer/api"
+    asyncio.run(client.aclose())
 
 
-def test_image_build_context_reader_uses_authenticated_private_backend_api(monkeypatch):
+def test_image_build_context_reader_uses_authenticated_private_backend_api():
     build_id, project_id, repository_id = uuid4(), uuid4(), uuid4()
     requests = []
 
@@ -126,13 +119,8 @@ def test_image_build_context_reader_uses_authenticated_private_backend_api(monke
         )
 
     transport = httpx.MockTransport(respond)
-    client_type = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx,
-        "AsyncClient",
-        lambda **kwargs: client_type(transport=transport, **kwargs),
-    )
-    reader = BackendImageBuildExecutionContextReader("https://backend", SecretStr("z" * 32))
+    client = BackendClient("https://backend", SecretStr("z" * 32), transport=transport)
+    reader = BackendImageBuildExecutionContextReader(client)
 
     context = asyncio.run(
         reader.load(ImageBuildExecutionContextRequest(build_id=build_id, generation=2))
@@ -143,3 +131,4 @@ def test_image_build_context_reader_uses_authenticated_private_backend_api(monke
     assert requests[0].url.path == "/internal/delivery/builds/context"
     assert requests[0].headers["authorization"] == "Bearer " + "z" * 32
     assert json.loads(requests[0].content) == {"build_id": str(build_id), "generation": 2}
+    asyncio.run(client.aclose())

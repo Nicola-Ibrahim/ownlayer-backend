@@ -9,14 +9,13 @@ from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_WORKFLOW_TOPIC,
     PREVIEW_DEPLOY_TOPIC,
 )
+from ownlayer_contracts.tasks import APPLICATION_DEPLOYMENT_RECOVERY_TASK
 from worker.brokers import application_broker as broker
 from worker.jobs.deployments.customer_workflow_execute import ExecuteCustomerDeploymentWorkflowJob
 from worker.jobs.deployments.execute import ExecuteDeploymentOperationJob
 from worker.jobs.deployments.execution_contracts import RecoverDeploymentOperationsJob
 from worker.jobs.deployments.preview import DeployPreviewJob
 from worker.settings import TaskiqSettings
-
-DEPLOYMENT_EXECUTION_RECOVERY_TASK = "application.deploy.execution.recover.v1"
 
 
 @broker.task(task_name=APPLICATION_DEPLOY_TOPIC, retry_on_error=True, max_retries=5, delay=5)
@@ -46,7 +45,7 @@ async def process_customer_deployment(
 
 
 @broker.task(
-    task_name=DEPLOYMENT_EXECUTION_RECOVERY_TASK,
+    task_name=APPLICATION_DEPLOYMENT_RECOVERY_TASK,
     schedule=[{"interval": 30}],
     retry_on_error=True,
     max_retries=5,

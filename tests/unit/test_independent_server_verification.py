@@ -22,9 +22,9 @@ from hub.application.infrastructure.servers.get_server_verification_context impo
     GetServerVerificationContextHandler,
 )
 from hub.application.shared.errors import HubApplicationError
+from hub.contracts import HubFacade
 from hub.domain.infrastructure.server import CustomerVps
 from hub.domain.infrastructure.server_verification import ServerVerificationOperation
-from hub.server_verification_contracts import ServerVerificationExecution
 from ownlayer_contracts.infrastructure import (
     SERVER_VERIFY_V2_TOPIC,
     ServerVerificationCommand,
@@ -34,6 +34,7 @@ from ownlayer_contracts.infrastructure import (
     ServerVerificationResultMessage,
     verify_customer_server_v2,
 )
+from worker.backend_client import BackendClient
 from worker.jobs.servers.contracts import (
     VerificationExecution,
     VerificationObservation,
@@ -201,17 +202,16 @@ class _Boundary:
         self.calls = 0
         self.failure = failure
 
-    async def get_server_verification_context(
-        self, *, operation_id, generation, expected_server_version
-    ):
+    async def execute_internal(self, command):
+        assert isinstance(command, GetServerVerificationContextCommand)
         self.calls += 1
         if self.failure is not None:
             return Result.fail(self.failure)
         return Result.ok(
             ServerVerificationContext(
-                server_id=operation_id,
+                server_id=command.operation_id,
                 organization_id=uuid4(),
-                expected_server_version=expected_server_version,
+                expected_server_version=command.expected_server_version,
                 hostname="server.example.com",
                 port=22,
                 username="deploy",
@@ -220,17 +220,14 @@ class _Boundary:
             )
         )
 
-    async def apply_server_verification_result(self, message):
-        return Result.ok(None)
-
 
 class _BoundaryProvider(Provider):
     def __init__(self, boundary: _Boundary) -> None:
         super().__init__()
         self._boundary = boundary
 
-    @provide(scope=Scope.REQUEST, provides=ServerVerificationExecution)
-    def execution(self) -> ServerVerificationExecution:
+    @provide(scope=Scope.REQUEST, provides=HubFacade)
+    def facade(self) -> HubFacade:
         return self._boundary  # type: ignore[return-value]
 
 
@@ -262,7 +259,7 @@ def _execution() -> VerificationExecution:
     )
 
 
-def test_context_reader_deserializes_serialized_uuids_and_private_key(monkeypatch) -> None:
+def test_context_reader_deserializes_serialized_uuids_and_private_key() -> None:
     server_id = uuid4()
     organization_id = uuid4()
     request = ServerVerificationContextRequest(
@@ -279,19 +276,15 @@ def test_context_reader_deserializes_serialized_uuids_and_private_key(monkeypatc
         "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----secret",
     }
     transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=payload))
-    async_client = httpx.AsyncClient
-
-    def client_factory(**kwargs):
-        return async_client(transport=transport, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", client_factory)
-    reader = ServerVerificationContextReader("http://backend", SecretStr("x" * 32))
+    client = BackendClient("http://backend", SecretStr("x" * 32), transport=transport)
+    reader = ServerVerificationContextReader(client)
 
     context = asyncio.run(reader.get(request))
 
     assert context.server_id == server_id
     assert context.organization_id == organization_id
     assert context.private_key.get_secret_value() == payload["private_key"]
+    asyncio.run(client.aclose())
 
 
 def test_worker_does_not_report_success_when_execution_claim_was_lost() -> None:
@@ -712,8 +705,8 @@ def test_server_runtime_requires_https_for_backend_context() -> None:
             server_verification_enabled=True,
             customer_server_execution_enabled=True,
             environment="server",
-            backend_context_url="http://internal-api:8081",
-            backend_context_token=SecretStr("x" * 32),
+            backend_internal_url="http://internal-api:8081",
+            backend_internal_token=SecretStr("x" * 32),
         )
     except ValueError as error:
         assert "must use HTTPS" in str(error)
@@ -911,7 +904,7 @@ def test_worker_retry_exhaustion_publishes_final_failure() -> None:
 def test_internal_context_endpoint_authenticates_worker_and_hides_credentials(
     monkeypatch,
 ) -> None:
-    from api.internal_server_verification import router
+    from api.internal.server_verification import router
 
     service_token = "test-service-token-with-more-than-32-chars"
     monkeypatch.setenv("BACKEND_WORKER_EXECUTION_TOKEN", service_token)
@@ -929,12 +922,18 @@ def test_internal_context_endpoint_authenticates_worker_and_hides_credentials(
     try:
         with TestClient(app) as client:
             unauthorized = client.post("/internal/server-verifications/context", json=payload)
+            invalid_token = client.post(
+                "/internal/server-verifications/context",
+                json=payload,
+                headers={"Authorization": "Bearer invalid-worker-token"},
+            )
             authorized = client.post(
                 "/internal/server-verifications/context",
                 json=payload,
                 headers={"Authorization": f"Bearer {service_token}"},
             )
         assert unauthorized.status_code == 401, unauthorized.text
+        assert invalid_token.status_code == 401, invalid_token.text
         assert boundary.calls == 1
         assert authorized.status_code == 200
         assert authorized.headers["cache-control"] == "no-store"
@@ -945,7 +944,7 @@ def test_internal_context_endpoint_authenticates_worker_and_hides_credentials(
 
 
 def test_internal_context_temporary_failures_are_retryable(monkeypatch) -> None:
-    from api.internal_server_verification import router
+    from api.internal.server_verification import router
 
     service_token = "test-service-token-with-more-than-32-chars"
     monkeypatch.setenv("BACKEND_WORKER_EXECUTION_TOKEN", service_token)

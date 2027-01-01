@@ -57,8 +57,10 @@ def test_packaged_stack():
         path = Path(scratch)
         path.chmod(0o700)
         password = secrets.token_hex(24)
+        backend_database_password = secrets.token_hex(24)
         worker_database_password = secrets.token_hex(24)
-        worker_migration_password = secrets.token_hex(24)
+        relay_database_password = secrets.token_hex(24)
+        migration_password = secrets.token_hex(24)
         rabbitmq_password = secrets.token_hex(24)
         execution_token = secrets.token_urlsafe(48)
         credential_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
@@ -69,16 +71,23 @@ def test_packaged_stack():
         values = {
             "postgres_password": password,
             "rabbitmq_password": rabbitmq_password,
-            "platform_database_url": f"postgresql+psycopg://platform:{password}@postgres:5432/platform",
+            "platform_database_url": (
+                f"postgresql+psycopg://backend_runtime:{backend_database_password}"
+                "@postgres:5432/platform"
+            ),
+            "migration_database_url": (
+                f"postgresql+psycopg://platform_migrator:{migration_password}"
+                "@postgres:5432/platform"
+            ),
             "worker_database_password": worker_database_password,
             "worker_database_url": (
                 f"postgresql+psycopg://worker_runtime:{worker_database_password}"
-                "@postgres:5432/worker"
+                "@postgres:5432/platform"
             ),
-            "worker_migration_password": worker_migration_password,
-            "worker_migration_database_url": (
-                f"postgresql+psycopg://worker_migrator:{worker_migration_password}"
-                "@postgres:5432/worker"
+            "relay_database_password": relay_database_password,
+            "relay_database_url": (
+                f"postgresql+psycopg://outbox_relay:{relay_database_password}"
+                "@postgres:5432/platform"
             ),
             "platform_token_pepper": secrets.token_hex(48),
             "platform_installation_id": installation,
@@ -97,6 +106,12 @@ def test_packaged_stack():
                 "COMPOSE_PROFILES": "infrastructure",
                 "POSTGRES_PASSWORD": password,
                 "DATABASE_URL": values["platform_database_url"],
+                "DATABASE_MIGRATION_URL": values["migration_database_url"],
+                "OUTBOX_RELAY_DATABASE_URL": values["relay_database_url"],
+                "WORKER_DATABASE_CUTOVER_MODE": "empty",
+                "BACKEND_RUNTIME_DATABASE_ROLE": "backend_runtime",
+                "WORKER_RUNTIME_DATABASE_ROLE": "worker_runtime",
+                "OUTBOX_RELAY_DATABASE_ROLE": "outbox_relay",
                 "BACKEND_ENVIRONMENT": "local",
                 "BACKEND_TOKEN_PEPPER": values["platform_token_pepper"],
                 "BACKEND_INSTALLATION_ID": installation,
@@ -132,28 +147,23 @@ def test_packaged_stack():
                 "DATABASE_MAX_OVERFLOW": "5",
                 "DATABASE_POOL_TIMEOUT": "30",
                 "DATABASE_POOL_RECYCLE_SECONDS": "1800",
-                "WORKER_DATABASE_URL": values["worker_database_url"],
-                "WORKER_MIGRATION_DATABASE_URL": values["worker_migration_database_url"],
+                "WORKER_RUNTIME_DATABASE_URL": values["worker_database_url"],
+                "WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED": "true",
                 "WORKER_SERVER_VERIFICATION_ENABLED": "true",
                 "WORKER_SERVER_VERIFICATION_ENVIRONMENT": "local",
-                "WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL": (
-                    "http://internal-execution-api:8081"
-                ),
-                "WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_TOKEN": execution_token,
+                "WORKER_BACKEND_INTERNAL_URL": ("http://internal-execution-api:8081"),
+                "WORKER_BACKEND_INTERNAL_TOKEN": execution_token,
                 "BACKEND_WORKER_EXECUTION_TOKEN": execution_token,
                 "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY": credential_key,
                 "BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID": "acceptance-server-key",
-                "TASKIQ_COMMAND_AMQP_URL": (
-                    f"amqp://command-publisher:{rabbitmq_password}@rabbitmq:5672/%2f"
+                "TASKIQ_OUTBOX_RELAY_AMQP_URL": (
+                    f"amqp://outbox-relay:{rabbitmq_password}@rabbitmq:5672/%2f"
                 ),
                 "TASKIQ_WORKER_AMQP_URL": (
                     f"amqp://command-worker:{rabbitmq_password}@rabbitmq:5672/%2f"
                 ),
                 "TASKIQ_PROVISIONING_WORKER_AMQP_URL": (
                     f"amqp://provisioning-worker:{rabbitmq_password}@rabbitmq:5672/%2f"
-                ),
-                "TASKIQ_RESULT_AMQP_URL": (
-                    f"amqp://result-publisher:{rabbitmq_password}@rabbitmq:5672/%2f"
                 ),
                 "TASKIQ_RESULT_CONSUMER_AMQP_URL": (
                     f"amqp://result-consumer:{rabbitmq_password}@rabbitmq:5672/%2f"
@@ -212,16 +222,43 @@ def test_packaged_stack():
         def direct_environment(*prefixes):
             return {name: "${" + name + "}" for name in env if name.startswith(prefixes)}
 
+        taskiq_identity_names = {
+            "TASKIQ_OUTBOX_RELAY_AMQP_URL",
+            "TASKIQ_WORKER_AMQP_URL",
+            "TASKIQ_PROVISIONING_WORKER_AMQP_URL",
+            "TASKIQ_RESULT_CONSUMER_AMQP_URL",
+        }
+
+        def taskiq_environment(identity):
+            return {
+                **{
+                    name: "${" + name + "}"
+                    for name in env
+                    if name.startswith("TASKIQ_") and name not in taskiq_identity_names
+                },
+                identity: "${" + identity + "}",
+            }
+
         model["services"]["postgres"]["environment"] = {
             name: "${" + name + "}"
             for name in ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")
         }
-        model["services"]["migrate"]["environment"] = direct_environment("DATABASE_")
+        model["services"]["migrate"]["environment"] = {
+            **direct_environment("DATABASE_CONNECT_", "DATABASE_MAX_", "DATABASE_POOL_"),
+            "DATABASE_URL": "${DATABASE_MIGRATION_URL}",
+            "BACKEND_RUNTIME_DATABASE_ROLE": "${BACKEND_RUNTIME_DATABASE_ROLE}",
+            "WORKER_RUNTIME_DATABASE_ROLE": "${WORKER_RUNTIME_DATABASE_ROLE}",
+            "OUTBOX_RELAY_DATABASE_ROLE": "${OUTBOX_RELAY_DATABASE_ROLE}",
+            "WORKER_DATABASE_CUTOVER_MODE": "empty",
+        }
         model["services"]["api"]["environment"] = direct_environment(
             "API_", "BACKEND_", "DATABASE_"
         )
         model["services"]["worker"]["environment"] = {
-            **direct_environment("BACKEND_", "WORKER_DATABASE_", "TASKIQ_"),
+            **direct_environment("BACKEND_"),
+            **taskiq_environment("TASKIQ_WORKER_AMQP_URL"),
+            **direct_environment("DATABASE_CONNECT_", "DATABASE_MAX_", "DATABASE_POOL_"),
+            "DATABASE_URL": "${WORKER_RUNTIME_DATABASE_URL}",
             "WORKER_ROLE": "application",
         }
         for name, role in (
@@ -229,22 +266,33 @@ def test_packaged_stack():
             ("provisioning-scheduler", "provisioning"),
         ):
             model["services"][name]["environment"] = {
-                **direct_environment("TASKIQ_"),
+                **taskiq_environment(
+                    "TASKIQ_WORKER_AMQP_URL"
+                    if role == "application"
+                    else "TASKIQ_PROVISIONING_WORKER_AMQP_URL"
+                ),
                 "WORKER_ROLE": role,
             }
-        model["services"]["command-relay"]["environment"] = direct_environment(
-            "DATABASE_", "TASKIQ_"
-        )
+        model["services"]["outbox-relay"]["environment"] = {
+            **direct_environment("DATABASE_CONNECT_", "DATABASE_MAX_", "DATABASE_POOL_"),
+            **taskiq_environment("TASKIQ_OUTBOX_RELAY_AMQP_URL"),
+            "DATABASE_URL": "${OUTBOX_RELAY_DATABASE_URL}",
+        }
         model["services"]["provisioning-worker"]["environment"] = {
             **direct_environment(
-                "WORKER_DATABASE_",
-                "TASKIQ_",
                 "AWS_",
                 "BACKEND_CUSTOMER_SERVER_",
                 "BACKEND_TERRAFORM_",
                 "BACKEND_WORKER_EXECUTION_",
+                "WORKER_BACKEND_",
+                "WORKER_CUSTOMER_SERVER_",
                 "WORKER_SERVER_VERIFICATION_",
+                "DATABASE_CONNECT_",
+                "DATABASE_MAX_",
+                "DATABASE_POOL_",
             ),
+            **taskiq_environment("TASKIQ_PROVISIONING_WORKER_AMQP_URL"),
+            "DATABASE_URL": "${WORKER_RUNTIME_DATABASE_URL}",
             "WORKER_ROLE": "provisioning",
         }
         fake_ssh_dir = path / "fake-ssh"
@@ -277,14 +325,10 @@ def test_packaged_stack():
             }
             for name in fake_commands
         ]
-        model["services"]["worker-migrate"]["environment"] = {
-            "WORKER_DATABASE_URL": "${WORKER_MIGRATION_DATABASE_URL}"
+        result_consumer_environment = {
+            **direct_environment("BACKEND_", "DATABASE_"),
+            **taskiq_environment("TASKIQ_RESULT_CONSUMER_AMQP_URL"),
         }
-        model["services"]["server-verification-result-relay"]["environment"] = {
-            **direct_environment("TASKIQ_"),
-            "WORKER_DATABASE_URL": "${WORKER_DATABASE_URL}",
-        }
-        result_consumer_environment = direct_environment("BACKEND_", "DATABASE_", "TASKIQ_")
         result_consumer_environment.update(
             {
                 "BACKEND_INSTALLATION_ID": "",
@@ -309,30 +353,28 @@ def test_packaged_stack():
         for name, service in model["services"].items():
             service.pop("build", None)
             service["pull_policy"] = "missing"
-            if name in {"migrate", "api", "command-relay", "rabbitmq-permissions"}:
+            if name in {"migrate", "api", "rabbitmq-permissions"}:
                 service["image"] = api_image
             if name in {
                 "worker",
-                "worker-migrate",
                 "scheduler",
+                "outbox-relay",
                 "provisioning-worker",
                 "provisioning-scheduler",
-                "server-verification-result-relay",
             }:
                 service["image"] = worker_image
             if name == "backend-result-consumer":
                 service["image"] = api_image
             if name == "opa":
                 service["image"] = opa_image
-        for name in ("migrate", "api", "command-relay", "rabbitmq-permissions"):
+        for name in ("migrate", "api", "rabbitmq-permissions"):
             assert model["services"][name]["image"] == api_image
         for name in (
             "worker",
-            "worker-migrate",
             "scheduler",
+            "outbox-relay",
             "provisioning-worker",
             "provisioning-scheduler",
-            "server-verification-result-relay",
         ):
             assert model["services"][name]["image"] == worker_image
         assert model["services"]["backend-result-consumer"]["image"] == api_image
@@ -359,7 +401,7 @@ def test_packaged_stack():
                 # Commands carry no credential values; provider/SQL response bodies stay private.
                 detail = result.stderr[-3000:]
                 if "up" in args:
-                    for service in ("migrate", "worker-migrate"):
+                    for service in ("migrate",):
                         migration_logs = subprocess.run(
                             compose + ["logs", "--no-color", service],
                             cwd=path,
@@ -371,15 +413,13 @@ def test_packaged_stack():
                         detail += "\n" + migration_logs.stdout[-3000:]
                     for service in (
                         "migrate",
-                        "worker-migrate",
                         "rabbitmq",
                         "rabbitmq-permissions",
-                        "command-relay",
+                        "outbox-relay",
                         "scheduler",
                         "worker",
                         "provisioning-worker",
                         "provisioning-scheduler",
-                        "server-verification-result-relay",
                         "backend-result-consumer",
                         "internal-execution-api",
                         "api",
@@ -441,33 +481,28 @@ def test_packaged_stack():
                 cwd=path,
                 env=env,
                 input=(
+                    f"CREATE ROLE backend_runtime LOGIN PASSWORD '{backend_database_password}';\n"
                     f"CREATE ROLE worker_runtime LOGIN PASSWORD '{worker_database_password}';\n"
-                    f"CREATE ROLE worker_migrator LOGIN PASSWORD '{worker_migration_password}';\n"
+                    f"CREATE ROLE outbox_relay LOGIN PASSWORD '{relay_database_password}';\n"
+                    f"CREATE ROLE platform_migrator LOGIN PASSWORD '{migration_password}';\n"
+                    "ALTER ROLE backend_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                    "NOREPLICATION NOBYPASSRLS;\n"
                     "ALTER ROLE worker_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE "
                     "NOREPLICATION NOBYPASSRLS;\n"
-                    "ALTER ROLE worker_migrator NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                    "ALTER ROLE outbox_relay NOSUPERUSER NOCREATEDB NOCREATEROLE "
                     "NOREPLICATION NOBYPASSRLS;\n"
-                    "CREATE DATABASE worker OWNER worker_migrator;\n"
-                    "GRANT CONNECT ON DATABASE worker TO worker_runtime;\n"
+                    "ALTER ROLE platform_migrator NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                    "NOREPLICATION NOBYPASSRLS;\n"
+                    "ALTER DATABASE platform OWNER TO platform_migrator;\n"
                     "REVOKE CONNECT ON DATABASE platform FROM PUBLIC;\n"
-                    "GRANT CONNECT ON DATABASE platform TO platform;\n"
-                    "REVOKE CONNECT ON DATABASE platform FROM worker_runtime, worker_migrator;\n"
-                    "\\connect worker\n"
-                    "GRANT USAGE ON SCHEMA public TO worker_runtime;\n"
-                    "REVOKE CREATE ON SCHEMA public FROM PUBLIC, worker_runtime;\n"
-                    "ALTER DEFAULT PRIVILEGES FOR ROLE worker_migrator IN SCHEMA public "
-                    "GRANT ALL ON TABLES TO worker_runtime;\n"
-                    "ALTER DEFAULT PRIVILEGES FOR ROLE worker_migrator IN SCHEMA public "
-                    "GRANT ALL ON SEQUENCES TO worker_runtime;\n"
+                    "GRANT CONNECT ON DATABASE platform TO backend_runtime, worker_runtime, "
+                    "outbox_relay, platform_migrator;\n"
+                    "ALTER SCHEMA public OWNER TO platform_migrator;\n"
                     "DO $$ BEGIN\n"
-                    "  IF has_database_privilege('worker_runtime', 'platform', 'CONNECT') "
-                    "THEN RAISE EXCEPTION "
-                    "'Worker runtime can connect to Backend database'; END IF;\n"
-                    "  IF has_database_privilege('worker_migrator', 'platform', 'CONNECT') "
-                    "THEN RAISE EXCEPTION "
-                    "'Worker migrator can connect to Backend database'; END IF;\n"
                     "  IF has_schema_privilege('worker_runtime', 'public', 'CREATE') "
                     "THEN RAISE EXCEPTION 'Worker runtime can create database objects'; END IF;\n"
+                    "  IF has_schema_privilege('outbox_relay', 'public', 'CREATE') "
+                    "THEN RAISE EXCEPTION 'Outbox relay can create database objects'; END IF;\n"
                     "  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'worker_runtime' "
                     "AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication "
                     "OR rolbypassrls)) "
@@ -479,7 +514,7 @@ def test_packaged_stack():
                 check=False,
             )
             if database_setup.returncode:
-                raise RuntimeError("Isolated Worker database setup failed")
+                raise RuntimeError("Isolated PostgreSQL runtime role setup failed")
             run(
                 compose
                 + [
@@ -494,14 +529,60 @@ def test_packaged_stack():
                     "api",
                     "worker",
                     "scheduler",
-                    "command-relay",
+                    "outbox-relay",
                     "provisioning-worker",
                     "provisioning-scheduler",
-                    "server-verification-result-relay",
                     "backend-result-consumer",
                     "internal-execution-api",
                 ]
             )
+            role_check = subprocess.run(
+                [
+                    *docker_cli,
+                    "exec",
+                    "-i",
+                    postgres,
+                    "psql",
+                    "--set=ON_ERROR_STOP=1",
+                    "--username=platform",
+                    "--dbname=platform",
+                ],
+                cwd=path,
+                env=env,
+                input=(
+                    "DO $$ DECLARE item record; BEGIN\n"
+                    "  FOR item IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+                    "AND tablename NOT IN ('outbox_messages', 'worker_image_build_executions', "
+                    "'worker_deployment_executions', 'worker_resource_executions', "
+                    "'server_configuration_executions', 'server_verification_executions', "
+                    "'terraform_executions') LOOP\n"
+                    "    IF has_table_privilege('worker_runtime', "
+                    "format('%I.%I', 'public', item.tablename), 'SELECT') THEN\n"
+                    "      RAISE EXCEPTION 'Worker can read Backend table %', item.tablename;\n"
+                    "    END IF;\n"
+                    "  END LOOP;\n"
+                    "  FOR item IN SELECT unnest(ARRAY['worker_image_build_executions', "
+                    "'worker_deployment_executions', 'worker_resource_executions', "
+                    "'server_configuration_executions', 'server_verification_executions', "
+                    "'terraform_executions']) AS tablename LOOP\n"
+                    "    IF has_table_privilege('backend_runtime', "
+                    "format('%I.%I', 'public', item.tablename), 'SELECT') THEN\n"
+                    "      RAISE EXCEPTION 'Backend can read Worker table %', item.tablename;\n"
+                    "    END IF;\n"
+                    "  END LOOP;\n"
+                    "  IF NOT has_table_privilege('worker_runtime', 'public.outbox_messages', "
+                    "'INSERT') OR NOT has_table_privilege('backend_runtime', "
+                    "'public.outbox_messages', 'INSERT') THEN\n"
+                    "    RAISE EXCEPTION 'Both runtimes must be able to insert outbox messages';\n"
+                    "  END IF;\n"
+                    "END $$;\n"
+                ),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if role_check.returncode:
+                raise RuntimeError("PostgreSQL runtime role isolation check failed")
             image_assets = subprocess.run(
                 [
                     *docker_cli,
@@ -554,12 +635,12 @@ def test_packaged_stack():
 import asyncio, json, os
 from uuid import uuid4
 from api.composition import make_api_container
+from backend_core.db.unit_of_work import execute_in_action
 from hub.infra.persistence.organizations.models import (
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from identity.application.users.create_user import CreateUserCommand
-from identity.contracts import IdentityFacade
+from identity.application.users.create_user import CreateUserCommand, CreateUserHandler
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -570,13 +651,15 @@ async def seed():
     try:
         async with container() as request_scope:
             password = os.environ["ACCEPTANCE_PASSWORD"]
-            identity = await request_scope.get(IdentityFacade)
-            created_user = await identity.execute_internal(
-                CreateUserCommand(username="demo", password=password)
-            )
-            if created_user.is_fail:
-                raise created_user.failure.error
-            user_id = created_user.value.user_id
+
+            async def create_user(action):
+                handler = await action.get(CreateUserHandler)
+                return await handler.execute(
+                    CreateUserCommand(username="demo", password=password)
+                )
+
+            created_user = await execute_in_action(container, create_user)
+            user_id = created_user.user_id
             organization_id = uuid4()
             sessions = await request_scope.get(async_sessionmaker[AsyncSession])
             async with sessions() as session, session.begin():
@@ -702,9 +785,8 @@ asyncio.run(seed())
                 )
                 if verification_result.get("status") != "succeeded":
                     for service in (
-                        "command-relay",
+                        "outbox-relay",
                         "provisioning-worker",
-                        "server-verification-result-relay",
                         "backend-result-consumer",
                     ):
                         service_logs = run(compose + ["logs", "--tail", "60", service], check=False)
@@ -722,8 +804,9 @@ asyncio.run(seed())
                 assert verified_server.status_code == 200
                 assert verified_server.json()["inspection"]["distribution"] == "debian"
             print(
-                "PACKAGED ACCEPTANCE PASSED: both databases, Worker migration, "
-                "private context API, both relays, fake SSH verification, "
+                "PACKAGED ACCEPTANCE PASSED: the shared PostgreSQL database, Worker migration, "
+                "private context API, unified outbox relay, provisioning Worker, "
+                "Backend result consumer, fake SSH verification, "
                 "and Backend result application."
             )
         finally:

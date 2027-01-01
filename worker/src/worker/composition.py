@@ -1,14 +1,16 @@
 """Minimal Taskiq process composition root."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 
-from dishka import AsyncContainer, Provider, Scope, from_context, make_async_container
+from dishka import AsyncContainer, Provider, Scope, from_context, make_async_container, provide
 from dishka.integrations.taskiq import TaskiqProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from shared.db.external import ExternalDatabase
+from shared.db.settings import DatabaseSettings
 from shared.outbox import model as _outbox_models
+from worker.backend_client import BackendClient
 from worker.dependencies import (
     ApplicationWorkerProvider,
     InfrastructureWorkerProvider,
@@ -25,7 +27,6 @@ from worker.jobs.terraform.execute import ExecuteTerraformJob
 from worker.persistence.database_provider import WorkerDatabaseProvider
 from worker.settings import (
     TaskiqSettings,
-    WorkerDatabaseSettings,
     WorkerRole,
     WorkerRuntimeSettings,
     WorkerSettings,
@@ -36,16 +37,29 @@ class WorkerRuntimeContext(Provider):
     """Expose only Worker-owned settings and technical process resources."""
 
     settings = from_context(WorkerSettings, scope=Scope.APP)
-    database_settings = from_context(WorkerDatabaseSettings, scope=Scope.APP)
+    database_settings = from_context(DatabaseSettings, scope=Scope.APP)
     taskiq_settings = from_context(TaskiqSettings, scope=Scope.APP)
     external_database = from_context(ExternalDatabase, scope=Scope.APP)
+
+
+class BackendHttpProvider(Provider):
+    @provide(scope=Scope.APP)
+    async def backend_client(self, settings: WorkerSettings) -> AsyncIterator[BackendClient | None]:
+        if settings.backend_internal_url is None or settings.backend_internal_token is None:
+            yield None
+            return
+        client = BackendClient(settings.backend_internal_url, settings.backend_internal_token)
+        try:
+            yield client
+        finally:
+            await client.aclose()
 
 
 def make_worker_container(
     worker_settings: WorkerSettings | None = None,
     *,
     role: WorkerRole | None = None,
-    database_settings: WorkerDatabaseSettings | None = None,
+    database_settings: DatabaseSettings | None = None,
     taskiq_settings: TaskiqSettings | None = None,
     engine: AsyncEngine | None = None,
     overrides: Sequence[Provider] = (),
@@ -54,9 +68,9 @@ def make_worker_container(
     # Register the Worker outbox table in its technical metadata.
     _ = _outbox_models
     selected_role = role or WorkerRuntimeSettings().role
-    database_config = database_settings or WorkerDatabaseSettings()  # type: ignore[call-arg]
+    database_config = database_settings or DatabaseSettings()  # type: ignore[call-arg]
     context: dict[type[object], object] = {
-        WorkerDatabaseSettings: database_config,
+        DatabaseSettings: database_config,
         TaskiqSettings: taskiq_settings or TaskiqSettings(),
         WorkerSettings: worker_settings or WorkerSettings(),
         ExternalDatabase: ExternalDatabase(engine),
@@ -98,8 +112,8 @@ def make_execution_container(
 ) -> AsyncContainer:
     """Share database and Taskiq wiring across independently configured worker pools."""
     context = dict(process_context)
-    if WorkerDatabaseSettings not in context:
-        context[WorkerDatabaseSettings] = WorkerDatabaseSettings()  # type: ignore[call-arg]
+    if DatabaseSettings not in context:
+        context[DatabaseSettings] = DatabaseSettings()  # type: ignore[call-arg]
     if WorkerSettings not in context:
         context[WorkerSettings] = WorkerSettings()
     if TaskiqSettings not in context:
@@ -108,6 +122,7 @@ def make_execution_container(
         context[ExternalDatabase] = ExternalDatabase()
     return make_async_container(
         WorkerRuntimeContext(),
+        BackendHttpProvider(),
         WorkerDatabaseProvider(),
         *providers,
         TaskiqProvider(),

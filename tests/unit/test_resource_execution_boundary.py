@@ -30,11 +30,11 @@ from hub.application.resources.get_resource_execution_context import (
     GetResourceExecutionContextCommand,
     GetResourceExecutionContextHandler,
 )
+from hub.contracts import HubFacade
 from hub.domain.environments.instance import EnvironmentInstanceStatus
 from hub.domain.resources.operation import ResourceOperation
 from hub.domain.resources.resource import Resource, ResourceEndpoint, ResourceName, ResourceStatus
 from hub.domain.resources.specification import DatabaseSpecification
-from hub.resource_execution_contracts import ResourceExecution
 from ownlayer_contracts.resources import (
     DatabaseExecutionSpecification,
     DatabaseRuntimeContextRequest,
@@ -43,6 +43,7 @@ from ownlayer_contracts.resources import (
     ResourceExecutionResultMessage,
     ResourceProviderEndpointMessage,
 )
+from worker.backend_client import BackendClient
 from worker.jobs.resources.context import BackendResourceExecutionContextReader
 
 NOW = datetime(2026, 12, 30, tzinfo=UTC)
@@ -328,7 +329,7 @@ def test_resource_result_rejects_incompatible_observations_and_timestamps() -> N
         )
 
 
-def test_worker_context_reader_uses_strict_json_response(monkeypatch) -> None:
+def test_worker_context_reader_uses_strict_json_response() -> None:
     operation_id = uuid4()
     resource_id = uuid4()
     installation_id = uuid4()
@@ -357,56 +358,48 @@ def test_worker_context_reader_uses_strict_json_response(monkeypatch) -> None:
         "database_password": "app-password",
         "database_administrator_password": "admin-password",
     }
-    calls: list[tuple[str, dict[str, object], dict[str, str]]] = []
+    calls: list[httpx.Request] = []
 
-    class Client:
-        def __init__(self, **_kwargs) -> None:
-            pass
+    def respond(http_request: httpx.Request) -> httpx.Response:
+        calls.append(http_request)
+        return httpx.Response(
+            200,
+            content=jsonlib.dumps(response_body, separators=(",", ":")).encode(),
+        )
 
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args) -> None:
-            return None
-
-        async def post(self, url, *, json, headers):
-            calls.append((url, json, headers))
-            request = httpx.Request("POST", url)
-            return httpx.Response(
-                200,
-                request=request,
-                content=jsonlib.dumps(response_body, separators=(",", ":")).encode(),
-            )
-
-    def make_client(**_kwargs):
-        return Client()
-
-    monkeypatch.setattr("worker.jobs.resources.context.httpx.AsyncClient", make_client)
-    reader = BackendResourceExecutionContextReader(
-        "http://internal-execution-api:8081", SecretStr("service-token")
+    client = BackendClient(
+        "http://internal-execution-api:8081",
+        SecretStr("service-token-that-is-long-enough"),
+        transport=httpx.MockTransport(respond),
     )
+    reader = BackendResourceExecutionContextReader(client)
     context = asyncio.run(reader.get(ResourceExecutionContextRequest(operation_id=operation_id)))
 
-    assert calls[0][0] == "http://internal-execution-api:8081/internal/resource-operations/context"
-    assert calls[0][1] == {"operation_id": str(operation_id)}
-    assert calls[0][2] == {"Authorization": "Bearer service-token"}
+    assert calls[0].url == httpx.URL(
+        "http://internal-execution-api:8081/internal/resource-operations/context"
+    )
+    assert jsonlib.loads(calls[0].content) == {"operation_id": str(operation_id)}
+    assert calls[0].headers["Authorization"] == "Bearer service-token-that-is-long-enough"
     assert context.resource_id == resource_id
     assert context.installation_id == installation_id
     assert context.database_password is not None
     assert context.database_password.get_secret_value() == "app-password"
     assert context.database_administrator_password is not None
     assert context.database_administrator_password.get_secret_value() == "admin-password"
+    asyncio.run(client.aclose())
 
 
 def test_internal_resource_context_requires_worker_authentication(monkeypatch) -> None:
-    from api.internal_resources import router
+    from api.internal.resources import router
 
     service_token = "resource-service-token-with-more-than-32-chars"
 
     class Boundary:
         calls = 0
 
-        async def get_resource_execution_context(self, request):
+        async def execute_internal(self, command):
+            assert isinstance(command, GetResourceExecutionContextCommand)
+            request = command.request
             self.calls += 1
             return Result.ok(
                 ResourceExecutionContext(
@@ -441,11 +434,12 @@ def test_internal_resource_context_requires_worker_authentication(monkeypatch) -
             super().__init__()
             self._boundary = boundary
 
-        @provide(scope=Scope.REQUEST, provides=ResourceExecution)
-        def execution(self) -> ResourceExecution:
+        @provide(scope=Scope.REQUEST, provides=HubFacade)
+        def facade(self) -> HubFacade:
             return self._boundary  # type: ignore[return-value]
 
     monkeypatch.setenv("BACKEND_WORKER_EXECUTION_TOKEN", service_token)
+    monkeypatch.setenv("WORKER_LOCAL_PROVIDER_ENABLED", "true")
     monkeypatch.setenv("BACKEND_LOCAL_PROVIDER_ENABLED", "true")
     boundary = Boundary()
     container = make_async_container(BoundaryProvider(boundary))
@@ -459,12 +453,18 @@ def test_internal_resource_context_requires_worker_authentication(monkeypatch) -
                 "/internal/resource-operations/context",
                 json={"operation_id": str(operation_id)},
             )
+            invalid_token = client.post(
+                "/internal/resource-operations/context",
+                json={"operation_id": str(operation_id)},
+                headers={"Authorization": "Bearer invalid-worker-token"},
+            )
             authorized = client.post(
                 "/internal/resource-operations/context",
                 json={"operation_id": str(operation_id)},
                 headers={"Authorization": f"Bearer {service_token}"},
             )
         assert unauthorized.status_code == 401, unauthorized.text
+        assert invalid_token.status_code == 401, invalid_token.text
         assert authorized.status_code == 200
         assert authorized.headers["cache-control"] == "no-store"
         assert authorized.json()["database_password"] == "app-password"

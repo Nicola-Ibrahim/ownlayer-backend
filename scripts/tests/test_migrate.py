@@ -23,7 +23,12 @@ class MigrationStartupTests(unittest.TestCase):
         )
         self.write_executable(
             "python",
-            '#!/bin/sh\nprintf "python\\n" >> "$MIGRATION_TEST_LOG"\n'
+            "#!/bin/sh\n"
+            'if [ "$1" = -m ]; then\n'
+            '  printf "python %s\\n" "$*" >> "$MIGRATION_TEST_LOG"\n'
+            "  exit 0\n"
+            "fi\n"
+            'printf "python\\n" >> "$MIGRATION_TEST_LOG"\n'
             'exit "${MIGRATION_DATABASE_READY:-0}"\n',
         )
         self.write_executable(
@@ -68,8 +73,10 @@ class MigrationStartupTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.log.read_text()
-        self.assertEqual(calls, "alembic upgrade head\n")
-        self.assertNotIn("python\n", calls)
+        self.assertEqual(
+            calls,
+            "alembic upgrade head\npython -m migrations.permissions\n",
+        )
 
     def test_independent_migration_job_keeps_connection_retry(self) -> None:
         result = self.run_migration(MIGRATION_DATABASE_READY="0")
@@ -77,6 +84,7 @@ class MigrationStartupTests(unittest.TestCase):
         calls = self.log.read_text()
         self.assertIn("python\n", calls)
         self.assertIn("alembic upgrade head\n", calls)
+        self.assertIn("python -m migrations.permissions\n", calls)
 
     def test_independent_migration_job_reports_bounded_timeout(self) -> None:
         result = self.run_migration(MIGRATION_DATABASE_READY="1")

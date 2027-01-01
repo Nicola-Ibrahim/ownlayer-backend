@@ -5,15 +5,16 @@ from dishka.integrations.taskiq import FromDishka, inject
 from ownlayer_contracts.delivery import (
     PREVIEW_CLEANUP_TOPIC,
 )
+from ownlayer_contracts.tasks import (
+    CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK,
+    ENVIRONMENT_INSTANCE_EXPIRY_TASK,
+)
 from worker.brokers import application_broker as broker
 from worker.jobs.deployments.maintenance import (
     CleanupPullRequestPreviewsJob,
     ExpireEnvironmentInstancesJob,
     SweepClosedPullRequestPreviewsJob,
 )
-
-ENVIRONMENT_INSTANCE_EXPIRY_TASK = "environment.expire.v1"
-CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK = "preview.sweep.v1"
 
 
 @broker.task(

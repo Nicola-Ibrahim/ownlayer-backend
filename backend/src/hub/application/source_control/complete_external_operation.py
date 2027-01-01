@@ -26,7 +26,13 @@ from ownlayer_contracts.source_control import (
 )
 
 
-class CompletePrivateRepositoryCreationCommand(BaseModel, Command[None]):
+class SourceControlResultApplied(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    applied: bool
+
+
+class CompletePrivateRepositoryCreationCommand(BaseModel, Command[SourceControlResultApplied]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="source_control.repository_creation.result", mode="internal"
@@ -35,7 +41,7 @@ class CompletePrivateRepositoryCreationCommand(BaseModel, Command[None]):
     message: PrivateRepositoryCreationResultMessage
 
 
-class CompleteSourceImportCommand(BaseModel, Command[None]):
+class CompleteSourceImportCommand(BaseModel, Command[SourceControlResultApplied]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="source_control.source_import.result", mode="internal"
@@ -56,21 +62,23 @@ class CompletePrivateRepositoryCreationHandler:
         self._connections = connections
         self._repositories = repositories
 
-    async def execute(self, command: CompletePrivateRepositoryCreationCommand) -> None:
+    async def execute(
+        self, command: CompletePrivateRepositoryCreationCommand
+    ) -> SourceControlResultApplied:
         message = command.message
         creation = await self._creations.get(message.creation_id)
         if creation is None:
             raise _not_found("repository_creation_not_found", "Repository creation was not found")
         if creation.status is not RepositoryCreationStatus.PENDING:
             if _creation_matches_result(creation, message):
-                return
+                return SourceControlResultApplied(applied=False)
             raise _conflict("repository_creation_result_conflict", "Result no longer matches")
 
         if message.outcome == "failed":
             updated = creation.fail(error_code=message.error_code or "provider_failure")
             if not await self._creations.save(updated, expected=RepositoryCreationStatus.PENDING):
                 raise _conflict("repository_creation_result_conflict", "Creation changed")
-            return
+            return SourceControlResultApplied(applied=True)
 
         connection = await self._connections.get_source_control_connection(
             project_id=creation.project_id, connector_id=creation.connector_id, for_update=True
@@ -79,7 +87,7 @@ class CompletePrivateRepositoryCreationHandler:
             updated = creation.fail(error_code="connector_disconnected")
             if not await self._creations.save(updated, expected=RepositoryCreationStatus.PENDING):
                 raise _conflict("repository_creation_result_conflict", "Creation changed")
-            return
+            return SourceControlResultApplied(applied=True)
 
         candidate = _repository(
             repository_id=uuid5(NAMESPACE_URL, f"developers-hub:repository:{creation.id}"),
@@ -100,6 +108,7 @@ class CompletePrivateRepositoryCreationHandler:
         )
         if not await self._creations.save(completed, expected=RepositoryCreationStatus.PENDING):
             raise _conflict("repository_creation_result_conflict", "Creation changed")
+        return SourceControlResultApplied(applied=True)
 
     async def _associate(self, candidate: ConnectedRepository) -> ConnectedRepository:
         existing = await self._repositories.get_repository_by_provider_id(
@@ -131,21 +140,21 @@ class CompleteSourceImportHandler:
         self._connections = connections
         self._repositories = repositories
 
-    async def execute(self, command: CompleteSourceImportCommand) -> None:
+    async def execute(self, command: CompleteSourceImportCommand) -> SourceControlResultApplied:
         message = command.message
         source_import = await self._imports.get(message.import_id)
         if source_import is None:
             raise _not_found("source_import_not_found", "Source import was not found")
         if source_import.status is not SourceImportStatus.PENDING:
             if _import_matches_result(source_import, message):
-                return
+                return SourceControlResultApplied(applied=False)
             raise _conflict("source_import_result_conflict", "Result no longer matches")
 
         if message.outcome == "failed":
             failed = source_import.fail(error_code=message.error_code or "provider_failure")
             if not await self._imports.save(failed, expected=SourceImportStatus.PENDING):
                 raise _conflict("source_import_result_conflict", "Import changed")
-            return
+            return SourceControlResultApplied(applied=True)
 
         connection = await self._connections.get_source_control_connection(
             project_id=source_import.project_id,
@@ -156,7 +165,7 @@ class CompleteSourceImportHandler:
             failed = source_import.fail(error_code="connector_disconnected")
             if not await self._imports.save(failed, expected=SourceImportStatus.PENDING):
                 raise _conflict("source_import_result_conflict", "Import changed")
-            return
+            return SourceControlResultApplied(applied=True)
 
         repository_id = uuid5(
             NAMESPACE_URL, f"developers-hub:source-import-repository:{source_import.id}"
@@ -181,6 +190,7 @@ class CompleteSourceImportHandler:
         )
         if not await self._imports.save(completed, expected=SourceImportStatus.PENDING):
             raise _conflict("source_import_result_conflict", "Import changed")
+        return SourceControlResultApplied(applied=True)
 
     async def _associate(self, candidate: ConnectedRepository) -> ConnectedRepository:
         existing = await self._repositories.get_repository_by_provider_id(

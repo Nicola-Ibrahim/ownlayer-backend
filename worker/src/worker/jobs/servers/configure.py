@@ -3,13 +3,14 @@
 from datetime import timedelta
 
 import httpx
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict
 
 from ownlayer_contracts.infrastructure import (
     ServerConfigurationCommand,
     ServerConfigurationContext,
     ServerConfigurationContextRequest,
 )
+from worker.backend_client import BackendClient
 from worker.jobs.servers.contracts import (
     ConfigurableServer,
     ConfigurationContextReader,
@@ -30,23 +31,19 @@ class ConfigureServerResult(BaseModel):
 
 
 class ServerConfigurationContextReader(ConfigurationContextReader):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        self._url = f"{base_url.rstrip('/')}/internal/server-configurations/context"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def get(self, command: ServerConfigurationCommand) -> ServerConfigurationContext:
         request = ServerConfigurationContextRequest.model_validate(
             command.model_dump(mode="python")
         )
         timeout = httpx.Timeout(5.0, connect=2.0)
-        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-            response = await client.post(
-                self._url,
-                json=request.model_dump(mode="json"),
-                headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-            )
-            response.raise_for_status()
-            return ServerConfigurationContext.model_validate_json(response.content)
+        response = await self._client.post(
+            "/internal/server-configurations/context", request, timeout=timeout
+        )
+        response.raise_for_status()
+        return ServerConfigurationContext.model_validate_json(response.content)
 
 
 class ConfigureServerJob:

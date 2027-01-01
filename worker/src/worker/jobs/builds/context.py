@@ -1,30 +1,26 @@
 """Read an accepted build's immutable execution inputs through Backend's private API."""
 
 import httpx
-from pydantic import SecretStr
 
 from ownlayer_contracts.delivery import (
     ImageBuildExecutionContext,
     ImageBuildExecutionContextRequest,
 )
+from worker.backend_client import BackendClient
 from worker.errors import WorkerFailure
 from worker.jobs.builds.contracts import ImageBuildExecutionContextReader
 
 
 class BackendImageBuildExecutionContextReader(ImageBuildExecutionContextReader):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        self._url = f"{base_url.rstrip('/')}/internal/delivery/builds/context"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def load(self, request: ImageBuildExecutionContextRequest) -> ImageBuildExecutionContext:
         timeout = httpx.Timeout(15.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    self._url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
+            response = await self._client.post(
+                "/internal/delivery/builds/context", request, timeout=timeout
+            )
         except httpx.HTTPError as error:
             raise WorkerFailure(
                 "build_context_unavailable",

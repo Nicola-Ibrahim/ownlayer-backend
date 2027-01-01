@@ -38,6 +38,8 @@ from ownlayer_contracts.infrastructure import (
 from ownlayer_contracts.resources import (
     RESOURCE_OPERATION_TOPIC,
 )
+from ownlayer_contracts.tasks import SERVER_VERIFICATION_RECOVERY_TASK
+from shared.db.settings import DatabaseSettings
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 from worker.brokers import application_broker as broker
 from worker.brokers import infrastructure_broker
@@ -61,7 +63,7 @@ from worker.jobs.deployments.maintenance import (
 )
 from worker.jobs.resources.execute_operation import ExecuteResourceOperationJob
 from worker.scheduler import scheduler
-from worker.settings import TaskiqSettings, WorkerDatabaseSettings, WorkerRole, WorkerSettings
+from worker.settings import TaskiqSettings, WorkerRole, WorkerSettings
 from worker.tasks import builds as _build_tasks
 from worker.tasks import deployments as _deployment_tasks
 from worker.tasks import infrastructure as _infrastructure_tasks
@@ -74,7 +76,6 @@ from worker.tasks.environments import (
 )
 from worker.tasks.infrastructure import (
     SERVER_CONFIGURATION_RECOVERY_TASK,
-    SERVER_VERIFICATION_V2_RECOVERY_TASK,
     TERRAFORM_RUN_RECOVERY_TASK,
 )
 from worker.tasks.resources import (
@@ -97,18 +98,25 @@ def _isolated_environment() -> dict[str, str]:
     environment.update(
         {
             "BACKEND_ENVIRONMENT": "test",
-            "BACKEND_RESOURCE_KEY_ID": "test",
             "BACKEND_DOCKER_URL": "unix:///var/run/docker.sock",
             "BACKEND_POSTGRES_IMAGE": "postgres:16",
             "BACKEND_POSTGRES_VERSION": "16",
             "BACKEND_ADVERTISED_HOST": "127.0.0.1",
             "BACKEND_LOCAL_PROVIDER_ENABLED": "false",
+            "BACKEND_GITHUB_API_URL": "https://api.github.com",
+            "WORKER_ENVIRONMENT": "test",
+            "BACKEND_RESOURCE_KEY_ID": "test",
+            "WORKER_DOCKER_URL": "unix:///var/run/docker.sock",
+            "WORKER_POSTGRES_IMAGE": "postgres:16",
+            "WORKER_POSTGRES_VERSION": "16",
+            "WORKER_ADVERTISED_HOST": "127.0.0.1",
+            "WORKER_LOCAL_PROVIDER_ENABLED": "false",
             "BACKEND_LOCAL_TARGET_MAX_RESOURCES": "10",
             "BACKEND_LOCAL_TARGET_MAX_CPU_MILLIS": "10000",
             "BACKEND_LOCAL_TARGET_MAX_MEMORY_BYTES": "10737418240",
             "BACKEND_LOCAL_TARGET_MAX_STORAGE_BYTES": "107374182400",
             "BACKEND_OPA_URL": "http://opa:8181",
-            "BACKEND_GITHUB_API_URL": "https://api.github.com",
+            "WORKER_GITHUB_API_URL": "https://api.github.com",
             "DATABASE_CONNECT_TIMEOUT": "3",
             "DATABASE_POOL_SIZE": "5",
             "DATABASE_MAX_OVERFLOW": "5",
@@ -126,7 +134,8 @@ def _isolated_environment() -> dict[str, str]:
             "API_ALLOWED_ORIGINS": '["http://localhost:3000","http://127.0.0.1:3000"]',
             "API_TRUSTED_HOSTS": "[]",
             "API_COOKIE_SECURE": "true",
-            "TASKIQ_AMQP_URL": "amqp://test:test@rabbitmq:5672/",
+            "TASKIQ_WORKER_AMQP_URL": "amqp://worker:test@rabbitmq:5672/",
+            "TASKIQ_PROVISIONING_WORKER_AMQP_URL": "amqp://provisioning:test@rabbitmq:5672/",
             "TASKIQ_OUTBOX_BATCH_SIZE": "100",
             "TASKIQ_OUTBOX_LEASE_SECONDS": "60",
             "TASKIQ_OUTBOX_RETRY_DELAY_SECONDS": "5",
@@ -249,13 +258,16 @@ assert not forbidden, f'Taskiq modules loaded in API process: {forbidden}'
     _run_isolated_script(script, DATABASE_URL)
 
 
-def test_command_relay_does_not_discover_worker_tasks() -> None:
+def test_outbox_relay_does_not_discover_worker_task_handlers() -> None:
     script = """
 import sys
 sys.path.insert(0, sys.argv[1])
-import api.command_relay
-forbidden = [name for name in sys.modules if name == 'worker' or name.startswith('worker.')]
-assert not forbidden, f'Worker modules loaded by Backend command relay: {forbidden}'
+import worker.outbox_relay
+forbidden = [
+    name for name in sys.modules
+    if name.startswith('worker.tasks.') or name.startswith('hub.')
+]
+assert not forbidden, f'Worker outbox relay loaded task or Hub implementation: {forbidden}'
 """
     _run_isolated_script(script, DATABASE_URL)
 
@@ -264,7 +276,14 @@ def test_worker_composition_starts_closes_and_can_restart_without_external_conne
     async def cycle() -> None:
         container = make_worker_container(
             WorkerSettings(),
-            database_settings=WorkerDatabaseSettings(database_url=DATABASE_URL),
+            database_settings=DatabaseSettings(
+                database_url=DATABASE_URL,
+                database_connect_timeout=3,
+                database_pool_size=1,
+                database_max_overflow=0,
+                database_pool_timeout=3,
+                database_pool_recycle_seconds=30,
+            ),
             taskiq_settings=TaskiqSettings(
                 outbox_batch_size=10,
                 outbox_lease_seconds=30,
@@ -346,7 +365,7 @@ def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> N
         VerifyServerJob,
     )
 
-    monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED", "true")
+    monkeypatch.setenv("WORKER_CUSTOMER_SERVER_EXECUTION_ENABLED", "true")
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID", "test-server-v1")
     monkeypatch.setenv("WORKER_SERVER_VERIFICATION_ENABLED", "true")
@@ -354,8 +373,8 @@ def test_enabled_customer_server_execution_has_worker_handlers(monkeypatch) -> N
         "WORKER_SERVER_VERIFICATION_DATABASE_URL",
         "postgresql+asyncpg://worker:worker@localhost:5432/worker",
     )
-    monkeypatch.setenv("WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL", "http://backend.test")
-    monkeypatch.setenv("WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_TOKEN", "x" * 32)
+    monkeypatch.setenv("WORKER_BACKEND_INTERNAL_URL", "http://backend.test")
+    monkeypatch.setenv("WORKER_BACKEND_INTERNAL_TOKEN", "x" * 32)
 
     async def cycle() -> None:
         container = make_worker_container(role=WorkerRole.PROVISIONING)
@@ -491,7 +510,7 @@ def test_shared_rabbitmq_broker_and_scheduler_register_subdomain_tasks() -> None
     assert infrastructure_broker.find_task("resource.expire.v1") is None
     assert infrastructure_broker.find_task(SERVER_CONFIGURE_TOPIC) is not None
     assert infrastructure_broker.find_task(SERVER_CONFIGURATION_RECOVERY_TASK) is not None
-    assert infrastructure_broker.find_task(SERVER_VERIFICATION_V2_RECOVERY_TASK) is not None
+    assert infrastructure_broker.find_task(SERVER_VERIFICATION_RECOVERY_TASK) is not None
     assert infrastructure_broker.find_task(TERRAFORM_PLAN_TOPIC) is not None
     assert infrastructure_broker.find_task(TERRAFORM_RUN_RECOVERY_TASK) is not None
     assert broker.find_task(IMAGE_BUILD_TOPIC) is not None

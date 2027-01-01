@@ -15,9 +15,7 @@ from identity.contracts import (
     IdentitySessionAuthority,
     IdentityUserDirectory,
 )
-from identity.contracts import (
-    IdentityFacade as IdentityFacadeContract,
-)
+from identity.contracts import IdentityFacade as IdentityFacadeContract
 from identity.infra.authority import (
     SQLAlchemyIdentitySessionAuthority,
     SQLAlchemyIdentityUserDirectory,
@@ -83,6 +81,12 @@ class IdentityModule(Provider):
     @provide(scope=Scope.APP)
     def hasher(self, settings: BackendSettings) -> TokenHasher:
         return PepperedTokenHasher(settings.token_pepper.get_secret_value())
+
+
+class IdentityFacadeProvider(Provider):
+    def __init__(self, registry: HandlerRegistry) -> None:
+        super().__init__()
+        self._registry = registry
 
     @provide(scope=Scope.REQUEST, provides=IdentityFacadeContract)
     def facade(self, container: AsyncContainer, credentials: RequestCredentials) -> IdentityFacade:

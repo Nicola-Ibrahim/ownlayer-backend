@@ -4,7 +4,7 @@ from typing import Never
 from uuid import UUID
 
 import httpx
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel
 
 from ownlayer_contracts.github_access import (
     GitHubDeploymentExecutionContext as GitHubDeploymentExecutionContextMessage,
@@ -25,6 +25,7 @@ from ownlayer_contracts.source_control import (
     SourcePreparationExecutionContext,
     SourcePreparationExecutionRequest,
 )
+from worker.backend_client import BackendClient
 from worker.errors import WorkerFailure
 from worker.jobs.source_control.contracts import (
     ExternalSourceOperationExecution,
@@ -36,19 +37,14 @@ from worker.jobs.source_control.contracts import (
 
 
 class BackendExternalSourceOperationExecution(ExternalSourceOperationExecution):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        root = base_url.rstrip("/")
-        self._creation_url = f"{root}/internal/source-control/repository-creations/context"
-        self._import_url = f"{root}/internal/source-control/imports/context"
-        self._import_review_url = f"{root}/internal/source-control/imports/review-paths"
-        self._preparation_url = f"{root}/internal/source-control/preparations/context"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def load_creation(
         self, creation_id: UUID
     ) -> PrivateRepositoryCreationExecutionContext | None:
         return await self._read(
-            self._creation_url,
+            "/internal/source-control/repository-creations/context",
             SourceControlExecutionContextRequest(operation_id=creation_id),
             PrivateRepositoryCreationExecutionContext,
             missing_is_stale=True,
@@ -56,7 +52,7 @@ class BackendExternalSourceOperationExecution(ExternalSourceOperationExecution):
 
     async def load_import(self, import_id: UUID) -> SourceImportExecutionContext | None:
         return await self._read(
-            self._import_url,
+            "/internal/source-control/imports/context",
             SourceControlExecutionContextRequest(operation_id=import_id),
             SourceImportExecutionContext,
             missing_is_stale=True,
@@ -65,14 +61,12 @@ class BackendExternalSourceOperationExecution(ExternalSourceOperationExecution):
     async def review_import_files(
         self, request: SourceImportReviewRequest
     ) -> SourceImportReviewResult:
-        timeout = httpx.Timeout(10.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    self._import_review_url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
+            response = await self._client.post(
+                "/internal/source-control/imports/review-paths",
+                request,
+                timeout=httpx.Timeout(10.0, connect=2.0),
+            )
         except httpx.HTTPError as error:
             raise WorkerFailure(
                 "source_import_review_unavailable",
@@ -87,7 +81,7 @@ class BackendExternalSourceOperationExecution(ExternalSourceOperationExecution):
         self, *, preparation_id: UUID, project_id: UUID, generation: int
     ) -> SourcePreparationExecutionContext | None:
         return await self._read(
-            self._preparation_url,
+            "/internal/source-control/preparations/context",
             SourcePreparationExecutionRequest(
                 preparation_id=preparation_id,
                 project_id=project_id,
@@ -102,12 +96,7 @@ class BackendExternalSourceOperationExecution(ExternalSourceOperationExecution):
     ) -> ContextT | None:
         timeout = httpx.Timeout(10.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
+            response = await self._client.post(url, request, timeout=timeout)
         except httpx.HTTPError as error:
             raise WorkerFailure(
                 "source_control_context_unavailable",
@@ -126,17 +115,14 @@ class BackendExternalSourceOperationExecution(ExternalSourceOperationExecution):
 
 
 class BackendGitHubExecutionContextReader(GitHubExecutionContextReader):
-    def __init__(self, base_url: str, token: SecretStr) -> None:
-        root = base_url.rstrip("/")
-        self._repository_url = f"{root}/internal/source-control/github/repository-context"
-        self._deployment_url = f"{root}/internal/source-control/github/deployment-context"
-        self._token = token
+    def __init__(self, client: BackendClient) -> None:
+        self._client = client
 
     async def repository(
         self, *, project_id: UUID, repository_id: UUID
     ) -> GitHubRepositoryExecutionContext:
         context = await self._read(
-            self._repository_url,
+            "/internal/source-control/github/repository-context",
             GitHubRepositoryExecutionRequest(project_id=project_id, repository_id=repository_id),
             GitHubRepositoryExecutionContextMessage,
         )
@@ -148,7 +134,7 @@ class BackendGitHubExecutionContextReader(GitHubExecutionContextReader):
         self, *, project_id: UUID, repository_id: UUID, environment_id: UUID
     ) -> GitHubDeploymentExecutionContext:
         context = await self._read(
-            self._deployment_url,
+            "/internal/source-control/github/deployment-context",
             GitHubDeploymentExecutionRequest(
                 project_id=project_id,
                 repository_id=repository_id,
@@ -171,14 +157,10 @@ class BackendGitHubExecutionContextReader(GitHubExecutionContextReader):
     async def _read[ContextT: BaseModel](
         self, url: str, request: BaseModel, model: type[ContextT]
     ) -> ContextT:
-        timeout = httpx.Timeout(10.0, connect=2.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-                response = await client.post(
-                    url,
-                    json=request.model_dump(mode="json"),
-                    headers={"Authorization": f"Bearer {self._token.get_secret_value()}"},
-                )
+            response = await self._client.post(
+                url, request, timeout=httpx.Timeout(10.0, connect=2.0)
+            )
         except httpx.HTTPError as error:
             raise WorkerFailure(
                 "github_execution_context_unavailable",

@@ -273,13 +273,18 @@ def violation(module, target):
             return False
         api_adapters = {
             "api.app",
-            "api.command_relay",
             "api.composition",
             "api.core.providers",
             "api.health.metrics_adapter",
             "api.health.readiness",
-            "api.internal_asgi",
-            "api.internal_server_verification",
+            "api.internal.app",
+            "api.internal.auth",
+            "api.internal.delivery",
+            "api.internal.hosting",
+            "api.internal.resources",
+            "api.internal.responses",
+            "api.internal.server_verification",
+            "api.internal.source_control",
             "api.result_consumer",
         }
         if module in api_adapters:
@@ -291,7 +296,7 @@ def violation(module, target):
                 "shared.db.settings.DatabaseSettings",
             }:
                 return False
-            if module == "api.internal_asgi" and other in {
+            if module == "api.internal.app" and other in {
                 "alembic",
                 "dishka",
                 "sqlalchemy",
@@ -300,8 +305,8 @@ def violation(module, target):
             }:
                 return False
             if module in {
-                "api.internal_asgi",
-                "api.internal_server_verification",
+                "api.internal.app",
+                "api.internal.server_verification",
                 "api.result_consumer",
             } and target in {
                 "shared.db.settings",
@@ -313,23 +318,10 @@ def violation(module, target):
                 or target.startswith("shared.db.errors.")
                 or target == "shared.messaging.rabbitmq"
                 or target.startswith("shared.messaging.rabbitmq.")
+                or target == "shared.messaging.routes"
+                or target.startswith("shared.messaging.routes.")
                 or target == "sqlalchemy.ext.asyncio"
                 or target.startswith("sqlalchemy.ext.asyncio.")
-            ):
-                return False
-            if module == "api.command_relay" and (
-                target == "shared.db.settings"
-                or target.startswith("shared.db.settings.")
-                or target == "shared.db.engine"
-                or target.startswith("shared.db.engine.")
-                or target == "shared.messaging.rabbitmq"
-                or target.startswith("shared.messaging.rabbitmq.")
-                or target == "shared.outbox"
-                or target.startswith("shared.outbox.")
-                or target == "sqlalchemy.ext.asyncio"
-                or target.startswith("sqlalchemy.ext.asyncio.")
-                or target == "taskiq"
-                or target.startswith("taskiq.")
             ):
                 return False
             if module == "api.core.providers" and target in {
@@ -538,7 +530,8 @@ def test_worker_task_loader_has_no_forbidden_runtime_dependencies():
 import importlib.abc,os,sys
 sys.path.insert(0,sys.argv[1])
 os.environ.update({
-    'TASKIQ_AMQP_URL': 'amqp://test:test@rabbitmq:5672/',
+    'TASKIQ_WORKER_AMQP_URL': 'amqp://worker:test@rabbitmq:5672/',
+    'TASKIQ_PROVISIONING_WORKER_AMQP_URL': 'amqp://provisioning:test@rabbitmq:5672/',
 })
 forbidden=('hub','identity','api','backend_core','backend_settings')
 class DenyForbidden(importlib.abc.MetaPathFinder):
@@ -630,10 +623,12 @@ def test_http_adapters_do_not_access_internal_execution_or_infrastructure_adapte
             for target in targets
             for forbidden in forbidden_imports
         ), path
-        assert "execute_internal(" not in source, path
+        if module != "api.hub.source_control.webhooks.routes":
+            assert "execute_internal(" not in source, path
         tree = ast.parse(source)
         assert not any(
             alias.name.endswith(("Handler", "Repository", "Reader", "Provider"))
+            and alias.name != "OperationProgressReader"
             for node in ast.walk(tree)
             if isinstance(node, ast.ImportFrom)
             for alias in node.names

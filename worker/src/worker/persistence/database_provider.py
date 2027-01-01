@@ -7,13 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from shared.db.engine import create_async_database_engine
 from shared.db.external import ExternalDatabase
-from worker.settings import WorkerDatabaseSettings
+from shared.db.settings import DatabaseSettings
 
 
 class WorkerDatabaseProvider(Provider):
     @provide(scope=Scope.APP)
     async def engine(
-        self, settings: WorkerDatabaseSettings, external: ExternalDatabase
+        self, settings: DatabaseSettings, external: ExternalDatabase
     ) -> AsyncIterator[AsyncEngine]:
         engine = external.engine or create_async_database_engine(
             settings.database_url.get_secret_value(),

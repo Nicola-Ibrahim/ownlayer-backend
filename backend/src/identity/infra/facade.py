@@ -13,7 +13,7 @@ from backend_core.authorization.contracts import (
     RequestCredentials,
     SessionCredentials,
 )
-from backend_core.authorization.enforcement import require_authorized, require_internal_authorized
+from backend_core.authorization.enforcement import require_authorized
 from backend_core.db.unit_of_work import execute_in_action
 from backend_core.mediator import (
     Command,
@@ -66,7 +66,10 @@ _EXPECTED_ERRORS = (
 
 class IdentityFacade(IdentityFacadeContract):
     def __init__(
-        self, container: AsyncContainer, credentials: RequestCredentials, registry: HandlerRegistry
+        self,
+        container: AsyncContainer,
+        credentials: RequestCredentials,
+        registry: HandlerRegistry,
     ) -> None:
         self._container = container
         self._credentials = credentials
@@ -151,10 +154,6 @@ class IdentityFacade(IdentityFacadeContract):
     async def execute(self, command: Command[Any]) -> Result[Any]:
         return await self._execute(command)
 
-    async def execute_internal[ResultT](self, command: Command[ResultT]) -> Result[ResultT]:
-        """Trusted administrative entry point, omitted from the public Identity contract."""
-        return await self._execute(command, trusted_internal=True)
-
     async def query[ResultT](self, query: Query[ResultT]) -> Result[ResultT]:
         return await self._execute(query)
 
@@ -163,17 +162,12 @@ class IdentityFacade(IdentityFacadeContract):
         operation: Command[ResultT] | Query[ResultT],
         *,
         credentials: SessionCredentials | None = None,
-        trusted_internal: bool = False,
     ) -> Result[ResultT]:
         try:
             metadata = getattr(operation, "authorization", None)
             mode = getattr(metadata, "mode", None)
             context: Mapping[type[object], object] | None
-            if trusted_internal:
-                if mode != "internal" or not isinstance(operation, Command):
-                    raise AuthorizationDenied()
-                context = None
-            elif mode == "public":
+            if mode == "public":
                 context = None
             elif mode == "protected":
                 session = credentials or self._session_credentials()
@@ -185,10 +179,7 @@ class IdentityFacade(IdentityFacadeContract):
                 raise AuthorizationDenied()
 
             async def execute_action(action: AsyncContainer) -> ResultT:
-                if trusted_internal:
-                    authorizer = await action.get(AuthorizationDecisionPort)
-                    await require_internal_authorized(authorizer, operation, AuthorizationDenied())
-                elif mode == "protected":
+                if mode == "protected":
                     authority = cast(
                         IdentitySessionAuthority, await action.get(IdentitySessionAuthority)
                     )

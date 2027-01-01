@@ -1,0 +1,12 @@
+"""Versioned TaskIQ task names for Worker scheduling and recovery."""
+
+APPLICATION_DEPLOYMENT_RECOVERY_TASK = "application.deploy.execution.recover.v1"
+BUILD_RECOVERY_TASK = "image.build.recover.v1"
+CLOSED_PULL_REQUEST_PREVIEW_SWEEP_TASK = "preview.sweep.v1"
+ENVIRONMENT_INSTANCE_EXPIRY_TASK = "environment.expire.v1"
+RESOURCE_LEASE_EXPIRY_TASK = "resource.lease.expire.v1"
+RESOURCE_OPERATION_RECOVERY_TASK = "resource.operation.recover.v1"
+RESOURCE_PROVIDER_RECONCILIATION_TASK = "resource.provider.reconcile.v1"
+SERVER_CONFIGURATION_RECOVERY_TASK = "server.configure.recover.v1"
+SERVER_VERIFICATION_RECOVERY_TASK = "server.verify.recover.v2"
+TERRAFORM_RUN_RECOVERY_TASK = "terraform.recover.v1"

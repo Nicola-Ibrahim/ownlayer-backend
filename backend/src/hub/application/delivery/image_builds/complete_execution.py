@@ -20,7 +20,13 @@ from ownlayer_contracts.delivery import (
 )
 
 
-class CompleteImageBuildExecutionCommand(BaseModel, Command[None]):
+class ImageBuildExecutionApplied(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    applied: bool
+
+
+class CompleteImageBuildExecutionCommand(BaseModel, Command[ImageBuildExecutionApplied]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="delivery.builds.execution.complete", mode="internal"
@@ -41,7 +47,9 @@ class CompleteImageBuildExecutionHandler:
         self._environments = environments
         self._outbox = outbox
 
-    async def execute(self, command: CompleteImageBuildExecutionCommand) -> None:
+    async def execute(
+        self, command: CompleteImageBuildExecutionCommand
+    ) -> ImageBuildExecutionApplied:
         message = command.message
         build = await self._builds.get_in_project_for_update(
             project_id=message.project_id,
@@ -52,15 +60,15 @@ class CompleteImageBuildExecutionHandler:
                 "image_build_not_found", "Build was not found", kind="not_found"
             )
         if build.generation != message.generation:
-            return None
+            return ImageBuildExecutionApplied(applied=False)
         if build.status in {
             ImageBuildStatus.SUCCEEDED,
             ImageBuildStatus.FAILED,
             ImageBuildStatus.CANCELLED,
         }:
-            return None
+            return ImageBuildExecutionApplied(applied=False)
         if build.version != message.expected_version:
-            return None
+            return ImageBuildExecutionApplied(applied=False)
 
         now = await self._builds.current_time()
         artifact = None
@@ -114,7 +122,7 @@ class CompleteImageBuildExecutionHandler:
             EnvironmentInstanceStatus.BUILDING,
             EnvironmentInstanceStatus.PREPARING,
         }:
-            return None
+            return ImageBuildExecutionApplied(applied=True)
         if now >= environment.expires_at:
             updated_environment = environment.expire(now=now)
         elif message.outcome == "succeeded":
@@ -137,4 +145,4 @@ class CompleteImageBuildExecutionHandler:
                 preview_deploy(updated_environment.project_id, updated_environment.id, build.id),
                 available_at=now,
             )
-        return None
+        return ImageBuildExecutionApplied(applied=True)

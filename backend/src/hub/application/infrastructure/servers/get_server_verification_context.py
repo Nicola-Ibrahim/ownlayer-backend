@@ -14,7 +14,7 @@ from hub.application.interfaces.infrastructure import (
     ServerVerificationRepository,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.server_verification_contracts import ServerVerificationContext
+from ownlayer_contracts.infrastructure import ServerVerificationContext
 
 
 class GetServerVerificationContextCommand(BaseModel, Command[ServerVerificationContext]):

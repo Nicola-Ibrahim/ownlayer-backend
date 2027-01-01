@@ -186,7 +186,13 @@ configured_docker_start() {
     fail 'BACKEND_DEPLOYMENT_PROVIDER_ENABLED is invalid in the Doppler dev config.'
     return 1
   }
-  for setting in WORKER_DATABASE_URL WORKER_MIGRATION_DATABASE_URL; do
+  for setting in \
+    WORKER_RUNTIME_DATABASE_URL \
+    OUTBOX_RELAY_DATABASE_URL \
+    DATABASE_MIGRATION_URL \
+    BACKEND_RUNTIME_DATABASE_ROLE \
+    WORKER_RUNTIME_DATABASE_ROLE \
+    OUTBOX_RELAY_DATABASE_ROLE; do
     if [[ -z "${!setting:-}" ]]; then
       fail "Worker startup requires $setting in the Doppler dev config."
       return 1
@@ -212,9 +218,11 @@ configured_docker_start() {
   if infrastructure_enabled "$verification_enabled"; then
     local setting
     for setting in \
-      WORKER_DATABASE_URL \
-      WORKER_MIGRATION_DATABASE_URL \
-      WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL \
+      WORKER_RUNTIME_DATABASE_URL \
+      DATABASE_MIGRATION_URL \
+      BACKEND_RUNTIME_DATABASE_ROLE \
+      WORKER_RUNTIME_DATABASE_ROLE \
+      WORKER_BACKEND_INTERNAL_URL \
       BACKEND_WORKER_EXECUTION_TOKEN \
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY \
       BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID; do
@@ -227,9 +235,11 @@ configured_docker_start() {
   if infrastructure_enabled "$resource_enabled"; then
     local setting
     for setting in \
-      WORKER_DATABASE_URL \
-      WORKER_MIGRATION_DATABASE_URL \
-      WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL \
+      WORKER_RUNTIME_DATABASE_URL \
+      DATABASE_MIGRATION_URL \
+      BACKEND_RUNTIME_DATABASE_ROLE \
+      WORKER_RUNTIME_DATABASE_ROLE \
+      WORKER_BACKEND_INTERNAL_URL \
       BACKEND_WORKER_EXECUTION_TOKEN \
       BACKEND_INSTALLATION_ID; do
       if [[ -z "${!setting:-}" ]]; then
@@ -249,8 +259,8 @@ configured_docker_start() {
   if infrastructure_enabled "$deployment_enabled"; then
     local setting
     for setting in \
-      WORKER_DATABASE_URL \
-      WORKER_SERVER_VERIFICATION_BACKEND_CONTEXT_URL \
+      WORKER_RUNTIME_DATABASE_URL \
+      WORKER_BACKEND_INTERNAL_URL \
       BACKEND_WORKER_EXECUTION_TOKEN; do
       if [[ -z "${!setting:-}" ]]; then
         fail "BACKEND_DEPLOYMENT_PROVIDER_ENABLED requires $setting in the Doppler dev config."
@@ -348,7 +358,7 @@ docker_cli() {
       } ;;
     logs)
       [[ $# -eq 1 ]] || { fail 'logs requires exactly one allowlisted service' 2; return $?; }
-      case "$1" in api|worker|local-docker-worker|scheduler|command-relay|provisioning-worker|provisioning-scheduler|migrate|opa|postgres|rabbitmq) ;; *) fail "service is not allowlisted: $1" 2; return $? ;; esac
+      case "$1" in api|worker|local-docker-worker|scheduler|outbox-relay|provisioning-worker|provisioning-scheduler|backend-result-consumer|internal-execution-api|migrate|opa|postgres|rabbitmq|rabbitmq-permissions) ;; *) fail "service is not allowlisted: $1" 2; return $? ;; esac
       require_local_docker && docker_service_logs "$1" || {
         fail 'Could not read service logs.'; return 1;
       } ;;
@@ -358,8 +368,9 @@ docker_cli() {
 docker_menu() {
   local choice selected index
   local -a services=(
-    api worker local-docker-worker scheduler command-relay provisioning-worker
-    provisioning-scheduler migrate opa postgres rabbitmq
+    api worker local-docker-worker scheduler outbox-relay provisioning-worker
+    provisioning-scheduler backend-result-consumer internal-execution-api
+    migrate opa postgres rabbitmq rabbitmq-permissions
   )
   while true; do
     menu_choose 'Local Docker' \

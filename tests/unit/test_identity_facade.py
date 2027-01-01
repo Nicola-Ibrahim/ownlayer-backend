@@ -93,6 +93,7 @@ def test_internal_command_cannot_enter_ordinary_identity_execution() -> None:
     )
     assert result.is_fail
     assert isinstance(result.failure.error, AuthorizationDenied)
+    assert not hasattr(facade, "execute_internal")
 
 
 def test_identity_authentication_maps_database_outage_to_public_service_error(monkeypatch) -> None:

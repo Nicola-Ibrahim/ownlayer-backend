@@ -18,7 +18,13 @@ from ownlayer_contracts.hosting import (
 )
 
 
-class CompleteHostingConfigurationPublicationCommand(BaseModel, Command[None]):
+class HostingExecutionApplied(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    applied: bool
+
+
+class CompleteHostingConfigurationPublicationCommand(BaseModel, Command[HostingExecutionApplied]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="hosting.configuration.publication.result", mode="internal"
@@ -27,7 +33,7 @@ class CompleteHostingConfigurationPublicationCommand(BaseModel, Command[None]):
     message: HostingConfigurationPublicationResultMessage
 
 
-class CompleteHostingDeliveryConfigurationCommand(BaseModel, Command[None]):
+class CompleteHostingDeliveryConfigurationCommand(BaseModel, Command[HostingExecutionApplied]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="hosting.delivery.configuration.result", mode="internal"
@@ -36,7 +42,7 @@ class CompleteHostingDeliveryConfigurationCommand(BaseModel, Command[None]):
     message: HostingExecutionResultMessage
 
 
-class CompleteHostingDeliveryDisconnectionCommand(BaseModel, Command[None]):
+class CompleteHostingDeliveryDisconnectionCommand(BaseModel, Command[HostingExecutionApplied]):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     authorization: ClassVar[AuthorizationMetadata] = AuthorizationMetadata(
         action="hosting.delivery.disconnection.result", mode="internal"
@@ -50,12 +56,14 @@ class CompleteHostingConfigurationPublicationHandler:
     def __init__(self, onboardings: ProjectOnboardingRepository) -> None:
         self._onboardings = onboardings
 
-    async def execute(self, command: CompleteHostingConfigurationPublicationCommand) -> None:
+    async def execute(
+        self, command: CompleteHostingConfigurationPublicationCommand
+    ) -> HostingExecutionApplied:
         message = command.message
         current = await self._required(message.project_id)
         if current.revision != message.revision:
             if _same_publication_result(current, message):
-                return
+                return HostingExecutionApplied(applied=False)
             raise _stale_result()
         if current.stage is not ProjectOnboardingStage.CONFIGURATION_PUBLISHING:
             raise _stale_result()
@@ -76,6 +84,7 @@ class CompleteHostingConfigurationPublicationHandler:
             )
         if not await self._onboardings.save(updated, expected_revision=current.revision):
             raise _stale_result()
+        return HostingExecutionApplied(applied=True)
 
     async def _required(self, project_id: UUID) -> ProjectOnboarding:
         onboarding = await self._onboardings.get_for_update(project_id=project_id)
@@ -91,8 +100,10 @@ class CompleteHostingDeliveryConfigurationHandler:
     def __init__(self, onboardings: ProjectOnboardingRepository) -> None:
         self._onboardings = onboardings
 
-    async def execute(self, command: CompleteHostingDeliveryConfigurationCommand) -> None:
-        await _apply_delivery_result(
+    async def execute(
+        self, command: CompleteHostingDeliveryConfigurationCommand
+    ) -> HostingExecutionApplied:
+        return await _apply_delivery_result(
             self._onboardings,
             command.message,
             stage=ProjectOnboardingStage.DELIVERY_CONFIGURING,
@@ -104,8 +115,10 @@ class CompleteHostingDeliveryDisconnectionHandler:
     def __init__(self, onboardings: ProjectOnboardingRepository) -> None:
         self._onboardings = onboardings
 
-    async def execute(self, command: CompleteHostingDeliveryDisconnectionCommand) -> None:
-        await _apply_delivery_result(
+    async def execute(
+        self, command: CompleteHostingDeliveryDisconnectionCommand
+    ) -> HostingExecutionApplied:
+        return await _apply_delivery_result(
             self._onboardings,
             command.message,
             stage=ProjectOnboardingStage.DELIVERY_DISCONNECTING,
@@ -117,7 +130,7 @@ async def _apply_delivery_result(
     message: HostingExecutionResultMessage,
     *,
     stage: ProjectOnboardingStage,
-) -> None:
+) -> HostingExecutionApplied:
     onboarding = await onboardings.get_for_update(project_id=message.project_id)
     if onboarding is None:
         raise HubApplicationError(
@@ -125,7 +138,7 @@ async def _apply_delivery_result(
         )
     if onboarding.revision != message.revision:
         if _same_delivery_result(onboarding, message, stage):
-            return
+            return HostingExecutionApplied(applied=False)
         raise _stale_result()
     if onboarding.stage is not stage:
         raise _stale_result()
@@ -147,6 +160,7 @@ async def _apply_delivery_result(
         )
     if not await onboardings.save(updated, expected_revision=onboarding.revision):
         raise _stale_result()
+    return HostingExecutionApplied(applied=True)
 
 
 def _failed_stage(stage: ProjectOnboardingStage) -> ProjectOnboardingStage:
