@@ -68,9 +68,9 @@ flowchart TB
 ```
 
 Identity and Hub are logical components inside the API process. The default application worker
-and local Docker worker are alternatives: `scripts/dev.sh up --local-docker` scales `worker` to
-zero before starting the profile worker. The local Docker worker receives an explicit host socket
-mount. Provisioning roles are optional. The image nodes are build artifacts; each worker, relay,
+and local Docker worker are alternatives selected by Compose profiles from Doppler's
+`COMPOSE_PROFILES`. The local Docker worker receives the host socket only in that isolated profile.
+Provisioning roles are optional. The image nodes are build artifacts; each worker, relay,
 and scheduler shown is a separate process/container using its owning runtime image. See
 [`compose.yaml`](../../compose.yaml).
 

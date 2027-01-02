@@ -16,7 +16,7 @@ from hub.application.interfaces.source_control import (
     GitHubAuthorizationSettings,
     GitHubConnectionAttempt,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class StartGitHubConnectionResult(BaseModel):

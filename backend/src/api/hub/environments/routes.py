@@ -30,7 +30,7 @@ from hub.application.environments.list_environment_instances import ListEnvironm
 from hub.application.environments.request_preview_environment import (
     RequestPreviewEnvironmentCommand,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter(prefix="/projects/{project_id}")
 

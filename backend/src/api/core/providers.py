@@ -31,6 +31,10 @@ class APIProvider(Provider):
 
 
 class RequestCredentialsProvider(Provider):
+    def __init__(self, trusted_source: str | None = None) -> None:
+        super().__init__()
+        self._trusted_source = trusted_source
+
     @provide(scope=Scope.REQUEST)
     def request_credentials(self) -> RequestCredentials:
-        return RequestCredentials()
+        return RequestCredentials(trusted_source=self._trusted_source)

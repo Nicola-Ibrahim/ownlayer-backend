@@ -22,7 +22,7 @@ from hub.domain.delivery.image_build import (
 )
 from hub.domain.delivery.source_revision import SourceRevision
 from hub.domain.resources.target import TargetCapability
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts.delivery import (
     image_build,
     workflow_image_build,

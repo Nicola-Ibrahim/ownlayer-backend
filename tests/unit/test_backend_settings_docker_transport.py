@@ -23,10 +23,7 @@ def values(**overrides: object) -> dict[str, object]:
         "token_pepper": "t" * 32,
         "resource_key": Fernet.generate_key().decode(),
         "resource_key_id": "resource-v1",
-        "docker_url": "unix:///var/run/docker.sock",
-        "postgres_image": "postgres:16",
         "postgres_version": "16",
-        "advertised_host": "127.0.0.1",
         "local_provider_enabled": False,
         "local_target_max_resources": 10,
         "local_target_max_cpu_millis": 1000,
@@ -41,7 +38,7 @@ def values(**overrides: object) -> dict[str, object]:
 
 def test_docker_over_plaintext_tcp_is_rejected() -> None:
     with pytest.raises(ValidationError, match="Unix socket or verified HTTPS"):
-        BackendSettings(**values(docker_url="tcp://docker.example:2375"))
+        WorkerSettings(**values(docker_url="tcp://docker.example:2375"))
 
 
 def test_resource_worker_adapters_remain_inactive_until_a_provider_is_enabled() -> None:
@@ -89,24 +86,24 @@ def test_worker_uses_worker_resource_encryption_key(monkeypatch) -> None:
 
 def test_postgres_version_must_be_an_explicit_major_or_major_minor_version() -> None:
     assert (
-        BackendSettings(
+        WorkerSettings(
             **values(postgres_image="postgres:16.4-alpine", postgres_version="16.4")
         ).postgres_version
         == "16.4"
     )
     with pytest.raises(ValidationError, match="PostgreSQL version"):
-        BackendSettings(**values(postgres_version="latest"))
+        WorkerSettings(**values(postgres_version="latest"))
     with pytest.raises(ValidationError, match="does not match its version"):
-        BackendSettings(**values(postgres_image="postgres:17", postgres_version="16"))
+        WorkerSettings(**values(postgres_image="postgres:17", postgres_version="16"))
 
 
 def test_postgres_digest_image_requires_an_explicit_valid_version():
-    configured = BackendSettings(
+    configured = WorkerSettings(
         **values(postgres_image="registry.example/postgres@sha256:" + "a" * 64)
     )
     assert configured.postgres_version == "16"
     with pytest.raises(ValidationError, match="digest is invalid"):
-        BackendSettings(**values(postgres_image="postgres@sha256:invalid"))
+        WorkerSettings(**values(postgres_image="postgres@sha256:invalid"))
 
 
 def test_github_app_identity_and_private_key_are_optional_but_paired():
@@ -189,24 +186,6 @@ def test_worker_owns_server_credential_encryption_key():
     assert settings.customer_server_credential_key_id == "customer-ssh-v1"
 
 
-def test_aws_connection_credentials_are_optional_but_must_be_complete():
-    default = BackendSettings(**values())
-    assert default.aws_connection_access_key_id is None
-    configured = BackendSettings(
-        **values(
-            aws_connection_access_key_id="verification-access-key",
-            aws_connection_secret_access_key="verification-secret-key",
-            aws_connection_session_token="verification-session-token",
-        )
-    )
-    assert configured.aws_connection_access_key_id is not None
-    assert configured.aws_connection_secret_access_key is not None
-    with pytest.raises(ValidationError, match="must be configured together"):
-        BackendSettings(**values(aws_connection_access_key_id="incomplete"))
-    with pytest.raises(ValidationError, match="session token requires access key"):
-        BackendSettings(**values(aws_connection_session_token="incomplete"))
-
-
 def test_docker_target_identity_is_operator_configurable() -> None:
     settings = BackendSettings(
         **values(docker_target_id="region_eu_1", docker_target_name="EU Workload Host")
@@ -221,6 +200,7 @@ def test_docker_target_identity_is_operator_configurable() -> None:
 def ec2_values(**overrides: object) -> dict[str, object]:
     settings = values(
         ec2_vm_provider_enabled=True,
+        platform_installation_id=uuid4(),
         ec2_vm_region="eu-central-1",
         ec2_vm_image_id="ami-0123456789abcdef0",
         ec2_vm_image_owner_id="123456789012",
@@ -246,18 +226,18 @@ def test_ec2_target_requires_approved_image_owner_and_full_disk_capacity() -> No
     configured = BackendSettings(**ec2_values())
     assert configured.ec2_vm_provider_enabled
 
-    with pytest.raises(ValidationError, match="complete target settings"):
+    with pytest.raises(ValidationError, match="complete resource options"):
         BackendSettings(**ec2_values(ec2_vm_image_owner_id=None))
 
     with pytest.raises(ValidationError, match="capacity is inconsistent"):
         BackendSettings(**ec2_values(ec2_vm_target_max_storage_bytes=63 * 1024**3))
 
     with pytest.raises(ValidationError, match="target configuration is invalid"):
-        BackendSettings(
+        WorkerSettings(
             **ec2_values(ec2_vm_allowed_peer_security_group_ids=("sg-0123456789abcdef0",))
         )
     with pytest.raises(ValidationError, match="target configuration is invalid"):
-        BackendSettings(
+        WorkerSettings(
             **ec2_values(
                 ec2_vm_allowed_peer_security_group_ids=(
                     "sg-fedcba9876543210",
@@ -266,13 +246,13 @@ def test_ec2_target_requires_approved_image_owner_and_full_disk_capacity() -> No
             )
         )
     with pytest.raises(ValidationError, match="target configuration is invalid"):
-        BackendSettings(
+        WorkerSettings(
             **ec2_values(ec2_vm_allowed_peer_security_group_ids=("not-a-security-group",))
         )
 
 
 def test_ec2_worker_passes_allowed_peer_groups_to_provider(monkeypatch) -> None:
-    settings = BackendSettings(
+    settings = WorkerSettings(
         **ec2_values(ec2_vm_allowed_peer_security_group_ids=("sg-fedcba9876543210",))
     )
     captured = {}
@@ -297,7 +277,7 @@ def test_ec2_worker_passes_allowed_peer_groups_to_provider(monkeypatch) -> None:
 
 def rds_values(**overrides: object) -> dict[str, object]:
     settings = values(
-        installation_id=uuid4(),
+        platform_installation_id=uuid4(),
         resource_key="k" * 32,
         rds_provider_enabled=True,
         rds_region="eu-central-1",
@@ -324,8 +304,8 @@ def test_rds_configuration_is_disabled_by_default_and_requires_network_capacity(
     assert configured.rds_provider_enabled
     assert configured.rds_target_id == "aws-rds"
 
-    with pytest.raises(ValidationError, match="complete target settings"):
-        BackendSettings(**rds_values(rds_security_group_ids=()))
+    with pytest.raises(ValidationError, match="AWS RDS Worker configuration is invalid"):
+        WorkerSettings(**rds_values(rds_security_group_ids=()))
     with pytest.raises(ValidationError, match="capacity is inconsistent"):
         BackendSettings(**rds_values(rds_target_max_storage_bytes=39 * 1024**3))
     with pytest.raises(ValidationError, match="encrypted credential storage"):
@@ -403,21 +383,10 @@ def test_remote_docker_requires_mutual_tls_and_private_addresses() -> None:
             )
         )
 
-    api_settings = BackendSettings(
+    configured = WorkerSettings(
         **values(
             docker_url="https://docker.internal:2376",
             docker_bind_host="10.42.0.10",
-            docker_tls_enabled=True,
-            advertised_host="10.42.0.10",
-        )
-    )
-    assert api_settings.docker_tls_private_key_pem is None
-
-    configured = BackendSettings(
-        **values(
-            docker_url="https://docker.internal:2376",
-            docker_bind_host="10.42.0.10",
-            docker_tls_enabled=True,
             advertised_host="10.42.0.10",
             docker_tls_ca_pem="trusted-ca",
             docker_tls_certificate_pem="worker-certificate",
@@ -427,11 +396,10 @@ def test_remote_docker_requires_mutual_tls_and_private_addresses() -> None:
     assert configured.docker_url == "https://docker.internal:2376"
 
     with pytest.raises(ValidationError, match="private IP addresses"):
-        BackendSettings(
+        WorkerSettings(
             **values(
                 docker_url="https://docker.internal:2376",
                 docker_bind_host="0.0.0.0",
-                docker_tls_enabled=True,
                 advertised_host="10.42.0.10",
                 docker_tls_ca_pem="trusted-ca",
                 docker_tls_certificate_pem="worker-certificate",
@@ -461,7 +429,7 @@ def test_worker_scope_closes_docker_client_and_removes_tls_material(monkeypatch)
             docker_tls_certificate_pem="worker-certificate",
             docker_tls_private_key_pem="worker-private-key",
             local_provider_enabled=True,
-            installation_id=uuid4(),
+            platform_installation_id=uuid4(),
         )
     )
 
@@ -494,38 +462,45 @@ def build_values(**overrides: object) -> dict[str, object]:
 def test_image_build_requires_a_distinct_remote_target_and_explicit_capacity() -> None:
     settings = BackendSettings(**build_values())
     assert settings.build_provider_enabled is True
-    assert settings.build_tls_private_key_pem is None
-    with pytest.raises(ValidationError, match="dedicated isolated target"):
-        BackendSettings(**build_values(build_target_isolated=False))
     with pytest.raises(ValidationError, match="separate"):
         BackendSettings(**build_values(build_target_id="local"))
     with pytest.raises(ValidationError, match="positive share per slot"):
         BackendSettings(**build_values(build_target_max_resources=2500))
     with pytest.raises(ValidationError, match="explicit target capacity"):
         BackendSettings(**build_values(build_target_max_resources=None))
-    with pytest.raises(ValidationError, match="remote Docker host"):
-        BackendSettings(**build_values(build_docker_url="https://localhost:2376"))
+    with pytest.raises(ValidationError, match="dedicated isolated target"):
+        WorkerSettings(**build_values(build_target_isolated=False))
+    secure_build_values = build_values(
+        build_tls_ca_pem="builder-ca",
+        build_tls_certificate_pem="builder-certificate",
+        build_tls_private_key_pem="builder-key",
+        build_registry_username="publisher",
+        build_registry_password="secret",
+    )
+    with pytest.raises(ValidationError, match="separate HTTPS Docker host"):
+        WorkerSettings(**{**secure_build_values, "build_docker_url": "https://localhost:2376"})
     with pytest.raises(ValidationError, match="private and routable"):
-        BackendSettings(**build_values(build_docker_url="https://8.8.8.8:2376"))
+        WorkerSettings(**{**secure_build_values, "build_docker_url": "https://8.8.8.8:2376"})
     with pytest.raises(ValidationError, match="endpoints must be separate"):
-        BackendSettings(
+        WorkerSettings(
             **build_values(
                 docker_url="https://builder.internal:2376",
                 docker_bind_host="10.42.0.10",
-                docker_tls_enabled=True,
                 advertised_host="10.42.0.10",
+                docker_tls_ca_pem="database-ca",
+                docker_tls_certificate_pem="database-certificate",
+                docker_tls_private_key_pem="database-key",
                 build_docker_url="https://builder.internal:2376",
+                build_tls_ca_pem="builder-ca",
+                build_tls_certificate_pem="builder-certificate",
+                build_tls_private_key_pem="builder-key",
+                build_registry_username="publisher",
+                build_registry_password="secret",
             )
         )
 
 
 def test_ecr_build_uses_worker_identity_without_static_registry_tokens() -> None:
-    settings = BackendSettings(
-        **build_values(build_registry="123456789012.dkr.ecr.eu-central-1.amazonaws.com")
-    )
-    assert settings.build_registry_username is None
-    assert settings.build_registry_password is None
-
     worker = WorkerSettings(
         **build_values(
             build_registry="123456789012.dkr.ecr.eu-central-1.amazonaws.com",
@@ -550,9 +525,8 @@ def test_ecr_build_uses_worker_identity_without_static_registry_tokens() -> None
 
 
 def test_build_secrets_are_worker_only_and_worker_requires_all_credentials() -> None:
-    api_settings = BackendSettings(**build_values())
-    assert api_settings.build_registry_username is None
-    assert api_settings.build_tls_private_key_pem is None
+    assert "build_registry_username" not in BackendSettings.model_fields
+    assert "build_tls_private_key_pem" not in BackendSettings.model_fields
 
     with pytest.raises(ValidationError, match="complete Worker builder settings"):
         WorkerSettings(**build_values())
@@ -606,32 +580,39 @@ def test_enabled_deployments_require_explicit_sandbox_runtime() -> None:
     settings_values = values(
         deployment_provider_enabled=True,
         deployment_target_isolated=True,
+        deployment_docker_url="https://workload.internal:2376",
+        deployment_tls_ca_pem="trusted-ca",
+        deployment_tls_certificate_pem="workload-client",
+        deployment_tls_private_key_pem="workload-key",
         deployment_registry="registry.example.test",
+        deployment_registry_username="puller",
+        deployment_registry_password="secret",
         deployment_ingress_domain="preview.example.test",
+        deployment_ingress_container="ingress",
+        deployment_routing_key="r" * 32,
         deployment_target_max_resources=10,
         deployment_target_max_cpu_millis=8000,
         deployment_target_max_memory_bytes=8_000_000_000,
     )
     with pytest.raises(ValidationError, match="explicit runsc or kata sandbox runtime"):
-        BackendSettings(**settings_values)
+        WorkerSettings(**settings_values)
 
-    configured = BackendSettings(**settings_values, deployment_container_runtime="runsc")
+    configured = WorkerSettings(**settings_values, deployment_container_runtime="runsc")
     assert configured.deployment_container_runtime == "runsc"
 
     with pytest.raises(ValidationError):
-        BackendSettings(**settings_values, deployment_container_runtime="runc")
+        WorkerSettings(**settings_values, deployment_container_runtime="runc")
 
 
 def test_shared_database_deployment_target_requires_the_same_authenticated_engine() -> None:
     settings_values = values(
-        installation_id=uuid4(),
+        platform_installation_id=uuid4(),
         resource_key="k" * 32,
         local_provider_enabled=True,
         docker_url="https://docker.internal:2376",
         docker_target_id="shared-engine",
         docker_bind_host="10.42.0.10",
         advertised_host="10.42.0.10",
-        docker_tls_enabled=True,
         docker_tls_ca_pem="trusted-ca",
         docker_tls_certificate_pem="client-certificate",
         docker_tls_private_key_pem="client-key",
@@ -705,10 +686,10 @@ def test_shared_database_deployment_target_requires_the_same_authenticated_engin
             }
         )
 
-    with pytest.raises(ValidationError, match="same Docker Engine and TLS identity"):
-        BackendSettings(
+    with pytest.raises(ValidationError, match="same Docker Engine"):
+        WorkerSettings(
             **{**settings_values, "deployment_docker_url": "https://other.internal:2376"}
         )
 
     with pytest.raises(ValidationError, match="same Docker Engine and TLS identity"):
-        BackendSettings(**{**settings_values, "deployment_tls_private_key_pem": "other-key"})
+        WorkerSettings(**{**settings_values, "deployment_tls_private_key_pem": "other-key"})

@@ -3,10 +3,11 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
+from backend_core.result import Result
 from hub.application.organizations.accept_organization_invitation import (
     AcceptOrganizationInvitationCommand,
     AcceptOrganizationInvitationHandler,
@@ -38,9 +39,28 @@ from hub.domain.organizations.organization import (
     OrganizationMembership,
     OrganizationRole,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
+from identity.application.users.account_facts import (
+    ActiveUserIdsResult,
+    GetActiveUserIdsQuery,
+    LockedUserIdsResult,
+    LockUserIdsCommand,
+)
 
 NOW = datetime.now(UTC)
+
+
+def identity_facade(*, active: set[UUID], locked: set[UUID] | None = None):
+    class Facade:
+        async def query(self, query):
+            assert isinstance(query, GetActiveUserIdsQuery)
+            return Result.ok(ActiveUserIdsResult(user_ids=tuple(active)))
+
+        async def execute(self, command):
+            assert isinstance(command, LockUserIdsCommand)
+            return Result.ok(LockedUserIdsResult(user_ids=tuple(locked or ())))
+
+    return Facade()
 
 
 def test_project_admission_limit_is_checked_before_creating_project():
@@ -77,10 +97,10 @@ def test_pending_organization_invitation_reserves_a_member_slot():
         organization_id, "team", NOW, max_members=2
     )
     organizations.reserved_member_count.return_value = 2
-    users = AsyncMock()
-    users.active_user_ids.return_value = {invited_user}
     handler = InviteOrganizationMemberHandler(
-        organizations, users, AuthenticatedPrincipal(uuid4(), uuid4())
+        organizations,
+        identity_facade(active={invited_user}),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
 
     with pytest.raises(HubApplicationError) as failure:
@@ -104,10 +124,10 @@ def test_member_invitation_succeeds_when_a_reserved_seat_is_available():
     )
     organizations.reserved_member_count.return_value = 2
     organizations.get_membership_for_update.return_value = None
-    users = AsyncMock()
-    users.active_user_ids.return_value = {invited_user}
     handler = InviteOrganizationMemberHandler(
-        organizations, users, AuthenticatedPrincipal(uuid4(), uuid4())
+        organizations,
+        identity_facade(active={invited_user}),
+        AuthenticatedPrincipal(uuid4(), uuid4()),
     )
 
     result = asyncio.run(
@@ -210,17 +230,17 @@ def test_admission_limits_are_persisted_through_the_organization_repository():
 
 def test_organization_owner_can_transfer_ownership_to_an_active_member():
     organization_id, owner_id, member_id = uuid4(), uuid4(), uuid4()
-    organizations, users = AsyncMock(), AsyncMock()
+    organizations = AsyncMock()
     organizations.get_for_update.return_value = Organization(organization_id, "team", NOW)
     organizations.get_membership_for_update.side_effect = (
         OrganizationMembership(organization_id, owner_id, OrganizationRole.OWNER, NOW),
         OrganizationMembership(organization_id, member_id, OrganizationRole.ADMIN, NOW),
     )
     organizations.save_membership.return_value = True
-    users.lock_user_ids.return_value = {member_id}
-    users.active_user_ids.return_value = {member_id}
     handler = TransferOrganizationOwnershipHandler(
-        organizations, users, AuthenticatedPrincipal(owner_id, uuid4())
+        organizations,
+        identity_facade(active={member_id}, locked={member_id}),
+        AuthenticatedPrincipal(owner_id, uuid4()),
     )
 
     result = asyncio.run(
@@ -240,16 +260,16 @@ def test_organization_owner_can_transfer_ownership_to_an_active_member():
 
 def test_organization_ownership_transfer_rejects_an_inactive_successor():
     organization_id, owner_id, member_id = uuid4(), uuid4(), uuid4()
-    organizations, users = AsyncMock(), AsyncMock()
+    organizations = AsyncMock()
     organizations.get_for_update.return_value = Organization(organization_id, "team", NOW)
     organizations.get_membership_for_update.side_effect = (
         OrganizationMembership(organization_id, owner_id, OrganizationRole.OWNER, NOW),
         OrganizationMembership(organization_id, member_id, OrganizationRole.ADMIN, NOW),
     )
-    users.active_user_ids.return_value = set()
-    users.lock_user_ids.return_value = {member_id}
     handler = TransferOrganizationOwnershipHandler(
-        organizations, users, AuthenticatedPrincipal(owner_id, uuid4())
+        organizations,
+        identity_facade(active=set(), locked={member_id}),
+        AuthenticatedPrincipal(owner_id, uuid4()),
     )
 
     with pytest.raises(HubApplicationError) as failure:

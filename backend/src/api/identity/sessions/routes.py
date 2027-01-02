@@ -1,5 +1,6 @@
 """Current-session, session-list and password routes."""
 
+from dataclasses import replace
 from typing import Annotated
 from uuid import UUID
 
@@ -33,10 +34,13 @@ from api.identity.sessions.schemas import (
     SessionResponse,
 )
 from api.settings.config import BrowserCookiePolicy
+from backend_core.authorization.contracts import RequestCredentials
+from identity.application.authentication.current_session import GetCurrentSessionQuery
 from identity.application.sessions.list_sessions import ListSessionsQuery
+from identity.application.sessions.recover_csrf import RecoverCsrfCommand
 from identity.application.sessions.revoke_session import RevokeSessionCommand
 from identity.application.users.change_password import ChangePasswordCommand
-from identity.contracts import IdentityFacade
+from identity.infra.facade import IdentityFacade
 
 router = APIRouter()
 
@@ -53,8 +57,8 @@ async def get_browser_session(
     response: Response,
     module: FromDishka[IdentityFacade],
 ) -> BrowserIdentityResponse:
-    result = await module.authenticate(require_cookie_session(credentials))
-
+    require_cookie_session(credentials)
+    result = await module.query(GetCurrentSessionQuery())
     principal = result.on_match(lambda value: value, raise_application_error)
     view = BrowserIdentityResponse(
         principal=BrowserPrincipalIdentityResponse(
@@ -71,15 +75,21 @@ async def rotate_browser_csrf(
     credentials: BrowserIdentity,
     response: Response,
     module: FromDishka[IdentityFacade],
+    request_credentials: FromDishka[RequestCredentials],
 ) -> BrowserSessionResponse:
-    result = await module.recover_csrf()
-    csrf_token = result.on_match(lambda value: value, raise_application_error)
-    principal_result = await module.authenticate(require_cookie_session(credentials))
-    principal = principal_result.on_match(lambda value: value, raise_application_error)
+    require_cookie_session(credentials)
+    request_credentials.identity = replace(
+        credentials,
+        csrf_token=None,
+        csrf_required=False,
+        lock_session=True,
+    )
+    result = await module.execute(RecoverCsrfCommand())
+    recovery = result.on_match(lambda value: value, raise_application_error)
     view = BrowserSessionResponse(
-        csrf_token=csrf_token,
+        csrf_token=recovery.token,
         principal=BrowserPrincipalResponse(
-            user_id=principal.user_id, session_id=principal.session_id
+            user_id=recovery.user_id, session_id=recovery.session_id
         ),
     )
     response.headers["Cache-Control"] = "no-store"

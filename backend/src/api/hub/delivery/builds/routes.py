@@ -33,7 +33,7 @@ from hub.application.delivery.image_builds.get_image_build_logs import GetImageB
 from hub.application.delivery.image_builds.list_image_builds import ListImageBuildsQuery
 from hub.application.delivery.image_builds.request_image_build import RequestImageBuildCommand
 from hub.application.delivery.image_builds.retry_image_build import RetryImageBuildCommand
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter()
 progress_router = APIRouter()

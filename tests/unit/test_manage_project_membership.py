@@ -11,7 +11,7 @@ from hub.application.projects.manage_project_membership import (
 )
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.projects.membership import ProjectMembership, ProjectMembershipState, ProjectRole
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 def test_removing_project_member_persists_membership_removal() -> None:

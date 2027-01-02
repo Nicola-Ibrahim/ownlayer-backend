@@ -36,7 +36,7 @@ from hub.domain.projects.environment import (
     EnvironmentLifetime,
     EnvironmentName,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from tests.unit.image_build_fixtures import worker_succeeded_build
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=UTC)

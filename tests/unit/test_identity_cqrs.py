@@ -15,9 +15,9 @@ from hub.application.projects.manage_project_membership import (
 )
 from hub.domain.errors import InvalidProjectRole
 from identity.application.authentication import session_validation
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from identity.application.interfaces.sessions import SessionAuthenticationState
 from identity.application.users.create_user import CreateUserCommand, CreateUserHandler
-from identity.contracts import AuthenticatedPrincipal
 from identity.domain.errors import SessionAuthenticationRejected
 from identity.domain.session.expiry import SessionExpiry
 from identity.domain.session.session import Session

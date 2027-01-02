@@ -11,9 +11,10 @@ from pydantic import ValidationError
 
 from api.core.errors import raise_application_error
 from api.hub.source_control.webhooks.schemas import GitHubPullRequestWebhook
+from backend_core.authorization.contracts import RequestCredentials
 from backend_settings import BackendSettings
 from hub.application.environments.process_pull_request_closed import ProcessPullRequestClosedCommand
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 _MAX_WEBHOOK_BODY_BYTES = 1_048_576
 router = APIRouter(tags=["source control"])
@@ -51,6 +52,7 @@ async def receive_github_webhook(
     request: Request,
     settings: FromDishka[BackendSettings],
     facade: FromDishka[HubFacade],
+    credentials: FromDishka[RequestCredentials],
     x_github_event: Annotated[str | None, Header(alias="X-GitHub-Event")] = None,
     x_hub_signature_256: Annotated[str | None, Header(alias="X-Hub-Signature-256")] = None,
     x_github_delivery: Annotated[str | None, Header(alias="X-GitHub-Delivery")] = None,
@@ -66,6 +68,7 @@ async def receive_github_webhook(
         secret=secret.get_secret_value(),
     ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED)
+    credentials.trusted_source = "github-webhook"
     if x_github_event != "pull_request":
         return {"queued": False}
 
@@ -83,7 +86,7 @@ async def receive_github_webhook(
     if delivery_id is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST)
 
-    result = await facade.execute_internal(
+    result = await facade.execute(
         ProcessPullRequestClosedCommand(
             provider_repository_id=str(webhook.repository.id),
             pull_request_number=webhook.pull_request.number,

@@ -4,6 +4,7 @@ from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import Request, Security
 from fastapi.security import APIKeyCookie
 
+from api.core.errors import APIError
 from api.identity.authentication.credentials import (
     SESSION_COOKIE,
     BrowserCredentials,
@@ -14,6 +15,7 @@ from api.identity.authentication.credentials import (
 )
 from api.settings.config import BrowserCookiePolicy
 from backend_core.authorization.contracts import RequestCredentials
+from identity.application.interfaces.session_tokens import SessionTokenVerifier
 
 type RequestIdentity = BrowserCredentials
 
@@ -29,6 +31,7 @@ async def request_identity(
     request: Request,
     cookie_policy: FromDishka[BrowserCookiePolicy],
     request_credentials: FromDishka[RequestCredentials],
+    token_verifier: FromDishka[SessionTokenVerifier],
     _session_cookie: str | None = Security(_browser_session_security),
 ) -> RequestIdentity:
     browser = browser_credentials(request)
@@ -38,6 +41,7 @@ async def request_identity(
         else:
             require_browser_mutation(request, cookie_policy.allowed_origins)
     request_credentials.identity = browser
+    _establish_signed_principal(browser, request_credentials, token_verifier)
     return browser
 
 
@@ -46,6 +50,7 @@ async def browser_request_identity(
     request: Request,
     cookie_policy: FromDishka[BrowserCookiePolicy],
     request_credentials: FromDishka[RequestCredentials],
+    token_verifier: FromDishka[SessionTokenVerifier],
     _session_cookie: str | None = Security(_browser_session_security),
 ) -> BrowserCredentials:
     """Cookie-only authentication for browser routes with no bearer security scheme."""
@@ -54,4 +59,21 @@ async def browser_request_identity(
     if credentials.csrf_required:
         require_browser_origin(request, cookie_policy.allowed_origins)
     request_credentials.identity = credentials
+    _establish_signed_principal(credentials, request_credentials, token_verifier)
     return credentials
+
+
+def _establish_signed_principal(
+    credentials: BrowserCredentials,
+    request_credentials: RequestCredentials,
+    token_verifier: SessionTokenVerifier,
+) -> None:
+    token = credentials.session_token
+    if token is None:
+        return
+    signed_principal = token_verifier.principal(token)
+    if signed_principal is None:
+        raise APIError(401, "authentication_rejected", "Credentials or browser session are invalid")
+    user_id, session_id = signed_principal
+    request_credentials.principal_user_id = user_id
+    request_credentials.principal_session_id = session_id

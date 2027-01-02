@@ -16,7 +16,7 @@ from api.identity.profile.schemas import (
 )
 from identity.application.profile.get_profile import GetProfileQuery
 from identity.application.profile.update_profile import UpdateProfileCommand
-from identity.contracts import IdentityFacade
+from identity.infra.facade import IdentityFacade
 
 router = APIRouter()
 

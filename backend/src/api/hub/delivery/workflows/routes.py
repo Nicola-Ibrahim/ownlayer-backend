@@ -26,7 +26,7 @@ from hub.application.delivery.workflows.get_workflow_logs import GetWorkflowLogs
 from hub.application.delivery.workflows.get_workflow_run import GetWorkflowRunQuery
 from hub.application.delivery.workflows.list_workflow_runs import ListWorkflowRunsQuery
 from hub.application.delivery.workflows.list_workflows import ListWorkflowsQuery
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter()
 

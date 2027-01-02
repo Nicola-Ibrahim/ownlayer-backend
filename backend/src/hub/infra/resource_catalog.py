@@ -21,7 +21,7 @@ def create_approved_resource_catalog(settings: BackendSettings) -> ApprovedResou
     """Construct the configured catalog without initializing provider clients."""
     local_enabled = (
         settings.local_provider_enabled
-        and settings.installation_id is not None
+        and settings.platform_installation_id is not None
         and settings.resource_key is not None
     )
     local_target = InfrastructureTarget(
@@ -30,7 +30,7 @@ def create_approved_resource_catalog(settings: BackendSettings) -> ApprovedResou
         provider=InfrastructureProvider.DOCKER,
         capabilities=frozenset({TargetCapability.POSTGRES_DATABASE}),
         available=local_enabled,
-        configuration_reference="BACKEND_DOCKER_URL",
+        configuration_reference="WORKER_DOCKER_URL",
         capacity=Capacity(
             settings.local_target_max_resources,
             settings.local_target_max_cpu_millis,
@@ -52,7 +52,7 @@ def create_approved_resource_catalog(settings: BackendSettings) -> ApprovedResou
                 provider=InfrastructureProvider.DOCKER,
                 capabilities=frozenset({TargetCapability.IMAGE_BUILD}),
                 available=True,
-                configuration_reference="BACKEND_BUILD_DOCKER_URL",
+                configuration_reference="WORKER_BUILD_DOCKER_URL",
                 capacity=Capacity(
                     settings.build_target_max_resources,
                     settings.build_target_max_cpu_millis,
@@ -74,7 +74,7 @@ def create_approved_resource_catalog(settings: BackendSettings) -> ApprovedResou
                 provider=InfrastructureProvider.DOCKER,
                 capabilities=frozenset({TargetCapability.CONTAINER_DEPLOYMENT}),
                 available=True,
-                configuration_reference="BACKEND_DEPLOYMENT_DOCKER_URL",
+                configuration_reference="WORKER_DEPLOYMENT_DOCKER_URL",
                 capacity=Capacity(
                     settings.deployment_target_max_resources,
                     settings.deployment_target_max_cpu_millis,
@@ -148,7 +148,9 @@ def create_approved_resource_catalog(settings: BackendSettings) -> ApprovedResou
             name=settings.rds_target_name,
             provider=InfrastructureProvider.AWS_RDS,
             capabilities=frozenset({TargetCapability.POSTGRES_DATABASE}),
-            available=(settings.installation_id is not None and settings.resource_key is not None),
+            available=(
+                settings.platform_installation_id is not None and settings.resource_key is not None
+            ),
             configuration_reference="BACKEND_RDS_*",
             capacity=Capacity(
                 settings.rds_target_max_resources,

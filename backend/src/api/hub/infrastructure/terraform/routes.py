@@ -49,7 +49,7 @@ from hub.application.infrastructure.terraform.request_terraform_plan import (
     RequestTerraformPlanCommand,
     TerraformRunResult,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter(tags=["customer Terraform infrastructure"])
 

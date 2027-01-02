@@ -58,7 +58,7 @@ from hub.application.source_control.repositories.revoke_repository_access import
     RevokeRepositoryAccessCommand,
 )
 from hub.application.source_control.source.resolve_source_revision import ResolveSourceRevisionQuery
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 _GITHUB_PKCE_COOKIE = "ownlayer_github_pkce"
 _GITHUB_CALLBACK_PATH = "/api/v1/source-control/github/complete"

@@ -48,12 +48,13 @@ Requires Docker Engine/Desktop, Docker Compose v5.8.1, Bash, Python, and Doppler
 uv sync --frozen --all-packages --group dev
 doppler login
 doppler setup --project developers-hub --config dev
-scripts/dev.sh up
+scripts/dev.sh start
 ```
 
 The host `developers-hub/dev` config supplies local Compose settings; no Doppler token is passed
-into a container. The [local-development runbook](docs/runbooks/local-development.md) covers
-settings, optional execution profiles, migrations, and startup failures.
+into a container. Set `COMPOSE_PROFILES` in Doppler to select the optional Compose profiles.
+The [local-development runbook](docs/runbooks/local-development.md) covers settings, local Docker
+provisioning, migrations, and startup failures.
 
 | Command | Purpose |
 | --- | --- |

@@ -26,7 +26,8 @@ from api.core.pagination import (
 from api.core.schemas import Contract
 from api.settings.config import BrowserCookiePolicy
 from backend_core.authorization.contracts import RequestCredentials
-from identity.contracts import IdentityServiceUnavailable
+from identity.application.interfaces.session_tokens import SessionTokenVerifier
+from identity.application.shared.errors import IdentityServiceUnavailable
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable, DatabaseUniqueViolation
 
 
@@ -123,6 +124,14 @@ def test_authenticated_request_identity_does_not_depend_on_legacy_project_header
         def browser_policy(self) -> BrowserCookiePolicy:
             return BrowserCookiePolicy(False)
 
+        @provide(scope=Scope.APP)
+        def token_verifier(self) -> SessionTokenVerifier:
+            class Verifier:
+                def principal(self, token):
+                    return None if token == "unsigned" else (uuid4(), uuid4())
+
+            return Verifier()
+
     app = FastAPI()
     app.middleware("http")(request_boundary)
     app.add_exception_handler(APIError, handle_api_error)
@@ -157,3 +166,5 @@ def test_authenticated_request_identity_does_not_depend_on_legacy_project_header
         legacy_header = client.get(path, headers={"X-Project-ID": str(uuid4())})
         assert legacy_header.status_code == 200
         assert legacy_header.json()["project_id"] == str(requested)
+        invalid_token = client.get(path, headers={"Cookie": "devops_session=unsigned"})
+        assert invalid_token.status_code == 401

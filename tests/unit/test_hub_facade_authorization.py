@@ -1,6 +1,7 @@
 """Hub authenticates with Identity, authorizes with OPA, then dispatches in ACTION."""
 
 import asyncio
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from dishka import Scope
@@ -26,6 +27,7 @@ from hub.application.projects.get_project_summary import (
     GetProjectSummaryQuery,
 )
 from hub.application.resources.delete_resource import DeleteResourceCommand, DeleteResourceHandler
+from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.repositories.connect_repository import ConnectRepositoryCommand
 from hub.application.source_control.repositories.list_repositories import ListRepositoriesQuery
 from hub.application.source_control.source.review_source_import import (
@@ -33,22 +35,19 @@ from hub.application.source_control.source.review_source_import import (
     ReviewSourceImportQuery,
 )
 from hub.infra.facade import HubFacade
-from identity.contracts import (
-    AuthenticatedPrincipal,
-    IdentityServiceUnavailable,
-    IdentitySessionAuthority,
+from identity.application.authentication.current_session import (
+    CurrentSessionResult,
+    GetCurrentSessionQuery,
 )
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
+from identity.application.interfaces.security import TokenHasher
+from identity.application.interfaces.sessions import SessionAuthenticationState, SessionRepository
+from identity.domain.errors import SessionAuthenticationRejected
+from identity.domain.session.session import Session
+from identity.domain.user.user import User
+from identity.domain.user.username import Username
+from identity.infra.facade import IdentityFacade
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
-
-
-class _Identity:
-    def __init__(self, result):
-        self.result = result
-        self.credentials = []
-
-    async def resolve_principal(self, session_token):
-        self.credentials.append(session_token)
-        return self.result
 
 
 class _Container:
@@ -62,6 +61,8 @@ class _Container:
         self.context = {}
         self.commit_failure = None
         self.session_validations = 0
+        self.session_error = None
+        self.legacy_identity = None
 
     def __call__(self, *, scope, context=None):
         assert scope is Scope.ACTION
@@ -82,16 +83,42 @@ class _Container:
             return self.reader
         if dependency is AuthorizationDecisionPort:
             return self.authorizer
-        if dependency is IdentitySessionAuthority:
+        if dependency is IdentityFacade and self.legacy_identity is not None:
+            return self.legacy_identity
+        if dependency is SessionRepository:
             container = self
 
-            class SessionAuthority:
-                async def authenticate(self, principal, *_args, **_kwargs):
+            class Sessions:
+                async def load_authentication_state(
+                    self, *, token_digest, session_id, lock_for_mutation=False
+                ):
                     assert container.action_open and container.in_transaction
                     container.session_validations += 1
-                    return principal
+                    if container.session_error is not None:
+                        raise container.session_error
+                    principal = container.context[AuthenticatedPrincipal]
+                    user = User.register(principal.user_id, Username("caller"), datetime.now(UTC))
+                    session = Session.start(principal.session_id, user, datetime.now(UTC))
+                    return SessionAuthenticationState(
+                        session=session,
+                        user=user,
+                        csrf_digest="csrf-digest",
+                    )
 
-            return SessionAuthority()
+                async def session_id_for_token(self, _digest, _user_id):
+                    raise AssertionError("the test uses a verified session claim")
+
+            return Sessions()
+        if dependency is TokenHasher:
+
+            class Hasher:
+                def digest(self, token):
+                    return token
+
+                def matches(self, _token, _digest):
+                    return True
+
+            return Hasher()
         if dependency is UnitOfWork:
             container = self
 
@@ -150,7 +177,6 @@ class _Authorizer:
 def _facade(identity_result, *, allowed=True, visibility=None, handler_type=GetProjectHandler):
     user_id = identity_result.value.user_id if identity_result.is_ok else uuid4()
     project_id = uuid4()
-    identity = _Identity(identity_result)
     reader = _Reader(user_id, project_id)
     authorizer = _Authorizer(allowed, visibility)
     calls = []
@@ -162,9 +188,34 @@ def _facade(identity_result, *, allowed=True, visibility=None, handler_type=GetP
 
     container = _Container(reader, authorizer, Handler(), handler_type)
     reader.container = authorizer.container = container
-    credentials = RequestCredentials(SessionCredentials("browser-jwt"))
-    facade = HubFacade(container, identity, credentials, HUB_HANDLERS)
-    return facade, identity, reader, authorizer, calls, container, user_id, project_id
+    principal = (
+        identity_result.value if identity_result.is_ok else AuthenticatedPrincipal(user_id, uuid4())
+    )
+    credentials = RequestCredentials(
+        identity=SessionCredentials("browser-jwt"),
+        principal_user_id=principal.user_id,
+        principal_session_id=principal.session_id,
+    )
+    facade = HubFacade(container, credentials, HUB_HANDLERS)
+    return facade, None, reader, authorizer, calls, container, user_id, project_id
+
+
+def _credentials(
+    principal: AuthenticatedPrincipal,
+    *,
+    csrf_token: str | None = None,
+    csrf_required: bool = False,
+) -> RequestCredentials:
+    return RequestCredentials(
+        identity=SessionCredentials(
+            "browser-jwt",
+            csrf_token=csrf_token,
+            csrf_required=csrf_required,
+            lock_session=csrf_required,
+        ),
+        principal_user_id=principal.user_id,
+        principal_session_id=principal.session_id,
+    )
 
 
 def test_project_summary_uses_only_the_opa_service_visibility_scope():
@@ -193,45 +244,42 @@ def test_project_summary_fails_closed_when_opa_omits_service_visibility():
     assert container.commits == 0
 
 
-def test_hub_stops_when_identity_rejects_browser_session():
-    facade, identity, _, _, calls, container, _, project_id = _facade(
-        Result.fail(AuthenticationRequired())
+def test_hub_stops_when_session_validation_rejects_browser_session():
+    facade, _, _, _, calls, container, _, project_id = _facade(
+        Result.ok(AuthenticatedPrincipal(uuid4(), uuid4()))
     )
+    container.session_error = SessionAuthenticationRejected()
     result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
     assert result.is_fail
     assert isinstance(result.failure.error, AuthenticationRequired)
-    assert identity.credentials[0] == "browser-jwt"
     assert calls == []
-    assert not container.entered
+    assert container.entered
+    assert container.session_validations == 1
 
 
-def test_identity_store_outage_is_preserved_as_service_unavailable():
+def test_session_database_outage_is_not_misreported_as_invalid_credentials():
     facade, _, _, _, calls, container, _, project_id = _facade(
-        Result.fail(IdentityServiceUnavailable())
+        Result.ok(AuthenticatedPrincipal(uuid4(), uuid4()))
     )
+    container.session_error = DatabaseUnavailable()
     result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
     assert result.is_fail
-    assert isinstance(result.failure.error, IdentityServiceUnavailable)
+    assert isinstance(result.failure.error, HubApplicationError)
+    assert result.failure.error.code == "platform_unavailable"
     assert calls == []
-    assert not container.entered
+    assert container.entered
 
 
-def test_identity_database_outage_is_not_misreported_as_invalid_credentials():
-    facade, _, _, _, calls, container, _, project_id = _facade(Result.fail(DatabaseUnavailable()))
-    result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
-    assert result.is_fail
-    assert isinstance(result.failure.error, IdentityServiceUnavailable)
-    assert calls == []
-    assert not container.entered
-
-
-def test_unexpected_identity_database_failure_is_not_misreported_as_invalid_credentials():
-    facade, _, _, _, calls, container, _, project_id = _facade(Result.fail(DatabaseFailure()))
+def test_session_database_failure_is_not_misreported_as_invalid_credentials():
+    facade, _, _, _, calls, container, _, project_id = _facade(
+        Result.ok(AuthenticatedPrincipal(uuid4(), uuid4()))
+    )
+    container.session_error = DatabaseFailure()
     result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
     assert result.is_fail
     assert isinstance(result.failure.error, DatabaseFailure)
     assert calls == []
-    assert not container.entered
+    assert container.entered
 
 
 def test_commit_failure_never_becomes_a_successful_hub_result():
@@ -315,7 +363,7 @@ def test_opa_unavailable_prevents_handler_and_transaction_commit():
 
 def test_opa_denial_prevents_source_archive_inspection():
     user_id, project_id = uuid4(), uuid4()
-    identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
+    principal = AuthenticatedPrincipal(user_id, uuid4())
     reader = _Reader(user_id, project_id)
     authorizer = _Authorizer(False)
     calls = []
@@ -329,8 +377,7 @@ def test_opa_denial_prevents_source_archive_inspection():
     reader.container = authorizer.container = container
     facade = HubFacade(
         container,
-        identity,
-        RequestCredentials(SessionCredentials("browser-jwt")),
+        _credentials(principal),
         HUB_HANDLERS,
     )
 
@@ -353,7 +400,7 @@ def test_opa_denial_prevents_source_archive_inspection():
 def test_authorized_query_dispatches_with_trusted_actor_inside_action():
     user_id = uuid4()
     project_id = uuid4()
-    identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
+    principal = AuthenticatedPrincipal(user_id, uuid4())
     reader = _Reader(user_id, project_id)
     authorizer = _Authorizer(True)
     calls = []
@@ -365,8 +412,7 @@ def test_authorized_query_dispatches_with_trusted_actor_inside_action():
 
     container = _Container(reader, authorizer, Handler())
     reader.container = authorizer.container = container
-    credentials = RequestCredentials(SessionCredentials("browser-jwt"))
-    facade = HubFacade(container, identity, credentials, HUB_HANDLERS)
+    facade = HubFacade(container, _credentials(principal), HUB_HANDLERS)
     result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
     assert result.is_ok and result.value == "project-view"
     assert container.context[AuthenticatedPrincipal].user_id == user_id
@@ -376,10 +422,43 @@ def test_authorized_query_dispatches_with_trusted_actor_inside_action():
     assert container.commits == 1
 
 
+def test_legacy_signed_session_claim_uses_identity_query_only_for_session_lookup():
+    user_id, session_id, project_id = uuid4(), uuid4(), uuid4()
+    reader = _Reader(user_id, project_id)
+    authorizer = _Authorizer(True)
+    calls = []
+
+    class LegacyIdentityFacade:
+        async def query(self, query):
+            assert isinstance(query, GetCurrentSessionQuery)
+            calls.append(query)
+            return Result.ok(CurrentSessionResult(user_id=user_id, session_id=session_id))
+
+    class Handler:
+        async def execute(self, query):
+            return "legacy-session-view"
+
+    container = _Container(reader, authorizer, Handler())
+    container.legacy_identity = LegacyIdentityFacade()
+    reader.container = authorizer.container = container
+    credentials = RequestCredentials(
+        identity=SessionCredentials("legacy-signed-token"),
+        principal_user_id=user_id,
+    )
+    facade = HubFacade(container, credentials, HUB_HANDLERS)
+
+    result = asyncio.run(facade.query(GetProjectQuery(project_id=project_id)))
+
+    assert result.is_ok and result.value == "legacy-session-view"
+    assert len(calls) == 1
+    assert container.session_validations == 1
+    assert credentials.principal_session_id == session_id
+
+
 def test_repository_visibility_is_propagated_only_from_opa_decision():
     user_id, project_id = uuid4(), uuid4()
     cursor = uuid4()
-    identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
+    principal = AuthenticatedPrincipal(user_id, uuid4())
     reader = _Reader(user_id, project_id)
 
     class VisibilityAuthorizer(_Authorizer):
@@ -400,8 +479,7 @@ def test_repository_visibility_is_propagated_only_from_opa_decision():
     reader.container = authorizer.container = container
     facade = HubFacade(
         container,
-        identity,
-        RequestCredentials(SessionCredentials("browser-jwt")),
+        _credentials(principal),
         registry,
     )
 
@@ -420,7 +498,7 @@ def test_repository_visibility_is_propagated_only_from_opa_decision():
 
 def test_external_io_handler_executes_after_authorization_transaction_closes():
     user_id, project_id = uuid4(), uuid4()
-    identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
+    principal = AuthenticatedPrincipal(user_id, uuid4())
     reader = _Reader(user_id, project_id)
     authorizer = _Authorizer(True)
     container = None
@@ -436,8 +514,7 @@ def test_external_io_handler_executes_after_authorization_transaction_closes():
     reader.container = authorizer.container = container
     facade = HubFacade(
         container,
-        identity,
-        RequestCredentials(SessionCredentials("browser-jwt")),
+        _credentials(principal),
         registry,
     )
 
@@ -473,7 +550,7 @@ def test_hub_facade_enforces_total_operation_deadline(monkeypatch):
 
 def test_execute_only_provider_handler_runs_after_authorization_and_csrf_validation():
     user_id, project_id = uuid4(), uuid4()
-    identity = _Identity(Result.ok(AuthenticatedPrincipal(user_id, uuid4())))
+    principal = AuthenticatedPrincipal(user_id, uuid4())
     reader = _Reader(user_id, project_id)
     authorizer = _Authorizer(True)
     container = None
@@ -491,10 +568,7 @@ def test_execute_only_provider_handler_runs_after_authorization_and_csrf_validat
     reader.container = authorizer.container = container
     facade = HubFacade(
         container,
-        identity,
-        RequestCredentials(
-            SessionCredentials("browser-jwt", csrf_token="csrf", csrf_required=True)
-        ),
+        _credentials(principal, csrf_token="csrf", csrf_required=True),
         registry,
     )
 
@@ -510,5 +584,4 @@ def test_execute_only_provider_handler_runs_after_authorization_and_csrf_validat
 
     assert result.is_ok and result.value == "repository-view"
     assert container.commits == 1
-    assert len(identity.credentials) == 1
     assert container.session_validations == 1

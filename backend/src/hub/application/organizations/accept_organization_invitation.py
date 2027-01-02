@@ -10,7 +10,7 @@ from backend_core.mediator import AuthorizationMetadata, Command, command_handle
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class AcceptOrganizationInvitationResult(BaseModel):

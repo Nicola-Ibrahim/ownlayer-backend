@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Mapping
+from typing import cast
 
 from dishka import AsyncContainer, Scope
 
@@ -26,17 +27,17 @@ from backend_core.result import Result
 from hub.application.interfaces.authorization import AuthorizationRepository
 from hub.application.shared.errors import HubApplicationError, ledger_unavailable
 from hub.authorization import authorize_operation
-from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.errors import DomainError
-from identity.contracts import (
+from identity.application.authentication.current_session import GetCurrentSessionQuery
+from identity.application.authentication.session_validation import (
     AuthenticatedPrincipal,
-    IdentityAuthenticationRejected,
-    IdentityServiceUnavailable,
-    IdentitySessionAuthority,
+    authenticate_session,
 )
-from identity.contracts import (
-    IdentityFacade as IdentityFacadeContract,
-)
+from identity.application.interfaces.security import TokenHasher
+from identity.application.interfaces.sessions import SessionRepository
+from identity.application.shared.errors import IdentityServiceUnavailable
+from identity.domain.errors import SessionAuthenticationRejected
+from identity.infra.facade import IdentityFacade
 from shared.db.errors import DatabaseFailure, DatabaseUnavailable
 
 _HUB_OPERATION_TIMEOUT_SECONDS = 60
@@ -52,25 +53,25 @@ _EXPECTED_ERRORS = (
 )
 
 
-class HubFacade(HubFacadeContract):
+class HubFacade:
     def __init__(
         self,
         container: AsyncContainer,
-        identity: IdentityFacadeContract | None,
         credentials: RequestCredentials | None,
         registry: HandlerRegistry,
+        *,
+        in_action: bool = False,
     ) -> None:
         self._container = container
-        self._identity = identity
         self._credentials = credentials
         self._registry = registry
+        self._in_action = in_action
 
-    async def execute[ResultT](self, command: Command[ResultT]) -> Result[ResultT]:
-        return await self._execute(command)
-
-    async def execute_internal[ResultT](self, command: Command[ResultT]) -> Result[ResultT]:
-        """Execute a typed command for an already authenticated trusted service boundary."""
-        return await self._execute(command, trusted_internal=True)
+    async def execute[ResultT](self, operation: Command[ResultT]) -> Result[ResultT]:
+        trusted_internal = operation.authorization.mode == "internal" and (
+            self._credentials is None or self._credentials.trusted_source is not None
+        )
+        return await self._execute(operation, trusted_internal=trusted_internal)
 
     async def query[ResultT](self, query: Query[ResultT]) -> Result[ResultT]:
         return await self._execute(query)
@@ -83,10 +84,58 @@ class HubFacade(HubFacadeContract):
     ) -> Result[ResultT]:
         try:
             async with asyncio.timeout(_HUB_OPERATION_TIMEOUT_SECONDS):
-                return await self._execute_operation(
-                    operation,
-                    trusted_internal=trusted_internal,
-                )
+                registration = self._registry.registration_for(operation)
+                mode = operation.authorization.mode
+                context: Mapping[type[object], object] | None = None
+                if self._in_action:
+                    trusted_internal = mode == "internal"
+                    if registration.external_io:
+                        raise AuthorizationDenied()
+                    if mode == "protected":
+                        principal = cast(
+                            AuthenticatedPrincipal,
+                            await self._container.get(AuthenticatedPrincipal),
+                        )
+                    elif mode == "internal" and trusted_internal and isinstance(operation, Command):
+                        principal = None
+                    else:
+                        raise AuthorizationDenied()
+                else:
+                    if trusted_internal:
+                        if mode != "internal" or not isinstance(operation, Command):
+                            raise AuthorizationDenied()
+                        principal = None
+                        context = None
+                    else:
+                        if mode != "protected":
+                            raise AuthorizationDenied()
+                        principal = await self._resolve_principal(self._session_credentials())
+                        context = {AuthenticatedPrincipal: principal}
+
+                async def authorize(action: AsyncContainer) -> Command[ResultT] | Query[ResultT]:
+                    return await self._authorize(
+                        action,
+                        operation,
+                        principal=principal,
+                        trusted_internal=trusted_internal,
+                    )
+
+                async def dispatch(action: AsyncContainer) -> ResultT:
+                    authorized = await authorize(action)
+                    return await Mediator(self._registry, action.get).execute(authorized)
+
+                if self._in_action:
+                    value = await dispatch(self._container)
+                elif registration.external_io:
+                    authorized = await execute_in_action(self._container, authorize, context)
+                    async with self._container(
+                        scope=Scope.ACTION,
+                        context=None if context is None else dict(context),
+                    ) as action:
+                        value = await Mediator(self._registry, action.get).execute(authorized)
+                else:
+                    value = await execute_in_action(self._container, dispatch, context)
+                return Result.ok(value)
         except TimeoutError as error:
             timeout_error = HubApplicationError(
                 "operation_timed_out",
@@ -95,51 +144,6 @@ class HubFacade(HubFacadeContract):
             )
             timeout_error.__cause__ = error
             return Result.fail(timeout_error)
-
-    async def _execute_operation[ResultT](
-        self,
-        operation: Command[ResultT] | Query[ResultT],
-        *,
-        trusted_internal: bool,
-    ) -> Result[ResultT]:
-        try:
-            registration = self._registry.registration_for(operation)
-            mode = operation.authorization.mode
-            context: Mapping[type[object], object] | None
-            if trusted_internal:
-                if mode != "internal" or not isinstance(operation, Command):
-                    raise AuthorizationDenied()
-                principal = None
-                context = None
-            else:
-                if mode != "protected":
-                    raise AuthorizationDenied()
-                principal = await self._resolve_principal(self._session_credentials())
-                context = {AuthenticatedPrincipal: principal}
-
-            if registration.external_io:
-                authorized = await execute_in_action(
-                    self._container,
-                    lambda action: self._authorize(
-                        action, operation, principal=principal, trusted_internal=trusted_internal
-                    ),
-                    context,
-                )
-                async with self._container(
-                    scope=Scope.ACTION,
-                    context=None if context is None else dict(context),
-                ) as action:
-                    value = await self._mediate(action, authorized)
-            else:
-
-                async def execute_action(action: AsyncContainer) -> ResultT:
-                    authorized = await self._authorize(
-                        action, operation, principal=principal, trusted_internal=trusted_internal
-                    )
-                    return await self._mediate(action, authorized)
-
-                value = await execute_in_action(self._container, execute_action, context)
-            return Result.ok(value)
         except DatabaseUnavailable as error:
             unavailable = ledger_unavailable()
             unavailable.__cause__ = error
@@ -166,16 +170,22 @@ class HubFacade(HubFacadeContract):
             raise AuthorizationDenied()
         else:
             credentials = self._session_credentials()
-            authority = await action.get(IdentitySessionAuthority)
+            if credentials.session_token is None:
+                raise AuthenticationRequired()
+            sessions = cast(SessionRepository, await action.get(SessionRepository))
+            hasher = cast(TokenHasher, await action.get(TokenHasher))
             try:
-                await authority.authenticate(
-                    principal,
-                    credentials.session_token or "",
+                await authenticate_session(
+                    sessions,
+                    hasher,
+                    credentials.session_token,
+                    principal.user_id,
+                    principal.session_id,
                     csrf_required=credentials.csrf_required,
                     csrf_token=credentials.csrf_token,
                     lock_for_mutation=credentials.lock_session,
                 )
-            except IdentityAuthenticationRejected as error:
+            except SessionAuthenticationRejected as error:
                 raise AuthenticationRequired() from error
 
             repository = await action.get(AuthorizationRepository)
@@ -184,29 +194,27 @@ class HubFacade(HubFacadeContract):
             return await authorize_operation(operation, facts, authorizer)
         return operation
 
-    async def _mediate[ResultT](
-        self,
-        action: AsyncContainer,
-        operation: Command[ResultT] | Query[ResultT],
-    ) -> ResultT:
-        return await Mediator(self._registry, action.get).execute(operation)
-
     async def _resolve_principal(self, credentials: SessionCredentials) -> AuthenticatedPrincipal:
         if credentials.session_token is None:
             raise AuthenticationRequired()
-        if self._identity is None:
-            raise AuthenticationRequired()
-        result = await self._identity.resolve_principal(credentials.session_token)
-        if result.is_ok:
-            return result.value
-        error = result.failure.error
-        if isinstance(error, IdentityServiceUnavailable):
-            raise error
-        if isinstance(error, DatabaseUnavailable):
-            raise IdentityServiceUnavailable() from error
-        if isinstance(error, DatabaseFailure):
-            raise error
-        raise AuthenticationRequired() from error
+        if self._credentials is not None and self._credentials.principal_user_id is not None:
+            if self._credentials.principal_session_id is not None:
+                return AuthenticatedPrincipal(
+                    self._credentials.principal_user_id,
+                    self._credentials.principal_session_id,
+                )
+        identity = cast(IdentityFacade, await self._container.get(IdentityFacade))
+        result = await identity.query(GetCurrentSessionQuery())
+        if result.is_fail:
+            failure = result.failure.error
+            if isinstance(failure, (IdentityServiceUnavailable, DatabaseFailure)):
+                raise failure
+            raise AuthenticationRequired() from failure
+        principal = AuthenticatedPrincipal(result.value.user_id, result.value.session_id)
+        if self._credentials is not None:
+            self._credentials.principal_user_id = principal.user_id
+            self._credentials.principal_session_id = principal.session_id
+        return principal
 
     def _session_credentials(self) -> SessionCredentials:
         if self._credentials is None or not isinstance(

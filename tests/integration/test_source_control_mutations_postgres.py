@@ -6,6 +6,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 import pytest
+from identity_test_facade import IntegrationIdentityFacade
 from pydantic import SecretBytes
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -50,10 +51,10 @@ from hub.infra.persistence.source_control.operation_models import (
     SourceImportArchiveRow,
     SourceImportRow,
 )
-from identity.contracts import AuthenticatedPrincipal
-from identity.infra.authority import SQLAlchemyIdentityUserDirectory
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from identity.infra.persistence.models.session import SessionRow
 from identity.infra.persistence.models.user import UserRow
+from identity.infra.persistence.repositories.users import SQLAlchemyUserRepository
 from ownlayer_contracts.source_control import (
     PRIVATE_REPOSITORY_CREATION_TOPIC,
     SOURCE_IMPORT_TOPIC,
@@ -199,7 +200,7 @@ def test_private_repository_acceptance_commits_operation_and_outbox_together(pos
         async with AsyncSession(database) as session:
             creation = await session.get(PrivateRepositoryCreationRow, accepted.creation_id)
             facts = await SQLAlchemyAuthorizationRepository(
-                session, SQLAlchemyIdentityUserDirectory(session)
+                session, IntegrationIdentityFacade(SQLAlchemyUserRepository(session))
             ).read(
                 subject_id=user_id,
                 operation=GetPrivateRepositoryCreationQuery(
@@ -338,7 +339,7 @@ def test_source_import_acceptance_commits_archive_and_outbox(postgres_engine):
         async with AsyncSession(database) as session:
             operation = await session.get(SourceImportRow, accepted.import_id)
             facts = await SQLAlchemyAuthorizationRepository(
-                session, SQLAlchemyIdentityUserDirectory(session)
+                session, IntegrationIdentityFacade(SQLAlchemyUserRepository(session))
             ).read(
                 subject_id=user_id,
                 operation=GetSourceImportQuery(project_id=project_id, import_id=accepted.import_id),

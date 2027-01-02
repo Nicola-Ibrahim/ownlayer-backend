@@ -1,19 +1,22 @@
 """Issue a replacement CSRF token for a validated browser session."""
 
 from typing import ClassVar
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend_core.mediator import AuthorizationMetadata, Command, command_handler
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from identity.application.interfaces.security import TokenGenerator, TokenHasher
 from identity.application.interfaces.sessions import SessionRepository
-from identity.contracts import AuthenticatedPrincipal
 
 
 class RecoverCsrfResult(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid", hide_input_in_errors=True)
 
     token: str = Field(repr=False)
+    user_id: UUID
+    session_id: UUID
 
 
 class RecoverCsrfCommand(BaseModel, Command[RecoverCsrfResult]):
@@ -44,4 +47,8 @@ class RecoverCsrfHandler:
             session_id=self._principal.session_id,
             csrf_digest=self._token_hasher.digest(token),
         )
-        return RecoverCsrfResult(token=token)
+        return RecoverCsrfResult(
+            token=token,
+            user_id=self._principal.user_id,
+            session_id=self._principal.session_id,
+        )

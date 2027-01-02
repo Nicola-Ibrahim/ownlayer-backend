@@ -23,7 +23,24 @@ class LoginAttemptState:
     throttle: LoginThrottle
 
 
+@dataclass(frozen=True, slots=True)
+class UserProfile:
+    user_id: UUID
+    username: str
+    display_name: str | None
+    active: bool
+
+
 class UserRepository(ABC):
+    @abstractmethod
+    async def active_user_ids(self, user_ids: tuple[UUID, ...]) -> frozenset[UUID]: ...
+
+    @abstractmethod
+    async def lock_user_ids(self, user_ids: tuple[UUID, ...]) -> frozenset[UUID]: ...
+
+    @abstractmethod
+    async def profiles(self, user_ids: tuple[UUID, ...]) -> tuple[UserProfile, ...]: ...
+
     @abstractmethod
     async def get_profile(self, user_id: UUID) -> tuple[str, str | None] | None: ...
 

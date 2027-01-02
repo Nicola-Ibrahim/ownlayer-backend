@@ -13,7 +13,7 @@ from hub.application.services.create_service import CreateServiceCommand, Servic
 from hub.application.services.get_service import GetServiceQuery, GetServiceResult
 from hub.application.services.list_services import ListServicesQuery
 from hub.application.services.update_service import UpdateServiceCommand, UpdateServiceResult
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter(tags=["services"])
 

@@ -62,7 +62,7 @@ from hub.application.source_control.complete_external_operation import (
 from hub.application.source_control.complete_source_preparation import (
     CompleteSourcePreparationCommand,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_RESULT_TOPIC,
     CUSTOMER_DEPLOYMENT_RESULT_TOPIC,
@@ -343,7 +343,7 @@ async def apply_execution_result(
     factory = _RESULT_COMMANDS.get((task.task_name, type(message)))
     if factory is None:
         raise InvalidResultDelivery("Result task name and contract do not match")
-    result = await facade.execute_internal(factory(message))
+    result = await facade.execute(factory(message))
     if result.is_fail:
         error = result.failure.error
         if _is_transient_failure(error):

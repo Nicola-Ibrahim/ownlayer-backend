@@ -33,7 +33,7 @@ from hub.domain.resources.target import (
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 

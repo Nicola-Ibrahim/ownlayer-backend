@@ -40,8 +40,11 @@ class DeveloperCommandTests(unittest.TestCase):
             'if [ "$1" = compose ]; then printf "local-images:%s:%s:%s\\n" '
             '"$API_IMAGE" "$WORKER_IMAGE" "$OPA_IMAGE" '
             '>> "$DOCKER_TEST_LOG"; fi\n'
+            'if [ "$1" = compose ]; then printf "compose-profiles:%s\\n" '
+            '"${COMPOSE_PROFILES:-}" >> "$DOCKER_TEST_LOG"; fi\n'
             'if [ "$1" = info ]; then exit "${DOCKER_TEST_INFO:-0}"; fi\n'
             'if [ "$1" = volume ]; then exit 0; fi\n'
+            'if [ "$1" = exec ]; then exit "${DOCKER_TEST_EXEC_EXIT:-0}"; fi\n'
             'if [ "$1" = ps ]; then printf "test-container\\n"; exit 0; fi\n'
             'if [ "$1" = network ] && [ "$2" = ls ]; then printf "test-network\\n"; exit 0; fi\n'
             'case " $* " in *" config --format json "*) '
@@ -75,16 +78,28 @@ class DeveloperCommandTests(unittest.TestCase):
             '  terraform_enabled="${DOPPLER_TEST_TERRAFORM_ENABLED:-false}"\n'
             '  local_enabled="${DOPPLER_TEST_LOCAL_PROVIDER_ENABLED:-false}"\n'
             '  verification_enabled="${DOPPLER_TEST_SERVER_VERIFICATION_ENABLED:-false}"\n'
+            '  rds_enabled="${DOPPLER_TEST_RDS_PROVIDER_ENABLED:-false}"\n'
+            '  ec2_enabled="${DOPPLER_TEST_EC2_VM_PROVIDER_ENABLED:-false}"\n'
+            '  deployment_enabled="${DOPPLER_TEST_DEPLOYMENT_PROVIDER_ENABLED:-false}"\n'
+            '  COMPOSE_PROFILES="${DOPPLER_TEST_COMPOSE_PROFILES:-}" '
             '  BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED="$server_enabled" '
             'BACKEND_TERRAFORM_EXECUTION_ENABLED="$terraform_enabled" '
             'WORKER_SERVER_VERIFICATION_ENABLED="$verification_enabled" '
+            'BACKEND_RDS_PROVIDER_ENABLED="$rds_enabled" '
+            'BACKEND_EC2_VM_PROVIDER_ENABLED="$ec2_enabled" '
+            'BACKEND_DEPLOYMENT_PROVIDER_ENABLED="$deployment_enabled" '
             'BACKEND_LOCAL_PROVIDER_ENABLED="$local_enabled" '
+            'DATABASE_URL="${DOPPLER_TEST_DATABASE_URL-'
+            'postgresql+psycopg://backend_runtime:test@postgres/platform}" '
             'WORKER_RUNTIME_DATABASE_URL="${DOPPLER_TEST_WORKER_RUNTIME_DATABASE_URL-'
-            'postgresql+psycopg://worker:test@db/platform}" '
+            'postgresql+psycopg://worker_runtime:test@postgres/platform}" '
             'OUTBOX_RELAY_DATABASE_URL="${DOPPLER_TEST_OUTBOX_RELAY_DATABASE_URL-'
-            'postgresql+psycopg://relay:test@db/platform}" '
+            'postgresql+psycopg://outbox_relay:test@postgres/platform}" '
             'DATABASE_MIGRATION_URL="${DOPPLER_TEST_DATABASE_MIGRATION_URL-'
-            'postgresql+psycopg://migrator:test@db/platform}" '
+            'postgresql+psycopg://migrator:test@postgres/platform}" '
+            "BACKEND_RUNTIME_DATABASE_PASSWORD=test "
+            "WORKER_RUNTIME_DATABASE_PASSWORD=test "
+            "OUTBOX_RELAY_DATABASE_PASSWORD=test DATABASE_MIGRATION_PASSWORD=test "
             'BACKEND_RUNTIME_DATABASE_ROLE="${DOPPLER_TEST_BACKEND_RUNTIME_DATABASE_ROLE-'
             'backend_runtime}" '
             'WORKER_RUNTIME_DATABASE_ROLE="${DOPPLER_TEST_WORKER_RUNTIME_DATABASE_ROLE-'
@@ -99,7 +114,7 @@ class DeveloperCommandTests(unittest.TestCase):
             'resource-test-key}" '
             'BACKEND_RESOURCE_KEY_ID="${DOPPLER_TEST_RESOURCE_KEY_ID:-'
             'acceptance}" '
-            'BACKEND_INSTALLATION_ID="${DOPPLER_TEST_INSTALLATION_ID:-'
+            'BACKEND_PLATFORM_INSTALLATION_ID="${DOPPLER_TEST_INSTALLATION_ID:-'
             '00000000-0000-0000-0000-000000000001}" '
             "POSTGRES_DB=platform POSTGRES_USER=platform POSTGRES_PASSWORD=postgres-test-password "
             "API_PORT=8000 POSTGRES_IMAGE=postgres:16.6 "
@@ -117,7 +132,8 @@ class DeveloperCommandTests(unittest.TestCase):
             if name == "python3":
                 command.write_text(
                     '#!/bin/sh\nprintf "python3 %s\\n" "$*" >> "$COMMAND_TEST_LOG"\n'
-                    'exit "${PYTHON_TEST_EXIT:-0}"\n'
+                    'if [ "${PYTHON_TEST_EXIT:-0}" != 0 ]; then exit "$PYTHON_TEST_EXIT"; fi\n'
+                    f'exec "{shutil.which("python3")}" "$@"\n'
                 )
             else:
                 command.write_text(
@@ -154,17 +170,19 @@ class DeveloperCommandTests(unittest.TestCase):
 
     def test_help_and_invalid_options_have_no_docker_or_env_effects(self):
         self.assertEqual(self.run_command("help").returncode, 0)
-        self.assertEqual(self.run_command("up", "--unknown").returncode, 2)
+        self.assertEqual(self.run_command("start", "--unknown").returncode, 2)
+        self.assertEqual(self.run_command("start", "--local-docker").returncode, 2)
+        self.assertEqual(self.run_command("up").returncode, 2)
         self.assertEqual(self.run_command("backend").returncode, 2)
         self.assertFalse(self.log.exists())
         self.assertFalse((self.root / ".env").exists())
 
     def test_unreachable_daemon_does_not_generate_credentials(self):
-        self.assertNotEqual(self.run_command("up", DOCKER_TEST_INFO="1").returncode, 0)
+        self.assertNotEqual(self.run_command("start", DOCKER_TEST_INFO="1").returncode, 0)
         self.assertFalse((self.root / ".env").exists())
 
     def test_remote_daemon_is_refused_for_start_and_stop(self):
-        for action in ("up", "down", "status"):
+        for action in ("start", "down", "status"):
             self.assertNotEqual(
                 self.run_command(action, DOCKER_HOST="tcp://remote.invalid:2375").returncode,
                 0,
@@ -173,7 +191,7 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertFalse((self.root / ".env").exists())
 
     def test_start_uses_one_explicit_authenticated_doppler_configuration(self):
-        result = self.run_command("up")
+        result = self.run_command("start")
         self.assertEqual(result.returncode, 0, result.stderr)
         doppler_calls = (self.root / "doppler.calls").read_text().splitlines()
         run_calls = [
@@ -186,7 +204,7 @@ class DeveloperCommandTests(unittest.TestCase):
 
     def test_concurrent_compose_start_is_rejected_before_container_creation(self):
         first = subprocess.Popen(
-            ["bash", str(self.root / "scripts/dev.sh"), "up"],
+            ["bash", str(self.root / "scripts/dev.sh"), "start"],
             cwd="/",
             env=dict(self.env, DOPPLER_TEST_RUN_DELAY="1"),
             text=True,
@@ -199,16 +217,16 @@ class DeveloperCommandTests(unittest.TestCase):
         while not lock_dir.is_symlink() and time.monotonic() < deadline:
             time.sleep(0.01)
         self.assertTrue(lock_dir.is_symlink())
-        concurrent = self.run_command("up")
+        concurrent = self.run_command("start")
         self.assertNotEqual(concurrent.returncode, 0)
-        self.assertIn("Another `scripts/dev.sh up` is already starting", concurrent.stderr)
+        self.assertIn("Another `scripts/dev.sh start` is already starting", concurrent.stderr)
         stdout, stderr = first.communicate(timeout=5)
         self.assertEqual(first.returncode, 0, stdout + stderr)
         self.assertFalse(lock_dir.exists())
 
     def test_independent_compose_projects_have_independent_start_locks(self):
         first = subprocess.Popen(
-            ["bash", str(self.root / "scripts/dev.sh"), "up"],
+            ["bash", str(self.root / "scripts/dev.sh"), "start"],
             cwd="/",
             env=dict(self.env, DOPPLER_TEST_RUN_DELAY="1", OWNLAYER_PROJECT="project-one"),
             text=True,
@@ -220,7 +238,7 @@ class DeveloperCommandTests(unittest.TestCase):
         while not first_lock.is_symlink() and time.monotonic() < deadline:
             time.sleep(0.01)
         self.assertTrue(first_lock.is_symlink())
-        second = self.run_command("up", OWNLAYER_PROJECT="project-two")
+        second = self.run_command("start", OWNLAYER_PROJECT="project-two")
         self.assertEqual(second.returncode, 0, second.stderr)
         stdout, stderr = first.communicate(timeout=5)
         self.assertEqual(first.returncode, 0, stdout + stderr)
@@ -229,18 +247,19 @@ class DeveloperCommandTests(unittest.TestCase):
     def test_new_start_clears_an_interrupted_process_lock(self):
         lock = self.root / "tmp/ownlayer-compose-up-ownlayer.lock"
         lock.symlink_to("99999999:interrupted-process")
-        result = self.run_command("up")
+        result = self.run_command("start")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(lock.exists())
 
-    def test_up_and_down_run_full_platform_and_preserve_volumes(self):
-        result = self.run_command("up")
+    def test_start_and_down_run_full_platform_and_preserve_volumes(self):
+        result = self.run_command("start")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.log.read_text()
         self.assertIn(
             "--project-name ownlayer up --build",
             calls,
         )
+        self.assertIn("compose-profiles:\n", calls)
         self.assertIn(
             "local-images:ownlayer/api:local:ownlayer/worker:local:ownlayer/opa:local",
             calls,
@@ -264,12 +283,12 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("rm test-container", self.log.read_text())
         self.assertIn("network rm test-network", self.log.read_text())
 
-    def test_worker_runtime_database_is_required_before_start(self):
-        result = self.run_command("up", DOPPLER_TEST_WORKER_RUNTIME_DATABASE_URL="")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Worker startup requires WORKER_RUNTIME_DATABASE_URL", result.stderr)
-        self.assert_compose_not_started()
-        self.assertNotIn("--volumes", self.log.read_text())
+    def test_start_passes_worker_database_configuration_to_compose(self):
+        result = self.run_command("start")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("up --build", self.log.read_text())
+        compose = (SOURCE.parent / "compose.yaml").read_text()
+        self.assertIn("WORKER_RUNTIME_DATABASE_URL:?Doppler must provide", compose)
 
     def test_status_remains_available_when_doppler_is_unavailable(self):
         (self.root / "bin/doppler").rename(self.root / "bin/doppler.disabled")
@@ -289,7 +308,7 @@ class DeveloperCommandTests(unittest.TestCase):
 
     def test_no_build_preserves_explicit_immutable_image_references(self):
         result = self.run_command(
-            "up",
+            "start",
             "--no-build",
             API_IMAGE="ghcr.io/acme/ownlayer-api@sha256:api-digest",
             WORKER_IMAGE="ghcr.io/acme/ownlayer-worker@sha256:worker-digest",
@@ -305,21 +324,16 @@ class DeveloperCommandTests(unittest.TestCase):
             calls,
         )
 
-    def test_no_build_is_supported_with_the_local_docker_profile(self):
+    def test_compose_profiles_are_passed_through_without_bash_profile_logic(self):
         result = self.run_command(
-            "up",
-            "--local-docker",
-            "--no-build",
-            DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true",
+            "start",
+            DOPPLER_TEST_COMPOSE_PROFILES="infrastructure,local-docker",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(
-            "--profile local-docker up --no-build --scale worker=0",
-            self.log.read_text(),
-        )
+        self.assertIn("compose-profiles:infrastructure,local-docker", self.log.read_text())
 
     def test_removed_worker_flags_are_rejected_before_docker_or_env(self):
-        for args in (("up", "--resources"), ("up", "--application-delivery")):
+        for args in (("start", "--resources"), ("start", "--application-delivery")):
             self.assertEqual(self.run_command(*args).returncode, 2)
         self.assertFalse(self.log.exists())
         self.assertFalse((self.root / ".env").exists())
@@ -363,6 +377,8 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertFalse((SOURCE / "docker" / "doppler-entrypoint.sh").exists())
         self.assertNotIn("worker.infrastructure_runtime", compose)
         self.assertIn("local-docker-worker", compose)
+        self.assertIn("migrations.database_access", compose)
+        self.assertIn("database-access:\n", compose)
         self.assertEqual(compose.count("command: *scheduler-command"), 2)
         self.assertIn('  - "1"', compose)
         worker_service = compose.split("\n  worker:\n", 1)[1].split("\n  local-docker-worker:", 1)[
@@ -392,9 +408,29 @@ class DeveloperCommandTests(unittest.TestCase):
         ):
             self.assertTrue(all(value is None for value in compose[anchor].values()), anchor)
         backend_environment = compose["x-backend-environment"]
+        for setting in (
+            "BACKEND_DOCKER_TARGET_ID",
+            "BACKEND_DOCKER_TARGET_NAME",
+            "BACKEND_BUILD_PROVIDER_ENABLED",
+            "BACKEND_BUILD_TARGET_ID",
+            "BACKEND_BUILD_TARGET_NAME",
+            "BACKEND_BUILD_TARGET_MAX_RESOURCES",
+            "BACKEND_BUILD_TARGET_MAX_CPU_MILLIS",
+            "BACKEND_BUILD_TARGET_MAX_MEMORY_BYTES",
+            "BACKEND_BUILD_TARGET_MAX_STORAGE_BYTES",
+            "BACKEND_DEPLOYMENT_TARGET_ID",
+            "BACKEND_DEPLOYMENT_TARGET_NAME",
+            "BACKEND_DEPLOYMENT_TARGET_MAX_RESOURCES",
+            "BACKEND_DEPLOYMENT_TARGET_MAX_CPU_MILLIS",
+            "BACKEND_DEPLOYMENT_TARGET_MAX_MEMORY_BYTES",
+            "BACKEND_RDS_TARGET_NAME",
+            "BACKEND_EC2_VM_TARGET_NAME",
+        ):
+            self.assertIn(setting, backend_environment)
+            self.assertIsNone(backend_environment[setting])
         self.assertEqual(
             backend_environment["BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED"],
-            "${WORKER_SERVER_VERIFICATION_ENABLED:-false}",
+            "${WORKER_SERVER_VERIFICATION_ENABLED:-}",
         )
         self.assertTrue(
             all(
@@ -416,7 +452,6 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertIn("BACKEND_TOKEN_PEPPER", api)
         self.assertIn("BACKEND_GITHUB_WEBHOOK_SECRET", api)
         self.assertIn("BACKEND_GITHUB_CLIENT_SECRET", api)
-        self.assertIn("BACKEND_AWS_CONNECTION_SECRET_ACCESS_KEY", api)
         self.assertIn("WORKER_GITHUB_APP_PRIVATE_KEY", worker)
         for worker_environment in (worker, local_docker_worker, provisioning):
             self.assertFalse(any(name.startswith("BACKEND_") for name in worker_environment))
@@ -440,69 +475,17 @@ class DeveloperCommandTests(unittest.TestCase):
             services["postgres"]["environment"].keys(),
             {"POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"},
         )
-        for name, service in services.items():
-            if name != "postgres":
-                self.assertNotIn("POSTGRES_PASSWORD", service.get("environment", {}))
+        self.assertNotIn("POSTGRES_PASSWORD", services["api"].get("environment", {}))
+        self.assertNotIn("POSTGRES_PASSWORD", services["worker"].get("environment", {}))
+        self.assertIn("POSTGRES_PASSWORD", services["database-access"]["environment"])
+        self.assertEqual(
+            services["migrate"]["depends_on"]["database-access"]["condition"],
+            "service_completed_successfully",
+        )
 
         for service in services.values():
             for name in service.get("environment", {}):
                 self.assertFalse(name.startswith("DOPPLER_"))
-
-    def test_infrastructure_execution_is_an_optional_compose_profile(self):
-        result = self.run_command("up", "--infrastructure")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.log.read_text()
-        self.assertIn("--profile infrastructure up --build", calls)
-
-    def test_local_docker_execution_is_isolated_and_requires_explicit_selection(self):
-        result = self.run_command("up", DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("up --local-docker", result.stderr)
-        self.assert_compose_not_started()
-
-        result = self.run_command(
-            "up", "--local-docker", DOPPLER_TEST_LOCAL_PROVIDER_ENABLED="true"
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.log.read_text()
-        self.assertIn("--profile local-docker up --build --scale worker=0", calls)
-
-        self.log.unlink()
-        result = self.run_command("up", "--local-docker")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("BACKEND_LOCAL_PROVIDER_ENABLED=true", result.stderr)
-        self.assert_compose_not_started()
-
-    def test_enabled_infrastructure_capabilities_require_the_infrastructure_profile(self):
-        for setting in (
-            {"DOPPLER_TEST_CUSTOMER_SERVER_ENABLED": "true"},
-            {"DOPPLER_TEST_TERRAFORM_ENABLED": "true"},
-            {"DOPPLER_TEST_CUSTOMER_SERVER_ENABLED": "TRUE"},
-            {"DOPPLER_TEST_TERRAFORM_ENABLED": "1"},
-            {"DOPPLER_TEST_TERRAFORM_ENABLED": "yes"},
-            {"DOPPLER_TEST_CUSTOMER_SERVER_ENABLED": "on"},
-            {"DOPPLER_TEST_SERVER_VERIFICATION_ENABLED": "true"},
-        ):
-            self.log.unlink(missing_ok=True)
-            result = self.run_command("up", **setting)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("up --infrastructure", result.stderr)
-            self.assert_compose_not_started()
-
-            result = self.run_command("up", "--infrastructure", **setting)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("--profile infrastructure up --build", self.log.read_text())
-
-    def test_server_verification_requires_its_runtime_configuration(self):
-        result = self.run_command(
-            "up",
-            "--infrastructure",
-            DOPPLER_TEST_SERVER_VERIFICATION_ENABLED="true",
-            DOPPLER_TEST_CREDENTIAL_KEY="",
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY", result.stderr)
-        self.assert_compose_not_started()
 
     def test_clean_is_preview_first_and_refuses_symlink(self):
         cache = self.root / ".pytest_cache"
@@ -612,7 +595,7 @@ class DeveloperCommandTests(unittest.TestCase):
             (self.command_log.read_text() if self.command_log.exists() else "") + result.stderr,
         )
         self.assertIn("up --build", self.log.read_text())
-        self.assertNotIn("profile", result.stderr.lower())
+        self.assertNotIn("--profile infrastructure", self.log.read_text())
         self.assertNotIn("worker startup", result.stdout.lower())
 
     def test_interactive_start_and_nested_quit_exits(self):

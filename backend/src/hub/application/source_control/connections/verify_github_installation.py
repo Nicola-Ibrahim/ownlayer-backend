@@ -18,7 +18,7 @@ from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.authorization_attempts import (
     invalid_github_state,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class VerifyGitHubInstallationResult(BaseModel):

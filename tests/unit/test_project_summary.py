@@ -17,7 +17,7 @@ from hub.domain.delivery.specification import (
 )
 from hub.domain.services.active_release import ActiveServiceRelease
 from hub.domain.services.service import Service
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class _Projects:

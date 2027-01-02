@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.projects import ProjectRepository
 from hub.application.projects.get_project import GetProjectResult
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class ListProjectsResult(BaseModel):

@@ -12,7 +12,7 @@ usage() {
 Usage:
   scripts/dev.sh [menu]
   scripts/dev.sh help
-  scripts/dev.sh up [--infrastructure] [--local-docker] [--no-build]
+  scripts/dev.sh start [--no-build]
   scripts/dev.sh down | status | logs SERVICE
   scripts/dev.sh db [ACTION]
   scripts/db.sh [menu]
@@ -54,15 +54,15 @@ shift
 cd "$REPO_ROOT"
 
 case "$command_name" in
-  __configured-up)
-    configured_docker_start "$@"
+  __compose-up)
+    compose_up "$@"
     ;;
   help|--help|-h) usage ;;
   menu)
     [[ $# -eq 0 ]] || { fail 'menu takes no options' 2; exit $?; }
     dev_menu
     ;;
-  up|down|status|logs) docker_cli "$command_name" "$@" ;;
+  start|down|status|logs) docker_cli "$command_name" "$@" ;;
   db) db_main "$@" ;;
   clean) cleanup_cli "$@" ;;
   *) usage >&2; fail "unknown command: $command_name" 2; exit $? ;;

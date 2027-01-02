@@ -38,7 +38,7 @@ def requested_deployment() -> ApplicationDeployment:
             {TargetCapability.IMAGE_BUILD, TargetCapability.CONTAINER_DEPLOYMENT}
         ),
         available=True,
-        configuration_reference="BACKEND_DEPLOYMENT_DOCKER_URL",
+        configuration_reference="WORKER_DEPLOYMENT_DOCKER_URL",
         capacity=Capacity(10, 10000, 10_000_000_000, 100_000_000_000),
     )
     deployment_target = ApplicationDeploymentTarget(

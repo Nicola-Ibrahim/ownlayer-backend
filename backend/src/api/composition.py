@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Sequence
 
-from dishka import AsyncContainer, Provider, Scope, make_async_container, provide
+from dishka import AsyncContainer, Provider, make_async_container
 from dishka.integrations.fastapi import FastapiProvider
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -16,31 +16,12 @@ from backend_core.mediator import HandlerDiscovery
 from backend_core.runtime import RuntimeContext
 from backend_settings import BackendSettings
 from hub import application as hub_application
-from hub.application.interfaces.organizations import OrganizationRepository
-from hub.application.interfaces.projects import ProjectMembershipRepository
-from hub.application.projects.account_deactivation import ProjectAccountDeactivation
-from hub.contracts import HubAccountDeactivation
 from hub.infra.credentials_provider import ResourceCredentialProvider
-from hub.module import HubModule, InternalHubFacadeProvider, PublicHubFacadeProvider
+from hub.module import HubModule
 from identity import application as identity_application
-from identity.module import IdentityFacadeProvider, IdentityModule
+from identity.module import IdentityModule
 from shared.db.external import ExternalDatabase
 from shared.db.settings import DatabaseSettings
-
-
-class IdentityHubIntegrationProvider(Provider):
-    """Bind Hub's membership contract for cross-context account deactivation."""
-
-    def __init__(self) -> None:
-        super().__init__(scope=Scope.ACTION)
-
-    @provide(provides=HubAccountDeactivation)
-    def account_deactivation(
-        self,
-        memberships: ProjectMembershipRepository,
-        organizations: OrganizationRepository,
-    ) -> HubAccountDeactivation:
-        return ProjectAccountDeactivation(memberships, organizations)
 
 
 def make_api_container(
@@ -73,22 +54,17 @@ def make_api_container(
         ReadinessProvider(),
         AuthorizationProvider(),
         ResourceCredentialProvider(),
+        RequestCredentialsProvider(
+            None if resolved_api_settings is not None else "backend-runtime"
+        ),
         HubModule(hub_registry),
         IdentityModule(identity_registry),
-        IdentityHubIntegrationProvider(),
-        (
-            PublicHubFacadeProvider(hub_registry)
-            if resolved_api_settings is not None
-            else InternalHubFacadeProvider(hub_registry)
-        ),
     ]
     if resolved_api_settings is not None:
         providers.extend(
             (
                 APISettingsProvider(),
                 APIProvider(),
-                RequestCredentialsProvider(),
-                IdentityFacadeProvider(identity_registry),
             )
         )
     if resolved_api_settings is not None or include_fastapi:

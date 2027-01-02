@@ -49,7 +49,7 @@ from hub.application.projects.create_project import (
     CreateProjectCommand,
     CreateProjectResult,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter()
 

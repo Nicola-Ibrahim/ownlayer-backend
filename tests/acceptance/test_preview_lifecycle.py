@@ -61,7 +61,7 @@ from hub.domain.resources.target import (
 )
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts.delivery import (
     APPLICATION_DEPLOY_TOPIC,
     APPLICATION_DEPLOY_WORKFLOW_TOPIC,
@@ -117,7 +117,7 @@ class PreviewScenario:
             InfrastructureProvider.DOCKER,
             frozenset({TargetCapability.IMAGE_BUILD}),
             True,
-            "BACKEND_BUILD_DOCKER_URL",
+            "WORKER_BUILD_DOCKER_URL",
             Capacity(5, 8000, 8_000_000_000, 20_000_000_000),
         )
         self.runtime_target = InfrastructureTarget(
@@ -126,7 +126,7 @@ class PreviewScenario:
             InfrastructureProvider.DOCKER,
             frozenset({TargetCapability.CONTAINER_DEPLOYMENT, TargetCapability.POSTGRES_DATABASE}),
             True,
-            "BACKEND_DEPLOYMENT_DOCKER_URL",
+            "WORKER_DEPLOYMENT_DOCKER_URL",
             Capacity(10, 16000, 16_000_000_000, 20_000_000_000),
         )
         self.database_target = self.runtime_target
@@ -848,10 +848,12 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
             build_id=accepted.build_id,
         )
     )
-    assert scheduled is not None
+    assert scheduled is None
+    deployment = scenario.deployment
+    assert deployment is not None
     assert len(scenario.deployment_scheduled) == 1
     scheduled_id, scheduled_generation, _available_at = scenario.deployment_scheduled[0]
-    assert (scheduled_id, scheduled_generation) == (scheduled.deployment_id, 1)
+    assert (scheduled_id, scheduled_generation) == (deployment.id, deployment.generation)
 
     provider = DeploymentProviderFake()
     deployment_worker = ExecuteDeploymentOperationJob(
@@ -861,15 +863,15 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
     )
     assert asyncio.run(
         deployment_worker.execute(
-            deployment_id=scheduled.deployment_id,
-            generation=scheduled.generation,
+            deployment_id=deployment.id,
+            generation=deployment.generation,
         )
     )
     assert scenario.deployment.status is ApplicationDeploymentStatus.VERIFYING
     assert asyncio.run(
         deployment_worker.execute(
-            deployment_id=scheduled.deployment_id,
-            generation=scheduled.generation,
+            deployment_id=deployment.id,
+            generation=deployment.generation,
         )
     )
     assert scenario.deployment.status is ApplicationDeploymentStatus.READY
@@ -914,7 +916,7 @@ def test_pull_request_preview_build_database_deploy_health_and_cleanup():
 
     assert asyncio.run(
         deployment_worker.execute(
-            deployment_id=scheduled.deployment_id,
+            deployment_id=deployment.id,
             generation=scenario.deployment.generation,
         )
     )

@@ -13,7 +13,7 @@ from api.hub.catalog.schemas import (
     VirtualMachineOptionView,
 )
 from hub.application.resources.list_catalog import ListCatalogQuery
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter(prefix="/projects/{project_id}")
 

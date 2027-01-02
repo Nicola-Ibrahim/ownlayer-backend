@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.source_control import SourceControlQueries
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class ListedRepositoryResult(BaseModel):

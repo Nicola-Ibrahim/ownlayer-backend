@@ -26,9 +26,10 @@ from hub.application.resources.catalog import (
     ApprovedResourceCatalog,
 )
 from hub.application.resources.list_catalog import ListCatalogHandler, ListCatalogQuery
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
+from identity.application.interfaces.session_tokens import SessionTokenVerifier
 from identity.application.profile.get_profile import GetProfileQuery, GetProfileResult
-from identity.contracts import AuthenticatedPrincipal, IdentityFacade
+from identity.infra.facade import IdentityFacade
 from identity.infra.security.opaque_secrets import token_digest
 from shared.db.settings import DatabaseSettings
 
@@ -819,9 +820,6 @@ def test_http_transport_works_with_fake_browser_application_ports():
             assert isinstance(query, GetProfileQuery)
             return Result.ok(GetProfileResult(user_id=user_id, username="alice", display_name=None))
 
-        async def authenticate(self, session_token, **kwargs):
-            return Result.ok(AuthenticatedPrincipal(user_id, uuid4()))
-
     class FakeHubFacade:
         async def query(self, query):
             assert isinstance(query, ListCatalogQuery)
@@ -851,6 +849,14 @@ def test_http_transport_works_with_fake_browser_application_ports():
         @provide(scope=Scope.APP)
         def browser_cookie_policy(self) -> BrowserCookiePolicy:
             return BrowserCookiePolicy(False)
+
+        @provide(scope=Scope.APP)
+        def session_token_verifier(self) -> SessionTokenVerifier:
+            class Verifier:
+                def principal(self, token: str):
+                    return (user_id, uuid4()) if token == "browser-session" else None
+
+            return Verifier()
 
     container = make_async_container(FakeCapabilities(), FastapiProvider())
     with TestClient(create_app(container=container)) as client:

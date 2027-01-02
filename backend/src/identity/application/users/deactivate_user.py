@@ -5,7 +5,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from backend_core.mediator import AuthorizationMetadata, Command, command_handler
-from hub.contracts import HubAccountDeactivation
+from hub.application.projects.account_deactivation import DeactivateAccountMembershipsCommand
+from hub.infra.facade import HubFacade
 from identity.application.interfaces.sessions import SessionRepository
 from identity.application.interfaces.users import UserRepository
 from identity.domain.errors import IdentityValidationError
@@ -33,17 +34,22 @@ class DeactivateUserHandler:
         self,
         users: UserRepository,
         sessions: SessionRepository,
-        hub_account_deactivation: HubAccountDeactivation,
+        hub: HubFacade,
     ) -> None:
         self.users = users
         self.sessions = sessions
-        self.hub_account_deactivation = hub_account_deactivation
+        self._hub = hub
 
     async def execute(self, command: DeactivateUserCommand) -> DeactivateUserResult:
         user = await self.users.get_for_update(command.user_id)
         if user is None:
             raise IdentityValidationError("User does not exist")
-        if not await self.hub_account_deactivation.allow_user_deactivation(command.user_id):
+        memberships = await self._hub.execute(
+            DeactivateAccountMembershipsCommand(user_id=command.user_id)
+        )
+        if memberships.is_fail:
+            raise memberships.failure.error
+        if not memberships.value.allowed:
             raise IdentityValidationError(
                 "A project must retain an active administrator; retry if membership changed"
             )
@@ -53,7 +59,6 @@ class DeactivateUserHandler:
 
         now = datetime.now(UTC)
         await self.users.save(deactivated)
-        await self.hub_account_deactivation.demote_user_admin_memberships(user.id)
         await self.sessions.revoke_all(user_id=user.id, now=now)
         await self.users.invalidate_password_setups(user_id=user.id, now=now)
         return DeactivateUserResult()

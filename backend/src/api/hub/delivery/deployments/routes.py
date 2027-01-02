@@ -61,7 +61,7 @@ from hub.application.delivery.deployments.request_preview_application_deployment
     ApplicationDeploymentVariableInput,
     RequestPreviewApplicationDeploymentCommand,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter()
 progress_router = APIRouter()

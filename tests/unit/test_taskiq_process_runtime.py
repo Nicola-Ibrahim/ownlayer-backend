@@ -98,10 +98,6 @@ def _isolated_environment() -> dict[str, str]:
     environment.update(
         {
             "BACKEND_ENVIRONMENT": "test",
-            "BACKEND_DOCKER_URL": "unix:///var/run/docker.sock",
-            "BACKEND_POSTGRES_IMAGE": "postgres:16",
-            "BACKEND_POSTGRES_VERSION": "16",
-            "BACKEND_ADVERTISED_HOST": "127.0.0.1",
             "BACKEND_LOCAL_PROVIDER_ENABLED": "false",
             "BACKEND_GITHUB_API_URL": "https://api.github.com",
             "WORKER_ENVIRONMENT": "test",
@@ -241,7 +237,15 @@ from api.settings.config import APISettings
 from backend_settings import BackendSettings
 from shared.db.settings import DatabaseSettings
 app = create_app(
-    BackendSettings(token_pepper='isolated-runtime-test-pepper-' * 2),
+    BackendSettings(
+        environment='test',
+        token_pepper='isolated-runtime-test-pepper-' * 2,
+        resource_key_id='resource-v1',
+        postgres_version='16',
+        local_provider_enabled=False,
+        opa_url='http://opa:8181',
+        github_api_url='https://api.github.com',
+    ),
     database_settings=DatabaseSettings(database_url=sys.argv[2]),
     api_settings=APISettings(),
 )

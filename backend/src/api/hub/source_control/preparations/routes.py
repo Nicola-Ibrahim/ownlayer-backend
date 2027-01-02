@@ -32,7 +32,7 @@ from hub.application.source_control.source.review_source_import import (
     ReviewSourceImportQuery,
     SourceImportReviewResult,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter(prefix="/projects/{project_id}")
 

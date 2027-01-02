@@ -55,7 +55,6 @@ from hub.application.interfaces.source_preparation import SourcePreparationRepos
 from hub.application.resources.catalog import ApprovedResourceCatalog
 from hub.application.resources.get_resource_operation import OperationProgressReader
 from hub.application.resources.request_resource_provisioning import ResourceRequestOperation
-from hub.contracts import HubFacade as HubFacadeContract
 from hub.domain.delivery.image_build import ImageBuildRetryPolicy
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
 from hub.infra.facade import HubFacade
@@ -115,7 +114,6 @@ from hub.infra.security.server_credentials import (
     FernetServerCredentialCipher,
 )
 from hub.infra.source_control.archive import ZipSourceArchiveInspector
-from identity.contracts import IdentityFacade as IdentityFacadeContract
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 
 
@@ -147,14 +145,14 @@ class HubModule(Provider):
         return SQLAlchemyGitHubAuthorizationPersistence(sessions)
 
     def __init__(self, registry: HandlerRegistry) -> None:
-        super().__init__(scope=Scope.ACTION)
+        super().__init__()
         self._registry = registry
         for handler in dict.fromkeys(item.handler_type for item in registry.handlers.values()):
-            self.provide(handler, provides=handler)
+            self.provide(handler, provides=handler, scope=Scope.ACTION)
 
     @provide(scope=Scope.APP)
-    def installation_id(self, settings: BackendSettings) -> UUID | None:
-        return settings.installation_id
+    def platform_installation_id(self, settings: BackendSettings) -> UUID | None:
+        return settings.platform_installation_id
 
     @provide(scope=Scope.APP)
     def build_target_id(self, settings: BackendSettings) -> str:
@@ -192,20 +190,8 @@ class HubModule(Provider):
     )
 
     @provide(scope=Scope.APP, provides=AwsConnectionVerifier)
-    def aws_connection_verifier(self, settings: BackendSettings) -> AwsConnectionVerifier:
-        access_key_id = settings.aws_connection_access_key_id
-        secret_access_key = settings.aws_connection_secret_access_key
-        credentials = None
-        if access_key_id is not None and secret_access_key is not None:
-            credentials = {
-                "aws_access_key_id": access_key_id.get_secret_value(),
-                "aws_secret_access_key": secret_access_key.get_secret_value(),
-            }
-            if settings.aws_connection_session_token is not None:
-                credentials["aws_session_token"] = (
-                    settings.aws_connection_session_token.get_secret_value()
-                )
-        return AwsCustomerAccountVerifier(base_credentials=credentials)
+    def aws_connection_verifier(self) -> AwsConnectionVerifier:
+        return AwsCustomerAccountVerifier()
 
     @provide(scope=Scope.APP)
     def approved_catalog(self, settings: BackendSettings) -> ApprovedResourceCatalog:
@@ -391,27 +377,14 @@ class HubModule(Provider):
     resource_request_operation = provide(ResourceRequestOperation, scope=Scope.ACTION)
     preview_environment_acceptance = provide(PreviewEnvironmentAcceptance, scope=Scope.ACTION)
 
-
-class PublicHubFacadeProvider(Provider):
-    def __init__(self, registry: HandlerRegistry) -> None:
-        super().__init__()
-        self._registry = registry
-
-    @provide(scope=Scope.REQUEST, provides=HubFacadeContract)
-    def facade(
+    @provide(scope=Scope.ACTION)
+    def action_facade(
         self,
         container: AsyncContainer,
-        identity: IdentityFacadeContract,
         credentials: RequestCredentials,
     ) -> HubFacade:
-        return HubFacade(container, identity, credentials, self._registry)
+        return HubFacade(container, credentials, self._registry, in_action=True)
 
-
-class InternalHubFacadeProvider(Provider):
-    def __init__(self, registry: HandlerRegistry) -> None:
-        super().__init__()
-        self._registry = registry
-
-    @provide(scope=Scope.REQUEST, provides=HubFacadeContract)
-    def facade(self, container: AsyncContainer) -> HubFacade:
-        return HubFacade(container, None, None, self._registry)
+    @provide(scope=Scope.REQUEST)
+    def facade(self, container: AsyncContainer, credentials: RequestCredentials) -> HubFacade:
+        return HubFacade(container, credentials, self._registry)

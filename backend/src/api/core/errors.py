@@ -14,7 +14,7 @@ from backend_core.authorization.contracts import (
 from backend_core.result import Failure
 from hub.application.shared.errors import HubApplicationError, HubFailureKind
 from hub.domain.errors import DomainError
-from identity.contracts import IdentityAuthenticationRejected, IdentityServiceUnavailable
+from identity.application.shared.errors import IdentityServiceUnavailable
 from identity.domain.errors import AuthenticationRejected, IdentityValidationError
 from shared.db.errors import (
     DatabaseCheckViolation,
@@ -28,7 +28,6 @@ from shared.db.errors import (
 
 APPLICATION_ERRORS = (
     AuthenticationRejected,
-    IdentityAuthenticationRejected,
     HubApplicationError,
     IdentityServiceUnavailable,
     AuthorizationDenied,
@@ -133,7 +132,7 @@ def application_error(exc: Exception) -> APIError:
             return APIError(HUB_FAILURE_STATUS[exc.kind], exc.code, exc.message)
         case AuthorizationDenied():
             return APIError(403, exc.code, exc.message)
-        case AuthenticationRejected() | IdentityAuthenticationRejected():
+        case AuthenticationRejected():
             return APIError(401, exc.code, exc.message)
         case AuthenticationRequired():
             return APIError(401, "authentication_required", "A valid browser session is required")

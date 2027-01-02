@@ -43,7 +43,7 @@ from hub.infra.persistence.source_control.models import (
     RepositoryRow,
     SourceControlConnectionRow,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class SQLAlchemySourceControlConnectionRepository(SourceControlConnectionRepository):

@@ -43,7 +43,7 @@ compose_start_lock_acquire() {
       kill -0 "$owner_pid" 2>/dev/null; then
       current_start="$(ps -p "$owner_pid" -o lstart= 2>/dev/null | tr -s ' ' | sed 's/^ //;s/ $//' || true)"
       if [[ -z "$owner_start" || -z "$current_start" || "$current_start" == "$owner_start" ]]; then
-        fail 'Another `scripts/dev.sh up` is already starting this Compose project.'
+        fail 'Another `scripts/dev.sh start` is already starting this Compose project.'
         return 1
       fi
     fi
@@ -98,22 +98,6 @@ local_compose() (
   "${command[@]}" "$@"
 )
 
-infrastructure_enabled() {
-  local value
-  value="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-  case "$value" in true|1|yes|on|t|y) return 0 ;; *) return 1 ;; esac
-}
-
-normalize_feature_flag() {
-  local value
-  value="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-  case "$value" in
-    true|1|yes|on|t|y) printf 'true\n' ;;
-    false|0|no|off|f|n|'') printf 'false\n' ;;
-    *) return 1 ;;
-  esac
-}
-
 docker_project_containers() {
   docker ps -aq --filter "label=com.docker.compose.project=${OWNLAYER_PROJECT:-ownlayer}" "$@"
 }
@@ -152,163 +136,24 @@ docker_service_logs() {
   wait
 }
 
-configured_docker_start() {
-  local with_infrastructure="$1" with_local_docker="$2" build_images="$3"
-  local api_image="$4" worker_image="$5" opa_image="$6" socket_gid="$7"
-  local build_option=--build server_enabled terraform_enabled local_enabled verification_enabled
-  local deployment_enabled
-  local rds_enabled ec2_enabled resource_enabled
-  server_enabled="$(normalize_feature_flag "${BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED:-false}")" || {
-    fail 'BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED is invalid in the Doppler dev config.'
-    return 1
-  }
-  terraform_enabled="$(normalize_feature_flag "${BACKEND_TERRAFORM_EXECUTION_ENABLED:-false}")" || {
-    fail 'BACKEND_TERRAFORM_EXECUTION_ENABLED is invalid in the Doppler dev config.'
-    return 1
-  }
-  local_enabled="$(normalize_feature_flag "${BACKEND_LOCAL_PROVIDER_ENABLED:-false}")" || {
-    fail 'BACKEND_LOCAL_PROVIDER_ENABLED is invalid in the Doppler dev config.'
-    return 1
-  }
-  rds_enabled="$(normalize_feature_flag "${BACKEND_RDS_PROVIDER_ENABLED:-false}")" || {
-    fail 'BACKEND_RDS_PROVIDER_ENABLED is invalid in the Doppler dev config.'
-    return 1
-  }
-  ec2_enabled="$(normalize_feature_flag "${BACKEND_EC2_VM_PROVIDER_ENABLED:-false}")" || {
-    fail 'BACKEND_EC2_VM_PROVIDER_ENABLED is invalid in the Doppler dev config.'
-    return 1
-  }
-  verification_enabled="$(normalize_feature_flag "${WORKER_SERVER_VERIFICATION_ENABLED:-false}")" || {
-    fail 'WORKER_SERVER_VERIFICATION_ENABLED is invalid in the Doppler dev config.'
-    return 1
-  }
-  deployment_enabled="$(normalize_feature_flag "${BACKEND_DEPLOYMENT_PROVIDER_ENABLED:-false}")" || {
-    fail 'BACKEND_DEPLOYMENT_PROVIDER_ENABLED is invalid in the Doppler dev config.'
-    return 1
-  }
-  for setting in \
-    WORKER_RUNTIME_DATABASE_URL \
-    OUTBOX_RELAY_DATABASE_URL \
-    DATABASE_MIGRATION_URL \
-    BACKEND_RUNTIME_DATABASE_ROLE \
-    WORKER_RUNTIME_DATABASE_ROLE \
-    OUTBOX_RELAY_DATABASE_ROLE; do
-    if [[ -z "${!setting:-}" ]]; then
-      fail "Worker startup requires $setting in the Doppler dev config."
-      return 1
-    fi
-  done
-  resource_enabled=false
-  if infrastructure_enabled "$local_enabled" || infrastructure_enabled "$rds_enabled" ||
-    infrastructure_enabled "$ec2_enabled"; then
-    resource_enabled=true
-  fi
-  if [[ "$with_infrastructure" != true ]] &&
-    {
-      infrastructure_enabled "$server_enabled" ||
-        infrastructure_enabled "$terraform_enabled" ||
-        infrastructure_enabled "$rds_enabled" ||
-        infrastructure_enabled "$ec2_enabled" ||
-        infrastructure_enabled "$verification_enabled" ||
-        infrastructure_enabled "$deployment_enabled"
-    }; then
-    fail 'Doppler enables customer infrastructure execution. Start with `scripts/dev.sh up --infrastructure`.'
-    return 1
-  fi
-  if infrastructure_enabled "$verification_enabled"; then
-    local setting
-    for setting in \
-      WORKER_RUNTIME_DATABASE_URL \
-      DATABASE_MIGRATION_URL \
-      BACKEND_RUNTIME_DATABASE_ROLE \
-      WORKER_RUNTIME_DATABASE_ROLE \
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY \
-      BACKEND_CUSTOMER_SERVER_CREDENTIAL_KEY_ID; do
-      if [[ -z "${!setting:-}" ]]; then
-        fail "WORKER_SERVER_VERIFICATION_ENABLED requires $setting in the Doppler dev config."
-        return 1
-      fi
-    done
-  fi
-  if infrastructure_enabled "$resource_enabled"; then
-    local setting
-    for setting in \
-      WORKER_RUNTIME_DATABASE_URL \
-      DATABASE_MIGRATION_URL \
-      BACKEND_RUNTIME_DATABASE_ROLE \
-      WORKER_RUNTIME_DATABASE_ROLE \
-      BACKEND_INSTALLATION_ID; do
-      if [[ -z "${!setting:-}" ]]; then
-        fail "Resource provider execution requires $setting in the Doppler dev config."
-        return 1
-      fi
-    done
-    if infrastructure_enabled "$local_enabled" || infrastructure_enabled "$rds_enabled"; then
-      for setting in BACKEND_RESOURCE_KEY BACKEND_RESOURCE_KEY_ID; do
-        if [[ -z "${!setting:-}" ]]; then
-          fail "PostgreSQL resource execution requires $setting in the Doppler dev config."
-          return 1
-        fi
-      done
-    fi
-  fi
-  if infrastructure_enabled "$deployment_enabled"; then
-    local setting
-    for setting in \
-      WORKER_RUNTIME_DATABASE_URL \
-      DATABASE_MIGRATION_URL \
-      BACKEND_RUNTIME_DATABASE_ROLE \
-      WORKER_RUNTIME_DATABASE_ROLE; do
-      if [[ -z "${!setting:-}" ]]; then
-        fail "BACKEND_DEPLOYMENT_PROVIDER_ENABLED requires $setting in the Doppler dev config."
-        return 1
-      fi
-    done
-  fi
-  if infrastructure_enabled "$local_enabled"; then
-    if [[ "$with_local_docker" != true ]]; then
-      fail 'Doppler enables local Docker provisioning. Start with `scripts/dev.sh up --local-docker`.'
-      return 1
-    fi
-  elif [[ "$with_local_docker" == true ]]; then
-    fail '`--local-docker` requires BACKEND_LOCAL_PROVIDER_ENABLED=true in Doppler.'
-    return 1
-  fi
-
+compose_up() {
+  local build_images="$1"
+  local api_image="$2" worker_image="$3" opa_image="$4" socket_gid="$5"
+  local build_option=--build
   [[ "$build_images" == true ]] || build_option=--no-build
-  if [[ "$with_infrastructure" == true && "$with_local_docker" == true ]]; then
-    compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
-      --profile infrastructure --profile local-docker up "$build_option" \
-      --scale worker=0 --scale provisioning-worker=0
-  elif [[ "$with_infrastructure" == true ]]; then
-    compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
-      --profile infrastructure up "$build_option"
-  elif [[ "$with_local_docker" == true ]]; then
-    compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" \
-      --profile local-docker up "$build_option" --scale worker=0
-  else
-    compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" up "$build_option"
-  fi
+  compose_command "$api_image" "$worker_image" "$opa_image" "$socket_gid" up "$build_option"
 }
 
 docker_start() {
-  local with_infrastructure=false with_local_docker=false build_images=true option
+  local build_images=true option
   while [[ $# -gt 0 ]]; do
     option="$1"; shift
     case "$option" in
-      --infrastructure)
-        [[ "$with_infrastructure" != true ]] || { fail 'up received --infrastructure twice' 2; return $?; }
-        with_infrastructure=true
-        ;;
-      --local-docker)
-        [[ "$with_local_docker" != true ]] || { fail 'up received --local-docker twice' 2; return $?; }
-        with_local_docker=true
-        ;;
       --no-build)
-        [[ "$build_images" == true ]] || { fail 'up received --no-build twice' 2; return $?; }
+        [[ "$build_images" == true ]] || { fail 'start received --no-build twice' 2; return $?; }
         build_images=false
         ;;
-      *) fail 'up accepts only --infrastructure, --local-docker and --no-build' 2; return $? ;;
+      *) fail 'start accepts only --no-build' 2; return $? ;;
     esac
   done
   require_local_docker || return 1
@@ -326,8 +171,8 @@ docker_start() {
   local result
   if COMPOSE_DISABLE_ENV_FILE=true doppler run \
     --project "${DEVOPS_HUB_DOPPLER_PROJECT:-developers-hub}" --config dev --no-fallback -- \
-    bash "$REPO_ROOT/scripts/dev.sh" __configured-up \
-      "$with_infrastructure" "$with_local_docker" "$build_images" \
+    bash "$REPO_ROOT/scripts/dev.sh" __compose-up \
+      "$build_images" \
       "${API_IMAGE:-ownlayer/api:local}" "${WORKER_IMAGE:-ownlayer/worker:local}" \
       "${OPA_IMAGE:-ownlayer/opa:local}" "${DOCKER_SOCKET_GID:-0}"; then
     result=0
@@ -342,7 +187,7 @@ docker_start() {
 docker_cli() {
   local action="$1"; shift
   case "$action" in
-    up) docker_start "$@" ;;
+    start) docker_start "$@" ;;
     down)
       [[ $# -eq 0 ]] || { fail 'down takes no options' 2; return $?; }
       require_local_docker && docker_project_down || {
@@ -355,7 +200,7 @@ docker_cli() {
       } ;;
     logs)
       [[ $# -eq 1 ]] || { fail 'logs requires exactly one allowlisted service' 2; return $?; }
-      case "$1" in api|worker|local-docker-worker|scheduler|outbox-relay|provisioning-worker|provisioning-scheduler|backend-result-consumer|migrate|opa|postgres|rabbitmq|rabbitmq-permissions) ;; *) fail "service is not allowlisted: $1" 2; return $? ;; esac
+      case "$1" in api|worker|local-docker-worker|scheduler|outbox-relay|provisioning-worker|provisioning-scheduler|backend-result-consumer|database-access|migrate|opa|postgres|rabbitmq|rabbitmq-permissions) ;; *) fail "service is not allowlisted: $1" 2; return $? ;; esac
       require_local_docker && docker_service_logs "$1" || {
         fail 'Could not read service logs.'; return 1;
       } ;;
@@ -366,14 +211,12 @@ docker_menu() {
   local choice selected index
   local -a services=(
     api worker local-docker-worker scheduler outbox-relay provisioning-worker
-    provisioning-scheduler backend-result-consumer
+    provisioning-scheduler backend-result-consumer database-access
     migrate opa postgres rabbitmq rabbitmq-permissions
   )
   while true; do
     menu_choose 'Local Docker' \
-      'Start full platform' \
-      'Start with local Docker provisioning' \
-      'Start with customer infrastructure' \
+      'Start services' \
       'Stop services' \
       'Service status' \
       'Follow service logs'
@@ -381,11 +224,9 @@ docker_menu() {
     case "$choice" in
       quit|back) return 0 ;;
       1) menu_run docker_start ;;
-      2) menu_run docker_start --local-docker ;;
-      3) menu_run docker_start --infrastructure ;;
-      4) menu_run docker_cli down ;;
-      5) menu_run docker_cli status ;;
-      6)
+      2) menu_run docker_cli down ;;
+      3) menu_run docker_cli status ;;
+      4)
         menu_choose 'Choose a service' "${services[@]}"
         selected="$MENU_CHOICE"
         case "$selected" in

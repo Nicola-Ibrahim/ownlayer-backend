@@ -37,7 +37,7 @@ from hub.application.source_control.connections.start_github_connection import (
 from hub.application.source_control.connections.verify_github_installation import (
     VerifyGitHubInstallationCommand,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 _GITHUB_PKCE_COOKIE = "ownlayer_github_pkce"
 _GITHUB_CALLBACK_PATH = "/api/v1/source-control/github/complete"

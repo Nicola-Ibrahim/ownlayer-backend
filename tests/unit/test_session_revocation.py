@@ -5,12 +5,12 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from identity.application.authentication.logout import LogoutCommand, LogoutHandler
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from identity.application.sessions.revoke_all_sessions import (
     RevokeAllSessionsCommand,
     RevokeAllSessionsHandler,
 )
 from identity.application.sessions.revoke_session import RevokeSessionCommand, RevokeSessionHandler
-from identity.contracts import AuthenticatedPrincipal
 from identity.domain.session.expiry import SessionExpiry
 from identity.domain.session.session import Session
 

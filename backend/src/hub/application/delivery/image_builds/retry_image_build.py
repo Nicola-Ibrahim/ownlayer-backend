@@ -17,7 +17,7 @@ from hub.domain.delivery.image_build import (
     ImageBuildStatus,
 )
 from hub.domain.errors import TransitionViolation
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts.delivery import (
     image_build,
     workflow_image_build,

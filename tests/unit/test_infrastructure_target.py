@@ -16,7 +16,7 @@ def target(*, available: bool, capabilities: frozenset[TargetCapability]) -> Inf
         provider=InfrastructureProvider.DOCKER,
         capabilities=capabilities,
         available=available,
-        configuration_reference="BACKEND_DOCKER_URL",
+        configuration_reference="WORKER_DOCKER_URL",
         capacity=Capacity(10, 10000, 10737418240, 107374182400),
     )
 

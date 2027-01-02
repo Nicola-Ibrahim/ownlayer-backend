@@ -26,13 +26,18 @@ from hub.infra.persistence.projects.models import (
     ProjectMembershipRow,
     ProjectRow,
 )
-from identity.contracts import IdentityUserDirectory
+from identity.application.users.account_facts import (
+    GetAccountProfilesQuery,
+    GetActiveUserIdsQuery,
+    LockUserIdsCommand,
+)
+from identity.infra.facade import IdentityFacade
 
 
 class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository):
-    def __init__(self, session: AsyncSession, identity_users: IdentityUserDirectory) -> None:
+    def __init__(self, session: AsyncSession, identity: IdentityFacade) -> None:
         self._session = session
-        self._identity_users = identity_users
+        self._identity = identity
 
     async def _project_ids_for_member(self, user_id: UUID) -> tuple[UUID, ...]:
         ids = await self._session.scalars(
@@ -59,7 +64,10 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository):
                 )
             )
         )
-        active_users = await self._identity_users.active_user_ids(admin_ids)
+        result = await self._identity.query(GetActiveUserIdsQuery(user_ids=admin_ids))
+        if result.is_fail:
+            raise result.failure.error
+        active_users = frozenset(result.value.user_ids)
         return len(active_users)
 
     async def _lock_user_project_ids(self, user_id: UUID) -> tuple[UUID, ...] | None:
@@ -85,7 +93,9 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository):
         # Identity deactivation locks the account before this call; repeat the
         # same lock here so callers cannot accidentally invert account/project
         # lock ordering.
-        await self._identity_users.lock_user_ids((user_id,))
+        result = await self._identity.execute(LockUserIdsCommand(user_ids=(user_id,)))
+        if result.is_fail:
+            raise result.failure.error
         project_ids = await self._lock_user_project_ids(user_id)
         if project_ids is None:
             return None
@@ -123,10 +133,15 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository):
         self, *, user_id: UUID, project_id: UUID, actor_id: UUID | None = None
     ) -> ProjectMembershipState:
         locked_user_ids = tuple(sorted({user_id, actor_id} if actor_id is not None else {user_id}))
-        await self._identity_users.lock_user_ids(locked_user_ids)
+        locked = await self._identity.execute(LockUserIdsCommand(user_ids=locked_user_ids))
+        if locked.is_fail:
+            raise locked.failure.error
         if not await self.lock_project_membership_admin_scope(project_id):
             return ProjectMembershipState(False, None, 0)
-        active_users = await self._identity_users.active_user_ids(locked_user_ids)
+        active = await self._identity.query(GetActiveUserIdsQuery(user_ids=locked_user_ids))
+        if active.is_fail:
+            raise active.failure.error
+        active_users = frozenset(active.value.user_ids)
         row = await self._session.get(
             ProjectMembershipRow, (user_id, project_id), with_for_update=True
         )
@@ -162,7 +177,9 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository):
         )
 
     async def save_membership(self, membership: ProjectMembership) -> None:
-        await self._identity_users.lock_user_ids((membership.user_id,))
+        locked = await self._identity.execute(LockUserIdsCommand(user_ids=(membership.user_id,)))
+        if locked.is_fail:
+            raise locked.failure.error
         await self.lock_project_membership_admin_scope(membership.project_id)
         row = await self._session.get(
             ProjectMembershipRow,
@@ -187,7 +204,9 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository):
             row.role = membership.role.value
 
     async def remove_membership(self, *, project_id: UUID, user_id: UUID) -> None:
-        await self._identity_users.lock_user_ids((user_id,))
+        locked = await self._identity.execute(LockUserIdsCommand(user_ids=(user_id,)))
+        if locked.is_fail:
+            raise locked.failure.error
         if not await self.lock_project_membership_admin_scope(project_id):
             return
         row = await self._session.get(
@@ -232,9 +251,12 @@ class SQLAlchemyProjectMembershipRepository(ProjectMembershipRepository):
         )
         has_more = len(memberships) > limit
         membership_page = memberships[:limit]
-        profiles = await self._identity_users.profiles(
-            tuple(user_id for user_id, _ in membership_page)
+        profile_result = await self._identity.query(
+            GetAccountProfilesQuery(user_ids=tuple(user_id for user_id, _ in membership_page))
         )
+        if profile_result.is_fail:
+            raise profile_result.failure.error
+        profiles = profile_result.value.profiles
         roles: dict[UUID, str] = {user_id: role for user_id, role in membership_page}
         return ListProjectMembersResult(
             items=tuple(

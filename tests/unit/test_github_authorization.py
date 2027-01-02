@@ -36,7 +36,7 @@ from hub.application.source_control.connections.verify_github_installation impor
     VerifyGitHubInstallationHandler,
 )
 from hub.infra.github.authorization import GitHubAuthorization
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 15, tzinfo=UTC)
 

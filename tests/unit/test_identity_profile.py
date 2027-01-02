@@ -6,9 +6,9 @@ from uuid import uuid4
 
 import pytest
 
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from identity.application.profile.get_profile import GetProfileHandler, GetProfileQuery
 from identity.application.profile.update_profile import UpdateProfileCommand, UpdateProfileHandler
-from identity.contracts import AuthenticatedPrincipal
 from identity.domain.errors import IdentityValidationError
 from identity.domain.user.user import User
 from identity.domain.user.username import Username

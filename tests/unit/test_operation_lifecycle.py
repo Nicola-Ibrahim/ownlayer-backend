@@ -29,7 +29,7 @@ from api.composition import make_api_container
 from backend_core.db.unit_of_work import SQLAlchemyUnitOfWork
 from backend_settings import BackendSettings
 from identity.application.interfaces.sessions import SessionRepository
-from identity.contracts import IdentityFacade
+from identity.infra.facade import IdentityFacade
 from identity.infra.persistence.repositories.sessions import SQLAlchemySessionRepository
 from shared.db.errors import (
     DatabaseCheckViolation,

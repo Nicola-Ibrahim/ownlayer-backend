@@ -35,7 +35,7 @@ from hub.domain.environments.instance import (
     EnvironmentInstanceStatus,
 )
 from hub.domain.resources.target import TargetCapability
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts.delivery import (
     application_deploy,
     workflow_application_deploy,

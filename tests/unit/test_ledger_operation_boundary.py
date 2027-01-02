@@ -10,7 +10,7 @@ from hub.application.resources.list_resources import ListResourcesHandler
 from hub.application.resources.request_resource_provisioning import (  # noqa: E501
     RequestResourceProvisioningHandler,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from shared.db.settings import DatabaseSettings
 
 

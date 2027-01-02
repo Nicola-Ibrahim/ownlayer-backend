@@ -1,8 +1,13 @@
+"""Account deactivation use case preserves project and organization ownership."""
+
 import asyncio
 from uuid import uuid4
 
 from hub.application.interfaces.projects import ProjectMembershipAdminFact
-from hub.application.projects.account_deactivation import ProjectAccountDeactivation
+from hub.application.projects.account_deactivation import (
+    DeactivateAccountMembershipsCommand,
+    DeactivateAccountMembershipsHandler,
+)
 from hub.domain.projects.membership import ProjectMembership, ProjectRole
 
 
@@ -29,8 +34,9 @@ def test_project_deactivation_policy_requires_another_active_admin() -> None:
         async def demote_owner_memberships(self, _user_id):
             raise AssertionError("no organization owner is being demoted")
 
-    deactivation = ProjectAccountDeactivation(Memberships(), Organizations())
-    assert not asyncio.run(deactivation.allow_user_deactivation(user_id))
+    handler = DeactivateAccountMembershipsHandler(Memberships(), Organizations())
+    result = asyncio.run(handler.execute(DeactivateAccountMembershipsCommand(user_id=user_id)))
+    assert not result.allowed
 
 
 def test_project_deactivation_policy_allows_and_demotes_with_multiple_admins() -> None:
@@ -59,10 +65,10 @@ def test_project_deactivation_policy_allows_and_demotes_with_multiple_admins() -
         async def demote_owner_memberships(self, _user_id):
             return None
 
-    deactivation = ProjectAccountDeactivation(memberships, Organizations())
+    handler = DeactivateAccountMembershipsHandler(memberships, Organizations())
+    result = asyncio.run(handler.execute(DeactivateAccountMembershipsCommand(user_id=user_id)))
 
-    assert asyncio.run(deactivation.allow_user_deactivation(user_id))
-    asyncio.run(deactivation.demote_user_admin_memberships(user_id))
+    assert result.allowed
     assert len(memberships.saved_memberships) == 1
     assert memberships.saved_memberships[0].user_id == user_id
     assert memberships.saved_memberships[0].role is ProjectRole.DEVELOPER

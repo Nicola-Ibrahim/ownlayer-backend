@@ -12,7 +12,7 @@ from hub.application.source_control.connections.authorization_attempts import (
     invalid_github_state,
     load_github_attempt,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class RejectGitHubConnectionResult(BaseModel):

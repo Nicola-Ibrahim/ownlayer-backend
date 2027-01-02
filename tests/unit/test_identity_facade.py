@@ -14,7 +14,6 @@ from api.settings.config import APISettings
 from backend_core.authorization.contracts import (
     AuthorizationDenied,
     RequestCredentials,
-    SessionCredentials,
 )
 from backend_core.authorization.enforcement import authorization_action_for
 from backend_core.mediator import HandlerDiscovery, Query
@@ -29,15 +28,18 @@ from hub.infra.github.deployments import GitHubDeployments
 from hub.infra.github.pull_requests import GitHubPullRequests
 from hub.infra.github.workflows import GitHubWorkflows
 from identity.application import __name__ as identity_application_package
+from identity.application.authentication.current_session import GetCurrentSessionQuery
 from identity.application.authentication.login import LoginCommand, LoginRejectedOutcome
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from identity.application.profile.get_profile import GetProfileHandler, GetProfileQuery
 from identity.application.sessions.list_sessions import ListSessionsQuery
-from identity.application.sessions.recover_csrf import RecoverCsrfResult
 from identity.application.sessions.revoke_session import RevokeSessionCommand
+from identity.application.users.account_facts import (
+    GetAccountProfilesQuery,
+    GetActiveUserIdsQuery,
+)
 from identity.application.users.create_user import CreateUserCommand
-from identity.contracts import AuthenticatedPrincipal, IdentityServiceUnavailable
 from identity.infra.facade import IdentityFacade
-from shared.db.errors import DatabaseUnavailable
 from shared.db.settings import DatabaseSettings
 
 
@@ -57,6 +59,9 @@ def test_identity_discovery_contains_only_business_cqrs_types() -> None:
     assert {message for message in registry.handlers if issubclass(message, Query)} == {
         GetProfileQuery,
         ListSessionsQuery,
+        GetCurrentSessionQuery,
+        GetActiveUserIdsQuery,
+        GetAccountProfilesQuery,
     }
     assert not any(
         "AuthenticateSession" in command_or_query.__name__ for command_or_query in cqrs_types
@@ -94,66 +99,11 @@ def test_internal_command_cannot_enter_ordinary_identity_execution() -> None:
     assert result.is_fail
     assert isinstance(result.failure.error, AuthorizationDenied)
     assert not hasattr(facade, "execute_internal")
-
-
-def test_identity_authentication_maps_database_outage_to_public_service_error(monkeypatch) -> None:
-    import identity.infra.facade as facade_module
-
-    facade = IdentityFacade(object(), RequestCredentials(), IDENTITY_HANDLERS)
-    failure = DatabaseUnavailable(details={"sqlstate": "08006"})
-
-    async def unavailable(*_args, **_kwargs):
-        raise failure
-
-    monkeypatch.setattr(facade, "_resolve_principal", unavailable)
-    monkeypatch.setattr(facade_module, "execute_in_action", unavailable)
-    result = asyncio.run(facade.authenticate("signed-session-token"))
-
-    assert result.is_fail
-    assert isinstance(result.failure.error, IdentityServiceUnavailable)
-    assert result.failure.error.__cause__ is failure
-
-
-def test_resolve_principal_verifies_signed_identity_without_session_validation() -> None:
-    user_id, session_id = uuid4(), uuid4()
-
-    class TokenVerifier:
-        def principal(self, token):
-            assert token == "signed-session-token"
-            return user_id, session_id
-
-    class Container:
-        async def get(self, dependency):
-            from identity.application.interfaces.session_tokens import SessionTokenVerifier
-
-            assert dependency is SessionTokenVerifier
-            return TokenVerifier()
-
-        def __call__(self, **_kwargs):
-            raise AssertionError("signed tokens with a session id need no lookup transaction")
-
-    facade = IdentityFacade(Container(), RequestCredentials(), IDENTITY_HANDLERS)
-    result = asyncio.run(facade.resolve_principal("signed-session-token"))
-
-    assert result.is_ok
-    assert result.value == AuthenticatedPrincipal(user_id, session_id)
-
-
-def test_identity_authentication_keeps_invalid_session_as_authentication_failure(
-    monkeypatch,
-) -> None:
-    from identity.domain.errors import SessionAuthenticationRejected
-
-    facade = IdentityFacade(object(), RequestCredentials(), IDENTITY_HANDLERS)
-
-    async def rejected(_token):
-        raise SessionAuthenticationRejected()
-
-    monkeypatch.setattr(facade, "_resolve_principal", rejected)
-    result = asyncio.run(facade.authenticate("invalid-session-token"))
-
-    assert result.is_fail
-    assert isinstance(result.failure.error, SessionAuthenticationRejected)
+    assert hasattr(facade, "execute")
+    assert hasattr(facade, "query")
+    assert not hasattr(facade, "resolve_principal")
+    assert not hasattr(facade, "authenticate")
+    assert not hasattr(facade, "recover_csrf")
 
 
 def test_committed_rejected_login_outcome_maps_to_authentication_failure() -> None:
@@ -199,52 +149,6 @@ def test_committed_rejected_login_outcome_maps_to_authentication_failure() -> No
     assert result.is_fail
     assert isinstance(result.failure.error, SessionAuthenticationRejected)
     assert container.commits == 1
-
-
-def test_csrf_pydantic_result_keeps_facade_string_contract(monkeypatch) -> None:
-    import identity.infra.facade as facade_module
-
-    facade = IdentityFacade(
-        object(),
-        RequestCredentials(identity=SessionCredentials("signed-session-token")),
-        IDENTITY_HANDLERS,
-    )
-
-    async def resolve_principal(_token):
-        return AuthenticatedPrincipal(uuid4(), uuid4())
-
-    class Authority:
-        async def authenticate(self, *_args, **_kwargs):
-            return AuthenticatedPrincipal(uuid4(), uuid4())
-
-        async def authorization_facts(self, *_args, **_kwargs):
-            return object()
-
-    class Action:
-        async def get(self, dependency):
-            return Authority()
-
-    class CsrfMediator:
-        def __init__(self, *_args):
-            pass
-
-        async def execute(self, _command):
-            return RecoverCsrfResult(token="rotated-csrf-token")
-
-    async def execute_action(_container, action, _context=None):
-        return await action(Action())
-
-    async def allow_authorization(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(facade, "_resolve_principal", resolve_principal)
-    monkeypatch.setattr(facade_module, "Mediator", CsrfMediator)
-    monkeypatch.setattr(facade_module, "execute_in_action", execute_action)
-    monkeypatch.setattr(facade_module, "require_authorized", allow_authorization)
-    result = asyncio.run(facade.recover_csrf())
-
-    assert result.is_ok
-    assert result.value == "rotated-csrf-token"
 
 
 def test_authenticated_principal_is_action_context_and_does_not_leak_between_actions():

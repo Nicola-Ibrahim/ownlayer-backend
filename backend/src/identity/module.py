@@ -5,21 +5,12 @@ from dishka import AsyncContainer, Provider, Scope, alias, from_context, provide
 from backend_core.authorization.contracts import RequestCredentials
 from backend_core.mediator import HandlerRegistry
 from backend_settings import BackendSettings
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from identity.application.interfaces.invitations import BetaInvitationRepository
 from identity.application.interfaces.security import PasswordHasher, TokenGenerator, TokenHasher
 from identity.application.interfaces.session_tokens import SessionTokenIssuer, SessionTokenVerifier
 from identity.application.interfaces.sessions import SessionRepository
 from identity.application.interfaces.users import UserRepository
-from identity.contracts import (
-    AuthenticatedPrincipal,
-    IdentitySessionAuthority,
-    IdentityUserDirectory,
-)
-from identity.contracts import IdentityFacade as IdentityFacadeContract
-from identity.infra.authority import (
-    SQLAlchemyIdentitySessionAuthority,
-    SQLAlchemyIdentityUserDirectory,
-)
 from identity.infra.facade import IdentityFacade
 from identity.infra.persistence.repositories.invitations import SQLAlchemyBetaInvitationRepository
 from identity.infra.persistence.repositories.sessions import SQLAlchemySessionRepository
@@ -37,10 +28,10 @@ class IdentityModule(Provider):
     """
 
     def __init__(self, registry: HandlerRegistry) -> None:
-        super().__init__(scope=Scope.ACTION)
+        super().__init__()
         self._registry = registry
         for handler in dict.fromkeys(item.handler_type for item in registry.handlers.values()):
-            self.provide(handler, provides=handler)
+            self.provide(handler, provides=handler, scope=Scope.ACTION)
 
     authenticated_principal = from_context(AuthenticatedPrincipal, scope=Scope.ACTION)
 
@@ -63,16 +54,6 @@ class IdentityModule(Provider):
         provides=SessionRepository,
         scope=Scope.ACTION,
     )
-    identity_user_directory = provide(
-        SQLAlchemyIdentityUserDirectory,
-        provides=IdentityUserDirectory,
-        scope=Scope.ACTION,
-    )
-    identity_session_authority = provide(
-        SQLAlchemyIdentitySessionAuthority,
-        provides=IdentitySessionAuthority,
-        scope=Scope.ACTION,
-    )
 
     @provide(scope=Scope.APP)
     def session_tokens(self, settings: BackendSettings) -> JwtSessionTokens:
@@ -82,12 +63,18 @@ class IdentityModule(Provider):
     def hasher(self, settings: BackendSettings) -> TokenHasher:
         return PepperedTokenHasher(settings.token_pepper.get_secret_value())
 
+    @provide(scope=Scope.ACTION)
+    def action_facade(
+        self,
+        container: AsyncContainer,
+        credentials: RequestCredentials,
+    ) -> IdentityFacade:
+        return IdentityFacade(container, credentials, self._registry, in_action=True)
 
-class IdentityFacadeProvider(Provider):
-    def __init__(self, registry: HandlerRegistry) -> None:
-        super().__init__()
-        self._registry = registry
-
-    @provide(scope=Scope.REQUEST, provides=IdentityFacadeContract)
-    def facade(self, container: AsyncContainer, credentials: RequestCredentials) -> IdentityFacade:
+    @provide(scope=Scope.REQUEST)
+    def facade(
+        self,
+        container: AsyncContainer,
+        credentials: RequestCredentials,
+    ) -> IdentityFacade:
         return IdentityFacade(container, credentials, self._registry)

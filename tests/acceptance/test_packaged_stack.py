@@ -112,12 +112,12 @@ def test_packaged_stack():
                 "OUTBOX_RELAY_DATABASE_ROLE": "outbox_relay",
                 "BACKEND_ENVIRONMENT": "local",
                 "BACKEND_TOKEN_PEPPER": values["platform_token_pepper"],
-                "BACKEND_INSTALLATION_ID": installation,
+                "BACKEND_PLATFORM_INSTALLATION_ID": installation,
                 "BACKEND_RESOURCE_KEY_ID": "acceptance",
-                "BACKEND_DOCKER_URL": "unix:///tmp/not-mounted.sock",
-                "BACKEND_POSTGRES_IMAGE": "postgres:16",
+                "WORKER_DOCKER_URL": "unix:///tmp/not-mounted.sock",
+                "WORKER_POSTGRES_IMAGE": "postgres:16",
                 "BACKEND_POSTGRES_VERSION": "16",
-                "BACKEND_ADVERTISED_HOST": "127.0.0.1",
+                "WORKER_ADVERTISED_HOST": "127.0.0.1",
                 "BACKEND_CUSTOMER_SERVER_EXECUTION_ENABLED": "true",
                 "BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED": "true",
                 "BACKEND_LOCAL_PROVIDER_ENABLED": "false",
@@ -331,14 +331,14 @@ def test_packaged_stack():
         }
         result_consumer_environment.update(
             {
-                "BACKEND_INSTALLATION_ID": "",
+                "BACKEND_PLATFORM_INSTALLATION_ID": "",
                 "BACKEND_RESOURCE_KEY": "",
                 "BACKEND_SERVER_VERIFICATION_EXECUTION_ENABLED": "true",
             }
         )
         model["services"]["backend-result-consumer"]["environment"] = result_consumer_environment
         assert result_consumer_environment["BACKEND_RESOURCE_KEY"] == ""
-        assert result_consumer_environment["BACKEND_INSTALLATION_ID"] == ""
+        assert result_consumer_environment["BACKEND_PLATFORM_INSTALLATION_ID"] == ""
         # The acceptance project is isolated on the Docker network and never
         # connects through the host. Do not claim the developer PostgreSQL port.
         model["services"]["postgres"].pop("ports", None)

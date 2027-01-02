@@ -9,7 +9,9 @@ from backend_core.mediator import AuthorizationMetadata, Command, command_handle
 from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
-from identity.contracts import AuthenticatedPrincipal, IdentityUserDirectory
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
+from identity.application.users.account_facts import GetActiveUserIdsQuery, LockUserIdsCommand
+from identity.infra.facade import IdentityFacade
 
 
 class TransferOrganizationOwnershipResult(BaseModel):
@@ -33,18 +35,22 @@ class TransferOrganizationOwnershipHandler:
     def __init__(
         self,
         organizations: OrganizationRepository,
-        users: IdentityUserDirectory,
+        identity: IdentityFacade,
         principal: AuthenticatedPrincipal,
     ) -> None:
         self._organizations = organizations
-        self._users = users
+        self._identity = identity
         self._principal = principal
 
     async def execute(
         self, command: TransferOrganizationOwnershipCommand
     ) -> TransferOrganizationOwnershipResult:
-        locked_users = await self._users.lock_user_ids((command.new_owner_user_id,))
-        if command.new_owner_user_id not in locked_users:
+        locked = await self._identity.execute(
+            LockUserIdsCommand(user_ids=(command.new_owner_user_id,))
+        )
+        if locked.is_fail:
+            raise locked.failure.error
+        if command.new_owner_user_id not in locked.value.user_ids:
             raise HubApplicationError(
                 "organization_member_not_found", "Organization member not found", kind="not_found"
             )
@@ -59,8 +65,12 @@ class TransferOrganizationOwnershipHandler:
             raise HubApplicationError(
                 "organization_member_not_found", "Organization member not found", kind="not_found"
             )
-        active_users = await self._users.active_user_ids((command.new_owner_user_id,))
-        if command.new_owner_user_id not in active_users:
+        active = await self._identity.query(
+            GetActiveUserIdsQuery(user_ids=(command.new_owner_user_id,))
+        )
+        if active.is_fail:
+            raise active.failure.error
+        if command.new_owner_user_id not in active.value.user_ids:
             raise HubApplicationError(
                 "organization_member_not_found", "Organization member not found", kind="not_found"
             )

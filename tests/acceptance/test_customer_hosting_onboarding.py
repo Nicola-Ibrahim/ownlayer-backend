@@ -97,7 +97,7 @@ from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.source_preparation import SourcePreparation
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts import (
     ExecutionMessage,
 )

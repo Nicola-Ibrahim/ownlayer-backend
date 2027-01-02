@@ -138,22 +138,29 @@ def violation(module, target):
     if target in PROJECT_MEMBERSHIP_IMPORTS.get(module, ()):
         return False
     if module in HUB_IDENTITY_PRINCIPAL_IMPORTS and target in {
-        "identity.contracts",
-        "identity.contracts.AuthenticatedPrincipal",
+        "identity.application.authentication.session_validation",
+        "identity.application.authentication.session_validation.AuthenticatedPrincipal",
     }:
         return False
     if module == "identity.application.users.deactivate_user" and target in {
-        "hub.contracts",
-        "hub.contracts.HubAccountDeactivation",
+        "hub.application.projects.account_deactivation",
+        "hub.application.projects.account_deactivation.DeactivateAccountMembershipsCommand",
+        "hub.infra.facade",
+        "hub.infra.facade.HubFacade",
     }:
         return False
-    if (module == "hub.module" or module.startswith("hub.infra.")) and (
-        target == "identity.contracts" or target.startswith("identity.contracts.")
-    ):
-        return False
-    if module == "identity.contracts" and target.split(".")[:2] in (
-        ["shared", "mediator"],
-        ["shared", "result"],
+    if module.startswith("hub.") and target.startswith(
+        (
+            "identity.application.authentication.session_validation",
+            "identity.application.authentication.current_session",
+            "identity.application.interfaces.security",
+            "identity.application.interfaces.session_tokens",
+            "identity.application.interfaces.sessions",
+            "identity.application.shared.errors",
+            "identity.application.users.account_facts",
+            "identity.domain.errors",
+            "identity.infra.facade",
+        )
     ):
         return False
     if module == "hub.application.interfaces.authorization" and target.startswith(
@@ -202,8 +209,6 @@ def violation(module, target):
         return module_context is not None and module_parts[1:2] in (["application"], ["domain"])
     if module_context:
         layer_parts = module_parts[1:2]
-        if module_context == "hub" and target.startswith("identity.contracts"):
-            return False  # Identity's published authentication and account contract.
         if module_context == "worker" and target.startswith("ownlayer_contracts"):
             return False  # Worker consumes transport-independent execution contracts.
         if target in {
@@ -223,7 +228,7 @@ def violation(module, target):
             "worker",
         }:
             return True
-        if layer_parts in (["domain"], ["application"]) or module == "identity.contracts":
+        if layer_parts in (["domain"], ["application"]):
             if other == "shared" or "infra" in target_parts[1:]:
                 return True
             if other in {"secrets", "hmac"} and module in {
@@ -264,6 +269,8 @@ def violation(module, target):
             "worker",
         }
     if root == "api":
+        if target.startswith(("hub.infra.facade", "identity.infra.facade")):
+            return False
         if module == "api.composition":
             return other == "worker"
         if target == "backend_core.mediator" or target.startswith("backend_core.mediator."):
@@ -403,6 +410,7 @@ def test_source_import_contracts():
     assert not (SRC / "platform.py").exists(), (
         "src/platform.py would shadow Python's platform module"
     )
+    assert not (SRC / "identity" / "contracts.py").exists()
     import platform
 
     assert SRC not in Path(platform.__file__).resolve().parents
@@ -590,8 +598,10 @@ def test_http_adapters_do_not_access_internal_execution_or_infrastructure_adapte
     forbidden_imports = (
         "backend_core.mediator.Mediator",
         "backend_core.db.unit_of_work.SQLAlchemyUnitOfWork",
-        "hub.infra.",
-        "identity.infra.",
+        "hub.infra.persistence.",
+        "hub.infra.github.",
+        "identity.infra.persistence.",
+        "identity.infra.security.",
     )
     route_roots = (SRC / "api" / "hub", SRC / "api" / "identity")
     for path in (candidate for root in route_roots for candidate in root.rglob("*.py")):
@@ -633,7 +643,26 @@ def boundary_failures(sources):
             visited.add(target)
             if violation(origin, target):
                 failures.append(f"{origin} -> {target}")
-            if target == "identity.contracts" or target.startswith("identity.contracts."):
+            if origin.startswith("hub.") and target.startswith(
+                (
+                    "identity.application.authentication.session_validation",
+                    "identity.application.authentication.current_session",
+                    "identity.application.interfaces.security",
+                    "identity.application.interfaces.session_tokens",
+                    "identity.application.interfaces.sessions",
+                    "identity.application.shared.errors",
+                    "identity.application.users.account_facts",
+                    "identity.domain.errors",
+                    "identity.infra.facade",
+                )
+            ):
+                continue
+            if origin == "identity.application.users.deactivate_user" and target.startswith(
+                (
+                    "hub.application.projects.account_deactivation",
+                    "hub.infra.facade",
+                )
+            ):
                 continue
             # Importing a child executes its package initializers. Follow their
             # reexports, but check ordinary modules as their own origins; treating
@@ -682,7 +711,6 @@ def test_indirect_package_reexport_cannot_smuggle_infrastructure_into_core():
             False,
         ),
         ("shared.infra.database", "import containers.http", True),
-        ("identity.contracts", "from .infra import tokens", True),
         ("identity.infra.security.opaque_secrets", "from shared.infra import database", False),
         ("hub.infra.persistence", "from identity.domain import records", True),
         ("identity.infra.persistence", "from .models import UserRow", False),

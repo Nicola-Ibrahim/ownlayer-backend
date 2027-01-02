@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from identity_test_facade import IntegrationIdentityFacade
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 from test_foundation_postgres import async_engine_for
@@ -69,8 +70,8 @@ from hub.infra.persistence.source_control.models import (
 from hub.infra.persistence.source_control.repositories import (
     SQLAlchemyConnectedRepositoryStore,
 )
-from identity.infra.authority import SQLAlchemyIdentityUserDirectory
 from identity.infra.persistence.models.user import UserRow
+from identity.infra.persistence.repositories.users import SQLAlchemyUserRepository
 from shared.outbox.writer import SQLAlchemyOutboxWriter
 
 pytestmark = pytest.mark.postgres
@@ -395,7 +396,7 @@ def test_environment_and_deployment_repositories_preserve_scoped_lifecycles(post
                 observed_capacity.require_available(ApplicationResources(1, 1))
 
             authorization_repository = SQLAlchemyAuthorizationRepository(
-                session, SQLAlchemyIdentityUserDirectory(session)
+                session, IntegrationIdentityFacade(SQLAlchemyUserRepository(session))
             )
             authorization_facts = await authorization_repository.read(
                 subject_id=user_id,

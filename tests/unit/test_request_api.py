@@ -60,7 +60,8 @@ from hub.application.resources.request_resource_provisioning import (  # noqa: E
     RequestResourceProvisioningCommand,
 )
 from hub.application.shared.errors import HubApplicationError
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
+from identity.application.interfaces.session_tokens import SessionTokenVerifier
 from identity.domain.errors import AuthenticationRejected
 
 PROJECT_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -312,6 +313,14 @@ class ApiOnlyPlatformProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def credentials(self) -> RequestCredentials:
         return RequestCredentials()
+
+    @provide(scope=Scope.APP)
+    def token_verifier(self) -> SessionTokenVerifier:
+        class Verifier:
+            def principal(self, _token):
+                return OWNER_ID, uuid4()
+
+        return Verifier()
 
     def __init__(self, queries: FakePlatformQueries) -> None:
         super().__init__()

@@ -23,7 +23,7 @@ from hub.domain.source_control.repository_creation import (
     PrivateRepositoryCreation,
     RepositoryCreationStatus,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts.source_control import (
     create_private_repository,
 )

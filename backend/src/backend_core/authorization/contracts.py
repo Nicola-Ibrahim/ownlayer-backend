@@ -17,6 +17,9 @@ class SessionCredentials:
 @dataclass
 class RequestCredentials:
     identity: SessionCredentials | None = field(default=None, repr=False)
+    trusted_source: str | None = field(default=None, repr=False)
+    principal_user_id: UUID | None = field(default=None, repr=False)
+    principal_session_id: UUID | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)

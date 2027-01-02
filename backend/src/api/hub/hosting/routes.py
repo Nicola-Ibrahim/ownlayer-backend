@@ -43,7 +43,7 @@ from hub.application.hosting.select_hosting_blueprint import (
     SelectHostingBlueprintCommand,
     SelectHostingBlueprintResult,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter(tags=["onboarding"])
 

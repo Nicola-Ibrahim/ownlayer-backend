@@ -75,7 +75,7 @@ from hub.domain.source_control.connection import SourceControlConnection, Source
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
 from hub.domain.source_control.source_preparation import SourceInspection, SourcePreparationStatus
 from hub.infra.persistence.onboarding.mapping import onboarding_from_row, onboarding_values
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts.hosting import (
     HostingBlueprintParametersContext,
     HostingConfigurationPublicationExecutionContext,

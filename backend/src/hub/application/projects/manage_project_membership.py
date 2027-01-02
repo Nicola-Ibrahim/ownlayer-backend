@@ -8,7 +8,7 @@ from hub.application.interfaces.projects import ProjectMembershipRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import MembershipPolicyViolation
 from hub.domain.projects.membership import ProjectMembership, ProjectMembershipPolicy, ProjectRole
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class ProjectMembershipChanged(BaseModel):

@@ -2,8 +2,9 @@
 
 ## Command execution
 
-Authorization happens at the Facade before Mediator execution. Public Identity operations and
-fixed trusted internal actions use their own Facade paths.
+Authorization happens at the Facade before Mediator execution. Facades expose `execute()` for
+commands and `query()` for reads. Public Identity operations and fixed trusted internal actions use
+their own Facade paths.
 
 ```mermaid
 sequenceDiagram
@@ -41,7 +42,7 @@ sequenceDiagram
     participant H as Query handler
     participant DB as DB
     F->>C: Open action scope
-    F->>M: Execute authorized query
+    F->>M: Dispatch authorized query
     M->>H: Invoke query handler
     H->>DB: Read scoped projection
     H-->>F: Typed result
@@ -54,7 +55,7 @@ sequenceDiagram
 ```mermaid
 flowchart TB
     APP["APP: settings, engine, OPA client"] --> REQUEST["REQUEST: HTTP credentials and Facades"]
-    REQUEST --> RESOLVE["IdentityFacade: verify signed principal"]
+    REQUEST --> RESOLVE["API: verify signed principal"]
     RESOLVE --> HUBACTION["ACTION: Hub session validation, OPA and operation"]
     RESOLVE -. "legacy token lookup only" .-> IDACTION
     REQUEST --> IDACTION["ACTION: Identity API operation or legacy lookup"]
@@ -67,11 +68,13 @@ flowchart TB
 ```
 
 Each action scope gets one SQLAlchemy session shared by its repositories, trusted-facts reader, and
-Unit of Work. Hub resolves signed token identity through Identity, then validates and refreshes the
-session, checks CSRF and OPA, and executes the protected operation in one Hub ACTION. Legacy tokens
-without a session claim use a short Identity lookup before that ACTION. Identity API operations
-validate and refresh their session in their own ACTION. Worker and relay operations use separate
-short database transactions.
+Unit of Work. The API verifies signed session claims and passes the principal in request credentials.
+Hub then revalidates and refreshes the session with Identity's session-validation implementation in
+the same Hub ACTION, checks CSRF and OPA, and dispatches the protected operation. It does not call
+the Identity Facade for each normal signed-session request. Legacy signed tokens with opaque session
+claims use a short Identity Facade query to resolve their persisted session before the Hub ACTION.
+Identity API operations validate and refresh their session in their own ACTION. Worker and relay
+operations use separate short database transactions.
 
 ## Multi-phase credential workflows
 

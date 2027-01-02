@@ -18,7 +18,7 @@ from hub.application.projects.get_project import GetProjectResult
 from hub.application.services.create_service import ActiveServiceReleaseResult, ServiceResult
 from hub.application.shared.errors import resource_not_found
 from hub.domain.services.active_release import ActiveServiceRelease
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class GetProjectSummaryResult(BaseModel):

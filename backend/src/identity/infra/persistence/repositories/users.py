@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from identity.application.interfaces.users import (
     LoginAttemptState,
     UserCredentials,
+    UserProfile,
     UserRepository,
 )
 from identity.domain.authentication.login_throttle import LoginThrottle
@@ -38,6 +39,35 @@ class SQLAlchemyUserRepository(UserRepository):
         if row is None:
             return None
         return row.username, row.display_name
+
+    async def active_user_ids(self, user_ids: tuple[UUID, ...]) -> frozenset[UUID]:
+        if not user_ids:
+            return frozenset()
+        rows = await self._session.scalars(
+            select(UserRow.id).where(UserRow.id.in_(user_ids), UserRow.is_active.is_(True))
+        )
+        return frozenset(rows)
+
+    async def lock_user_ids(self, user_ids: tuple[UUID, ...]) -> frozenset[UUID]:
+        if not user_ids:
+            return frozenset()
+        rows = await self._session.scalars(
+            select(UserRow.id)
+            .where(UserRow.id.in_(user_ids))
+            .order_by(UserRow.id)
+            .with_for_update()
+        )
+        return frozenset(rows)
+
+    async def profiles(self, user_ids: tuple[UUID, ...]) -> tuple[UserProfile, ...]:
+        if not user_ids:
+            return ()
+        rows = await self._session.execute(
+            select(UserRow.id, UserRow.username, UserRow.display_name, UserRow.is_active)
+            .where(UserRow.id.in_(user_ids))
+            .order_by(UserRow.id)
+        )
+        return tuple(UserProfile(*row) for row in rows)
 
     async def get_credentials_by_username(self, username: Username) -> UserCredentials | None:
         row = await self._session.scalar(select(UserRow).where(UserRow.username == username.value))

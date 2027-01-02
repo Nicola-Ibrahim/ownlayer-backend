@@ -32,8 +32,8 @@ from identity.application.users.accept_beta_invitation import (
     AcceptBetaInvitationCommand,
     AcceptBetaInvitationResult,
 )
-from identity.contracts import IdentityFacade
 from identity.domain.errors import SessionAuthenticationRejected
+from identity.infra.facade import IdentityFacade
 
 standalone_router = APIRouter()
 router = APIRouter()

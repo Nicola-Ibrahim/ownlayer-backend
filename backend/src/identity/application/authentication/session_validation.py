@@ -1,6 +1,7 @@
 """Authoritative browser-session validation used only by the Identity Facade."""
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -10,8 +11,13 @@ from identity.application.interfaces.sessions import (
     SessionAuthenticationState,
     SessionRepository,
 )
-from identity.contracts import AuthenticatedPrincipal
 from identity.domain.errors import SessionAuthenticationRejected
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedPrincipal:
+    user_id: UUID
+    session_id: UUID
 
 
 async def authenticate_session(

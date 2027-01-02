@@ -8,11 +8,11 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend_core.mediator import AuthorizationMetadata, Command, command_handler
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from identity.application.interfaces.security import PasswordHasher, TokenGenerator, TokenHasher
 from identity.application.interfaces.session_tokens import SessionTokenIssuer
 from identity.application.interfaces.sessions import SessionRepository
 from identity.application.interfaces.users import LoginAttemptState, UserRepository
-from identity.contracts import AuthenticatedPrincipal
 from identity.domain.authentication.login_throttle import LoginThrottlePolicy
 from identity.domain.session.session import Session
 from identity.domain.user.username import Username

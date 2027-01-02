@@ -530,11 +530,11 @@ class ResourceWorkerProvider(Provider):
     ) -> RequestResourceReconciliationJob | None:
         if not providers:
             return None
-        if settings.installation_id is None:
-            raise RuntimeError("Enabled resource execution has no Worker installation ID")
+        if settings.platform_installation_id is None:
+            raise RuntimeError("Enabled resource execution has no platform installation ID")
         return RequestResourceReconciliationJob(
             requests,
-            settings.installation_id,
+            settings.platform_installation_id,
             providers,
         )
 

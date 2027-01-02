@@ -16,13 +16,13 @@ from identity.application.authentication.login import (
     LoginHandler,
     LoginRejectedOutcome,
 )
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from identity.application.interfaces.users import LoginAttemptState, UserCredentials
 from identity.application.users.change_password import (
     ChangePasswordCommand,
     ChangePasswordHandler,
     ChangePasswordResult,
 )
-from identity.contracts import AuthenticatedPrincipal
 from identity.domain.authentication.login_throttle import LoginThrottle
 from identity.domain.errors import IdentityValidationError, SessionAuthenticationRejected
 from identity.domain.session.expiry import SessionExpiry

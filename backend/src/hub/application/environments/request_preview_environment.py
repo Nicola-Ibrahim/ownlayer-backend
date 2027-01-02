@@ -50,7 +50,7 @@ from hub.domain.environments.instance import (
 )
 from hub.domain.projects.environment import EnvironmentLifetime
 from hub.domain.resources.target import TargetCapability
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts.delivery import (
     image_build,
     workflow_image_build,

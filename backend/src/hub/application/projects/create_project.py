@@ -16,7 +16,7 @@ from hub.domain.hosting.onboarding import ProjectOnboarding
 from hub.domain.projects.membership import ProjectMembership, ProjectRole
 from hub.domain.projects.project import Project, ProjectName
 from hub.domain.resources.capacity import ProjectQuotaConfiguration
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class CreateProjectResult(BaseModel):

@@ -57,8 +57,8 @@ flowchart LR
 
 `compose.yaml` is for local development and integration testing only. It builds API, Worker, and
 OPA images. The one-shot migration container uses the API image with a migration command. The
-default application worker and local Docker worker are mutually exclusive; the supported
-`--local-docker` startup scales the default `worker` service to zero and mounts the host Docker
+default application worker and local Docker worker are mutually exclusive; when enabled in
+Doppler, `scripts/dev.sh start` scales the default `worker` service to zero and mounts the host Docker
 socket only into the alternative worker. Relay and each scheduler are independent containers using
 the shared Worker image. PostgreSQL and RabbitMQ are local containers with persistent volumes.
 See the [local runbook](../runbooks/local-development.md).

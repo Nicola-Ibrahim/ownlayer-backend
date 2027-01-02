@@ -69,7 +69,7 @@ if TYPE_CHECKING:
     from hub.application.source_control.repositories.list_repository_members import (
         ListRepositoryMembersResult,
     )
-    from identity.contracts import AuthenticatedPrincipal
+    from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 MAX_SOURCE_ARCHIVE_BYTES = 50_000_000
 MAX_SOURCE_IMPORT_CONTENT_BYTES = 50_000_000

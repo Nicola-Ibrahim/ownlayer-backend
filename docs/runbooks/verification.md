@@ -3,7 +3,7 @@
 ## Local stack
 
 ```sh
-scripts/dev.sh up
+scripts/dev.sh start
 scripts/dev.sh status
 curl -fsS http://127.0.0.1:8000/health/live
 curl -fsS http://127.0.0.1:8000/health/ready

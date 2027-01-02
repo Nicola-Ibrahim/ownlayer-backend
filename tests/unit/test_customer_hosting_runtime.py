@@ -304,6 +304,7 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
         "provisioning-worker",
         "provisioning-scheduler",
         "migrate",
+        "database-access",
         "opa",
         "postgres",
         "rabbitmq",
@@ -326,6 +327,12 @@ def test_local_compose_is_local_only_and_injects_process_settings() -> None:
     assert services["migrate"]["restart"] == "no"
     assert services["migrate"]["image"].startswith("${API_IMAGE")
     assert services["migrate"]["depends_on"]["postgres"]["condition"] == "service_healthy"
+    assert services["database-access"]["restart"] == "no"
+    assert services["database-access"]["depends_on"]["postgres"]["condition"] == "service_healthy"
+    assert (
+        services["migrate"]["depends_on"]["database-access"]["condition"]
+        == "service_completed_successfully"
+    )
     assert services["api"]["build"]["dockerfile"] == "backend/Dockerfile"
     assert "--package ownlayer-backend" in (ROOT / "backend/Dockerfile").read_text()
     assert "--package ownlayer-worker" in (ROOT / "worker/Dockerfile").read_text()

@@ -270,7 +270,7 @@ def test_result_failure_retries_after_delay_and_invalid_message_goes_to_dlq() ->
         class TemporarilyUnavailable:
             calls = 0
 
-            async def execute_internal(self, _command):
+            async def execute(self, _command):
                 self.calls += 1
                 if self.calls == 1:
                     raise RuntimeError("temporary transaction failure")

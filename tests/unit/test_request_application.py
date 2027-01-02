@@ -66,7 +66,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 PROJECT_ID = UUID("11111111-1111-4111-8111-111111111111")
 ORGANIZATION_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
@@ -89,7 +89,7 @@ def available_local_target(
         provider=InfrastructureProvider.DOCKER,
         capabilities=frozenset({TargetCapability.POSTGRES_DATABASE}),
         available=True,
-        configuration_reference="BACKEND_DOCKER_URL",
+        configuration_reference="WORKER_DOCKER_URL",
         capacity=Capacity(10, 10000, 10737418240, 107374182400),
         provisioning_timeout=provisioning_timeout,
     )

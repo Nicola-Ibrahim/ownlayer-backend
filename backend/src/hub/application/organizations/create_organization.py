@@ -13,7 +13,7 @@ from hub.domain.organizations.organization import (
     OrganizationMembership,
     OrganizationRole,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class CreateOrganizationResult(BaseModel):

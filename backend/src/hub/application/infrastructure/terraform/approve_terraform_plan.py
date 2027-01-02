@@ -22,7 +22,7 @@ from hub.domain.errors import DomainError
 from hub.domain.infrastructure.terraform_run import (
     TerraformRunStatus,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts.infrastructure import (
     apply_customer_terraform,
 )

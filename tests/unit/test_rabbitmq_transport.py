@@ -129,7 +129,7 @@ class SuccessfulExecution:
     def __init__(self) -> None:
         self.commands = []
 
-    async def execute_internal(self, command):
+    async def execute(self, command):
         self.commands.append(command)
         return Result.ok(None)
 
@@ -425,7 +425,7 @@ def test_temporary_backend_failure_is_republished_to_confirmed_delay_queue_befor
     failure = HubApplicationError("platform_unavailable", "Unavailable", kind="unavailable")
 
     class UnavailableExecution:
-        async def execute_internal(self, _command):
+        async def execute(self, _command):
             return Result.fail(failure)
 
     delivery = _delivery(
@@ -451,7 +451,7 @@ def test_temporary_backend_failure_is_republished_to_confirmed_delay_queue_befor
 
 def test_result_consumer_dead_letters_after_temporary_retry_limit() -> None:
     class UnavailableExecution:
-        async def execute_internal(self, _command):
+        async def execute(self, _command):
             raise RuntimeError("database temporarily unavailable")
 
     delivery = _delivery(

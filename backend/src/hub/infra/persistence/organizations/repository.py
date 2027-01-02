@@ -28,13 +28,14 @@ from hub.infra.persistence.organizations.models import (
     OrganizationMembershipRow,
     OrganizationRow,
 )
-from identity.contracts import IdentityUserDirectory
+from identity.application.users.account_facts import GetActiveUserIdsQuery
+from identity.infra.facade import IdentityFacade
 
 
 class SQLAlchemyOrganizationRepository(OrganizationRepository):
-    def __init__(self, session: AsyncSession, identity_users: IdentityUserDirectory) -> None:
+    def __init__(self, session: AsyncSession, identity: IdentityFacade) -> None:
         self._session = session
-        self._identity_users = identity_users
+        self._identity = identity
 
     async def create(self, organization: Organization, owner: OrganizationMembership) -> None:
         if owner.organization_id != organization.id or owner.role is not OrganizationRole.OWNER:
@@ -386,9 +387,14 @@ class SQLAlchemyOrganizationRepository(OrganizationRepository):
             )
         )
         owner_pairs = owner_rows.all()
-        active_owner_ids = await self._identity_users.active_user_ids(
-            tuple(user_id for _organization_id, user_id in owner_pairs)
+        active_result = await self._identity.query(
+            GetActiveUserIdsQuery(
+                user_ids=tuple(user_id for _organization_id, user_id in owner_pairs)
+            )
         )
+        if active_result.is_fail:
+            raise active_result.failure.error
+        active_owner_ids = frozenset(active_result.value.user_ids)
         counts: dict[UUID, int] = {}
         for organization_id, owner_id in owner_pairs:
             if owner_id in active_owner_ids:

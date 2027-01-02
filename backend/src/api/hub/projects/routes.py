@@ -31,7 +31,7 @@ from hub.application.projects.list_projects import ListProjectsQuery
 from hub.application.projects.manage_project_membership import ManageProjectMembershipCommand
 from hub.application.projects.update_environment_policy import UpdateEnvironmentPolicyCommand
 from hub.application.projects.update_project import UpdateProjectCommand
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter()
 

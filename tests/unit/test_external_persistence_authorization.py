@@ -11,7 +11,7 @@ from hub.domain.source_control.connection import SourceControlConnection, Source
 from hub.infra.persistence.source_control.connections import (
     SQLAlchemyGitHubAuthorizationPersistence,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 27, tzinfo=UTC)
 

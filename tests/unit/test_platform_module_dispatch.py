@@ -32,8 +32,10 @@ from hub.application.resources.renew_resource_lease import RenewResourceLeaseHan
 from hub.application.resources.request_resource_provisioning import (
     RequestResourceProvisioningHandler,
 )
-from hub.contracts import HubFacade
-from identity.contracts import AuthenticatedPrincipal
+from hub.infra.facade import HubFacade
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
+from identity.application.users.deactivate_user import DeactivateUserHandler
+from identity.infra.facade import IdentityFacade
 from shared.db.settings import DatabaseSettings
 
 
@@ -79,6 +81,12 @@ def test_every_platform_handler_resolves_in_operation_scope_without_database_io(
             ):
                 hub_facade = await request_scope.get(HubFacade)
                 assert isinstance(hub_facade, HubFacade)
+                action_hub_facade = await scope.get(HubFacade)
+                action_identity_facade = await scope.get(IdentityFacade)
+                deactivation = await scope.get(DeactivateUserHandler)
+                assert isinstance(action_hub_facade, HubFacade)
+                assert isinstance(action_identity_facade, IdentityFacade)
+                assert deactivation._hub is action_hub_facade
 
                 for repository in (
                     ImageBuildRepository,

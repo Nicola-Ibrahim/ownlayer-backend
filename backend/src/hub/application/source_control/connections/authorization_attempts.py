@@ -9,7 +9,7 @@ from hub.application.interfaces.source_control import (
     GitHubConnectionAttempt,
 )
 from hub.application.shared.errors import HubApplicationError
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 async def load_github_attempt(

@@ -18,7 +18,7 @@ from hub.application.interfaces.source_control import (
 from hub.application.shared.errors import HubApplicationError
 from hub.application.source_control.connections.authorization_attempts import invalid_github_state
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class CompleteGitHubConnectionResult(BaseModel):

@@ -16,7 +16,7 @@ from hub.application.resources.get_resource_operation import (
     OperationProgressReader,
     OperationProgressSubscription,
 )
-from hub.contracts import HubFacade as HubFacade
+from hub.infra.facade import HubFacade as HubFacade
 from shared.db.settings import DatabaseSettings
 
 

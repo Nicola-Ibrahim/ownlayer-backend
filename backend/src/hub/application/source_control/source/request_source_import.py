@@ -26,7 +26,7 @@ from hub.domain.errors import DomainError
 from hub.domain.source_control.connection import SourceControlProvider
 from hub.domain.source_control.source_import import SourceImport, SourceImportStatus
 from hub.domain.source_control.source_import_review import select_source_import_paths
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from ownlayer_contracts.source_control import (
     import_source,
 )

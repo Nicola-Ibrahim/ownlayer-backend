@@ -55,7 +55,7 @@ from hub.application.resources.request_resource_provisioning import (  # noqa: E
     RequestResourceProvisioningCommand,
     ResourceRequestInput,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter(prefix="/projects/{project_id}")
 

@@ -38,7 +38,7 @@ from hub.application.infrastructure.servers.request_server_verification import (
     RequestServerVerificationCommand,
     ServerVerificationResult,
 )
-from hub.contracts import HubFacade
+from hub.infra.facade import HubFacade
 
 router = APIRouter(prefix="/organizations/{organization_id}/servers", tags=["infrastructure"])
 

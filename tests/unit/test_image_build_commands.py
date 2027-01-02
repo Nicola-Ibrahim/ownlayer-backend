@@ -34,7 +34,7 @@ from hub.domain.resources.target import (
     InfrastructureTarget,
     TargetCapability,
 )
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 from tests.unit.image_build_fixtures import running_build, worker_failed_build
 
 NOW = datetime(2026, 12, 11, tzinfo=UTC)

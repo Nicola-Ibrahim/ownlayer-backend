@@ -38,7 +38,8 @@ from hub.infra.persistence.source_control.operation_models import (
     SourceImportRow,
 )
 from hub.infra.persistence.source_control.preparation_models import SourcePreparationRow
-from identity.contracts import IdentityUserDirectory
+from identity.application.users.account_facts import GetActiveUserIdsQuery
+from identity.infra.facade import IdentityFacade
 
 type ProjectRole = Literal["developer", "admin"]
 
@@ -46,9 +47,9 @@ type ProjectRole = Literal["developer", "admin"]
 class SQLAlchemyAuthorizationRepository(AuthorizationRepository):
     """Resolve only the locked ownership and membership facts used by one OPA request."""
 
-    def __init__(self, session: AsyncSession, identity_users: IdentityUserDirectory) -> None:
+    def __init__(self, session: AsyncSession, identity: IdentityFacade) -> None:
         self._session = session
-        self._identity_users = identity_users
+        self._identity = identity
 
     async def read(
         self, *, subject_id: UUID, operation: Command[Any] | Query[Any]
@@ -225,7 +226,10 @@ class SQLAlchemyAuthorizationRepository(AuthorizationRepository):
         )
         if locked_project is None:
             return None
-        active_users = await self._identity_users.active_user_ids((user_id,))
+        result = await self._identity.query(GetActiveUserIdsQuery(user_ids=(user_id,)))
+        if result.is_fail:
+            raise result.failure.error
+        active_users = frozenset(result.value.user_ids)
         if user_id not in active_users:
             return None
         role = await self._session.scalar(
@@ -283,7 +287,10 @@ class SQLAlchemyAuthorizationRepository(AuthorizationRepository):
                 OrganizationMembershipRow.active.is_(True),
             )
         )
-        active_users = await self._identity_users.active_user_ids((new_owner_id,))
+        result = await self._identity.query(GetActiveUserIdsQuery(user_ids=(new_owner_id,)))
+        if result.is_fail:
+            raise result.failure.error
+        active_users = frozenset(result.value.user_ids)
         return replace(
             updated,
             target_exists=(

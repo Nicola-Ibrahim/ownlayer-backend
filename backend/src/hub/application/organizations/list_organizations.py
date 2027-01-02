@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend_core.mediator import AuthorizationMetadata, Query, query_handler
 from hub.application.interfaces.organizations import OrganizationRepository
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 
 class OrganizationSummary(BaseModel):

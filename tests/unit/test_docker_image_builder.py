@@ -41,7 +41,7 @@ def build() -> ImageBuild:
         provider=InfrastructureProvider.DOCKER,
         capabilities=frozenset({TargetCapability.IMAGE_BUILD}),
         available=True,
-        configuration_reference="BACKEND_BUILD_DOCKER_URL",
+        configuration_reference="WORKER_BUILD_DOCKER_URL",
         capacity=Capacity(5, 8000, 8_000_000_000, 50_000_000_000),
     )
     return ImageBuild.accept(

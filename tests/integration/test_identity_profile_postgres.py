@@ -1,11 +1,14 @@
 """PostgreSQL integration coverage for self-service identity profile behavior."""
 
 import asyncio
+import hashlib
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, update
+from dishka import Provider, Scope, provide
+from identity_test_facade import IntegrationIdentityFacade
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -14,33 +17,159 @@ from test_foundation_postgres import async_engine_for, dispatch_browser
 
 from api.composition import make_api_container
 from api.settings.config import APISettings
-from backend_core.authorization.contracts import RequestCredentials, SessionCredentials
+from backend_core.authorization.contracts import (
+    AuthorizationDecision,
+    AuthorizationDecisionPort,
+    AuthorizationRequest,
+    RequestCredentials,
+    SessionCredentials,
+)
+from backend_core.unit_of_work import UnitOfWork
 from backend_settings import BackendSettings
 from hub.application.projects.get_project import GetProjectQuery
 from hub.infra.persistence.authorization import SQLAlchemyAuthorizationRepository
+from hub.infra.persistence.organizations.models import OrganizationMembershipRow
 from hub.infra.persistence.projects.memberships import SQLAlchemyProjectMembershipRepository
+from hub.infra.persistence.projects.models import ProjectMembershipRow, ProjectRow
 from identity.application.authentication.login import LoginCommand
+from identity.application.authentication.session_validation import (
+    authenticate_session,
+)
 from identity.application.profile.get_profile import GetProfileQuery
 from identity.application.profile.update_profile import UpdateProfileCommand
 from identity.application.users.accept_beta_invitation import AcceptBetaInvitationCommand
 from identity.application.users.complete_password_setup import CompletePasswordSetupCommand
-from identity.contracts import AuthenticatedPrincipal, IdentityFacade
+from identity.application.users.deactivate_user import DeactivateUserCommand
 from identity.domain.errors import IdentityValidationError, SessionAuthenticationRejected
 from identity.domain.session.session import Session as BrowserSession
 from identity.domain.user.user import User
 from identity.domain.user.username import Username
-from identity.infra.authority import (
-    SQLAlchemyIdentitySessionAuthority,
-    SQLAlchemyIdentityUserDirectory,
-)
+from identity.infra.facade import IdentityFacade
 from identity.infra.persistence.models.session import SessionRow
 from identity.infra.persistence.models.user import BetaInvitationRow, PasswordSetupRow, UserRow
 from identity.infra.persistence.repositories.sessions import SQLAlchemySessionRepository
 from identity.infra.persistence.repositories.users import SQLAlchemyUserRepository
 from identity.infra.security.opaque_secrets import PepperedTokenHasher
+from shared.db.errors import DatabaseFailure
 from shared.db.settings import DatabaseSettings
 
 pytestmark = pytest.mark.postgres
+
+
+def test_cross_context_deactivation_rolls_back_hub_and_identity_changes(postgres_engine):
+    user_id, project_id, _username = seed_user(postgres_engine)
+    other_admin_id, _other_project_id, _other_username = seed_user(postgres_engine)
+    now = datetime.now(UTC)
+    session_id = uuid4()
+    function_name = f"fail_session_revocation_{uuid4().hex}"
+    trigger_name = f"fail_session_revocation_{uuid4().hex}"
+
+    with Session(postgres_engine) as session, session.begin():
+        organization_id = session.scalar(
+            select(ProjectRow.organization_id).where(ProjectRow.id == project_id)
+        )
+        assert organization_id is not None
+        session.add(
+            OrganizationMembershipRow(
+                organization_id=organization_id,
+                user_id=other_admin_id,
+                role="owner",
+                joined_at=now,
+                active=True,
+            )
+        )
+        session.add(
+            ProjectMembershipRow(
+                organization_id=organization_id,
+                user_id=other_admin_id,
+                project_id=project_id,
+                role="admin",
+            )
+        )
+        session.add(
+            SessionRow(
+                id=session_id,
+                user_id=user_id,
+                token_digest=hashlib.sha256(uuid4().bytes).hexdigest(),
+                csrf_digest=hashlib.sha256(uuid4().bytes).hexdigest(),
+                security_version=1,
+                created_at=now,
+                last_seen_at=now,
+                idle_expires_at=now + timedelta(hours=1),
+                absolute_expires_at=now + timedelta(days=1),
+                revoked_at=None,
+            )
+        )
+        session.execute(
+            text(
+                f"CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                "BEGIN RAISE EXCEPTION 'injected session revocation failure'; END; $$"
+            )
+        )
+        session.execute(
+            text(
+                f"CREATE TRIGGER {trigger_name} BEFORE UPDATE OF revoked_at ON sessions "
+                f"FOR EACH ROW EXECUTE FUNCTION {function_name}()"
+            )
+        )
+
+    class AllowInternalAuthorization:
+        async def evaluate(self, request: AuthorizationRequest) -> AuthorizationDecision:
+            assert request.subject_type == "system"
+            return AuthorizationDecision(True, policy_revision="integration-test")
+
+    class AuthorizationOverride(Provider):
+        @provide(scope=Scope.APP, override=True)
+        def authorizer(self) -> AuthorizationDecisionPort:
+            return AllowInternalAuthorization()
+
+    backend_settings = BackendSettings(token_pepper=PEPPER)
+    database_settings = DatabaseSettings(
+        database_url="postgresql+psycopg://localhost/devops_hub_test"
+    )
+    api_settings = APISettings(allowed_origins=(ORIGIN,), cookie_secure=False)
+    database = async_engine_for(postgres_engine)
+    container = make_api_container(
+        backend_settings,
+        database_settings,
+        api_settings=api_settings,
+        engine=database,
+        overrides=(AuthorizationOverride(),),
+    )
+
+    async def execute_deactivation() -> None:
+        async with container() as request_scope:
+            async with request_scope(scope=Scope.ACTION) as action:
+                identity = await action.get(IdentityFacade)
+                unit = await action.get(UnitOfWork)
+                result = await unit.run(
+                    lambda: identity.execute(DeactivateUserCommand(user_id=user_id))
+                )
+                assert result.is_fail
+                assert isinstance(result.failure.error, DatabaseFailure)
+
+    try:
+        asyncio.run(execute_deactivation())
+        with Session(postgres_engine) as session:
+            user = session.get(UserRow, user_id)
+            project_membership = session.get(ProjectMembershipRow, (user_id, project_id))
+            organization_id = session.scalar(
+                select(ProjectRow.organization_id).where(ProjectRow.id == project_id)
+            )
+            organization_membership = session.get(
+                OrganizationMembershipRow, (organization_id, user_id)
+            )
+            browser_session = session.get(SessionRow, session_id)
+            assert user is not None and user.is_active is True and user.security_version == 1
+            assert project_membership is not None and project_membership.role == "admin"
+            assert organization_membership is not None and organization_membership.role == "owner"
+            assert browser_session is not None and browser_session.revoked_at is None
+    finally:
+        with Session(postgres_engine) as session, session.begin():
+            session.execute(text(f"DROP TRIGGER IF EXISTS {trigger_name} ON sessions"))
+            session.execute(text(f"DROP FUNCTION IF EXISTS {function_name}()"))
+        asyncio.run(container.close())
+        asyncio.run(database.dispose())
 
 
 def test_invitation_and_password_setup_consumption_are_concurrency_safe(postgres_engine):
@@ -414,7 +543,7 @@ def test_hub_authorization_and_identity_session_revalidation_share_lock_order(po
     async def authorize_and_revalidate() -> None:
         try:
             async with AsyncSession(database) as action_session, action_session.begin():
-                identity_users = SQLAlchemyIdentityUserDirectory(action_session)
+                identity_users = IntegrationIdentityFacade(SQLAlchemyUserRepository(action_session))
                 facts = await SQLAlchemyAuthorizationRepository(
                     action_session, identity_users
                 ).read(
@@ -431,15 +560,14 @@ def test_hub_authorization_and_identity_session_revalidation_share_lock_order(po
                         select(UserRow).where(UserRow.id == user_id).with_for_update(nowait=True)
                     )
 
-                authority = SQLAlchemyIdentitySessionAuthority(
+                await authenticate_session(
                     SQLAlchemySessionRepository(
                         action_session, SQLAlchemyUserRepository(action_session)
                     ),
                     hasher,
-                )
-                await authority.authenticate(
-                    AuthenticatedPrincipal(user_id, session_id),
                     token,
+                    user_id,
+                    session_id,
                     csrf_token=csrf,
                     csrf_required=True,
                     lock_for_mutation=True,
@@ -458,7 +586,8 @@ def test_membership_mutation_locks_identity_account_in_action_transaction(postgr
         try:
             async with AsyncSession(database) as action_session, action_session.begin():
                 repository = SQLAlchemyProjectMembershipRepository(
-                    action_session, SQLAlchemyIdentityUserDirectory(action_session)
+                    action_session,
+                    IntegrationIdentityFacade(SQLAlchemyUserRepository(action_session)),
                 )
                 state = await repository.membership_state(user_id=user_id, project_id=project_id)
                 assert state.active_user

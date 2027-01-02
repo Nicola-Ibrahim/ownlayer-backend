@@ -33,7 +33,7 @@ from hub.domain.resources.target import (
 from hub.domain.services.service import Service
 from hub.domain.source_control.connection import SourceControlConnection, SourceControlProvider
 from hub.domain.source_control.repository import ConnectedRepository, RepositorySlug
-from identity.contracts import AuthenticatedPrincipal
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 
@@ -47,7 +47,7 @@ def build_target(
         provider=InfrastructureProvider.DOCKER,
         capabilities=capabilities,
         available=available,
-        configuration_reference="BACKEND_BUILD_DOCKER_URL",
+        configuration_reference="WORKER_BUILD_DOCKER_URL",
         capacity=Capacity(5, 8000, 8_000_000_000, 50_000_000_000),
     )
 

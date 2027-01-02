@@ -11,7 +11,9 @@ from hub.application.interfaces.organizations import OrganizationRepository
 from hub.application.shared.errors import HubApplicationError
 from hub.domain.errors import DomainError
 from hub.domain.organizations.organization import OrganizationInvitation, OrganizationRole
-from identity.contracts import AuthenticatedPrincipal, IdentityUserDirectory
+from identity.application.authentication.session_validation import AuthenticatedPrincipal
+from identity.application.users.account_facts import GetActiveUserIdsQuery
+from identity.infra.facade import IdentityFacade
 
 
 class OrganizationInvitationResult(BaseModel):
@@ -37,11 +39,11 @@ class InviteOrganizationMemberHandler:
     def __init__(
         self,
         organizations: OrganizationRepository,
-        users: IdentityUserDirectory,
+        identity: IdentityFacade,
         principal: AuthenticatedPrincipal,
     ) -> None:
         self._organizations = organizations
-        self._users = users
+        self._identity = identity
         self._principal = principal
 
     async def execute(
@@ -57,7 +59,10 @@ class InviteOrganizationMemberHandler:
             raise HubApplicationError(
                 "invalid_role", "Owners cannot be assigned by invitation", kind="invalid"
             )
-        if command.user_id not in await self._users.active_user_ids((command.user_id,)):
+        active = await self._identity.query(GetActiveUserIdsQuery(user_ids=(command.user_id,)))
+        if active.is_fail:
+            raise active.failure.error
+        if command.user_id not in active.value.user_ids:
             raise HubApplicationError("user_not_found", "Active user not found", kind="not_found")
         organization = await self._organizations.get_for_update(command.organization_id)
         if organization is None or not organization.active:

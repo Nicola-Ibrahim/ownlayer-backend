@@ -52,7 +52,7 @@
 - Dependencies: `uv sync --frozen --all-packages --group dev`
 - Authentication: `doppler login`
 - Configuration: `doppler setup --config dev`
-- Start: `scripts/dev.sh up` (or use the explicit Doppler command documented in `README.md`)
+- Start: `scripts/dev.sh start` (or use the explicit Doppler command documented in `README.md`)
 - Stop: `scripts/dev.sh down`
 - Database shell: `scripts/db.sh psql`
 - Migrations: `scripts/db.sh upgrade --yes`
