@@ -104,7 +104,7 @@ class GitHubExecutionContextReader(ABC):
 
 
 class ExternalSourceOperationExecution(ABC):
-    """Fetch validated, one-operation execution inputs from the private Backend facade."""
+    """Load accepted source operations and validated inputs from Worker persistence."""
 
     @abstractmethod
     async def load_creation(

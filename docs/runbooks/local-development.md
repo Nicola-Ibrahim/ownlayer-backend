@@ -58,19 +58,18 @@ transactional outbox. Add these values to Doppler `dev`:
   `OUTBOX_RELAY_DATABASE_ROLE` must match the runtime usernames in those URLs.
 - `BACKEND_RUNTIME_DATABASE_PASSWORD`, `WORKER_RUNTIME_DATABASE_PASSWORD`,
   `OUTBOX_RELAY_DATABASE_PASSWORD`, and `DATABASE_MIGRATION_PASSWORD` provision those roles.
-- `WORKER_DATABASE_CUTOVER_MODE=copy` when migrating an existing Worker database. Set
-  `WORKER_DATABASE_CUTOVER_URL` to its migration DSN and `WORKER_DATABASE_CUTOVER_QUIESCED=true`
-  after stopping Worker writers. Use `WORKER_DATABASE_CUTOVER_MODE=empty` only after verifying
-  there is no Worker database state to preserve. Copy mode leaves identical destination records
-  unchanged and fails on conflicting records so it cannot overwrite execution state.
+- `WORKER_DATABASE_CUTOVER_MODE=copy` only when importing a legacy standalone Worker database.
+  Set `WORKER_DATABASE_CUTOVER_URL` to its migration DSN and
+  `WORKER_DATABASE_CUTOVER_QUIESCED=true` after stopping its writers. Use
+  `WORKER_DATABASE_CUTOVER_MODE=empty` after verifying there is no legacy Worker state to import.
+  Copy mode leaves identical destination records unchanged and fails on conflicts.
 - `WORKER_SERVER_VERIFICATION_ENABLED=true`
 
-The URLs must target the Compose `postgres` service. Compose starts the `database-access` one-shot
-service after PostgreSQL is healthy. It synchronizes runtime and migration role passwords and
-grants from Doppler before allowing migrations to start. Password updates take effect without
-recreating the database volume. Keep
-`WORKER_DATABASE_CUTOVER_MODE=empty` only after confirming this local database has no Worker state;
-choose `copy` for an existing Worker database.
+The current URLs target the Compose `postgres` service. Compose starts the `database-access`
+one-shot service after PostgreSQL is healthy. It synchronizes runtime and migration role passwords
+and grants from Doppler before allowing migrations to start. Password updates take effect without
+recreating the database volume. The cutover URL is only for importing a legacy standalone Worker
+database; normal Backend, Worker, and relay processes use the same PostgreSQL database.
 
 Start the application stack with the single entry point:
 

@@ -17,7 +17,7 @@
 
 | View | Contents |
 | --- | --- |
-| [Deployment](infrastructure/deployment.md) | Local Compose, transitional EC2, and proposed AWS runtime |
+| [Deployment](infrastructure/deployment.md) | Local Compose, single-VPS target, and transitional EC2 assets |
 | [Provisioning](infrastructure/provisioning.md) | Customer VPS, Terraform, and delivery boundaries |
 | [CI/CD](infrastructure/ci-cd.md) | Validation and immutable image publishing |
 

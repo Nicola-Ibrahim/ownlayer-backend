@@ -1,8 +1,8 @@
 # Data model
 
 Selected PostgreSQL relationships are shown below. Columns and constraints are intentionally
-omitted; [SQLAlchemy models](../../backend/src/hub/infra/persistence/models/) and
-[migrations](../../migrations/) are authoritative.
+omitted; [Hub SQLAlchemy persistence](../../backend/src/hub/infra/persistence/) and
+[Backend migrations](../../backend/migrations/) are authoritative.
 
 ## Identity and organization membership
 

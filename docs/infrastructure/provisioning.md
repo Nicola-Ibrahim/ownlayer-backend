@@ -57,18 +57,20 @@ sequenceDiagram
     participant PG as Shared PostgreSQL (role-scoped tables)
     participant T as Provisioning TaskIQ worker
     participant W as Configuration execution
-    participant B as Private Backend execution API
+    participant R as Outbox relay
+    participant C as Backend result consumer
     participant VPS
     Admin->>API: Request approved configuration
     API->>PG: Commit business operation and command outbox message
-    Note over API,T: Relay confirms and routes the command to the infrastructure queue
-    T->>W: Accept command and claim Worker execution record
-    W->>B: Retrieve authorized server context and SSH credential
-    B-->>W: Current operation, server version, and credential
+    PG-->>R: Read committed command
+    R->>T: Confirmed infrastructure queue delivery
+    T->>PG: Read operation context and claim Worker execution record
+    T->>W: Invoke configuration handler
     W->>VPS: Run pinned Ansible playbook
-    W->>PG: Fence claim and persist execution outcome and result outbox message
-    W-->>PG: Unified relay publishes bounded provider observation
-    Note over PG: Backend result handler revalidates operation and versions before state change
+    W->>PG: Fence claim and persist outcome and result outbox message
+    PG-->>R: Read committed result
+    R->>C: Confirmed result queue delivery
+    C->>PG: Revalidate operation and persist Backend state
 ```
 
 ## Terraform plan
@@ -80,7 +82,8 @@ sequenceDiagram
     participant PG as Shared PostgreSQL (role-scoped tables)
     participant T as Provisioning TaskIQ worker
     participant W as Terraform execution
-    participant B as Private Backend execution API
+    participant R as Outbox relay
+    participant C as Backend result consumer
     participant AWS
     Admin->>API: Register role, external ID, bucket
     API->>AWS: Verify customer role and state bucket
@@ -88,16 +91,17 @@ sequenceDiagram
     API->>PG: Persist verified connection
     Admin->>API: Request blueprint plan
     API->>PG: Commit run and command outbox message
-    Note over API,T: Relay confirms and routes the command to the infrastructure queue
-    T->>W: Accept command and claim Worker execution record
-    W->>B: Retrieve authorized stack context and AWS credentials
-    B-->>W: Current run, stack version, and scoped credentials
+    PG-->>R: Read committed command
+    R->>T: Confirmed infrastructure queue delivery
+    T->>PG: Read stack context and claim Worker execution record
+    T->>W: Invoke Terraform handler
     W->>AWS: Assume customer role with short-lived credentials
     W->>AWS: Read state and save plan to S3
     AWS-->>W: Plan summary and actions
     W->>PG: Fence claim and persist result outbox message
-    W-->>PG: Unified relay publishes plan observation
-    Note over PG: Backend checks versions and persists the plan for approval
+    PG-->>R: Read committed result
+    R->>C: Confirmed result queue delivery
+    C->>PG: Check versions and persist plan for approval
 ```
 
 ## Terraform approval and apply
@@ -109,22 +113,24 @@ sequenceDiagram
     participant PG as Shared PostgreSQL (role-scoped tables)
     participant T as Provisioning TaskIQ worker
     participant W as Terraform execution
-    participant B as Private Backend execution API
+    participant R as Outbox relay
+    participant C as Backend result consumer
     participant AWS
     Admin->>API: Approve plan digest and charges
     API->>PG: Persist approval
     Admin->>API: Apply approved plan
     API->>PG: Commit apply command and outbox message
-    Note over API,T: Relay confirms and routes the command to the infrastructure queue
-    T->>W: Accept command and claim Worker execution record
-    W->>B: Retrieve approved plan context and AWS credentials
-    B-->>W: Current approval, digest, stack version, and scoped credentials
+    PG-->>R: Read committed command
+    R->>T: Confirmed infrastructure queue delivery
+    T->>PG: Read approved plan context and claim Worker execution record
+    T->>W: Invoke Terraform apply handler
     W->>AWS: Download saved plan and verify digest
     W->>AWS: Apply approved plan
     AWS-->>W: Apply outputs
     W->>PG: Fence claim and persist result outbox message
-    W-->>PG: Unified relay publishes apply observation
-    Note over PG: Backend rechecks approval and versions before changing business state
+    PG-->>R: Read committed result
+    R->>C: Confirmed result queue delivery
+    C->>PG: Recheck approval and persist Backend state
 ```
 
 Terraform execution is feature-gated and disabled by default. Hub runs only its pinned,
@@ -138,8 +144,8 @@ No live AWS integration has been verified.
 
 Before deploying the Worker-owned execution schema, pause server configuration and Terraform
 requests, let active operations finish, and drain their command outbox rows and infrastructure
-RabbitMQ queues. Apply the canonical Backend Alembic migration after selecting the copy mode for
-existing Worker data or confirming the Worker database is empty.
+RabbitMQ queues. Apply the canonical Backend Alembic migration after selecting whether to import
+legacy standalone Worker state or confirming there is no legacy execution data to preserve.
 The Backend migration refuses to continue when legacy active operations or unpublished commands
 remain; queue contents must also be checked because the database cannot inspect broker messages.
 

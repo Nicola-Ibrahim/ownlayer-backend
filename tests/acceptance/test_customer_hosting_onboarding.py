@@ -904,7 +904,7 @@ class ServerConfigurationStore:
 
 
 class HostingExecution(HostingExecutionContextReader):
-    """In-memory stand-in for the private Backend execution context boundary."""
+    """In-memory stand-in for persisted hosting execution context reads."""
 
     def __init__(self, scenario: HostingScenario) -> None:
         self.scenario = scenario

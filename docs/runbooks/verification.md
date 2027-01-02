@@ -28,35 +28,33 @@ state. SSE is a current-state stream and may skip intermediate snapshots.
 
 New requests are written with the Backend verification operation and `server.verify.v2` command in
 one Backend transaction. The provisioning Worker persists claims, leases, attempts, retries and
-provider observations in Worker-owned tables in the shared PostgreSQL database. It obtains a short lived context from the
-private authenticated API, performs the bounded SSH check, and writes its result to a Worker outbox
-in the same transaction as the execution outcome. The unified outbox relay publishes to the dedicated
-RabbitMQ result queue. The Backend consumer applies accepted progress or terminal outcomes through
-`HubFacade` in one Backend transaction and acknowledges only after that succeeds.
+provider observations in Worker-owned tables in the shared PostgreSQL database. It reads the
+accepted operation and encrypted SSH credential from role-scoped PostgreSQL context, performs the
+bounded SSH check, and writes its result to the transactional outbox with the execution outcome.
+The single outbox relay publishes to the dedicated RabbitMQ result queue. The Backend result
+consumer applies accepted progress or terminal outcomes through `HubFacade` in one Backend
+transaction and acknowledges only after that succeeds.
 
 Backend owns server identity/version, encrypted credentials, operation identity and visible status.
 Worker owns attempts, claim tokens and expiry, retry timing, deadline recovery and technical
-outcomes. The Worker does not access Backend server or verification tables. The canonical Alembic
-migration must be applied; the private context API, service token, Worker table grants, unified
-outbox relay and Backend result consumer must be healthy.
+outcomes. Worker reads the limited Backend context required for the accepted operation and does not
+write Backend business state. The canonical Alembic migration must be applied; role-scoped table
+grants, relay and result consumer must be healthy.
 
 Historical v1 migrations and persisted messages are retained. This runtime uses the independent v2
 command and result contracts; do not delete, rewrite or replay historical messages as part of this
 runbook. Inspect the Worker execution rows and both outboxes together with the RabbitMQ queues when
 investigating an incomplete operation.
 
-### Relay replacement
+### Delivery checks
 
-The unified relay preserves existing exchanges, queue names, and payloads. Outbox rows remain
-durable during the process replacement; the new relay can claim an expired in-flight lease after a
-crash. Existing RabbitMQ messages continue to be handled by the same Worker and Backend consumers.
-Verify the new relay and route map before retiring the old relay services:
+Use the persisted outbox and the existing queue names to diagnose delivery:
 
-1. Start `outbox-relay` with the dedicated relay credential and shared Worker database URL.
+1. Confirm `outbox-relay` is healthy with its dedicated database and broker credentials.
 2. Confirm command topics reach the application and provisioning queues and result topics reach
    `server-verification-results`.
-3. Check pending and publishing rows in `outbox_messages`. Wait for expired claims to be reclaimed
-   and published; then stop the old command and result relay processes.
+3. Check pending and publishing rows in `outbox_messages`. An expired relay lease is reclaimed
+   after a process crash; do not mark a message published manually.
 
 Do not delete or purge queues. Keep the existing dead-letter queue because it is shared and may
 contain command dead letters.

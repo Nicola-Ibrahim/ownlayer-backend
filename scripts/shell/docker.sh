@@ -90,7 +90,7 @@ local_compose() (
     exit 1
   }
   command=(env COMPOSE_DISABLE_ENV_FILE=true doppler run
-    --project "${DEVOPS_HUB_DOPPLER_PROJECT:-developers-hub}" --config dev --no-fallback --
+    --project "${OWNLAYER_DOPPLER_PROJECT:-developers-hub}" --config dev --no-fallback --
     env COMPOSE_DISABLE_ENV_FILE=true API_IMAGE="$api_image" WORKER_IMAGE="$worker_image"
     OPA_IMAGE="$opa_image" DOCKER_SOCKET_GID="$docker_socket_gid"
     docker compose --env-file /dev/null --file "$REPO_ROOT/compose.yaml"
@@ -170,7 +170,7 @@ docker_start() {
   fi
   local result
   if COMPOSE_DISABLE_ENV_FILE=true doppler run \
-    --project "${DEVOPS_HUB_DOPPLER_PROJECT:-developers-hub}" --config dev --no-fallback -- \
+    --project "${OWNLAYER_DOPPLER_PROJECT:-developers-hub}" --config dev --no-fallback -- \
     bash "$REPO_ROOT/scripts/dev.sh" __compose-up \
       "$build_images" \
       "${API_IMAGE:-ownlayer/api:local}" "${WORKER_IMAGE:-ownlayer/worker:local}" \

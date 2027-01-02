@@ -119,9 +119,6 @@ jobs:
       BACKEND_ENVIRONMENT: test
       BACKEND_TOKEN_PEPPER: ci-test-backend-token-pepper-at-least-32-characters
       BACKEND_RESOURCE_KEY_ID: test
-      BACKEND_DOCKER_URL: unix:///var/run/docker.sock
-      BACKEND_POSTGRES_IMAGE: postgres:16
-      BACKEND_ADVERTISED_HOST: 127.0.0.1
       BACKEND_LOCAL_PROVIDER_ENABLED: "false"
       # The policy server is started as a host-published container below, so
       # backend tests running on the GitHub Actions host must use localhost.
@@ -142,7 +139,6 @@ jobs:
       DATABASE_MAX_OVERFLOW: "5"
       DATABASE_POOL_TIMEOUT: "30"
       DATABASE_POOL_RECYCLE_SECONDS: "1800"
-      TASKIQ_AMQP_URL: amqp://taskiq_test:taskiq-test-password@localhost:5672/
       TASKIQ_PREFETCH_COUNT: "10"
       TASKIQ_RESULT_RETRY_LIMIT: "5"
       TASKIQ_RESULT_RETRY_DELAY_SECONDS: "5"

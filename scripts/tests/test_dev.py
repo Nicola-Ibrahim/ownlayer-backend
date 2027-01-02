@@ -202,6 +202,12 @@ class DeveloperCommandTests(unittest.TestCase):
         self.assertEqual(len(run_calls), 1)
         self.assertIn("--project developers-hub --config dev --no-fallback --", run_calls[0])
 
+    def test_start_uses_the_ownlayer_doppler_project_override(self):
+        result = self.run_command("start", OWNLAYER_DOPPLER_PROJECT="custom-project")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        doppler_calls = (self.root / "doppler.calls").read_text()
+        self.assertIn("--project custom-project --config dev --no-fallback --", doppler_calls)
+
     def test_concurrent_compose_start_is_rejected_before_container_creation(self):
         first = subprocess.Popen(
             ["bash", str(self.root / "scripts/dev.sh"), "start"],

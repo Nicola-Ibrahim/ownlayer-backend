@@ -59,12 +59,12 @@ flowchart TB
     RESOLVE --> HUBACTION["ACTION: Hub session validation, OPA and operation"]
     RESOLVE -. "legacy token lookup only" .-> IDACTION
     REQUEST --> IDACTION["ACTION: Identity API operation or legacy lookup"]
-    IDACTION --> DB1
-    HUBACTION --> DB2[("Session B")]
+    IDACTION --> DB[("One PostgreSQL database")]
+    HUBACTION --> DB
     classDef lifetime fill:#172b42,stroke:#60a5fa,color:#f1f5f9
     classDef transaction fill:#17342e,stroke:#4ade80,color:#f1f5f9
     class APP,REQUEST lifetime
-    class IDACTION,HUBACTION,DB1,DB2 transaction
+    class IDACTION,HUBACTION,DB transaction
 ```
 
 Each action scope gets one SQLAlchemy session shared by its repositories, trusted-facts reader, and
@@ -199,4 +199,4 @@ generated `import_id` and a `Location` for
 `succeeded`, and `failed`; provider details are available only after success. Source import no
 longer accepts a client-generated `import_id`.
 
-Sources: [API composition](../../backend/src/api/composition.py) · [Hub Facade](../../backend/src/hub/infra/facade.py) · [Identity Facade](../../backend/src/identity/infra/facade.py) · [Unit of Work](../../packages/shared/src/shared/db/unit_of_work.py)
+Sources: [API composition](../../backend/src/api/composition.py) · [Hub Facade](../../backend/src/hub/infra/facade.py) · [Identity Facade](../../backend/src/identity/infra/facade.py) · [Unit of Work](../../backend/src/backend_core/db/unit_of_work.py)

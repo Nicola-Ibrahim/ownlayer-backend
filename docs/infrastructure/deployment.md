@@ -32,6 +32,9 @@ flowchart LR
     API --> OPA["OPA"]
     API --> PG
     API --> GitHub["GitHub"]
+    APIImage -.->|runs as| ResultConsumer["Backend result consumer"]
+    ResultConsumer --> PG
+    RabbitMQ -->|Result queue| ResultConsumer
     Relay["Independent outbox relay"] -->|Claim committed rows| PG
     Relay -->|Publish durable tasks| RabbitMQ[("Local RabbitMQ / TaskIQ")]
     RabbitMQ --> Choice{"Exactly one application worker"}
@@ -60,66 +63,56 @@ OPA images. The one-shot migration container uses the API image with a migration
 default application worker and local Docker worker are mutually exclusive; when enabled in
 Doppler, `scripts/dev.sh start` scales the default `worker` service to zero and mounts the host Docker
 socket only into the alternative worker. Relay and each scheduler are independent containers using
-the shared Worker image. PostgreSQL and RabbitMQ are local containers with persistent volumes.
+the shared Worker image. The result consumer runs Backend code in a separate process so result
+handling and acknowledgement do not share the API server lifecycle. PostgreSQL and RabbitMQ are
+local containers with persistent volumes.
 See the [local runbook](../runbooks/local-development.md).
 
-## Proposed AWS-native runtime
+## Single-VPS target
 
 ```mermaid
-flowchart LR
-    Frontend["External frontend"] -->|HTTPS| Ingress
-    subgraph AWS["Proposed Ownlayer AWS account — not provisioned"]
-        subgraph Public["Public entry point"]
-            Ingress["Managed ingress / API endpoint"]
-        end
-        subgraph Private["Private service network"]
-            API["API: authenticated requests, credential registration/encryption, and enabled connection verification"] --> OPA["OPA: policy evaluation configuration"]
-            API --> DB[("Managed PostgreSQL")]
-            Relay["Outbox relay: Worker DB role + publish-only broker identity"] --> DB
-            Relay --> RabbitMQ[("Managed RabbitMQ command and result exchanges")]
-            RabbitMQ --> ResultConsumer["Backend result consumer"] --> DB
-            General["Application worker pool: enabled application/resource provider configuration"] --> DB
-            Infra["Provisioning worker pool: approved customer infrastructure credentials"] --> DB
-            RabbitMQ --> General
-            RabbitMQ --> Infra
-            AppScheduler["Application scheduler: broker settings"] --> RabbitMQ
-            InfraScheduler["Provisioning scheduler: broker settings"] --> RabbitMQ
-            DB -.->|Protected backups| Storage["Object storage"]
-        end
-        Ingress --> API
+flowchart TB
+    Internet --> Nginx["Nginx on VPS: TLS and public ingress"]
+    subgraph VPS["Single VPS"]
+        Nginx --> Frontend["External frontend process on :3000"]
+        Nginx --> API["Backend API container"]
+        API --> OPA["OPA container"]
+        API --> PG[("PostgreSQL container")]
+        MQ[("RabbitMQ container")]
+        AppWorker["Worker image: application role"] --> PG
+        AppWorker --> MQ
+        Provisioning["Worker image: provisioning role"] --> PG
+        Provisioning --> MQ
+        Relay["Worker image: outbox relay"] --> PG
+        Relay --> MQ
+        Consumer["Backend image: result consumer"] --> PG
+        Consumer --> MQ
+        Schedulers["Worker image: application and provisioning schedulers"] --> MQ
+        PG --> Volume["Persistent database volume"]
+        MQ --> QueueVolume["Persistent broker volume"]
     end
-    API --> GitHub["GitHub API / App"]
-    General --> GitHub
-    API -->|Verify registered role and bucket when enabled| Customer
-    General -->|Enabled customer resource-provider operations| Customer
-    Infra -->|Customer-approved operations| Customer["Customer VPS / AWS"]
+    AppWorker --> Customer["Approved customer GitHub targets"]
+    Provisioning --> CustomerInfra["Approved customer VPS / AWS targets"]
+    PG -.-> Backup["Encrypted off-host backups"]
 ```
 
-This is a target separation of processes and trust boundaries, not an implemented AWS deployment.
-Runtime network placement, IAM roles, managed service settings, storage use, task definitions, and
-deployment automation still require a separately reviewed design and implementation. The API gets
-only settings for authenticated requests, encrypting registered server credentials, and enabled
-connection checks. The application worker gets settings and permissions for its enabled application
-and resource providers, including the customer-server credential encryption key used to transfer
-approved SSH keys into GitHub deployment secrets. The provisioning worker gets customer
-infrastructure credentials needed by approved VPS and Terraform operations. Relay settings cover
-PostgreSQL and broker publication;
-schedulers use their broker settings, with scheduled handlers obtaining their own required runtime
-dependencies. OPA receives policy-evaluation configuration. These are responsibility boundaries,
-not specified AWS IAM policies or network rules. The configured Doppler project keeps the `dev`,
-`stg`, and `prd` environment configurations. Doppler runs on the developer host for local `dev`
-Compose only. AWS runtime secret injection is not implemented by these deployment assets; the
-future AWS runtime must inject each process's required configuration independently.
+This is the intended single-host placement, not a production deployment configuration. `compose.yaml`
+remains local development and integration tooling. The repository has host bootstrap and Nginx
+configuration, but no production process supervisor or release rollout that installs and starts the
+API, Worker, OPA, PostgreSQL, and RabbitMQ containers. The frontend is external to this repository.
+Production secret injection and tested off-host backup/restore for this stack also remain to be
+implemented. Keep PostgreSQL and RabbitMQ on the private container network with no public ports.
+Do not mount the host Docker socket into the normal Worker; keep local Docker provisioning disabled
+unless a separately isolated provider endpoint is configured.
 
 | Image | Process roles | Runtime configuration boundary |
 | --- | --- | --- |
-| API | FastAPI | API settings and backend settings required by API capabilities |
-| Worker | Application and provisioning workers, unified outbox relay, schedulers | Per-process settings; relay and consumer use separate database and broker roles |
+| API | FastAPI and result consumer | Backend settings, database role, and role-scoped broker credentials |
+| Worker | Application/provisioning workers, unified outbox relay, schedulers | One image with process-specific settings and database/broker roles |
 | OPA | Policy service | Versioned policy bundle in the image |
 
-The runtime pulls environment-independent images from the container registry. Local Compose
-forwards explicitly mapped variables from host Doppler. Future AWS runtime configuration must be
-injected independently of image builds; no container-side Doppler integration is used.
+Runtime images stay environment-independent. Local Compose forwards explicitly mapped variables
+from host Doppler; production must inject each process's settings independently of image builds.
 
 ## Transitional EC2 configuration
 

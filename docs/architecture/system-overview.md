@@ -64,7 +64,7 @@ flowchart TB
     classDef runtime fill:#172b42,stroke:#60a5fa,color:#f1f5f9
     classDef data fill:#17342e,stroke:#4ade80,color:#f1f5f9
     class API,Migration,OPA,Relay,ResultConsumer,General,LocalDocker,Provisioning,AppScheduler,InfraScheduler runtime
-    class DB,RabbitMQ,ResultExchange data
+    class DB,RabbitMQ data
 ```
 
 Identity and Hub are logical components inside the API process. The default application worker
